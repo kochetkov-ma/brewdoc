@@ -112,9 +112,9 @@ while python3 benchmarks/websites/replay.py run --store "$store" --source . --js
   nothing but POST answers is not recorded again, and a missing question before a
   POST is fetched alone.
 - The old recording stays if a version crashes, if both refuse the page, or if an
-  address that it answers gives no answer now. Otherwise each page is recorded as
-  a whole only once, so the loop above ends. The facts of the page can have
-  changed since the first recording.
+  address that it answers gives no answer or only errors (status 400 or above)
+  now. Otherwise each page is recorded as a whole only once, so the loop above
+  ends. The facts of the page can have changed since the first recording.
 - Requests are stored with `hidden` instead of the value of their cookie. Answers
   keep their `Set-Cookie` header, so keep the store private.
 - A failed request is not sent again. `--retry` sends it again and records pages

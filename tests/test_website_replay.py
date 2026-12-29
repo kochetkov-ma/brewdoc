@@ -363,36 +363,40 @@ PAGE_SENT, DATA_SENT = (("GET", SITE + path, PLAIN) for path in ("/", "/data"))
 KEYED_SENT = "GET", SITE + "/data", PLAIN | {"cookie": "key=secret"}
 OLD_POST = [("OPTIONS", "/api", QUESTION, "old"), ("POST", "/api", PLAIN, "old")]
 OLD = [("GET", "/", PLAIN, "old"), *OLD_POST]
+def slow():
+    """Give no answer in time."""
+    raise TimeoutError("slow")
+
+
 KEPT = "INCOMPLETE shop: old recording kept, "
 
 
 @pytest.mark.parametrize("missed, before, after, gone, sent, kept, line, code", [
-    pytest.param(gap("GET", SITE + "/data"), visit(PAGE, DATA, code=1), visit(PAGE, KEYED, KEYED), None,
+    pytest.param(gap("GET", SITE + "/data"), visit(PAGE, DATA, code=1), visit(PAGE, KEYED, KEYED), {},
                  [PAGE_SENT, DATA_SENT, KEYED_SENT, KEYED_SENT],
                  [*OLD_POST, ("GET", "/", PLAIN, "1"), ("GET", "/data", PLAIN, "2"), ("GET", "/data", HIDDEN, "3"), ("GET", "/data", HIDDEN, "4")],
                  "REPLAY AGAIN shop: recorded as a whole, 4 answers", 0, id="only-the-version-with-cookies-can-read-the-page"),
-    pytest.param(gap("GET", SITE + "/data"), visit(PAGE, code=1), visit(code=1), None, [PAGE_SENT], OLD,
+    pytest.param(gap("GET", SITE + "/data"), visit(PAGE, code=1), visit(code=1), {}, [PAGE_SENT], OLD,
                  KEPT + "both versions refused the page: empty", 1, id="a-page-that-both-refuse-keeps-the-old-recording"),
-    pytest.param(gap("GET", SITE + "/data"), visit(DATA, broken=[PAGE]), visit(DATA), SITE + "/", [PAGE_SENT, DATA_SENT], OLD,
+    pytest.param(gap("GET", SITE + "/data"), visit(DATA, broken=[PAGE]), visit(DATA), {SITE + "/": slow}, [PAGE_SENT, DATA_SENT], OLD,
                  KEPT + SITE + "/ | TimeoutError: slow", 1, id="a-lost-answer-keeps-the-old-recording"),
-    pytest.param(gap("POST", SITE + "/data"), None, None, None, [], OLD,
+    pytest.param(gap("GET", SITE + "/data"), visit(PAGE, DATA), visit(PAGE), {SITE + "/": lambda: (503, [], b"busy")}, [PAGE_SENT, DATA_SENT], OLD,
+                 KEPT + SITE + "/ | 503", 1, id="an-error-in-place-of-an-answer-keeps-the-old-recording"),
+    pytest.param(gap("POST", SITE + "/data"), None, None, {}, [], OLD,
                  "INCOMPLETE shop: 0 recorded, 1 impossible", 1, id="a-missing-post-is-no-reason-to-record-again"),
-    pytest.param(gap("OPTIONS", SITE + "/data", sent=QUESTION), None, None, None, [("OPTIONS", SITE + "/data", QUESTION)],
+    pytest.param(gap("OPTIONS", SITE + "/data", sent=QUESTION), None, None, {}, [("OPTIONS", SITE + "/data", QUESTION)],
                  [*OLD, ("OPTIONS", "/data", QUESTION, "1")], "REPLAY AGAIN shop: 1 recorded, 0 impossible", 0,
                  id="the-question-before-a-post-is-fetched-alone"),
 ])
 def test_page_that_sets_cookies_is_recorded_as_a_whole(tool, tmp_path, monkeypatch, missed, before, after, gone, sent, kept, line, code):
-    # GIVEN a page with a cookie from its server, one gap, two versions and at most one address that no longer answers
+    # GIVEN a page with a cookie from its server, one gap, two versions and at most one address that no longer answers well
     from brewdoc import htmlurl
     prepare(tool, tmp_path, monkeypatch, None)
     asked, versions = [], {"before": before, "after": after}
 
     def fetch(method, url, headers, _timeout):
         asked.append((method, url, headers))
-        return {gone: slow}.get(url, answered)()
-
-    def slow():
-        raise TimeoutError("slow")
+        return gone.get(url, answered)()
 
     def answered():
         return 200, [("Set-Cookie", "key=secret")], str(len(asked)).encode()

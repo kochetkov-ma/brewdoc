@@ -453,6 +453,15 @@ def for_post(request: dict) -> bool:
     return request["method"] not in SAFE or (request.get("sent") or {}).get("access-control-request-method") == "POST"
 
 
+def best_answers(page: dict) -> dict[tuple, int]:
+    """Rate each address by its best answer: 0 for a status below 400, else 1. No answer counts as 2."""
+    rates = {}
+    for item in page["answers"]:
+        name = key(item["method"], item["url"], b"")
+        rates[name] = min(rates.get(name, 2), int(item.get("status", 400) >= 400))
+    return rates
+
+
 def record_whole(store: Path, page_id: str, page: dict, versions: tuple[Path, ...], timeout: float) -> tuple[dict | None, str]:
     """Load a page anew with each version, which starts without cookies; return the page and what to report.
     The second version gets the answers of the first where it asks the same, so that both share one session."""
@@ -473,10 +482,11 @@ def record_whole(store: Path, page_id: str, page: dict, versions: tuple[Path, ..
         if len(reasons) == len(versions):
             return None, f"old recording kept, both versions refused the page: {reasons[-1]}"
         fresh = json.loads(path.read_text(encoding="utf-8"))
-        before, after = ({key(item["method"], item["url"], b"") for item in part["answers"]} for part in (page, fresh))
-        for item in fresh["refused"]:
-            if key(item["method"], item["url"], b"") in before - after:
-                return None, f"old recording kept, {item['url']} | {item['refused']}"
+        before, after = best_answers(page), best_answers(fresh)
+        for item in fresh["refused"] + fresh["answers"]:
+            name = key(item["method"], item["url"], b"")
+            if after.get(name, 2) > before.get(name, 2):
+                return None, f"old recording kept, {item['url']} | {item.get('refused') or item['status']}"
         for body in (draft / "bodies").iterdir():
             shutil.copyfile(body, store / "bodies" / body.name)
     kept = [item for item in page["answers"] if for_post(item)]  # Both versions run without POST.
