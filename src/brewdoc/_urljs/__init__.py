@@ -24,10 +24,10 @@ TIMER_CALLBACK_LIMIT, WAITING_TIMER_LIMIT = 600, 400
 
 # The browser layer in load order. All files share one function scope, so this order is part of the behavior.
 GLUE_FILES = tuple(Path(__file__).with_name("glue") / name for name in (
-    "core.js",     # saved built-ins, containers of the host, shared state, reading nodes
+    "core.js",     # saved built-ins, containers of the host, shared state, reading nodes, `RegExp.$1`
     "cause.js",    # first cause of an incomplete page, with positions from the engine
     "parser.js",   # first parse in steps, missing head and body
-    "storage.js",  # UTF-8 size, localStorage and sessionStorage
+    "storage.js",  # UTF-8 size, `document.cookie`, localStorage and sessionStorage
     "address.js",  # strict HTTP address parser
     "nodes.js",    # live child lists, markup, walkers, choice of a select
     "components.js",  # callbacks of custom elements, slots
