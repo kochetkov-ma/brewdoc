@@ -1,17 +1,26 @@
 """Exercise an installed native worker without network access or sibling fixtures."""
 
+import errno
+import gc
 import hashlib
 import http.client
 import io
 import json
 import platform
+import select
 import signal
+import socket
 import subprocess
 import sys
+import threading
+import time
+from contextlib import suppress
+from pathlib import Path
 
 import pytest
 
 from brewdoc import cli, htmljs, htmlurl
+from brewdoc._urlcookie import CookieJar
 from brewdoc._urljs import HEAP_LIMIT
 from brewdoc.inspection import readable_projection
 
@@ -65,6 +74,17 @@ ROOMY = HEAP_LIMIT // (8 * 1048576) - 4  # Buffers that leave 32 MiB for the pag
 HEAP = {"kind": "limit", "name": "heap", "script_host": None, "script_line": None}
 ENGINE = {"name": "quickjs-ng", "version": {"Windows": "0.18.0"}.get(platform.system(), "0.18.0.2"),
           "dom_name": "linkedom", "dom_version": "0.18.14"}
+
+HALF = b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 22\r\n\r\nSeat 30 EUR"
+# Takes the place of the DNS child: it reports that it runs, and then waits for good.
+SILENT_LOOKUP = "import socket, sys; socket.create_connection(('127.0.0.1', int(sys.argv[1]))).recv(1)"
+HANGING = {"open-read": "http://93.184.216.34/", "tls-start": "https://93.184.216.35/",
+           "connect": "https://93.184.216.36/", "lookup": "https://a.test/"}
+LEAVE = """import sys
+sys.path.insert(0, sys.argv[1])
+import test_html_js_platforms as here
+loads = here._hang(here.pytest.MonkeyPatch(), *here.HANGING)
+print("open", flush=True)"""
 
 
 class Stream:
@@ -233,3 +253,129 @@ def test_limits_count_the_worker_and_not_what_its_caller_did(before, expected):
     # THEN the caller's own memory and stacks never refuse the page, while the worker's memory always does
     assert ([code, status, readable_projection(markdown)], child.stderr) == (expected, ""), (
         "Only the worker itself may count against its limits.")
+
+
+def _until(state):
+    """Wait for a state of another thread, and fail if it does not come."""
+    stop = time.monotonic() + 10
+    while not state():
+        assert time.monotonic() < stop, "the load must reach its phase"
+        threading.Event().wait(0.01)
+
+
+def _unanswered(place):
+    """Tell whether a connect to this place gets no answer."""
+    with socket.socket() as probe:
+        probe.setblocking(False)
+        waits = probe.connect_ex(place) in (errno.EINPROGRESS, getattr(errno, "WSAEWOULDBLOCK", None))
+        return waits and not any(select.select([], [probe], [probe], 0.3))
+
+
+def _silent_place():
+    """Return a place that answers no connect, and the sockets that keep it so.
+    A system without a route refuses 192.0.2.1 at once. There a listener with a full queue stands in."""
+    full = socket.create_server(("127.0.0.1", 0), backlog=1)
+    queue = [socket.socket() for _ in range(8)]
+    for stream in queue:
+        stream.setblocking(False)
+        stream.connect_ex(full.getsockname())
+    place = next(filter(_unanswered, [("192.0.2.1", 443), full.getsockname()]), None)
+    assert place, "this system must have a place that answers no connect"
+    return place, [full, *queue]
+
+
+def _listener():
+    """Return the place of a new server, and its socket."""
+    server = socket.create_server(("127.0.0.1", 0))
+    server.settimeout(10)
+    return server.getsockname(), [server]
+
+
+def _hang(patch, *phases):
+    """Let one load of a page hang in each phase, and return the page's loader and the sockets of the other side."""
+    servers = {phase: {"connect": _silent_place}.get(phase, _listener)() for phase in phases}
+    ours = [stream for _, streams in servers.values() for stream in streams]
+    phase_of, opened = {url.split("/")[2]: phase for phase, url in HANGING.items()}, {}
+    command = htmlurl.child_command
+
+    class Detour(socket.socket):
+        """Lead a public address to its place in the test, and note how much the reader had when it asked for more."""
+        got = asked_after = 0
+
+        def connect(self, address):
+            self.public, opened[phase_of[address[0]]] = address, self
+            super().connect(servers[phase_of[address[0]]][0])
+
+        def getpeername(self):
+            super().getpeername()  # Fails after a cut.
+            return self.public
+
+        def recv_into(self, *args):
+            self.asked_after = self.got
+            size = super().recv_into(*args)
+            self.got += size
+            return size
+
+    def accepted(phase):
+        peer = servers[phase][1][0].accept()[0]
+        peer.settimeout(10)
+        ours.append(peer)
+        return peer
+
+    def reads():
+        peer = accepted("open-read")
+        assert peer.recv(65536).startswith(b"GET / HTTP/1.1"), "the request must arrive"
+        peer.sendall(HALF)
+        _until(lambda: opened["open-read"].asked_after == len(HALF))
+
+    def connects():
+        with suppress(KeyError, OSError):  # Before it starts, a stream has no address of its own.
+            return opened["connect"].getsockname()[1] != 0
+        return False
+
+    begun = {"open-read": reads, "tls-start": lambda: accepted("tls-start").recv(1),
+             "connect": lambda: _until(connects), "lookup": lambda: accepted("lookup")}
+    patch.setattr(socket, "socket", Detour)
+    patch.setattr(htmlurl, "child_command", lambda operation, *operands: [
+        *command(operation, *operands)[:-len(operands) - 3], "-c", SILENT_LOOKUP, str(servers["lookup"][0][1])])
+    ahead = htmlurl._Ahead(htmlurl._new_budget(htmlurl._Connections()), time.monotonic() + 20)
+    for phase in phases:
+        ahead.hint(HANGING[phase], CookieJar(PAGE), kind="api")
+        begun[phase]()
+    return ahead, ours
+
+
+def _held():
+    """Return every thread, open socket and child that has not been reaped of this process."""
+    found = gc.get_objects()
+    return {*threading.enumerate(),
+            *(item for item in found if issubclass(type(item), socket.socket) and item.fileno() != -1),
+            *(item for item in found if issubclass(type(item), subprocess.Popen) and item.returncode is None)}
+
+
+@pytest.mark.parametrize("phase", HANGING)
+def test_end_of_a_page_leaves_nothing_of_a_load_that_hangs(monkeypatch, phase):
+    # GIVEN a load that waits for a server, or for a DNS child, that says nothing more
+    before = _held()
+    ahead, ours = _hang(monkeypatch, phase)
+    # WHEN the page ends
+    started = time.monotonic()
+    ahead.close()
+    seconds, left = time.monotonic() - started, _held() - before - {*ours}
+    for stream in ours:
+        stream.close()
+    # THEN it waits for nobody, and no thread, socket or child is left
+    assert (seconds < 2, left) == (True, set()), "the end took %.1f s and must cut the load" % seconds
+
+
+def test_script_with_open_loads_ends_at_once():
+    # GIVEN a program with a load hanging in every phase
+    with subprocess.Popen([sys.executable, "-I", "-c", LEAVE, str(Path(__file__).parent)],
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as child:
+        ready = child.stdout.readline()
+        # WHEN it ends without closing them
+        started = time.monotonic()
+        errors = child.communicate(timeout=30)[1]
+    seconds = time.monotonic() - started
+    # THEN nothing holds it up
+    assert (ready, child.returncode, errors, seconds < 2) == ("open\n", 0, "", True), "the exit took %.1f s" % seconds
