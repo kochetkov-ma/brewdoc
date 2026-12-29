@@ -1623,7 +1623,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                     """Return what a request gets that never leaves, else None."""
                     address = request["url"].partition("#")[0]
                     host = urlsplit(address).hostname
-                    if (kept or check.empty) and not _own_host(host, own) and _TRACKERS.search(host):
+                    if (check.sparse or check.thin or check.empty) and not _own_host(host, own) and _TRACKERS.search(host):
                         return {"status": 204, "headers": (("Access-Control-Allow-Origin", "*"),), "body": b"",
                                 "final_url": address}
                     if final_url.startswith("https:") and address.startswith("http:"):  # Like a browser: only it fails.
@@ -1827,7 +1827,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                         _record_partial(acquisition, "content_not_confirmed", acquisition["final_url"])
                     elif not gain:
                         acquisition.update(capture_status="static", errors=[], error_count=0, first_cause=None)
-                elif before.thin and (check.kind or not enriched(static, source, final_url, route_url, styles, rendered_styles)):
+                elif before.thin and (check.kind or time.monotonic() >= deadline  # The comparison itself takes seconds.
+                                      or not enriched(static, source, final_url, route_url, styles, rendered_styles)):
                     if check.kind != "shell":
                         acquisition["challenge"] = check.kind
                     source, check, snapshot_kind, stands = static, PageCheck(), "static_html", True

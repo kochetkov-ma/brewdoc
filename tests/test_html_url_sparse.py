@@ -135,6 +135,8 @@ def test_page_with_little_text_runs_its_scripts(monkeypatch):
              "1,499 with 10 places": (lines(1499, 10), True), "1,499 with 9 places": (lines(1499, 9), False),
              "1,500 with 10 places": (lines(1500, 10), False),
              "much text beside the main part": ("<p>%s</p>" % ("word " * 4000) + lines(200), False),
+             "9,999 tags": (lines(200, script=SCRIPT + "<br>" * 9984), True),
+             "10,000 tags": (lines(200, script=SCRIPT + "<br>" * 9985), False),
              "only a tracker": (lines(200, script=tracker), False), "no script file": (lines(200, script=""), False),
              "leads on and says little": (leads, True), "leads on beside a number": (leads.replace("Shop", "Shop 24"), False)}
 
@@ -170,6 +172,11 @@ def test_page_with_little_text_never_gets_worse(monkeypatch):
     def ended(error):
         """Return an engine that ends so."""
         return failing(lambda: error)
+
+    def late(source, final_url, fetch, deadline, **_options):
+        """Return new text once the time of the whole call is over."""
+        monkeypatch.setattr(htmlurl.time, "monotonic", lambda: deadline)
+        return htmljs._initial_capture(added("<p>Kettle 25 EUR</p>"), 0.0) | {"snapshot_kind": "javascript_dom"}
 
     limits = {name: ended(URLQuotaError("limit", name)) for name in QUOTA_LABELS}
     limits |= {"time": ended(_error("URL deadline exceeded", "timeout", URLTimeoutError)),
@@ -234,7 +241,8 @@ def test_page_with_little_text_never_gets_worse(monkeypatch):
         "captcha": (ARTICLE, added("<iframe src=https://hcaptcha.com/x></iframe>"), kept),
         "button": (ARTICLE, added("<button>Back to top</button>"), kept),
         "new text": (ARTICLE, added("<p>Kettle 25 EUR</p>"), ("settled", "javascript_dom", ARTICLE_TEXT + PRICE)),
-        **{"end by " + name: (ARTICLE, render, kept) for name, render in limits.items()}}
+        **{"end by " + name: (ARTICLE, render, kept) for name, render in limits.items()},
+        "new text after the deadline": (ARTICLE, late, kept)}
 
     def run_page(body, after):
         """Return what Auto publishes."""
@@ -460,14 +468,20 @@ def test_site_of_a_tracker_service_gets_its_own_files(monkeypatch):
 
 
 def test_page_that_needs_its_scripts_gets_all_of_them(monkeypatch):
-    # GIVEN an empty page whose content comes with its tag manager
+    # GIVEN pages without text in the body whose content comes with their tag manager
     tags = "https://www.googletagmanager.com/gtm.js"
-    played(monkeypatch, document("<p>Kettle 25 EUR</p>"), ("script", PAGE + "app.js"), ("script", tags))
-    # WHEN the default mode converts it
-    result = read(monkeypatch, "<div id=app></div>%s<script src=%s></script>" % (SCRIPT, tags),
-                  {PAGE + "app.js": ok(JS, b""), tags: ok(JS, b"")})
+    table = {"empty": "<div id=app></div>", "text only in a noscript of the head": HEAD_LINK % ""}
+
+    def run_page(body):
+        """Return the result and every further request."""
+        played(monkeypatch, document("<p>Kettle 25 EUR</p>"), ("script", PAGE + "app.js"), ("script", tags))
+        return read(monkeypatch, "%s%s<script src=%s></script>" % (body, SCRIPT, tags),
+                    {PAGE + "app.js": ok(JS, b""), tags: ok(JS, b"")})
+
+    # WHEN the default mode converts each
+    found = {name: run_page(body) for name, body in table.items()}
     # THEN no shortcut for complete pages applies
-    assert result == ((0, "settled", "javascript_dom", [], "Kettle 25 EUR"), [PAGE + "app.js", tags]), \
+    assert found == dict.fromkeys(table, ((0, "settled", "javascript_dom", [], "Kettle 25 EUR"), [PAGE + "app.js", tags])), \
         "only a page that is readable already may leave out a request"
 
 

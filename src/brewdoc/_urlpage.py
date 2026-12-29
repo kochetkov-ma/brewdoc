@@ -55,6 +55,8 @@ _SPARSE_TEXT_LIMIT = 300
 _THIN_TEXT_LIMIT, _GAPPED_TEXT_LIMIT, _GAPS = 400, 1500, 10
 # A page with this many characters outside its main area too has enough to read, and its scripts would cost seconds.
 _THIN_PAGE_LIMIT = 20_000
+# So many tags too, however little they show: the engine reads each one, and pages that gain hold under 2,000.
+_THIN_TAG_LIMIT = 10_000
 # The same words as WAITING in `_urljs/glue/host.js`. A button or heading may be named so.
 # Words that also mean something else, such as "Laden" for a shop, count only before an ellipsis.
 _WAITING = re.compile(
@@ -1108,7 +1110,7 @@ def _decide_page(html: str, url: str, headers: tuple[tuple[str, str], ...], *, b
     short, thin = _little_text(_main_area(body) or body, busy) if filler else (False, False)
     sparse = (short or bare and (filler or leaves) or leaves and visible < _SHELL_TEXT_LIMIT and _says_little(
         _page_parts(*_snapshot(html, url, sheets=sheets and sheets.copy()))[0]))
-    thin = thin and not sparse and visible < _THIN_PAGE_LIMIT
+    thin = thin and not sparse and visible < _THIN_PAGE_LIMIT and html.count("<") < _THIN_TAG_LIMIT
     return decided(None)
 
 
