@@ -244,7 +244,7 @@ FAILS_ALONE = {  # name: (requests before the other content, answers, (text show
     "answer-that-grows-in-utf-8": (
         [post("/d", "a=1")], {A + "/d": answer(b"\xe9" * (5 * MIB)).replace(b"text/plain", b"text/plain; charset=iso-8859-1", 1)},
         ("failed;", [sent(A + "/d", b"a=1")], tally(1, 0, OWN_D))),
-    "cookie-header": ([post("/d", "a=1", headers={"Cookie": "a=1"})], {}, ("failed;", [], tally(0, 1))),
+    "cookie-header": ([post("/d", "a=1", headers={"Cookie": "a=1"})], {A + "/d": OPEN}, ("ok;", [sent(A + "/d", b"a=1")], tally(1, 0, OWN_D))),
     "boundary-grown-by-a-part": ([post("/d", "a=1", "multipart/form-data; boundary=" + "0" * 99999)], {}, ("failed;", [], tally(0, 1))),
     "other-port": ([post(A + ":8443/d", "a=1"), post(A + ":8443/d#top", "a=1"), post(A + ":8443/e", "a=1")], {}, ("failed;" * 3, [], tally(0, 2))),
     "insecure-address": ([post("http://a.test/d", "a=1")], {}, ("failed;", [], tally(0, 1))),
@@ -639,7 +639,7 @@ def test_receipt_and_diagnostics_never_hold_what_was_sent(monkeypatch, capsys):
     server, _, receipt, text = capture(monkeypatch, {A + "/": page(*requests), **answers})
     # THEN the receipt names the places alone
     assert (text, receipt["acquisition"]["post"]["destinations"], re.findall(r"secret-\d", json.dumps(receipt)), capsys.readouterr()) == (
-        "ok;" + "failed;" * 5, tally(0, 0, OWN_D, ("a.test", "/broken"), ("a.test", "/moved"))["destinations"], [], ("", "")), \
+        "ok;" + "failed;" * 3 + "ok;failed;", tally(0, 0, OWN_D, ("a.test", "/broken"), ("a.test", "/moved"), ("a.test", "/login"))["destinations"], [], ("", "")), \
         "a receipt is shared more freely than a form"
 
 

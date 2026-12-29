@@ -25,7 +25,7 @@ UNSUPPORTED = {'error': 'request_headers_unsupported'}
 
 
 def test_only_fixed_request_headers_reach_the_host():
-    # GIVEN requests with permitted, forged, doubled and misplaced headers
+    # GIVEN requests with permitted, dropped, forged, doubled and misplaced headers
     marker = {'X-Requested-With': 'XMLHttpRequest'}
     full = {'x-%02d' % number: 'a' * 1020 for number in range(16)}  # 16 KiB of names and values
     data, other = 'https://fixture.test/data', 'https://elsewhere.test/data'
@@ -43,7 +43,12 @@ def test_only_fixed_request_headers_reach_the_host():
         'authorization-of-nobody': ({'Authorization': '', 'Accept': '*/*'}, 'api', data, ({**ANSWERED, 'url': data}, sent(False))),
         'authorization-without-a-token': ({'authorization': 'Bearer null'}, 'api', data, ({**ANSWERED, 'url': data}, sent(False))),
         'authorization-with-a-short-token': ({'authorization': 'Bearer nullable'}, 'api', data, (UNSUPPORTED, [])),
-        'cookie': ({'Cookie': 'secret'}, 'api', data, (UNSUPPORTED, [])),
+        'authorization-with-value': ({'Host': 'a', 'Authorization': 'Bearer x'}, 'api', data, (UNSUPPORTED, [])),
+        'cookie': ({'Cookie': 'secret'}, 'api', data, ({**ANSWERED, 'url': data}, sent(False))),
+        'host-among-own': ({'Host': 'a.test', 'X-Client': 'web', 'Sec-Fetch-Site': 'none'}, 'api', data, (
+            {**ANSWERED, 'url': data}, sent(False, headers={'x-client': 'web'}))),
+        'dropped-value-with-a-line-break': ({'User-Agent': 'a\r\nCookie: b'}, 'api', data, ({**ANSWERED, 'url': data}, sent(False))),
+        'look-alike': ({'Proxy_X': 'a'}, 'api', data, (UNSUPPORTED, [])),
         'other-type': ({'Accept': 'text/html'}, 'api', data, ({**ANSWERED, 'url': data}, sent(False, headers={'accept': 'text/html'}))),
         'own-name': ({'X-Client': 'web'}, 'api', data, ({**ANSWERED, 'url': data}, sent(False, headers={'x-client': 'web'}))),
         'own-name-with-a-number': ({'X-Client': 1}, 'api', data, (UNSUPPORTED, [])),

@@ -4,7 +4,7 @@ import re
 from collections.abc import Collection
 from urllib.parse import urlsplit
 
-from brewdoc._urlpolicy import _refused_header
+from brewdoc._urlpolicy import _browser_headers, _refused_header
 
 KINDS = ("browser_function", "script_error", "request_header", "request_method", "limit", "scripts_not_started",
          "loading_text")
@@ -158,6 +158,7 @@ def valid_cause(value: object) -> bool:
 
 def refused_header(headers: dict[str, object]) -> str:
     """Name the first header that the host does not send for a page."""
+    headers = _browser_headers(headers)
     return _refused_header(headers) or next((name for name in headers if name not in ("accept", "content-type")), "")
 
 

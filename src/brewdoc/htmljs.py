@@ -27,7 +27,7 @@ from ._urljs import (GLUE_FILES, HEAP_LIMIT, LINKEDOM_VERSION, POST_BODY_LIMIT, 
 from ._urljs import importmap
 from ._urljs.causes import cause, member_at, refused_header, script_cause, valid_cause
 from ._urlpolicy import (_USER_AGENT, _WRITES, QUOTA_LABELS, URLPermissionError, URLPolicyError, URLQuotaError, URLResourceError,
-                         URLSyntaxError, URLTimeoutError, _header, _names_nobody, _refused_header, _remaining, _script_kind,
+                         URLSyntaxError, URLTimeoutError, _browser_headers, _header, _refused_header, _remaining, _script_kind,
                          _stored_writes, _validate_url)
 
 _ENGINE = f'QuickJS-ng {QUICKJS_ENGINE}'
@@ -458,7 +458,7 @@ def _host_response(request, fetch, document_url, base_url, allow_post=True):
     headers = request.get('headers', {})
     if not isinstance(headers, dict) or any(not isinstance(key, str) for key in headers):
         return refuse('request_headers_unsupported')
-    headers = {key: value for key, value in headers.items() if not _names_nobody(key, value)}
+    headers = _browser_headers(headers)
     cross = _origin(url) != _origin(document_url)
     normalized = {key.lower(): value for key, value in headers.items()}
     if len(normalized) != len(headers) or headers and kind != 'api' or _refused_header(normalized) is not None:

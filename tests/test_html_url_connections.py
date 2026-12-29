@@ -437,11 +437,12 @@ def test_only_plain_content_types_go_to_another_site_without_its_permission():
         "the type counts without its parameters, but unsafe or long values still need permission"
 
 
-NEVER = ["Cookie", "Cookie2", "Authorization", "Host", "Origin", "Referer", "User-Agent", "Proxy-Authorization", "Proxy-Connection",
-         "Sec-Fetch-Site", "Sec-Ch-Ua", "Access-Control-Request-Method", "Access-Control-Allow-Origin", "Forwarded", "X-Forwarded-For",
-         "X-Forwarded-Host", "X-Real-IP", "Connection", "Keep-Alive", "Content-Length", "Transfer-Encoding", "Upgrade", "TE", "Trailer",
-         "Via", "Expect", "Date", "DNT", "Accept-Charset", "Accept-Encoding", "X-HTTP-Method", "X-HTTP-Method-Override", "X-Method-Override",
-         "Set-Cookie", "X_Forwarded_For", "Proxy_Authorization", "X.HTTP.Method.Override", "X~Forwarded~For"]
+DROPPED = ["Cookie", "Cookie2", "Set-Cookie", "Host", "Origin", "Referer", "User-Agent", "Proxy-Authorization", "Proxy-Connection",
+           "Sec-Fetch-Site", "Sec-Ch-Ua", "Access-Control-Request-Method", "Access-Control-Request-Headers", "Connection", "Keep-Alive",
+           "Content-Length", "Transfer-Encoding", "Upgrade", "TE", "Trailer", "Via", "Expect", "Date", "DNT", "Accept-Charset", "Accept-Encoding"]
+NEVER = ["Authorization", "Set-Cookie2", "Access-Control-Allow-Origin", "Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Real-IP",
+         "X-HTTP-Method", "X-HTTP-Method-Override", "X-Method-Override", "X_Forwarded_For", "Proxy_Authorization", "Sec_Fetch_Site",
+         "X.HTTP.Method.Override", "X~Forwarded~For"]
 MALFORMED = {"X-" + "a" * 63: "forged", "X Client": "forged", "X-Client:": "forged", "X-Cli\u00ebnt": "forged", "": "forged",
              "X-Long": "forged" * 171, "X-Line": "a\r\nCookie: forged", "X-Zero": "forged\0", "X-Accent": "forged\u00eb"}
 
@@ -449,20 +450,22 @@ MALFORMED = {"X-" + "a" * 63: "forged", "X Client": "forged", "X-Client:": "forg
 @native_supported
 @pytest.mark.parametrize("site", [A, B], ids=["own-site", "other-site"])
 def test_forbidden_header_never_leaves(monkeypatch, site):
-    # GIVEN a page that adds one forbidden or malformed header per address, by fetch and by XMLHttpRequest, and a server that permits all
-    headers = list((dict.fromkeys(NEVER, "forged") | MALFORMED).items())
+    # GIVEN a page that adds one dropped, forbidden or malformed header per address, by fetch and by XMLHttpRequest, and a server that permits all
+    headers = list((dict.fromkeys(DROPPED + NEVER, "forged") | MALFORMED).items())
     script = """const all=%s;all.forEach(([name,value],i)=>{
   try{fetch('%s/fetch'+i,{headers:{[name]:value}}).catch(()=>{})}catch(e){}
   try{const x=new XMLHttpRequest();x.open('GET','%s/xhr'+i);x.setRequestHeader(name,value);x.send()}catch(e){}});
 fetch('%s/plain')%s""" % (json.dumps(headers), site, site, site, SHOW)
-    grant = answer(b"ok", GRANT, "Access-Control-Allow-Headers: *, " + ", ".join(NEVER))
+    grant = answer(b"ok", GRANT, "Access-Control-Allow-Headers: *, " + ", ".join(DROPPED + NEVER))
     addresses = ["%s/%s%d" % (site, kind, index) for kind in ("fetch", "xhr") for index in range(len(headers))]
     # WHEN the real engine and the real client run it
     server, _, markdown = visit(monkeypatch, script, dict.fromkeys([*addresses, site + "/plain"], grant))
-    # THEN only the plain request surely arrives, and no other carries such a header or asks to send it
+    # THEN requests with a dropped name arrive like the plain one, and none carries such a header or asks to send it
     leaked = [(url, sent) for _, url, sent in server.sent[1:]
               if "forged" in str(sent) or "access-control-request-headers" in sent]
-    assert (readable_markdown(markdown), leaked) == ("200 ok;\n", []), \
+    arrived = {url for _, url, _ in server.sent[1:]}
+    assert (readable_markdown(markdown), leaked, arrived) == (
+        "200 ok;\n", [], {site + "/plain", *["%s/%s%d" % (site, kind, index) for kind in ("fetch", "xhr") for index in range(len(DROPPED))]}), \
         "a page must never set a header that names a user, a connection or another method"
 
 
