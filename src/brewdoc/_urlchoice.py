@@ -8,7 +8,7 @@ from collections import Counter
 from collections.abc import Iterable, Iterator
 
 from brewdoc import htmltext
-from brewdoc._urlnotice import (_AGREE, _AMOUNT, _COOKIES, _NOTICE_WORDS, _WORD, _near_cookies, _read_notice,
+from brewdoc._urlnotice import (_AGREE, _AMOUNT, _COOKIES, _NOTICE_WORDS, _WORD, _far_from_cookies, _read_notice,
                                  _text_of)
 from brewdoc._urlpage import (_EMBEDDED_TEXT_LIMIT, _OLD_BROWSER, _SPARSE_TEXT_LIMIT, _embedded_snapshot,
                               _fallback_in_body, _inherited, _lacks_text, _main_area, _page_body, _page_nodes, _page_parts, _page_units, _says_little, _snapshot)
@@ -240,7 +240,7 @@ def _stands_for(scripted: bytes, url: str, content: str, settled: bool) -> bool:
     if rest is None:
         return True
     if errors:
-        shown = [node for node in rest if not _inside(node, _ASIDE) and not _near_cookies(node, errors) and (
+        shown = [node for node in _far_from_cookies(rest, errors) if not _inside(node, _ASIDE) and (
             _AMOUNT.search(_text_of(node)) or not _TROUBLE.search(_text_of(node)))]
         return any(word.isalnum() and word.lower() not in held for node in shown for word in _PARTS.findall(_text_of(node)))
     return bool(rest) and (settled or any(

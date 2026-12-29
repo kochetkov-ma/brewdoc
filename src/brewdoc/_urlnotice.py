@@ -270,15 +270,19 @@ def _text_of(node) -> str:
             node.text(separator=" ") if node.tag in ("-text", "button") else "").strip()
 
 
-def _near_cookies(node, errors: set) -> bool:
-    """Tell whether a text stands in a short part about cookies, whatever its names. That part holds no error."""
-    for parent in htmltext._ancestors(node):
-        text = parent.text(separator=" ")
-        if parent.mem_id in errors or len(_WORD.findall(text)) > _CONSENT_WORDS:
-            break
-        if _COOKIES.search(text):
-            return _AMOUNT.search(text) is None
-    return False
+def _far_from_cookies(nodes: list, errors: set) -> list:
+    """Leave out each text that stands in a short part about cookies, whatever its names. That part holds no error."""
+    if not nodes:
+        return []
+    page, memo = _Page(nodes[0].parser.root), {}
+
+    def about_cookies(parent, outer) -> bool:
+        """Tell it for one element. The document around the root, which has no outer answer, adds no text."""
+        if outer is None or parent.mem_id in errors or len(_WORD.findall(text := page.text(parent))) > _CONSENT_WORDS:
+            return False
+        return _AMOUNT.search(text) is None if _COOKIES.search(text) else outer
+
+    return [node for node in nodes if not _from_root(node, memo, about_cookies)]
 
 
 def _read_notice(snapshot: bytes, url: str) -> tuple[str | None, list | None, set]:

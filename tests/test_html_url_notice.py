@@ -4,7 +4,7 @@ import time
 
 import pytest
 
-from brewdoc import _urlnotice, htmlurl
+from brewdoc import _urlchoice, _urlnotice, htmlurl
 from brewdoc._urljs.causes import cause
 from table_contract import outcomes
 from test_html import supported_html
@@ -148,6 +148,7 @@ GROWING = {
     "page number in its wrappers": lambda times: nested('div class="pagination"', "<p></p>", times).replace("<p>", '<a href="/2">2</a><p>', 1),
     "menus": lambda times: "<main>%s</main>" % nested("nav", "<p></p>", times).replace("<p>", '<a href="/2">Pears</a><p>', 1),
     "cookie notices": lambda times: nested('div class="cookie"', '<p class="x"></p>', times).replace("<p", BANNER + "<p", 1),
+    "words beside an error": lambda times: ALERT + nested("div", "<p></p>", times).replace("<p>", "<b>Pears</b>" * 50 + "<p>", 1),
     "pictures": lambda times: nested("div", '<img alt="Pears">', times),
     "names in one link": lambda times: '<a href="/pears">%s</a>' % ("a<b></b>" * 500 * times)}
 
@@ -161,6 +162,7 @@ def test_time_of_the_notice_check_grows_with_the_page_and_not_with_its_square():
         for html, seconds in [*zip(pages, spent)] * 3:
             started = time.thread_time()
             _urlnotice.only_notice(html, URL)
+            _urlchoice._stands_for(html, URL, "<p>%s</p>" % ("Trams run daily. " * 33), True)
             seconds.append(time.thread_time() - started)
         growth[name] = min(spent[1]) / min(spent[0])
     # THEN 20 times the page takes about 20 times as long, where its square takes over 300 times
