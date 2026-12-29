@@ -11,7 +11,7 @@ from brewdoc import htmltext
 from brewdoc._urlnotice import (_AGREE, _AMOUNT, _CONSENT_NAMES, _COOKIES, _DIALOGS, _NOTICE_WORDS, _WORD, _far_from_cookies,
                                  _read_notice, _text_of)
 from brewdoc._urlpage import (_EMBEDDED_TEXT_LIMIT, _OLD_BROWSER, _SPARSE_TEXT_LIMIT, _embedded_snapshot,
-                              _fallback_in_body, _inherited, _keeps_unscripted, _lacks_text, _main_area, _page_body, _page_nodes, _page_parts, _page_units, _says_little, _snapshot,
+                              _fallback_in_body, _inherited, _lacks_text, _main_area, _outweighs_unscripted, _page_body, _page_nodes, _page_parts, _page_units, _says_little, _snapshot,
                               _unscripted)
 from brewdoc.common import BrewdocError, new_tally
 
@@ -224,8 +224,8 @@ def outgrown(static: str, scripted: str, final_url: str, route_url: str, before_
     """Tell whether scripts put content in place of a page of a few words, such as a breadcrumb that they translate."""
     page, base = _snapshot(scripted, final_url, sheets=styles and styles.copy(), scripting=True, route_url=route_url)
     before, base_before = _snapshot(_fallback_in_body(static), final_url, sheets=before_styles and before_styles.copy())
-    had = _page_parts(before, base_before)[0] + _unscripted(before)
-    return (_says_little(had) and len(_page_parts(page, base)[0]) >= _OUTGROWN * len(had)
+    had, parts = _page_parts(before, base_before)[0], _page_parts(page, base)[0]
+    return (_says_little(had) and len(parts) >= _OUTGROWN * len(had) and _outweighs_unscripted(before, had, parts)
             and not shows_barrier(page, route_url))
 
 
@@ -239,7 +239,7 @@ def enriched(static: str, scripted: str, final_url: str, route_url: str, before_
     before, after = (_words(_page_units(_page_body(state))[0]) for state in (old, page))
     extra = _words([tuple(_unscripted(old))])
     held, shown = ({word.lower() for word in words if not _MARK.fullmatch(word)} for words in ([*before, *extra], after))
-    if (any(map(str.isalnum, held - shown)) or not _keeps_unscripted(extra, after) or shows_barrier(page, route_url)
+    if (any(map(str.isalnum, held - shown)) or {"<a>", "<tr>", "<cell>"} & set(extra) or shows_barrier(page, route_url)
             or Counter(_numbers(before)) - Counter(_numbers(after)) or _failures(after) > _failures(before)):
         return False
     _notice, rest, errors = _read_notice(page, route_url)

@@ -1,6 +1,6 @@
 # Scripts on web pages
 
-When scripts run, which state you get, and why it can be incomplete.
+When scripts run, and why a result can be incomplete.
 
 ## The engine
 
@@ -27,9 +27,9 @@ By default and with `--render-js auto` one of these signs is enough:
 - A short page writes its content with `document.write`.
 - The page has no readable text outside menu and footer, or only `Loading…` or `Please wait`, and links a script file that is no known tracker, imports a module or opens an address. A `<title>` in the body, `<noscript>` in the head and text for screen readers cut to 1 by 1 pixel do not count. If scripts bring nothing better, it is `partial`.
 - Short page: The main section has under 300 characters, an empty `div`, list, section or table with an `id` or `class`, and a script file that is no known tracker. Or it has under 1,000 characters and a loading text or a part marked `aria-busy="true"`. Or the page has under ten words, no number, and an inline script that opens an address.
-- Page with little text: The main section has under 400 characters, or under 1,500 and ten such empty places, and such a script file.
+- Page with little text: The main section has under 400 characters, or under 1,500 and ten such empty places, the page under 20,000, and such a script file.
 
-Scripts can only add text to both. `<noscript>` text counts unless it just asks for JavaScript. Known trackers are asked only on their own site. If a script's server is silent, both wait up to [12 seconds](#when-the-capture-ends), but not with `--no-render-js`.
+Scripts can only add text to both. `<noscript>` text counts, on a short page if longer than the new text. Known trackers are asked only on their own site. If a script's server is silent, both wait up to [12 seconds](#when-the-capture-ends), not with `--no-render-js`.
 
 - A short page is kept as loaded if words, links, table cells or numbers disappear, unless it had under ten words, no number, and gets 20 times as many: `partial`. If nothing changes and nothing still loads, it is `static`.
 - A page with little text changes only if all words and numbers stay and new text comes, not just a button, login, error or cookie notice. Else it is `static`, also if a script leads away. `errors` names what failed.
@@ -65,7 +65,7 @@ After 200 timers, BrewDoc looks for a state with more text only every tenth time
 
 If nothing is left and nothing failed, the capture is `settled`, otherwise `partial`.
 
-**Page time** is a clock of its own: 100 ms for the start, 100 ms for each request and a little for script work. When idle it jumps to the next timer, so a busy computer does not decide which timers run. `Date` starts at the real date in your time zone, so a page with the date changes daily.
+**Page time** is a clock of its own: 100 ms for the start and each request, a little for script work. When idle it jumps to the next timer, so a busy computer does not decide which timers run. `Date` starts at the real date in your time zone, so a page with the date changes daily.
 
 After 12 seconds of real time, or half of a shorter `--timeout`, plus up to a third of `--timeout` for POSTs, BrewDoc takes the page as it is, as `partial`, or `static` with little text and nothing new.
 

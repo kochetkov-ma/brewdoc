@@ -80,8 +80,14 @@ def test_short_page_never_ends_worse_than_without_its_scripts(monkeypatch):
         "still running": (CONTACT, CONTACT, {"running": 1}, DOUBT),
         "replaced": (CONTACT, "<main><h1>Session expired</h1></main>", {}, DOUBT),
         "label": (CONTACT, CONTACT.replace("></div>", ">Loading...</div>"), {}, DOUBT),
-        "words of a noscript gone": (CONTACT + "<noscript>Tickets at gate four</noscript>", FILLED, {}, (
+        "noscript with more words than the new text": (CONTACT + "<noscript>Tickets at gate four</noscript>", FILLED, {}, (
             *DOUBT[:3], CONTACT_TEXT + "\n\nTickets at gate four")),
+        "noscript with as many words as the new text": (CONTACT + "<noscript>Call 555 0100</noscript>", FILLED, {}, (
+            "settled", "javascript_dom", [], CONTACT_TEXT + PRICE)),
+        "noscript with a menu and a picture": (
+            CONTACT + "<noscript><a href=/fares>Fares</a><a href=/plan>Plan</a><img src=/a.jpg alt=Harbour></noscript>",
+            FILLED.replace("EUR</p>", "EUR</p><p>Toaster 30 EUR</p>"), {}, (
+                "settled", "javascript_dom", [], CONTACT_TEXT + PRICE + "\n\nToaster 30 EUR")),
         "noscript that asks for scripts": (CONTACT + "<noscript>You need to enable JavaScript to run this app.</noscript>", FILLED, {}, (
             "settled", "javascript_dom", [], CONTACT_TEXT + PRICE)),
         "noscript that asks for scripts in marked words": (
@@ -92,7 +98,10 @@ def test_short_page_never_ends_worse_than_without_its_scripts(monkeypatch):
             "<noscript><img src=//top.test/c width=1 height=1 alt=Top.Test></noscript>", FILLED, {}, (
                 "settled", "javascript_dom", [], CONTACT_TEXT + PRICE)),
         "few words outgrown beside a noscript": (few + "<noscript>Call 555 0100</noscript>", "<main>%s</main>" % ("<p>Kettle 25 EUR</p>" * 40), {}, (
-            *DOUBT[:3], "Museum closed until spring\n\nCall 555 0100")),
+            "partial", "javascript_dom", [UNSURE], (PRICE * 40).strip())),
+        "few words outgrown beside a longer noscript": (
+            few + "<noscript>%s</noscript>" % ("Boats leave daily. " * 40), "<main>%s</main>" % ("<p>Kettle 25 EUR</p>" * 39), {}, (
+                *DOUBT[:3], "Museum closed until spring\n\n" + ("Boats leave daily. " * 40).strip())),
         "label under a text": (CONTACT, FILLED.replace("</p></div>", "</p><p>Loading...</p></div>"), {}, (
             "partial", "javascript_dom", [UNSURE], CONTACT_TEXT + PRICE + "\n\nLoading...")),
         "old browser": (CONTACT, OUTDATED, {}, DOUBT),
@@ -139,6 +148,7 @@ def test_page_with_little_text_runs_its_scripts(monkeypatch):
     table = {"399 characters": (lines(399), True), "400 characters": (lines(400), False),
              "1,499 with 10 places": (lines(1499, 10), True), "1,499 with 9 places": (lines(1499, 9), False),
              "1,500 with 10 places": (lines(1500, 10), False),
+             "much text beside the main part": ("<p>%s</p>" % ("word " * 4000) + lines(200), False),
              "only a tracker": (lines(200, script=tracker), False), "no script file": (lines(200, script=""), False),
              "leads on and says little": (leads, True), "leads on beside a number": (leads.replace("Shop", "Shop 24"), False)}
 

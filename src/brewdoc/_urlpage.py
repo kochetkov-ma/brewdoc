@@ -6,6 +6,7 @@ import functools
 import hashlib
 import json
 import re
+from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from html import escape
@@ -53,6 +54,8 @@ _NOTICE_TEXT_LIMIT = 300
 _SPARSE_TEXT_LIMIT = 300
 # Below this many characters, or the second number with so many empty places, a main area may lack what scripts add.
 _THIN_TEXT_LIMIT, _GAPPED_TEXT_LIMIT, _GAPS = 400, 1500, 10
+# A page with this many characters outside its main area too has enough to read, and its scripts would cost seconds.
+_THIN_PAGE_LIMIT = 20_000
 # The same words as WAITING in `_urljs/glue/host.js`. A button or heading may be named so.
 # Words that also mean something else, such as "Laden" for a shop, count only before an ellipsis.
 _WAITING = re.compile(
@@ -309,10 +312,9 @@ def _unscripted(page: bytes) -> list[str]:
             for part in unit]
 
 
-def _keeps_unscripted(extra: list[str], parts: list[str]) -> bool:
-    """Tell whether a page after its scripts still shows such words. A link or table cell of a `<noscript>` never counts as kept."""
-    return not {"<a>", "<tr>", "<cell>"} & set(extra) and (
-        {part.lower() for part in extra} - {"<img>"} <= {part.lower() for part in parts})
+def _outweighs_unscripted(static: bytes, old: list[str], new: list[str]) -> bool:
+    """Tell whether scripts bring at least as many parts as vanish with the `<noscript>` text of a short page."""
+    return (Counter(_unscripted(static)) - Counter(new)).total() <= len(new) - len(old)
 
 
 def _script_gain(static: str, scripted: str, final_url: str, route_url: str, before_styles,
@@ -330,8 +332,8 @@ def _script_gain(static: str, scripted: str, final_url: str, route_url: str, bef
     if after == parts(static, before_styles)[0]:
         return None, loading
     page, base = _snapshot(_fallback_in_body(static), final_url, sheets=before_styles and before_styles.copy())
-    rest = iter(after)
-    return all(part in rest for part in _page_parts(page, base)[0]) and _keeps_unscripted(_unscripted(page), after), loading
+    rest, before = iter(after), _page_parts(page, base)[0]
+    return all(part in rest for part in before) and _outweighs_unscripted(page, before, after), loading
 
 
 def _says_little(parts: list[str]) -> bool:
@@ -1126,7 +1128,7 @@ def _decide_page(html: str, url: str, headers: tuple[tuple[str, str], ...], *, b
     sparse = (leaves and (bare or visible < _SHELL_TEXT_LIMIT and _says_little(
                   _page_parts(*_snapshot(html, url, sheets=sheets and sheets.copy()))[0]))
               or filler and (bare or _sparse_area(area, busy)))
-    thin = filler and not sparse and _thin_area(area)
+    thin = filler and not sparse and visible < _THIN_PAGE_LIMIT and _thin_area(area)
     return decided(None)
 
 
