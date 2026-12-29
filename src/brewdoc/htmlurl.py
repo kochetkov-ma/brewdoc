@@ -1087,11 +1087,11 @@ class _Load:
     def __init__(self, ahead: _Ahead, url: str, cookies: CookieJar, options: dict):
         self.ahead, self.url, self.cookies, self.options = ahead, url, cookies, options
         self.origin, self.post = urlsplit(url)[:2], options.get("method") == "POST"
-        self.user_agent, self.take = ahead.connections.user_agent, ahead.connections.take
+        self.user_agent = ahead.connections.user_agent
         self.budget = _new_budget()
         self.queued = self.wanted = self.over = False
         self.held = self.result = None  # `held` is the stream or DNS child that `end` cuts.
-        self.sent = self.received = 0
+        self.begun = self.sent = self.received = 0  # `begun` also has a request that is about to leave.
 
     def hold(self, held: socket.socket | subprocess.Popen | None = None, sending: bool = False) -> None:
         """Name what a cut has to end now, and count a request that leaves. Refuse once the load is over."""
@@ -1104,15 +1104,26 @@ class _Load:
         """Ask the page's connections for a host."""
         return self.ahead.connections.lookup(host, port, deadline, self.hold)
 
+    def take(self, origin: tuple[str, str]) -> http.client.HTTPConnection | None:
+        """Begin one more request, a redirect or question too, once the page may send it. A POST has its places since its hint."""
+        with self.ahead.changed:
+            self._wait(lambda: not self.post and self.ahead.crowded())
+            self.begun += 1
+        return self.ahead.connections.take(origin)
+
     def put(self, origin: tuple[str, str], connection: http.client.HTTPConnection) -> None:
         """Give a free connection back. From here on no cut may touch it."""
         self.hold()
         self.ahead.connections.put(origin, connection)
 
     def grant(self) -> None:
-        """Wait while the page holds all bytes that it may have, unless a script waits for this load."""
+        """Wait while the page holds all bytes that it may have."""
+        self._wait(lambda: self.ahead.full(self.post))
+
+    def _wait(self, blocked: Callable[[], bool]) -> None:
+        """Wait while the page is at a limit, unless a script waits for this load."""
         with self.ahead.changed:
-            while not (self.wanted or self.over) and self.ahead.full(self.post):
+            while not (self.wanted or self.over) and blocked():
                 self.ahead.changed.wait(min(_WAIT_SLICE, _remaining(self.ahead.deadline)))
         self.check()
 
@@ -1218,6 +1229,11 @@ class _Ahead:
         """Tell whether the page holds all bytes that it may have; those to POST have an equal limit of their own."""
         spent = self.budget["post_bytes" if post else "decoded_bytes"] + self.budget["unused_bytes"]
         return spent + sum(load.received for load in self.loads.values() if load.post == post) >= _AGGREGATE_LIMIT
+
+    def crowded(self) -> bool:
+        """Tell whether the page has sent all requests that it may, not counting POST."""
+        spent = self.budget["accepted_requests"] - self.budget["post_requests"] + self.budget["unused_requests"]
+        return spent + sum(load.begun for load in self.loads.values() if not load.post) >= _REQUEST_LIMIT
 
     def _wait(self, load: _Load, until: float) -> bool:
         """Wait for the end of a load, and tell whether it came in time."""

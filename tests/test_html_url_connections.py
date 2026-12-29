@@ -49,9 +49,8 @@ def secured(stream, server=False):
 
 
 class Server:
-    """Answer requests on real socket pairs. An answer of None ends the connection without a word.
-    A late answer to an address leaves only when the next request arrives on the same connection.
-    An answer with a gate waits for it, and `arrived` counts the requests."""
+    """Answer requests on real socket pairs, behind the gate of an address if it has one. None ends the connection without a word.
+    A late answer leaves only with the next request on the same connection. `arrived` counts requests."""
 
     def __init__(self, monkeypatch, answers, addresses=None, late=None, tls=False, gates=None):
         self.answers, self.addresses, self.late, self.tls = answers, addresses or {}, late or {}, tls
@@ -895,6 +894,24 @@ def test_files_that_no_page_asks_for_count_on_the_pages_that_follow(monkeypatch,
         "a chain of pages must not get the limit again and again"
 
 
+def test_redirects_of_files_that_nobody_asks_for_stop_at_the_request_limit(monkeypatch):
+    # GIVEN a page that may send 40 requests, and 32 files that redirect three times
+    monkeypatch.setattr(htmlurl, "_REQUEST_LIMIT", 40)
+    urls, budget, jar = [A + "/%d" % index for index in range(32)], htmlurl._new_budget(htmlurl._Connections()), CookieJar(A + "/")
+    server = Server(monkeypatch, {url + step: answer(b"", "Location: %s" % (url + step + "x"), status="302 Found")
+                                  for url in urls for step in ("", "x", "xx")})
+    with ahead_of(budget) as ahead:
+        # WHEN all are loaded ahead, and one of them is asked for
+        for url in urls:
+            ahead.hint(url, jar, kind="api")
+        arrivals(server, 40)
+        more = server.arrived.acquire(timeout=0.3)
+        body = ahead.fetch(urls[-1], jar, deadline=soon(), kind="api")["body"]
+    budget["connections"].close()
+    # THEN they wait at the limit, but not the one that a script needs
+    assert (more, body, server.finished()) == (False, b"ok", True), "redirects must not go around the limit"
+
+
 def paused(monkeypatch):
     """Record the loads that ask for room, and count the questions."""
     grant, waiting, asked_for = htmlurl._Load.grant, set(), threading.Semaphore(0)
@@ -1006,6 +1023,29 @@ def test_asked_load_ends_with_the_time_of_its_question(monkeypatch, method, kind
         kind, "URL deadline exceeded", A + "/1", 1, 0, 1, size, 0, method == "POST", True), "a load must not take more time than a request"
 
 
+def test_request_runs_at_its_question_if_the_system_gives_no_thread(monkeypatch):
+    # GIVEN a system that has no more threads for loads
+    start = threading.Thread.start
+
+    def refuse(thread):
+        """Start only threads of the server."""
+        if thread.name.endswith("(_run)"):
+            raise RuntimeError("can't start new thread")
+        start(thread)
+
+    monkeypatch.setattr(threading.Thread, "start", refuse)
+    server, budget, jar = Server(monkeypatch, {}), htmlurl._new_budget(htmlurl._Connections()), CookieJar(A + "/")
+    with ahead_of(budget) as ahead:
+        # WHEN a file is hinted and asked for
+        ahead.hint(A + "/1", jar, kind="api")
+        before = len(server.seen), len(ahead.running), len(ahead.threads)
+        body = ahead.fetch(A + "/1", jar, deadline=soon(), kind="api")["body"]
+    budget["connections"].close()
+    # THEN the calling thread sends it once
+    assert (before, body, len(server.seen), budget["accepted_requests"], budget["unused_requests"], server.finished()) == (
+        (0, 0, 0), b"ok", 1, 1, 0, True), "a page must not lose a file for want of a thread"
+
+
 def test_cookie_of_one_load_reaches_no_other(monkeypatch):
     # GIVEN two files that redirect, the first with a cookie, the second only once the first is complete
     gate = threading.Event()
@@ -1086,10 +1126,12 @@ def test_load_gives_and_counts_the_same_as_a_request_at_the_question(monkeypatch
     monkeypatch.setattr(htmlurl, "_AGGREGATE_LIMIT", 2000)
     monkeypatch.setattr(htmlurl, "_BODY_LIMIT", 1000)
     gc.disable()  # A load must go without it, because each may hold 8 MiB.
-    # WHEN each request runs at the question of a script, and ahead of it
-    asked_for = {name: outcome(monkeypatch, row, 0) for name, row in SAME.items()}
-    loaded = {name: outcome(monkeypatch, row, 1) for name, row in SAME.items()}
-    gc.enable()
+    try:
+        # WHEN each request runs at the question of a script, and ahead of it
+        asked_for = {name: outcome(monkeypatch, row, 0) for name, row in SAME.items()}
+        loaded = {name: outcome(monkeypatch, row, 1) for name, row in SAME.items()}
+    finally:
+        gc.enable()
     # THEN answers, reasons, addresses, counts and cookies are equal, and nothing keeps a frame or a load
     assert loaded == asked_for, "loading ahead must not change what a page gets"
 
