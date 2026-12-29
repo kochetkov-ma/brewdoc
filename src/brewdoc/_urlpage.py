@@ -941,6 +941,9 @@ def _decide_page(html: str, url: str, headers: tuple[tuple[str, str], ...], *, b
     if ("bwantibot" in lowered() and parser.css('a[href*="bunkerweb.io/"][href*="utm_source=bwantibot"]')
             and parser.css('form#form input#challenge[type="hidden"][name="challenge"]')):
         return PageCheck("bunkerweb")
+    # The task of its page, only as an element, never as text.
+    if "anubis_challenge" in lowered() and parser.css("script#anubis_challenge"):
+        return PageCheck("anubis")
     if blocked == 439 or (blocked and ("server", "qrator") in fields):
         return PageCheck("qrator")
     if parser.css('form input[type="password"]') and title.strip() in ("login", "log in", "sign in"):

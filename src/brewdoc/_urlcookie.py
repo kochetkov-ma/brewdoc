@@ -15,8 +15,8 @@ from brewdoc._urljs import COOKIE_BYTES, COOKIE_LIMIT
 MODES = {"html": "include", "script": "include", "module": "same-origin", "css": "same-origin"}
 _ATTRIBUTE_BYTES = 1024  # Browsers ignore a longer attribute.
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
-# Cookies that prove a passed bot check. BrewDoc never passes one.
-_PROOF = re.compile(r"cf_clearance|aws-waf-token|datadome|_fs_ch_.*")
+# Cookies that prove a passed bot check: Cloudflare, AWS, DataDome, Fastly, Anubis, Akamai, Kasada, HUMAN (PerimeterX), Imperva.
+_PROOF = re.compile(r"cf_clearance|aws-waf-token|datadome|_fs_ch_.*|techaro\.lol-anubis-.*|_abck|KP_UIDz.*|_px.*|reese84")
 _now = time.time  # A replay replaces this name, so call it only as `_now()`.
 
 

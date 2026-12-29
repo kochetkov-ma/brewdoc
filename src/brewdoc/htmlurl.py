@@ -754,8 +754,9 @@ def _text_snapshot(body: bytes, label: str | None) -> bytes:
 
 
 def _next_hop(current: str, location: str, redirects: list[str], status: int, cookies: CookieJar, mode: str,
-              visits: dict[tuple, set[str]]) -> str:
-    """Validate one HTTP or client redirect: shared hop limit, no HTTPS downgrade, no address twice with the same cookies."""
+              visits: dict[tuple, set[str | None]]) -> str:
+    """Validate one HTTP or client redirect: shared hop limit, no HTTPS downgrade, no address twice with the same cookies.
+    None in `visits`: the page itself led on from there, as checks for bots do, so nothing leads back to it."""
     if len(redirects) == _REDIRECT_LIMIT:
         raise _error("URL redirect limit exceeded after %d hops (last status %d)", "redirect", URLPolicyError,
                      _REDIRECT_LIMIT, status)
@@ -768,7 +769,8 @@ def _next_hop(current: str, location: str, redirects: list[str], status: int, co
     key = _request_key(target)
     if key in map(_request_key, (*redirects, current)):
         value = cookies.header(target, mode)
-        if value in visits.get(key, {value}):
+        seen = visits.get(key, {value})
+        if value in seen or None in seen:
             raise _error("URL redirect repeated", "redirect", URLPolicyError)
     return target
 
@@ -956,6 +958,7 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
                 page = _validate_media(response["body"], response["headers"], kind, current)
                 location = page and _forward(_bounded(page), current, response["headers"])
                 if location:
+                    visits[_request_key(current)].add(None)
                     target = _next_hop(current, location, redirects, response["status"], cookies, mode, visits)
                     redirects.append(current)
                     current = target
@@ -1290,6 +1293,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                                            budget["cookies"], "include", budget["visits"])
                         follow, words = _script_redirect(states, final_url, target)
                         if follow:
+                            if _request_key(target) != _request_key(final_url):
+                                budget["visits"].setdefault(_request_key(final_url), set()).add(None)
                             followed = _run_url(
                                 target, out, render_js=mode, fetch_css=fetch_css, timeout=timeout, article=article,
                                 body_only=body_only, links=links, user_agent=user_agent, allow_post=allow_post, _sent={

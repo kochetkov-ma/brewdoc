@@ -41,6 +41,15 @@ QRATOR_POW = (
     '</title></head><body><div class="firewall-container"><h2 class="firewall-title">Доступ ограничен: '
     'проверка безопасности</h2><span id="pow-status-text">Выполняется проверка, подождите...</span></div>'
     "<script>fetch('/web/3/firewallPow/get', {method: 'POST'});</script></body></html>")
+# https://github.com/TecharoHQ/anubis web/index.templ and lib/challenge/metarefresh, shortened
+ANUBIS = (
+    '<!doctype html><html lang="en"><head><title>Making sure you&#39;re not a bot!</title>'
+    '<script id="anubis_version" type="application/json">"v1"</script><script id="anubis_challenge" type="application/json">{"id":"1"}</script></head>'
+    '<body id="top"><main><h1 id="title">Making sure you&#39;re not a bot!</h1><p id="status">Loading...</p>'
+    '<meta http-equiv="refresh" content="5; url=/.within.website/x/cmd/anubis/api/pass-challenge?id=1&amp;redir=%2F">'
+    '<footer>Protected by <a href="https://github.com/TecharoHQ/anubis">Anubis</a></footer></main></body></html>')
+ANUBIS_ARTICLE = ('<html><head><title>Making sure you&#39;re not a bot!</title></head><body><article><p><a href="https://github.com/TecharoHQ/anubis">'
+                  'Anubis</a> holds its task in a script:</p><pre>&lt;script id="anubis_challenge"&gt;</pre></article></body></html>')
 DDOS_GUARD = "<html><head><title>DDoS-Guard</title></head><body><p>Please wait.</p></body></html>"
 HCAPTCHA = ('<html><head><title>Verify</title></head><body><form action="/verify" method="post">'
             '<div class="h-captcha" data-sitekey="k"></div></form>'
@@ -216,6 +225,7 @@ CHALLENGES = {
     "qrator status": case("qrator", "<p>blocked</p>", blocked=439),
     "qrator server": case("qrator", QRATOR_POW, ("Server", "QRATOR"), blocked=429),
     "fastly client challenge": case("fastly", FASTLY),
+    "anubis": case("anubis", ANUBIS),
     "login": case("login", LOGIN_FORM % "Login"), "log in": case("login", LOGIN_FORM % "Log in"),
     "padded sign in": case("login", LOGIN_FORM % " Sign In "),
 }
@@ -233,6 +243,7 @@ ORDINARY = {
     "comment form with recaptcha": case(None, RECAPTCHA_ARTICLE),
     "aws script on a long article": case(None, AWS_WAF_ARTICLE),
     "small page without a script": case(None, SMALL_PAGE),
+    "anubis in an article": case(None, ANUBIS_ARTICLE),
     "smartcaptcha in the text": case(None, SMARTCAPTCHA_MENTION),
     "bunkerweb in an article": case(None, BUNKERWEB_ARTICLE),
     "bunkerweb link beside another form": case(None, ARTICLE.replace("</body>", BUNKERWEB_LINK + (

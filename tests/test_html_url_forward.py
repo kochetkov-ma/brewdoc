@@ -595,6 +595,9 @@ def test_cookies_of_servers_go_back_to_their_site_along_a_chain_of_pages(monkeyp
                                  read(first, (NEXT, None), again, cookie=ABSENT, stored=1)),
         "forward by markup": (START, {START: markup('<meta http-equiv=refresh content="0; url=next">', SETS), (NEXT, COOKIE): story}, (),
                               read(first, (NEXT, COOKIE), cookie=ABSENT, stored=1)),
+        "page that leads on to an address that leads back": (
+            START, {START: markup('<meta http-equiv=refresh content="0; url=next">'), NEXT: sent_on("/docs/", SETS), again: story}, (),
+            unread(first, (NEXT, None), cookie=ABSENT, stored=1, reason=REPEATED)),
         "last page": (START, {START: markup(STORY, SETS)}, (), read(first, cookie=ABSENT, stored=1)),
         "same cookie again": (START, {START: sent_on("/docs/", SETS)}, (), unread(first, again, cookie=ABSENT, stored=1, reason=REPEATED)),
         "cookie of another path": (START, {START: sent_on("/docs/", "Set-Cookie: gate=open7; Path=/shop")}, (),
@@ -617,7 +620,7 @@ def test_cookies_of_servers_go_back_to_their_site_along_a_chain_of_pages(monkeyp
         "broken cookies": (START, {START: sent_on("next", *broken), NEXT: story}, (), read(first, (NEXT, None), cookie=ABSENT))}
     # WHEN URL conversion reads each
     found, expected = outcomes(table, lambda start, answers, flags: printed(monkeypatch, capsys, start, answers, *flags))
-    # THEN an address may repeat only with other cookies, no other site sees them, and nothing printed names them
+    # THEN an address may repeat only with other cookies and never after its page led on, no other site sees them, and nothing printed names them
     assert found == expected, "a page chain must carry its own cookies and nothing else"
 
 
@@ -630,6 +633,9 @@ def test_script_that_reloads_its_page_is_followed_only_after_a_new_cookie_of_the
     table = {
         "server": ({START: markup(page % "", SETS), again: story}, read(first, code, again, cookie=ABSENT, stored=1, hops=1)),
         "server, for ever": ({START: markup(page % "", SETS)}, unread(first, code, again, code, cookie=ABSENT, stored=1, reason=EMPTY, hops=1)),
+        "script that leads on to an address that leads back": (
+            {START: markup(page.replace("reload()", "replace('next')") % ""), NEXT: sent_on("/docs/", SETS), again: story},
+            unread(first, (APP, None), (NEXT, None), cookie=ABSENT, stored=1, reason=REPEATED, hops=1)),
         "script alone": ({START: markup(page % writes), again: story}, unread(first, (APP, None), cookie=ABSENT, reason=EMPTY, hops=0)),
         "nobody": ({START: markup(page % "")}, unread(first, (APP, None), cookie=ABSENT, reason=EMPTY, hops=0))}
     # WHEN plain URL conversion runs their scripts
