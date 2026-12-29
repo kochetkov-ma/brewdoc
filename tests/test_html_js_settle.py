@@ -710,16 +710,49 @@ def test_receipt_names_the_limit_that_stopped_the_scripts(monkeypatch, script, e
         0, 'partial', *expected), 'a limit must be named in the receipt'
 
 
-def test_a_page_beyond_the_request_limit_is_refused_with_that_cause(monkeypatch):
-    # GIVEN a page whose script asks for one address more than allowed
-    script = 'for(let i=0;i<150;i++)fetch("/data?"+i).catch(()=>{})'
-    monkeypatch.setattr(htmlurl, '_request', lambda url, *args: ok((HTML_TYPE,), ('<html><body>%s<script>%s</script></body></html>' % (SHOP, script)).encode()))
-    # WHEN its scripts are forced to run
+@pytest.mark.parametrize('hints', [32, 0], ids=['loaded-ahead', 'one-by-one'])
+def test_request_301_fails_alone(monkeypatch, hints):
+    # GIVEN a page that asks for 300 addresses, so with its own for one more than allowed
+    script = 'for(let i=0;i<300;i++)fetch("/data/"+i).catch(()=>{})'
+    source, calls = ok((HTML_TYPE,), ('<html><body>%s<script>%s</script></body></html>' % (SHOP, script)).encode()), []
+    monkeypatch.setattr(htmlurl, '_request', lambda url, *args: (calls.append(url), dict(source))[1])
+    monkeypatch.setattr(htmlurl, 'HINT_LIMIT', hints)
+    found = []
+    # WHEN its scripts run with room for all of them, and with the real limit
+    for limit in (301, htmlurl._REQUEST_LIMIT):
+        with monkeypatch.context() as patch:
+            patch.setattr(htmlurl, '_REQUEST_LIMIT', limit)
+            found.append(htmlurl._run_url(SITE, render_js='always', body_only=True))
+    (_, whole, text), limited = found
+    # THEN only the last one fails, never leaves, and the receipt differs in nothing else
+    acquisition = whole['acquisition']
+    assert (limited, sorted(calls[301:])) == ((0, whole | {
+        'reason': whole['reason'] + '. Partial page capture. Some content may be missing.',
+        'acquisition': acquisition | {
+            'capture_status': 'partial', 'first_cause': cause('limit', 'requests'), 'error_count': 1,
+            'errors': [{'category': 'ancillary_transport_failed', 'resource_url': SITE + 'data/299'}],
+            'counts': acquisition['counts'] | {'requests': 300}}}, text),
+        sorted([SITE, *('%sdata/%d' % (SITE, index) for index in range(299))])), 'one request too many must not cost the page'
+
+
+SUMMARY = '<script type="application/ld+json">{"@type":"Product","description":"%s"}</script>' % ('A steel kettle for two litres. ' * 8)
+
+
+@pytest.mark.parametrize('body,expected', [
+    pytest.param(SUMMARY + '<div id=root></div>', (0, 'partial', None, cause('limit', 'requests')), id='page-with-a-summary'),
+    pytest.param('<div id=root></div>', (1, 'refused', 'resource', None), id='empty-page'),
+])
+def test_page_address_beyond_the_request_limit_stays_refused(monkeypatch, body, expected):
+    # GIVEN a page whose script leads to another one, and no request left for that
+    source = '<html><body>%s<script>location.href="/next"</script></body></html>' % body
+    calls = serve(htmlurl, monkeypatch, {SITE: ok((HTML_TYPE,), source.encode())})
+    monkeypatch.setattr(htmlurl, '_REQUEST_LIMIT', 1)
+    # WHEN it is converted
     code, receipt, _ = htmlurl._run_url(SITE, render_js='always', body_only=True)
     acquisition = receipt['acquisition']
-    # THEN the refusal names the limit
-    assert (code, acquisition['refusal_stage'], acquisition['counts']['requests'], acquisition['first_cause']) == (
-        1, 'resource', 150, cause('limit', 'requests')), 'the request limit must be named in the receipt'
+    # THEN the other page is not loaded, and only a page with a summary of its own is shown instead
+    assert ((code, *map(acquisition.get, ('capture_status', 'refusal_stage', 'first_cause'))), calls) == (
+        expected, [SITE]), 'no page may load after the limit'
 
 
 @pytest.mark.parametrize('body,mode,expected', [

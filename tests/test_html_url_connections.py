@@ -716,7 +716,7 @@ def test_every_received_byte_counts_whatever_ends_the_answer(monkeypatch, raw, r
 
 
 @pytest.mark.parametrize("sent,received,expected", [
-    (150, 0, ("URL request count limit exceeded: 150", [], 150, 0)),
+    (300, 0, ("URL request count limit exceeded: 300", [], 300, 0)),
     (0, 999, ("URL aggregate byte limit exceeded: 1000", ["OPTIONS"], 1, 1001))], ids=["requests", "bytes"])
 def test_permission_question_obeys_the_limits_of_all_requests(monkeypatch, sent, received, expected):
     # GIVEN a page that has almost used up one limit, and another site that must be asked for permission
@@ -892,7 +892,7 @@ def test_loads_keep_to_their_limits_and_ask_for_a_host_once(monkeypatch):
         "loading ahead must not flood a server"
 
 
-@pytest.mark.parametrize("method,sent", [("GET", 150), ("POST", 74)])
+@pytest.mark.parametrize("method,sent", [("GET", 300), ("POST", 74)])
 def test_files_that_no_page_asks_for_count_on_the_pages_that_follow(monkeypatch, method, sent):
     # GIVEN eleven pages of one call
     server, budget = Server(monkeypatch, {}), htmlurl._new_budget(htmlurl._Connections())
@@ -1094,8 +1094,8 @@ SAME = {  # name: (answers, address, options of the request, what the page has u
     "dropped": ({A + "/1": None}, A + "/1", {}, {}),
     "too large": ({A + "/1": answer(b"x" * 1001)}, A + "/1", {}, {}),
     "wrong type": ({}, A + "/1", {"kind": "module"}, {}),
-    "last request": ({A + "/1": MOVED}, A + "/1", {}, {"accepted_requests": 149}),
-    "no request left": ({}, A + "/1", {}, {"accepted_requests": 150}),
+    "last request": ({A + "/1": MOVED}, A + "/1", {}, {"accepted_requests": 299}),
+    "no request left": ({}, A + "/1", {}, {"accepted_requests": 300}),
     "last bytes": ({A + "/1": MOVED}, A + "/1", {}, {"decoded_bytes": 1994}),
     "no bytes left": ({A + "/1": MOVED}, A + "/1", {}, {"decoded_bytes": 1996}),
     "post": ({}, B + "/1", ASKING, {}),
@@ -1379,13 +1379,13 @@ def test_cut_of_a_load_spares_a_connection_that_it_gave_back():
 
 # Few words, so that its trackers are answered here.
 FARE = "<main><h1>Contact</h1><p>Rua Augusta 12, Lisbon.</p><div class=list></div></main><script src=/a.js></script>"
-SPENT_COUNT, LARGE = "URL request count limit exceeded: 3", answer(b"x" * 1000)
+LARGE = answer(b"x" * 1000)
 TRACKER = "https://www.google-analytics.com/collect"
 HINTED = {  # name: (requests, more hints, answers, limits, what the page or its refusal shows, addresses that may leave)
     "in-order": (["/1", "/2", "/3"], [], {A + "/%d" % index: answer(b"%d" % index) for index in (1, 2, 3)}, {}, "1 2 3", {"/1", "/2", "/3"}),
     "private": (["/1", "https://inside.test/x"], [], {}, {}, PRIVATE, {"/1"}),
     "sent-to-a-private-host": (["/1", "/2"], [], {A + "/2": hop("https://inside.test/x")}, {}, PRIVATE, {"/1", "/2"}),
-    "count": (["/1", "/2", "/3"], [], {}, {"_REQUEST_LIMIT": 3}, SPENT_COUNT, {"/1", "/2", "/3"}),
+    "count": (["/1", "/2", "/3"], [], {}, {"_REQUEST_LIMIT": 3}, "ok ok ancillary_transport_failed", {"/1", "/2", "/3"}),
     "bytes": (["/1", "/2", "/3"], [], dict.fromkeys([A + "/1", A + "/2"], LARGE), {"_AGGREGATE_LIMIT": 2000},
               "URL aggregate byte limit exceeded: 2000", {"/1", "/2", "/3"}),
     "tracker": (["/1", TRACKER], [{"url": TRACKER + "?2"}], {}, {}, "ok stopped", {"/1"}),

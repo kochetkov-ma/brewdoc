@@ -185,11 +185,11 @@ SENT = {  # name: (requests of the page, answers, (text shown, what left, receip
         ("ok;ok;", [sent(A + "/d%7C?%7C", b"a=1", **{"x-client": "web"})], tally(1, 0, ("a.test", "/d%7C")))),
     "long-place": ([post("/" + "d" * 300, "a=1"), post("/" + "d" * 301, "a=1")], {}, (
         "ok;ok;", [sent(A + "/" + "d" * 300, b"a=1"), sent(A + "/" + "d" * 301, b"a=1")], tally(2, 0, ("a.test", "/" + "d" * 199)))),
-    "beside-all-150-other-requests": (  # The page itself is the first of the 150.
-        [post(B + "/d", "{}", JSON), post("/d", "a=1"), *[{"url": "/%d" % index} for index in range(149)]],
+    "beside-all-300-other-requests": (  # The page itself is the first of the 300.
+        [post(B + "/d", "{}", JSON), post("/d", "a=1"), *[{"url": "/%d" % index} for index in range(299)]],
         {("OPTIONS", B + "/d"): allow("Content-Type"), B + "/d": OPEN},
-        ("ok;" * 151, [asked(B + "/d"), sent(B + "/d", b"{}", JSON), sent(A + "/d", b"a=1"),
-                       *[("GET", url, ANY, b"") for url in sorted("%s/%d" % (A, index) for index in range(149))]], tally(2, 0, OTHER_D, OWN_D))),
+        ("ok;" * 301, [asked(B + "/d"), sent(B + "/d", b"{}", JSON), sent(A + "/d", b"a=1"),
+                       *[("GET", url, ANY, b"") for url in sorted("%s/%d" % (A, index) for index in range(299))]], tally(2, 0, OTHER_D, OWN_D))),
     "several-places": (
         [post(B + "/z", "a=1"), post("/d?key=1", "a=1"), post("/d?key=2", "a=1"), post(C + "/d", "{}", JSON), post(B + "/z", "a=2")],
         {B + "/z": OPEN}, ("ok;ok;ok;failed;ok;", [
