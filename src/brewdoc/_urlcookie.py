@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 import time
 from collections.abc import Iterable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from email.utils import mktime_tz, parsedate_tz
 from urllib.parse import urlsplit
 
@@ -34,7 +34,6 @@ class Cookie:
     secure: bool
     hidden: bool  # HttpOnly: page scripts neither see nor replace it.
     ends: float | None  # None: with the call.
-    written: bool = False  # By a script of the page, with a value that no server gave it.
 
 
 class CookieJar:
@@ -44,26 +43,26 @@ class CookieJar:
     def __init__(self, page: str | None = None):
         self._page = page
         self._cookies: dict[tuple, Cookie] = {}
-        self._sent_written: set[bool] = set()  # Not empty once a cookie of a script has left. Copies for the same page share it.
+        self._written = False  # Whether a script of the page has changed what requests carry.
+        self._told: set[bool] = set()  # Not empty once a request left after that. Copies for the same page share it.
 
     def copy(self, page: str | None = None) -> CookieJar:
         """Return a separate jar with the same cookies, for `page` or for the same page."""
         jar = CookieJar(page or self._page)
         jar._cookies = dict(self._cookies)
         if page is None:
-            jar._sent_written = self._sent_written
+            jar._written, jar._told = self._written, self._told
         return jar
 
     def header(self, url: str, mode: str) -> str:
         """Return the value of `Cookie` for a request with this credentials mode, or an empty string."""
-        cookies = self._matching(url, mode)
-        if any(cookie.written for cookie in cookies):
-            self._sent_written.add(True)
-        return _text(cookies)
+        if self._written:
+            self._told.add(True)
+        return _text(self._matching(url, mode))
 
     def told_by_scripts(self) -> bool:
-        """Tell whether a request of this page has carried a cookie that its scripts wrote."""
-        return bool(self._sent_written)
+        """Tell whether a request of this page has left after its scripts changed the cookies."""
+        return bool(self._told)
 
     def receive(self, url: str, headers: tuple[tuple[str, str], ...], mode: str) -> tuple[Cookie, ...]:
         """Apply the `Set-Cookie` headers of one answer and return their usable cookies for another jar."""
@@ -83,8 +82,8 @@ class CookieJar:
             live = self._live()
             old = live.get(_key(cookie))
             if not (old and old.hidden):
-                known = any((one.name, one.value, one.written) == (cookie.name, cookie.value, False) for one in live.values())
-                self.apply((replace(cookie, written=not (chain or known)),))
+                self.apply((cookie,))
+                self._written |= not chain and live != self._cookies
 
     def apply(self, cookies: Iterable[Cookie]) -> None:
         """Store, replace or delete cookies in order. Nothing else changes the jar."""

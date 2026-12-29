@@ -51,7 +51,7 @@ from brewdoc._urljs.causes import cause, spent_budget
 from brewdoc._urlpolicy import (_BODY_LIMIT, _SCRIPT_TYPES, _USER_AGENT, QUOTA_LABELS, URLPolicyError,
                                 URLPermissionError, URLQuotaError, URLResourceError, URLTimeoutError, _browser_headers,
                                 _browser_target, _error, _failed_again, _header, _needs_permission, _permits,
-                                _refused_header, _remaining, _request_key, _request_target, _validate_url)
+                                _refused_header, _remaining, _request_key, _request_target, _script_kind, _validate_url)
 from brewdoc._urlrefusal import acquisition_refusal, conversion_refusal, media_name
 from brewdoc import htmltext
 from brewdoc.output import temporary_folder
@@ -1608,11 +1608,12 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                     """Return when the scripts must end. Waiting for a POST takes no time from them."""
                     return started + acquisition["soft_window_seconds"] + budget["post_seconds"]
 
-                unanswered = asked = False  # `asked`: whether the server got more than requests for files that its HTML names.
+                unanswered = asked = False  # `asked`: whether the server got more than requests for classic script files of its HTML.
                 parser = htmltext.LexborHTMLParser(source)
                 base = _page_base(parser, final_url)
-                named = {_sheet_url(base, node.attributes.get("src") or node.attributes.get("href") or "")
-                         for node in parser.css("script[src], link[href]")}
+                # Only files that load whatever the scripts do. Scripts choose the order of modules, and which other addresses they load.
+                named = {_sheet_url(base, node.attributes["src"]) for node in parser.css("script[src]")[:_REQUEST_LIMIT]
+                         if node.attributes["src"] and _script_kind(node.attributes.get("type"), "nomodule" in node.attributes) == "script"}
                 del parser
                 answers = {}  # (kind, address without fragment) -> answer or failure, so several tags cost one request
 
@@ -1637,7 +1638,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                     known = (_post_key(request) in budget["posts"] if request.get("method") == "POST"
                              else (request["kind"], address) in answers)
                     if not known and answered_here(request) is None:
-                        asked |= request["kind"] == "api" or _request_key(address) not in named
+                        asked |= request["kind"] != "script" or _request_key(address) not in named
                         ahead.hint(address, jar, **_fetch_options(request))
 
                 def fetch(request: dict) -> dict:
@@ -1657,7 +1658,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                             return {}
                     if isinstance(answer := answered_here(request), dict):
                         return answer
-                    asked |= kind == "api" or _request_key(address) not in named
+                    asked |= kind != "script" or _request_key(address) not in named
                     if answer is not None:
                         raise _failed_again(answer)  # Else it keeps this frame, and the frame a body.
                     if post:
