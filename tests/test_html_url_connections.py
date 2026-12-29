@@ -879,6 +879,22 @@ def test_loads_keep_to_their_limits_and_ask_for_a_host_once(monkeypatch):
         "loading ahead must not flood a server"
 
 
+@pytest.mark.parametrize("method,sent", [("GET", 150), ("POST", 74)])
+def test_files_that_no_page_asks_for_count_on_the_pages_that_follow(monkeypatch, method, sent):
+    # GIVEN eleven pages of one call
+    server, budget = Server(monkeypatch, {}), htmlurl._new_budget(htmlurl._Connections())
+    # WHEN each is told of 32 requests and asks for none
+    for page in range(11):
+        with ahead_of(budget) as ahead:
+            for index in range(32):
+                ahead.hint(A + "/%d-%d" % (page, index), CookieJar(A + "/"), kind="api", method=method, origin=A)
+            idle(ahead)
+    budget["connections"].close()
+    # THEN together they send no more than one page may. A POST needs room for the question before it too
+    assert (len(server.seen), budget["unused_requests"], server.finished()) == (sent, sent, True), \
+        "a chain of pages must not get the limit again and again"
+
+
 def paused(monkeypatch):
     """Record the loads that ask for room, and count the questions."""
     grant, waiting, asked_for = htmlurl._Load.grant, set(), threading.Semaphore(0)
@@ -1032,6 +1048,7 @@ SAME = {  # name: (answers, address, options of the request, what the page has u
     "post that is not permitted": ({("OPTIONS", B + "/1"): answer()}, B + "/1", ASKING, {}),
     "last post": ({}, B + "/1", ASKING, {"accepted_requests": 74, "post_requests": 74}),
     "no post left": ({}, B + "/1", ASKING, {"accepted_requests": 75, "post_requests": 75}),
+    "post after many unused files": ({}, B + "/1", ASKING, {"unused_requests": 300}),
     "last bytes of posts": ({}, B + "/1", ASKING, {"post_bytes": 1996}),
 }
 

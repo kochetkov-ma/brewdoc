@@ -1163,8 +1163,9 @@ class _Ahead:
                 return
             load = self.loads[key] = _Load(self, url, cookies.copy(), options)
             # Without room it waits for its script, but keeps its cookies: they must not depend on timing.
-            if load.post:  # Two for each, because a question may go before it.
-                load.queued = self.budget["post_requests"] + 2 * len(self.loads) <= POST_REQUEST_LIMIT
+            if load.post:  # Two for each, because a question may go before it. Unused files count too, which refuses nothing.
+                counted = self.budget["post_requests"] + self.budget["unused_requests"]
+                load.queued = counted + 2 * len(self.loads) <= POST_REQUEST_LIMIT
             else:
                 counted = self.budget["accepted_requests"] - self.budget["post_requests"] + self.budget["unused_requests"]
                 load.queued = counted + len(self.loads) <= _REQUEST_LIMIT
