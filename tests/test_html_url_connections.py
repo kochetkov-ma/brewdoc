@@ -846,8 +846,8 @@ def reached(ahead, state, seconds=10):
 
 
 def idle(ahead):
-    """Wait until every load has ended or the page holds all that it may."""
-    assert reached(ahead, lambda: not ahead.running or ahead.full(False) or ahead.full(True)), "every load must end"
+    """Wait until every load has ended or the page is at a limit."""
+    assert reached(ahead, lambda: not ahead.running or ahead.full(False) or ahead.full(True) or ahead.crowded()), "every load must end"
 
 
 def arrivals(server, count):
@@ -887,7 +887,7 @@ def test_files_that_no_page_asks_for_count_on_the_pages_that_follow(monkeypatch,
         with ahead_of(budget) as ahead:
             for index in range(32):
                 ahead.hint(A + "/%d-%d" % (page, index), CookieJar(A + "/"), kind="api", method=method, origin=A)
-            idle(ahead)
+            assert reached(ahead, lambda: not ahead.running), "every load must end"
     budget["connections"].close()
     # THEN together they send no more than one page may. A POST needs room for the question before it too
     assert (len(server.seen), budget["unused_requests"], server.finished()) == (sent, sent, True), \
