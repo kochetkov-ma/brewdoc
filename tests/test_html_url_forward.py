@@ -1,6 +1,7 @@
 """Pages that only forward are followed like HTTP redirects, and a page without text is no result."""
 
 import json
+import re
 import subprocess
 import sys
 
@@ -483,6 +484,7 @@ def test_script_never_trades_the_words_of_a_page_for_a_login_or_an_old_browser_p
 
 
 VALUE, COOKIE = "open7", "gate=open7"
+SETS = "Set-Cookie: gate=open7; Path=/"
 LITERAL = ('<html><body><script>document.cookie="gate=open7"+"; expires=Fri, 31 Dec 2099 23:59:59 GMT; path=/";'
            'window.location.reload(true);</script></body></html>')
 HELPER = ("<html><head><script>function remember(){var today = new Date();var moment = today.getTime();moment += 86400 * 1000;"
@@ -491,18 +493,18 @@ HELPER = ("<html><head><script>function remember(){var today = new Date();var mo
 ABSENT = "no such field"
 
 
-def markup(html):
+def markup(html, *headers):
     """Return the raw answer that carries one HTML page."""
-    return answer(html.encode()).replace(b"text/plain", b"text/html", 1)
+    return answer(html.encode(), *headers).replace(b"text/plain", b"text/html", 1)
 
 
-def sent_on(target):
+def sent_on(target, *headers):
     """Return the raw answer of an HTTP redirect."""
-    return answer(b"", "Location: " + target, status="302 Found")
+    return answer(b"", "Location: " + target, *headers, status="302 Found")
 
 
 def printed(monkeypatch, capsys, start, answers, *flags):
-    """Return what one CLI call says about a local server, each request with its cookie, and where the value shows."""
+    """Return what one CLI call says about a local server, each request with its cookie, and where name or value show."""
     with monkeypatch.context() as patch:
         server = Server(patch, answers)
         code = cli.main(["--url", start, *flags])
@@ -510,21 +512,30 @@ def printed(monkeypatch, capsys, start, answers, *flags):
     line, _, document = out.partition("\n")
     receipt = json.loads(line)
     acquisition = receipt["acquisition"]
+    places = ("receipt", re.sub(r'"reload_cookie": "[^"]*"', "", line)), ("Markdown", document), ("stderr", err)
     return (code, receipt["reason"], readable_markdown(document).rpartition('"Untitled"\n\n')[2],
-            acquisition.get("reload_cookie", ABSENT), acquisition["counts"]["requests"], acquisition["redirect_count"],
+            acquisition.get("reload_cookie", ABSENT), acquisition.get("cookies", ABSENT),
+            acquisition["counts"]["requests"], acquisition["redirect_count"],
             [(method, url, headers.get("cookie")) for method, url, headers in server.sent],
-            [place for place, text in (("receipt", line), ("Markdown", document), ("stderr", err)) if VALUE in text])
+            [place for place, text in places if re.search(r"\bgate\b|" + VALUE, text)])
 
 
-def read(*requests, cookie="gate", reason=CONVERTED, text=TEXT, hops=None):
+def counted(requests, stored):
+    """Return the cookie counts of a receipt: all cookies held at the end, and the requests that carried any."""
+    carried = sum(value is not None for _, value in requests)
+    return {"stored": stored, "sent": carried} if stored or carried else ABSENT
+
+
+def read(*requests, cookie="gate", stored=None, reason=CONVERTED, text=TEXT, hops=None):
     """Return the expected result of a page that is read after these (address, cookie) requests, a reload being one hop."""
-    return (0, reason, text, cookie, len(requests), len(requests) - 1 if hops is None else hops,
-            [("GET", *request) for request in requests], [])
+    return (0, reason, text, cookie, counted(requests, cookie != ABSENT if stored is None else stored), len(requests),
+            len(requests) - 1 if hops is None else hops, [("GET", *request) for request in requests], [])
 
 
-def unread(*requests, cookie="gate", reason=WAITING):
+def unread(*requests, cookie="gate", stored=None, reason=WAITING, hops=None):
     """Return the expected refusal after these (address, cookie) requests."""
-    return 1, reason, "", cookie, len(requests), len(requests) - 1, [("GET", *request) for request in requests], []
+    return (1, reason, "", cookie, counted(requests, cookie != ABSENT if stored is None else stored), len(requests),
+            len(requests) - 1 if hops is None else hops, [("GET", *request) for request in requests], [])
 
 
 def test_page_that_only_sets_a_cookie_and_reloads_is_fetched_once_more_with_it(monkeypatch, capsys):
@@ -546,10 +557,12 @@ def test_page_that_only_sets_a_cookie_and_reloads_is_fetched_once_more_with_it(m
             read(first, again, (NEXT, COOKIE))),
         "redirect to another site": (START, {START: markup(LITERAL), again: sent_on(away), away: story},
                                      read(first, again, (away, None))),
-        "redirect from http to https": (plain, {plain: markup(LITERAL), (plain, COOKIE): sent_on(START), START: story},
-                                        read((plain, None), (plain, COOKIE), first)),
-        "back from the www host": (START, {START: markup(LITERAL), again: sent_on(www), www: sent_on(NEXT), NEXT: story},
-                                   read(first, again, (www, None), (NEXT, None))),
+        "redirect from http to https": (plain, {plain: markup(LITERAL), (plain, COOKIE): sent_on(START), again: story},
+                                        read((plain, None), (plain, COOKIE), again)),
+        "back from the www host": (START, {START: markup(LITERAL), again: sent_on(www), www: sent_on(NEXT), (NEXT, COOKIE): story},
+                                   read(first, again, (www, None), (NEXT, COOKIE))),
+        "set by the server too": (START, {START: markup(LITERAL, SETS), again: story}, read(first, again)),
+        "proof of a bot check": (START, {START: markup(LITERAL.replace("gate=", "cf_clearance="))}, unread(first, cookie=ABSENT)),
         "name and value of 4,096 bytes": (START, {START: markup(LITERAL.replace(COOKIE, longest)), (START, longest): story},
                                           read(first, (START, longest))),
         "after ten redirects": (hops[0], dict(zip(hops, map(sent_on, [*hops[1:], START]))) | {START: markup(LITERAL), again: story},
@@ -560,8 +573,66 @@ def test_page_that_only_sets_a_cookie_and_reloads_is_fetched_once_more_with_it(m
             unread(first, again, (NEXT, COOKIE)))}
     # WHEN plain URL conversion reads each
     found, expected = outcomes(table, lambda start, answers: printed(monkeypatch, capsys, start, answers))
-    # THEN one reload carries the cookie, only its own origin sees it, and nothing printed shows the value
+    # THEN one reload carries the cookie, only its own host sees it, and nothing printed shows the value
     assert found == expected, "a cookie check must cost one more request, never a stored or leaked cookie"
+
+
+def test_cookies_of_servers_go_back_to_their_site_along_a_chain_of_pages(monkeypatch, capsys):
+    # GIVEN servers that set cookies while they redirect, forward by markup or show their page
+    story, first, again = markup(STORY), (START, None), (START, COOKIE)
+    away, www, plain = "https://other.test/a", WWW + "/a", "http://site.test/docs/"
+    itself = {START: sent_on("/docs/", SETS), again: story}
+    steps = {(START, "gate=%d" % number): sent_on("/docs/", "Set-Cookie: gate=%d" % (number + 1)) for number in range(11)}
+    broken = "Set-Cookie: gate=open7\r\n X-Page: 1", "Set-Cookie: gate=open7\0"
+    table = {
+        "to itself": (START, itself, (), read(first, again, cookie=ABSENT, stored=1)),
+        "to itself in the next call": (START, itself, (), read(first, again, cookie=ABSENT, stored=1)),
+        "to itself without scripts": (START, itself, ("--no-render-js",), read(first, again, cookie=ABSENT, stored=1)),
+        "over another address": (START, {START: sent_on("next"), NEXT: sent_on("/docs/", SETS), again: story}, (),
+                                 read(first, (NEXT, None), again, cookie=ABSENT, stored=1)),
+        "forward by markup": (START, {START: markup('<meta http-equiv=refresh content="0; url=next">', SETS), (NEXT, COOKIE): story}, (),
+                              read(first, (NEXT, COOKIE), cookie=ABSENT, stored=1)),
+        "last page": (START, {START: markup(STORY, SETS)}, (), read(first, cookie=ABSENT, stored=1)),
+        "same cookie again": (START, {START: sent_on("/docs/", SETS)}, (), unread(first, again, cookie=ABSENT, stored=1, reason=REPEATED)),
+        "cookie of another path": (START, {START: sent_on("/docs/", "Set-Cookie: gate=open7; Path=/shop")}, (),
+                                   unread(first, cookie=ABSENT, stored=1, reason=REPEATED)),
+        "cookie deleted again": (START, {START: sent_on("/docs/", SETS), again: sent_on("/docs/", SETS + "; Max-Age=0")}, (),
+                                 unread(first, again, cookie=ABSENT, stored=0, reason=REPEATED)),
+        "another cookie each time": (START, {START: sent_on("/docs/", "Set-Cookie: gate=0")} | steps, (), unread(
+            first, *((START, "gate=%d" % number) for number in range(10)), cookie=ABSENT, stored=1,
+            reason="URL redirect limit exceeded after 10 hops (last status 302)")),
+        "proof of a bot check": (START, {START: sent_on("/docs/", "Set-Cookie: cf_clearance=open7")}, (),
+                                 unread(first, cookie=ABSENT, reason=REPEATED)),
+        "from http to https": (plain, {plain: sent_on(START, SETS), again: story}, (),
+                               read((plain, None), again, cookie=ABSENT, stored=1)),
+        "www host and back": (START, {START: sent_on(www, SETS), www: sent_on(START), again: story}, (),
+                              read(first, (www, None), again, cookie=ABSENT, stored=1)),
+        "www host by its domain": (START, {START: sent_on(www, SETS + "; Domain=site.test"), (www, COOKIE): story}, (),
+                                   read(first, (www, COOKIE), cookie=ABSENT, stored=1)),
+        "another site and back": (START, {START: sent_on(away, SETS), away: sent_on(START, "Set-Cookie: gate=bad; Domain=site.test; Path=/"),
+                                          again: story}, (), read(first, (away, None), again, cookie=ABSENT, stored=1)),
+        "broken cookies": (START, {START: sent_on("next", *broken), NEXT: story}, (), read(first, (NEXT, None), cookie=ABSENT))}
+    # WHEN URL conversion reads each
+    found, expected = outcomes(table, lambda start, answers, flags: printed(monkeypatch, capsys, start, answers, *flags))
+    # THEN an address may repeat only with other cookies, no other site sees them, and nothing printed names them
+    assert found == expected, "a page chain must carry its own cookies and nothing else"
+
+
+@native_supported
+def test_script_that_reloads_its_page_is_followed_only_after_a_new_cookie_of_the_server(monkeypatch, capsys):
+    # GIVEN empty pages whose script loads them again, after a cookie of the server, of the script or none
+    page, story = "<html><body><script src=/app.js></script><script>%slocation.reload()</script></body></html>", markup(STORY)
+    writes, first, again, code = "document.cookie='gate=open7;path=/';", (START, None), (START, COOKIE), (APP, None)
+    script = answer(b"window.ready=1").replace(b"text/plain", b"text/javascript")
+    table = {
+        "server": ({START: markup(page % "", SETS), again: story}, read(first, code, again, cookie=ABSENT, stored=1, hops=1)),
+        "server, for ever": ({START: markup(page % "", SETS)}, unread(first, code, again, code, cookie=ABSENT, stored=1, reason=EMPTY, hops=1)),
+        "script alone": ({START: markup(page % writes), again: story}, unread(first, code, cookie=ABSENT, reason=EMPTY, hops=0)),
+        "nobody": ({START: markup(page % "")}, unread(first, code, cookie=ABSENT, reason=EMPTY, hops=0))}
+    # WHEN plain URL conversion runs their scripts
+    found, expected = outcomes(table, lambda answers: printed(monkeypatch, capsys, START, {APP: script} | answers))
+    # THEN only another cookie of the server makes the same address a new page
+    assert found == expected, "a reload without a new cookie would only repeat the request"
 
 
 def test_page_is_not_fetched_again_without_one_literal_cookie_and_a_reload(monkeypatch, capsys):

@@ -12,6 +12,7 @@ from html import escape
 from urllib.parse import urlsplit
 
 from brewdoc import htmltext
+from brewdoc._urlcookie import COOKIE_BYTES
 from brewdoc._urlcss import apply_display
 from brewdoc._urlpolicy import (_BODY_LIMIT, _CONTENT_TAGS, _WRITES, URLPolicyError, URLResourceError, URLSyntaxError,
                                 _browser_target, _error, _request_key, _script_kind, _stored_writes, _validate_url)
@@ -96,7 +97,6 @@ _FORWARD = re.compile(r"""\s*0*[0-5](?:\.[\d.]*)?(?:\s*[;,]\s*|\s+)(?:url\s*=\s*
                       re.ASCII | re.IGNORECASE | re.DOTALL)
 # The two whole scripts that set one literal cookie for the whole site and load the page again. Longer pages do more.
 _RELOAD_PAGE_LIMIT = 16384
-_COOKIE_LIMIT = 4096  # Bytes of name and value together, as in browsers.
 _COOKIE = r"""(?P<quote>["'])(?P<name>[\w!#-&*+.^`|~-]+)=(?P<value>[!#-&(-+\--:<-\[\]-~]+)(?P=quote)"""
 _RELOAD = r"(?:window\.)?location\.reload\((?:true)?\)[\s;]*"
 # A year that is over or near would delete the cookie, so the date must lie far ahead whatever the clock says.
@@ -407,7 +407,7 @@ def _reload_cookie(html: str, url: str, headers: tuple[tuple[str, str], ...]) ->
         return None
     code = scripts[0].text()
     match = _COOKIE_LITERAL.fullmatch(code) or _COOKIE_HELPER.fullmatch(code)
-    if match is None or len(match["name"]) + len(match["value"]) > _COOKIE_LIMIT:
+    if match is None or len(match["name"]) + len(match["value"]) > COOKIE_BYTES:
         return None
     for node in parser.root.traverse(include_text=True):
         if node.tag not in _BLANK_PAGE and (

@@ -33,6 +33,7 @@ from brewdoc._standalone import child_command
 from brewdoc._html_encoding import _BOMS, _ENCODINGS, _REFUSED_LABELS, _codec, _decode_bytes, _label
 from brewdoc._inspection_common import InspectionContext
 from brewdoc._ole import embedded_document_name
+from brewdoc._urlcookie import Cookie, CookieJar
 from brewdoc._urlcss import MAX_CSS, stylesheet_hrefs
 from brewdoc._urlpage import (_RECEIPT_ERROR_LIMIT, _TRACKERS, PageCheck, _acquisition, _client_redirect,
                               _failed_startup, _html_syntax, _lacks_text,
@@ -752,8 +753,9 @@ def _text_snapshot(body: bytes, label: str | None) -> bytes:
     return body if body.removeprefix(codecs.BOM_UTF8) == snapshot else snapshot
 
 
-def _next_hop(current: str, location: str, redirects: list[str], status: int) -> str:
-    """Validate one HTTP or client redirect: shared hop limit, no HTTPS downgrade, no address twice."""
+def _next_hop(current: str, location: str, redirects: list[str], status: int, cookies: CookieJar, mode: str,
+              visits: dict[tuple, set[str]]) -> str:
+    """Validate one HTTP or client redirect: shared hop limit, no HTTPS downgrade, no address twice with the same cookies."""
     if len(redirects) == _REDIRECT_LIMIT:
         raise _error("URL redirect limit exceeded after %d hops (last status %d)", "redirect", URLPolicyError,
                      _REDIRECT_LIMIT, status)
@@ -763,8 +765,11 @@ def _next_hop(current: str, location: str, redirects: list[str], status: int) ->
         raise _error("URL redirect target refused", "redirect", URLPolicyError) from exc
     if urlsplit(current).scheme == "https" and urlsplit(target).scheme != "https":
         raise _error("URL HTTPS downgrade refused", "redirect", URLPolicyError)
-    if _request_key(target) in map(_request_key, (*redirects, current)):
-        raise _error("URL redirect repeated", "redirect", URLPolicyError)
+    key = _request_key(target)
+    if key in map(_request_key, (*redirects, current)):
+        value = cookies.header(target, mode)
+        if value in visits.get(key, {value}):
+            raise _error("URL redirect repeated", "redirect", URLPolicyError)
     return target
 
 
@@ -877,6 +882,11 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
     budget = budget if budget is not None else {"accepted_requests": 0, "decoded_bytes": 0}
     connections = budget.get("connections")
     redirects = [*earlier]
+    # Pages share a jar and what was sent to each address. Files and data carry no cookie yet.
+    page_chain = kind == "html"
+    cookies = budget.setdefault("cookies", CookieJar()) if page_chain else CookieJar()
+    visits = budget.setdefault("visits", {}) if page_chain else {}
+    mode = "include" if page_chain else "omit"
     response = site = None
     try:
         while True:
@@ -896,11 +906,16 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
             _remaining(deadline)
             left, site = site, "%s://%s" % urlsplit(current)[:2]
             if own and left not in (None, site):
-                page_headers = own["page_headers"] = None  # For good: own headers and the cookie are for the first site.
+                page_headers = own["page_headers"] = None  # For good: own headers are for the first site.
             if page_headers and origin != site and (names := _needs_permission(page_headers)):
                 _ask_permission(current, deadline, origin, method, names, budget, credentials)
             _check_request_count(budget, post)
             budget["accepted_requests"] += 1
+            carried = cookies.header(current, mode)
+            visits.setdefault(_request_key(current), set()).add(carried)
+            budget["cookie_requests"] = budget.get("cookie_requests", 0) + bool(carried)
+            # Merged only here, because the checks above are about headers of the page's own scripts.
+            options = own | {"page_headers": {**(page_headers or {}), "Cookie": carried}} if carried else own
             cap = _AGGREGATE_LIMIT if kind == "html" else _BODY_LIMIT
             if kind == "css":
                 cap = MAX_CSS - budget.get("css_bytes", 0)
@@ -908,7 +923,8 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
                 budget["css_bytes"] = MAX_CSS - cap + len(response["body"])
             else:
                 response = _request(current, deadline, _ACCEPT[kind], origin,
-                                    requested_with and origin == site, connections, **own)
+                                    requested_with and origin == site, connections, **options)
+            cookies.receive(current, response["headers"], mode)
             if len(response["entity"]) > cap or len(response["body"]) > cap:
                 raise _too_large(cap)
             _charge(budget, _answer_size(response), post)
@@ -916,7 +932,7 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
                 location = _location(_header(response["headers"], "location") or "")
                 if not location:
                     raise _error("URL redirect target refused", "redirect", URLPolicyError)
-                target = _next_hop(current, location, redirects, response["status"])
+                target = _next_hop(current, location, redirects, response["status"], cookies, mode, visits)
                 redirects.append(current)
                 current = target
                 continue
@@ -937,16 +953,17 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
                 page = _validate_media(response["body"], response["headers"], kind, current)
                 location = page and _forward(_bounded(page), current, response["headers"])
                 if location:
-                    target = _next_hop(current, location, redirects, response["status"])
+                    target = _next_hop(current, location, redirects, response["status"], cookies, mode, visits)
                     redirects.append(current)
                     current = target
                     continue
                 if (page and budget.get("reload") and len(redirects) < _REDIRECT_LIMIT
                         and (cookie := _reload_cookie(page, current, response["headers"]))):
-                    budget.update(reload=False, reload_cookie=cookie[0])
-                    own = {"page_headers": {"Cookie": "=".join(cookie)}}
-                    redirects.append(current)
-                    continue
+                    cookies.apply((Cookie(*cookie, urlsplit(current).hostname, False, "/", False, False, None),))
+                    if cookies.header(current, mode) not in visits[_request_key(current)]:
+                        budget.update(reload=False, reload_cookie=cookie[0])
+                        redirects.append(current)
+                        continue
             excluded = {"connection", "transfer-encoding", "content-encoding", "content-length",
                         "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailer", "upgrade"}
             response["headers"] = (tuple((key, value) for key, value in response["headers"]
@@ -1034,6 +1051,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
     # Where scripts may run, one page of the call may set a cookie and load again.
     budget = _sent["budget"] if _sent else {"accepted_requests": 0, "decoded_bytes": 0, "connections": connections,
                                             "reload": bool(render_js),
+                                            # Of the chain of pages: its jar, and address -> values of `Cookie` sent there.
+                                            "cookies": CookieJar(), "visits": {}, "cookie_requests": 0,
                                             # Each POST by its key: "answer" (or failure) and "left_in" (page and round of its
                                             # requests) once it left, before that the refusal of each credentials mode.
                                             "posts": {}, "post_places": [], "post_requests": 0, "post_bytes": 0, "post_seconds": 0.0}
@@ -1253,7 +1272,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                     opened = _site_of(left, final_url)
                     states = [static, capture["html"], (capture.get("fullest") or capture)["html"]]
                     with contextlib.suppress(URLPolicyError):  # An address that repeats or is not allowed leaves this page.
-                        target = _next_hop(final_url, left, [*redirects], acquisition["http_status"])
+                        target = _next_hop(final_url, left, [*redirects], acquisition["http_status"],
+                                           budget["cookies"], "include", budget["visits"])
                         follow, words = _script_redirect(states, final_url, target)
                         if follow:
                             followed = _run_url(
@@ -1448,6 +1468,9 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
         return followed  # Neither page can be converted, and a reader would see the second one.
     if "reload_cookie" in budget:
         acquisition["reload_cookie"] = budget["reload_cookie"]  # The name alone
+    cookies = {"stored": budget["cookies"].count(), "sent": budget["cookie_requests"]}
+    if any(cookies.values()):
+        acquisition["cookies"] = cookies  # Counts alone
     if budget["posts"]:
         acquisition["post"] = _post_entry(budget)
     receipt.update({"source": _display_url(requested), "receipt_schema": "brewdoc.receipt/2",
