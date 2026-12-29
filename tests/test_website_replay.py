@@ -344,7 +344,7 @@ def test_record_adds_only_the_missing_answers(tool, tmp_path, monkeypatch, site,
 
 def visit(*requests, code=0):
     """Stand in for a version that sends these requests and ends with this exit code."""
-    return lambda _url, _out, *, render_js, timeout: (code, *ask(render_js, timeout, *requests)[1:])
+    return lambda _url, _out, *, render_js, timeout: (code, {**ask(render_js, timeout, *requests)[1], "reason": "empty"}, "")
 
 
 PAGE = "GET", "/", None, {"Accept": "*/*"}
@@ -360,7 +360,7 @@ KEYED_SENT = "GET", SITE + "/data", PLAIN | {"cookie": "key=secret"}
                   ("GET", "/data", PLAIN | {"cookie": "hidden"}, "3"), ("GET", "/data", PLAIN | {"cookie": "hidden"}, "4")],
                  "REPLAY AGAIN shop: recorded as a whole, 4 answers", 0, id="both-versions-share-the-new-recording"),
     pytest.param(visit(PAGE, code=1), [PAGE_SENT, DATA_SENT], [("GET", "/", PLAIN, "old"), ("POST", "/api", PLAIN, "old")],
-                 "INCOMPLETE shop: old recording kept, after gave exit 1", 1, id="a-refused-page-keeps-the-old-recording"),
+                 "INCOMPLETE shop: old recording kept, after refused the page: empty", 1, id="a-refused-page-keeps-the-old-recording"),
 ])
 def test_page_that_sets_cookies_is_recorded_as_a_whole(tool, tmp_path, monkeypatch, after, sent, kept, line, code):
     # GIVEN a page with a cookie from its server, one gap, and two versions of which only the second sends cookies

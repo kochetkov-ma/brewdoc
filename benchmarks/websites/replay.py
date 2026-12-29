@@ -459,10 +459,11 @@ def record_whole(store: Path, page_id: str, page: dict, versions: tuple[Path, ..
         for turn, version in enumerate(versions):
             folder = draft / f"{turn}"
             run_page((version / "bin/python").absolute(), draft, page_id, folder, *LIVE_WINDOWS, live=timeout)
-            ran = folder / "ran.json"
-            code = json.loads(ran.read_text(encoding="utf-8"))["exit"] if ran.exists() else None
-            if code != 0:
-                return None, f"old recording kept, {version} gave exit {code}"
+            if not (folder / "ran.json").exists():
+                return None, f"old recording kept, {version} crashed: {(folder / 'stderr').read_text()[-300:].strip()}"
+            if json.loads((folder / "ran.json").read_text(encoding="utf-8"))["exit"]:
+                reason = json.loads((folder / "receipt.json").read_text(encoding="utf-8"))["reason"]
+                return None, f"old recording kept, {version} refused the page: {reason}"
         fresh = json.loads(path.read_text(encoding="utf-8"))
         for body in (draft / "bodies").iterdir():
             shutil.copyfile(body, store / "bodies" / body.name)
