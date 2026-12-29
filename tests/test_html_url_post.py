@@ -6,6 +6,8 @@ import gc
 import json
 import pickle
 import re
+import subprocess
+import sys
 import threading
 import time
 import weakref
@@ -17,9 +19,8 @@ from brewdoc._urlcookie import CookieJar
 from brewdoc.common import BrewdocError
 from inspection_contract import readable_markdown
 from test_html_js_content import native_supported
-from test_html_timeout import _replace_worker
 from test_html_url import pdf_bytes
-from test_html_url_connections import A, ANY, B, CLIENT, FARES, FROM_A, GRANT, OPEN, PRIVATE, Server, ahead_of, answer, arrivals, hop, soon, together
+from test_html_url_connections import A, ANY, B, CLIENT, FARES, FROM_A, GRANT, OPEN, PRIVATE, Server, ahead_of, answer, arrivals, hop, idle, soon, together
 
 pytestmark = native_supported
 MIB = 1048576
@@ -63,6 +64,16 @@ tell({'kind':'result','result':{'html':first['source'],**({'left':leads} if lead
       'counts':{'promise_jobs':0,'timer_callbacks':0},'engine':htmljs._ENGINE,'dom_bundle':htmljs._DOM_BUNDLE,
       'soft_window_seconds':first['soft_window'],'unsupported':list(htmljs.OMISSIONS)}})
 """
+
+
+def _replace_worker(monkeypatch, source):
+    """Run this source as the worker. `Popen` stays a class, because a load that is cut asks for its type."""
+    class Worker(subprocess.Popen):
+        def __init__(self, _arguments, **options):
+            super().__init__([sys.executable, "-I", "-c", source, str(options["pass_fds"][0])], **options)
+
+    monkeypatch.setattr(htmljs, "_check_runtime", lambda *_args, **_options: None)
+    monkeypatch.setattr(htmljs.subprocess, "Popen", Worker)
 
 
 def html(source):
@@ -935,6 +946,44 @@ def test_question_and_start_of_a_load_never_send_a_post_twice(monkeypatch):
     # THEN each has left once, in the receipt in the order of the questions
     assert (sorted(url for _, _, url, *_ in server.seen), budget["post_places"], budget["post_requests"], budget["unused_requests"]) == (
         sorted(urls), [("a.test", url[14:]) for url in urls], 400, 0), "a second order or vote would be real"
+
+
+def test_open_loads_keep_their_places(monkeypatch):
+    # GIVEN room for four requests, and a POST that fails with credentials and leaves without them, beside another one
+    monkeypatch.setattr(htmlurl, "POST_REQUEST_LIMIT", 4)
+    requests = [post(B + "/d", "{}", JSON, **INCLUDE), post(B + "/d", "{}", JSON), post(C + "/d", "{}", JSON)]
+    questions = {("OPTIONS", host + "/d"): allow("Content-Type") for host in (B, C)}
+    # WHEN the page is rendered
+    text, left, counted, _ = outcome(monkeypatch, requests, {**questions, B + "/d": OPEN, C + "/d": OPEN})
+    # THEN the POST in between finds no place, and no fifth request leaves
+    assert (text, left, counted) == (
+        "failed;failed;ok;", by_place([asked(B + "/d"), asked(B + "/d"), asked(C + "/d"), sent(C + "/d", b"{}", JSON)]), tally(1, 1, ("c.test", "/d"))), \
+        "a load that is under way must find room for its question and its POST"
+
+
+def test_refused_post_never_starts_later_and_frees_its_place(monkeypatch):
+    # GIVEN one load at a time, taken by a file, and as many POSTs behind it as may wait
+    monkeypatch.setattr(htmlurl, "_LOAD_LIMIT", 1)
+    gate, budget, jar = threading.Event(), htmlurl._new_budget(htmlurl._Connections()), CookieJar(A + "/")
+    server = Server(monkeypatch, {}, gates={A + "/late": gate})
+    options = {"kind": "api", "method": "POST", "origin": A, "body": b"a"}
+    urls = [A + "/%d" % index for index in range(htmlurl.HINT_LIMIT - 1)]
+    with ahead_of(budget) as ahead:
+        ahead.hint(A + "/late", jar, kind="api")
+        for url in urls:
+            ahead.hint(url, jar, **options)
+        arrivals(server, 1)
+        # WHEN scripts ask for them after the time for POSTs, and then the page tells of another file
+        for url in urls:
+            with pytest.raises(BrewdocError, match="^URL deadline exceeded$"):
+                ahead.permit(url, 0, **options)
+        ahead.hint(A + "/more", jar, kind="api")
+        gate.set()
+        idle(ahead)
+    budget["connections"].close()
+    # THEN only the files leave
+    assert ([url for _, _, url, *_ in server.seen], budget["post_places"], budget["post_held"], budget["unused_requests"]) == (
+        [A + "/late", A + "/more"], [], 0, 2), "a refused POST must neither leave after all nor take room from others"
 
 
 def test_time_of_a_loaded_post_counts_from_its_start(monkeypatch):

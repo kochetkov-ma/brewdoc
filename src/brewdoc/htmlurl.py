@@ -875,6 +875,8 @@ def _new_budget(connections: _Connections | _Load | None = None, reload: bool = 
             # Each POST by its key: "answer" (or failure) and "left_in" (page and round of its
             # requests) once it left, before that the refusal of each credentials mode.
             "posts": {}, "post_places": [], "post_requests": 0, "post_bytes": 0, "post_seconds": 0.0,
+            # Of the limit of POSTs: places that open loads may still need, and those that unused ones took.
+            "post_held": 0,
             # What `_Ahead` loaded for earlier pages, but no script asked for.
             "unused_requests": 0, "unused_bytes": 0}
 
@@ -883,7 +885,7 @@ def _check_post_count(budget: dict) -> None:
     """Refuse one POST, or the question before one, too many or after all bytes. It fails alone and leaves the page the rest."""
     if budget["post_bytes"] >= _AGGREGATE_LIMIT:
         raise _error("URL aggregate byte limit exceeded: %d", "resource", BrewdocError, _AGGREGATE_LIMIT)
-    if budget["post_requests"] >= POST_REQUEST_LIMIT:
+    if budget["post_requests"] + budget["post_held"] >= POST_REQUEST_LIMIT:
         raise _error("URL request count limit exceeded: %d", "resource", BrewdocError, POST_REQUEST_LIMIT)
 
 
@@ -1117,6 +1119,7 @@ class _Load:
         self.user_agent = ahead.connections.user_agent
         self.budget = _new_budget()
         self.queued = self.wanted = self.over = False
+        self.places = 0  # Of the limit of POSTs, held until its script asks.
         self.held = self.result = None  # `held` is the stream or DNS child that `end` cuts.
         self.begun = self.sent = self.received = 0  # `begun` also has a request that is about to leave.
         self.began = math.inf  # When its thread started.
@@ -1207,18 +1210,33 @@ class _Ahead:
             if load.post:  # Two for each, because a question may go before it. Unused files count too, which refuses nothing.
                 counted = self.budget["post_requests"] + self.budget["unused_requests"]
                 load.queued = counted + 2 * len(self.loads) <= POST_REQUEST_LIMIT
+                load.places = 2 * load.queued
+                self.budget["post_held"] += load.places
             else:
                 counted = self.budget["accepted_requests"] - self.budget["post_requests"] + self.budget["unused_requests"]
                 load.queued = counted + len(self.loads) <= _REQUEST_LIMIT
             self._start()
 
-    def started(self, url: str, **options) -> bool:
-        """Tell whether the load of a request has started. If not, it never will: only `fetch` may still send it."""
+    def _release(self, load: _Load) -> None:
+        """Give back the places of a load, because its requests are counted from here on or never leave."""
+        self.budget["post_held"] -= load.places
+        load.places = 0
+
+    def permit(self, url: str, left: float, **options) -> None:
+        """Refuse a POST that has not started once its places or the time `left` are spent. Then it never starts."""
         with self.changed:
-            load = self.loads.get(_load_key(url, options))
+            load = self.loads.get(key := _load_key(url, options))
             if load:
-                load.queued = False
-            return load is not None and (load in self.running or load.result is not None)
+                if load in self.running or load.result is not None:
+                    return
+                self._release(load)
+            try:
+                _check_post_count(self.budget)
+                if left <= 0:
+                    raise _error("URL deadline exceeded", "timeout")
+            except BrewdocError:
+                self.loads.pop(key, None)
+                raise
 
     def fetch(self, url: str, cookies: CookieJar, *, deadline: float, seconds: float = math.inf, **options) -> dict:
         """Do what `_fetch` does for the page. A load that has not started runs here, with the cookies of its hint.
@@ -1234,7 +1252,9 @@ class _Ahead:
                 if late:
                     load.end()
                     self._wait(load, time.monotonic() + _END_SECONDS)
-            self.loads.pop(key, None)
+            if load:
+                del self.loads[key]
+                self._release(load)
         if not started:
             return _fetch(url, deadline=deadline, budget=self.budget, cookies=load.cookies if load else cookies.copy(), **options)
         result, load.result = load.result, None
@@ -1260,6 +1280,8 @@ class _Ahead:
             thread.join(max(0, stop - time.monotonic()))
         with self.changed:
             for key, load in self.loads.items():
+                self._release(load)
+                self.budget["post_held"] += load.sent * load.post
                 self.budget["unused_requests"] += load.sent
                 self.budget["unused_bytes"] += load.received
                 if load.budget["post_places"]:  # A POST that left: a page that follows gets its answer and never sends it again.
@@ -1579,10 +1601,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                         if post:
                             total = acquisition["timeout_seconds"]
                             left = total / 3 - budget["post_seconds"]
-                            if not ahead.started(address, **options(request)):  # Without a trace, because a page may try any number.
-                                _check_post_count(budget)
-                                if left <= 0:
-                                    raise _error("URL deadline exceeded", "timeout")
+                            ahead.permit(address, left, **options(request))  # Without a trace, because a page may try any number.
                             stop, limit = min(deadline, asked_at + left), {"seconds": min(_POST_SECONDS, total / 6)}
                         try:
                             answer = ahead.fetch(address, jar, deadline=stop, **limit, **options(request))
