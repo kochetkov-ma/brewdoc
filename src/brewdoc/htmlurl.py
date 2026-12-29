@@ -405,11 +405,6 @@ class _Connections:
         self.lock, self.lookups, self.closed = threading.Lock(), {}, False
         self.scarce = False  # The system gave no thread or process, so from then on nothing is loaded ahead.
 
-    def wait_for_room(self) -> bool:
-        """Load nothing ahead any more, so that room comes, and tell the calling thread to try again."""
-        self.scarce = True
-        return True
-
     def lookup(self, host: str, port: int, deadline: float, *hold: Callable) -> tuple[str, ...]:
         """Ask for a host once. Other threads wait for that answer, and only after a failure does the next one ask.
         `hold` of a load refuses to go on once the load is over."""
@@ -566,12 +561,16 @@ def _candidates(addresses: tuple[str, ...]) -> list[str]:
 def _request(url: str, deadline: float, accept: str, origin: str | None = None, requested_with: bool = False,
              connections: _Connections | _Load | None = None, **options) -> dict:
     """Do `_request_once`. If the system gives no thread or process, wait for the end of loads, which hold some."""
+    load = connections if isinstance(connections, _Load) else None
     until = min(deadline, time.monotonic() + _CONNECT_LIMIT)
     while True:
         try:
             return _request_once(url, deadline, accept, origin, requested_with, connections, **options)
         except _NoRoom:
-            if connections is None or not connections.wait_for_room() or time.monotonic() >= until:
+            if connections:
+                (load.ahead.connections if load else connections).scarce = True
+            # A load that has sent nothing leaves its request to the script.
+            if not connections or load and not load.begun or time.monotonic() >= until:
                 raise
             time.sleep(_ROOM_SLICE)
 
@@ -1190,10 +1189,6 @@ class _Load:
     def lookup(self, host: str, port: int, deadline: float) -> tuple[str, ...]:
         """Ask the page's connections for a host."""
         return self.ahead.connections.lookup(host, port, deadline, self.hold)
-
-    def wait_for_room(self) -> bool:
-        """Load nothing more ahead. A load that has sent something tries again, any other one leaves its request to the script."""
-        return self.ahead.connections.wait_for_room() and self.begun > 0
 
     def take(self, origin: tuple[str, str]) -> http.client.HTTPConnection | None:
         """Begin one more request, a redirect or question too, once the page may send it. A POST has its places since its hint."""
