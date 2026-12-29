@@ -247,7 +247,7 @@ def replay_page(store: Path, page_id: str, out: Path, soft: float, timeout: floa
             ran["overlapped"] = ordered(recording.overlapped)
         if live:
             answers = [item for known in recording.answers.values() for item in known]
-            path.write_text(json.dumps({**page, "answers": answers, "refused": recording.refused}), encoding="utf-8")
+            path.write_text(json.dumps({**page, "answers": answers, "refused": page["refused"] + recording.refused}), encoding="utf-8")
     (out / "receipt.json").write_text(json.dumps(receipt), encoding="utf-8")
     (out / "ran.json").write_text(json.dumps(ran), encoding="utf-8")
 
@@ -448,6 +448,11 @@ def sets_cookies(page: dict, gaps: list[dict]) -> bool:
     return "set-cookie" in names or any("cookie" in gap["sent"] for gap in gaps)
 
 
+def for_post(request: dict) -> bool:
+    """Tell a request that changes data, or the question that a browser asks before a POST, from one that only reads."""
+    return request["method"] not in SAFE or (request.get("sent") or {}).get("access-control-request-method") == "POST"
+
+
 def record_whole(store: Path, page_id: str, page: dict, versions: tuple[Path, ...], timeout: float) -> tuple[dict | None, str]:
     """Load a page anew with each version, which starts without cookies; return the page and what to report.
     The second version gets the answers of the first where it asks the same, so that both share one session."""
@@ -456,19 +461,25 @@ def record_whole(store: Path, page_id: str, page: dict, versions: tuple[Path, ..
         for part in ("pages", "bodies"):
             (draft / part).mkdir()
         path = draft / "pages" / f"{page_id}.json"
-        path.write_text(json.dumps({**page, "recorded_ms": time.time_ns() // 1_000_000, "answers": []}), encoding="utf-8")
+        path.write_text(json.dumps({**page, "recorded_ms": time.time_ns() // 1_000_000, "answers": [], "refused": []}), encoding="utf-8")
+        reasons = []
         for turn, version in enumerate(versions):
             folder = draft / f"{turn}"
             run_page((version / "bin/python").absolute(), draft, page_id, folder, *LIVE_WINDOWS, live=timeout)
             if not (folder / "ran.json").exists():
                 return None, f"old recording kept, {version} crashed: {(folder / 'stderr').read_text()[-300:].strip()}"
             if json.loads((folder / "ran.json").read_text(encoding="utf-8"))["exit"]:
-                reason = json.loads((folder / "receipt.json").read_text(encoding="utf-8"))["reason"]
-                return None, f"old recording kept, {version} refused the page: {reason}"
+                reasons.append(json.loads((folder / "receipt.json").read_text(encoding="utf-8"))["reason"])
+        if len(reasons) == len(versions):
+            return None, f"old recording kept, both versions refused the page: {reasons[-1]}"
         fresh = json.loads(path.read_text(encoding="utf-8"))
+        before, after = ({key(item["method"], item["url"], b"") for item in part["answers"]} for part in (page, fresh))
+        for item in fresh["refused"]:
+            if key(item["method"], item["url"], b"") in before - after:
+                return None, f"old recording kept, {item['url']} | {item['refused']}"
         for body in (draft / "bodies").iterdir():
             shutil.copyfile(body, store / "bodies" / body.name)
-    kept = [item for item in page["answers"] if item["method"] not in SAFE]  # `record` never sends these.
+    kept = [item for item in page["answers"] if for_post(item)]  # Both versions run without POST.
     return ({**fresh, "answers": kept + fresh["answers"], "whole": True},
             f"recorded as a whole, {len(fresh['answers'])} answers")
 
@@ -490,7 +501,7 @@ def record(store: Path, result: dict, retry: bool, timeout: float, versions: tup
             continue
         page = json.loads((store / "pages" / f"{page_id}.json").read_text(encoding="utf-8"))
         cookies = sets_cookies(page, judged["missing"])
-        sendable = any(gap["method"] in SAFE and not gap["request_body_sha256"] for gap in judged["missing"])
+        sendable = any(not for_post(gap) and not gap["request_body_sha256"] for gap in judged["missing"])
         if cookies and versions and sendable and (retry or not page.get("whole")):
             fresh_page, report = record_whole(store, page_id, page, versions, timeout)
             if fresh_page:
@@ -511,7 +522,7 @@ def record(store: Path, result: dict, retry: bool, timeout: float, versions: tup
             if gap["request_body_sha256"] or gap["method"] not in SAFE:
                 reasons.append(f"  {label} | not sent: it has a body or changes data")
                 continue
-            if cookies:
+            if cookies and not for_post(gap):
                 reasons.append(f"  {label} | not sent: the page sets cookies, " + (
                     "it was already recorded as a whole" if page.get("whole") else "name both versions with --env"))
                 continue

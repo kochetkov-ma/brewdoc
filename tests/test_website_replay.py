@@ -1,5 +1,6 @@
 """Check how the website replay matches requests, records gaps and compares results; only a local server answers."""
 
+from contextlib import suppress
 import gzip
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -342,36 +343,58 @@ def test_record_adds_only_the_missing_answers(tool, tmp_path, monkeypatch, site,
     }, "the requests, the store or the summary is wrong"
 
 
-def visit(*requests, code=0):
-    """Stand in for a version that sends these requests and ends with this exit code."""
-    return lambda _url, _out, *, render_js, timeout: (code, {**ask(render_js, timeout, *requests)[1], "reason": "empty"}, "")
+def visit(*requests, code=0, broken=()):
+    """Stand in for a version that sends these requests after those that find no answer, and ends with this exit code."""
+    from brewdoc._urlpolicy import BrewdocError
+
+    def run(_url, _out, *, render_js, timeout):
+        with suppress(BrewdocError):
+            ask(render_js, timeout, *broken)
+        return code, {**ask(render_js, timeout, *requests)[1], "reason": "empty"}, ""
+
+    return run
 
 
 PAGE = "GET", "/", None, {"Accept": "*/*"}
 DATA = "GET", "/data", None, {"Accept": "*/*"}
 KEYED = "GET", "/data", None, {"Accept": "*/*", "Cookie": "key=secret"}
+HIDDEN, QUESTION = PLAIN | {"cookie": "hidden"}, {"access-control-request-method": "POST"}
 PAGE_SENT, DATA_SENT = (("GET", SITE + path, PLAIN) for path in ("/", "/data"))
 KEYED_SENT = "GET", SITE + "/data", PLAIN | {"cookie": "key=secret"}
+OLD_POST = [("OPTIONS", "/api", QUESTION, "old"), ("POST", "/api", PLAIN, "old")]
+OLD = [("GET", "/", PLAIN, "old"), *OLD_POST]
+KEPT = "INCOMPLETE shop: old recording kept, "
 
 
-@pytest.mark.parametrize("missed, after, sent, kept, line, code", [
-    pytest.param("GET", visit(PAGE, KEYED, KEYED), [PAGE_SENT, DATA_SENT, KEYED_SENT, KEYED_SENT],
-                 [("POST", "/api", PLAIN, "old"), ("GET", "/", PLAIN, "1"), ("GET", "/data", PLAIN, "2"),
-                  ("GET", "/data", PLAIN | {"cookie": "hidden"}, "3"), ("GET", "/data", PLAIN | {"cookie": "hidden"}, "4")],
-                 "REPLAY AGAIN shop: recorded as a whole, 4 answers", 0, id="both-versions-share-the-new-recording"),
-    pytest.param("GET", visit(PAGE, code=1), [PAGE_SENT, DATA_SENT], [("GET", "/", PLAIN, "old"), ("POST", "/api", PLAIN, "old")],
-                 "INCOMPLETE shop: old recording kept, after refused the page: empty", 1, id="a-refused-page-keeps-the-old-recording"),
-    pytest.param("POST", visit(PAGE), [], [("GET", "/", PLAIN, "old"), ("POST", "/api", PLAIN, "old")],
+@pytest.mark.parametrize("missed, before, after, gone, sent, kept, line, code", [
+    pytest.param(gap("GET", SITE + "/data"), visit(PAGE, DATA, code=1), visit(PAGE, KEYED, KEYED), None,
+                 [PAGE_SENT, DATA_SENT, KEYED_SENT, KEYED_SENT],
+                 [*OLD_POST, ("GET", "/", PLAIN, "1"), ("GET", "/data", PLAIN, "2"), ("GET", "/data", HIDDEN, "3"), ("GET", "/data", HIDDEN, "4")],
+                 "REPLAY AGAIN shop: recorded as a whole, 4 answers", 0, id="only-the-version-with-cookies-can-read-the-page"),
+    pytest.param(gap("GET", SITE + "/data"), visit(PAGE, code=1), visit(code=1), None, [PAGE_SENT], OLD,
+                 KEPT + "both versions refused the page: empty", 1, id="a-page-that-both-refuse-keeps-the-old-recording"),
+    pytest.param(gap("GET", SITE + "/data"), visit(DATA, broken=[PAGE]), visit(DATA), SITE + "/", [PAGE_SENT, DATA_SENT], OLD,
+                 KEPT + SITE + "/ | TimeoutError: slow", 1, id="a-lost-answer-keeps-the-old-recording"),
+    pytest.param(gap("POST", SITE + "/data"), None, None, None, [], OLD,
                  "INCOMPLETE shop: 0 recorded, 1 impossible", 1, id="a-missing-post-is-no-reason-to-record-again"),
+    pytest.param(gap("OPTIONS", SITE + "/data", sent=QUESTION), None, None, None, [("OPTIONS", SITE + "/data", QUESTION)],
+                 [*OLD, ("OPTIONS", "/data", QUESTION, "1")], "REPLAY AGAIN shop: 1 recorded, 0 impossible", 0,
+                 id="the-question-before-a-post-is-fetched-alone"),
 ])
-def test_page_that_sets_cookies_is_recorded_as_a_whole(tool, tmp_path, monkeypatch, missed, after, sent, kept, line, code):
-    # GIVEN a page with a cookie from its server, one gap, and two versions of which only the second sends cookies
+def test_page_that_sets_cookies_is_recorded_as_a_whole(tool, tmp_path, monkeypatch, missed, before, after, gone, sent, kept, line, code):
+    # GIVEN a page with a cookie from its server, one gap, two versions and at most one address that no longer answers
     from brewdoc import htmlurl
     prepare(tool, tmp_path, monkeypatch, None)
-    asked, versions = [], {"before": visit(PAGE, DATA), "after": after}
+    asked, versions = [], {"before": before, "after": after}
 
     def fetch(method, url, headers, _timeout):
         asked.append((method, url, headers))
+        return {gone: slow}.get(url, answered)()
+
+    def slow():
+        raise TimeoutError("slow")
+
+    def answered():
         return 200, [("Set-Cookie", "key=secret")], str(len(asked)).encode()
 
     def run_page(python, store, page_id, folder, soft, timeout, *, live):
@@ -381,13 +404,13 @@ def test_page_that_sets_cookies_is_recorded_as_a_whole(tool, tmp_path, monkeypat
 
     for name, stand_in in (("fetch", fetch), ("run_page", run_page), ("PAUSE", 0)):
         monkeypatch.setattr(tool, name, stand_in)
-    old = [{**recorded(name, method, path), "status": 200, "headers": [["Set-Cookie", "key=old"]], "body_sha256": tool.digest(b"old")}
-           for name, method, path in (("page", "GET", "/"), ("post", "POST", "/api"))]
+    old = [{**recorded("old", method, path, sent=headers), "status": 200, "headers": [["Set-Cookie", "key=old"]], "body_sha256": tool.digest(b"old")}
+           for method, path, headers, _ in OLD]
     (tmp_path / "bodies" / tool.digest(b"old")).write_bytes(b"old")
     page = json.dumps({"url": SITE, "recorded_ms": 0, "answers": old}).encode()
     (tmp_path / "pages/shop.json").write_bytes(page)
     (tmp_path / "manifest.json").write_text(json.dumps({"format": tool.FORMAT, "files": {"pages/shop.json": tool.digest(page)}}), encoding="utf-8")
-    run = {"pages": {"shop": {"missing": [gap(missed, SITE + "/data")]}}}
+    run = {"pages": {"shop": {"missing": [missed]}}}
     # WHEN the gaps are recorded
     summary = tool.record(tmp_path, run, False, 10, (Path("before"), Path("after")))
     # THEN each version asks the site only for what is new, and the store holds the whole page without a cookie sent
