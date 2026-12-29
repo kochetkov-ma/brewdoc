@@ -287,6 +287,21 @@ def _page_parts(snapshot: bytes, base: str = "") -> tuple[list[str], bool]:
     return [part for unit in units for part in unit], loading or b"aria-busy" in snapshot and _still_loads(body)
 
 
+def _unscripted(page: bytes) -> list[str]:
+    """Return the words and marks that only readers without scripts get, from each `<noscript>` but no demand for scripts."""
+    parser = htmltext.LexborHTMLParser(page)
+    inner = {node.mem_id for node in parser.css("noscript noscript")}  # The outer element holds their text.
+    units = (unit for node in parser.css("noscript") if node.mem_id not in inner for unit in _page_units(node)[0])
+    return [part for unit in units if "javascript" not in (text := " ".join(unit).lower()) or any(map(str.isdigit, text))
+            for part in unit]
+
+
+def _keeps_unscripted(extra: list[str], parts: list[str]) -> bool:
+    """Tell whether a page after its scripts still shows such words. A link or table cell of a `<noscript>` never counts as kept."""
+    return not {"<a>", "<tr>", "<cell>"} & set(extra) and (
+        {part.lower() for part in extra} - {"<img>"} <= {part.lower() for part in parts})
+
+
 def _script_gain(static: str, scripted: str, final_url: str, route_url: str, before_styles,
                  styles) -> tuple[bool | None, bool]:
     """Tell what scripts did to the readable page and whether it still loads: True kept every part, None changed

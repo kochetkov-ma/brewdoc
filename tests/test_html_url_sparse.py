@@ -2,7 +2,7 @@
 
 import pytest
 
-from brewdoc import htmljs, htmlurl
+from brewdoc import _urlpage, htmljs, htmlurl
 from brewdoc._urlpolicy import QUOTA_LABELS, URLPolicyError, URLQuotaError, URLResourceError, URLTimeoutError, _error
 from brewdoc.common import BrewdocError
 from inspection_contract import readable_markdown
@@ -172,6 +172,17 @@ def test_page_with_little_text_never_gets_worse(monkeypatch):
         "all gone": (ARTICLE, "<div></div>", kept), "too deep": (ARTICLE, added("<div>" * 300 + "x"), kept),
         "words of a noscript gone": (noscript, added("<p>Kettle 25 EUR</p>"), (
             "static", "static_html", ARTICLE_TEXT + "\n\nTickets at gate four")),
+        "picture of a noscript gone": (ARTICLE + "<noscript><img src=/a.jpg alt='Harbour at dawn'></noscript>", added(PRICE), (
+            *kept[:2], ARTICLE_TEXT + "\n\n![Harbour at dawn](https://site.test/a.jpg)")),
+        "phone number beside the word JavaScript": (ARTICLE + "<noscript>Without JavaScript call 555 0100</noscript>", added(PRICE), (
+            *kept[:2], ARTICLE_TEXT + "\n\nWithout JavaScript call 555 0100")),
+        "link of a noscript gone": (ARTICLE + "<noscript><a href=/may>May</a></noscript>", added(PRICE), (
+            *kept[:2], ARTICLE_TEXT + "\n\n[May](https://site.test/may)")),
+        "noscript that asks for scripts": (ARTICLE + "<noscript>Please turn on JavaScript.</noscript>", added("<p>Kettle 25 EUR</p>"), (
+            "settled", "javascript_dom", ARTICLE_TEXT + PRICE)),
+        "one of two equal numbers changed": (added("<p>Price 25 EUR, 25 days</p>"), added("<p>Price 27 EUR, 25 days</p><p>Kettle</p>"), (
+            *kept[:2], ARTICLE_TEXT + "\n\nPrice 25 EUR, 25 days")),
+        "value that a script failed to fill in": (ARTICLE, added("<p>Old price NaN EUR</p>"), kept),
         "cookie banner": (ARTICLE, added("<div class=cookie-banner><p>We use cookies to improve this site.</p>"
                                          "<button>Accept</button></div>"), kept),
         "cookie text without a name": (ARTICLE, added("<div><p>We use cookies here.</p><p>Accept or reject them.</p></div>"), kept),
@@ -208,6 +219,27 @@ def test_page_with_little_text_never_gets_worse(monkeypatch):
     found, expected = outcomes(table, run_page)
     # THEN only new content changes the page, and nothing else makes it uncertain
     assert found == expected, "scripts must not cost a readable page its text or its certainty"
+
+
+def test_nested_noscript_is_read_once():
+    # GIVEN a page whose text stands in 200 nested elements
+    page = document("<noscript>" * 200 + "Tickets" + "</noscript>" * 200).encode()
+    # WHEN its text for readers without scripts is collected
+    found = _urlpage._unscripted(page)
+    # THEN no level reads the text of the others again
+    assert found == ["Tickets"], "nested elements must not multiply the work"
+
+
+@native_supported
+def test_script_file_leads_no_reader_away_from_a_page_with_little_text(monkeypatch):
+    # GIVEN an error page whose script file opens the start page
+    answers = {PAGE + "app.js": ok(JS, b"location.href='/home'"),
+               PAGE + "home": ok((HTML_TYPE,), document("<main><p>%s</p></main>" % ("Boats leave daily. " * 40)).encode())}
+    # WHEN Auto runs it
+    result = read(monkeypatch, "<main><h1>Page not found</h1></main>" + SCRIPT, answers)
+    # THEN the page that was asked for stays
+    assert result == ((0, "static", "static_html", ["page_redirect_not_followed"], "# Page not found"), [PAGE + "app.js"]), \
+        "another page must not take its place"
 
 
 def test_page_with_little_text_needs_no_engine(monkeypatch):

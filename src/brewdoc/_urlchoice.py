@@ -11,7 +11,8 @@ from brewdoc import htmltext
 from brewdoc._urlnotice import (_AGREE, _AMOUNT, _CONSENT_NAMES, _COOKIES, _DIALOGS, _NOTICE_WORDS, _WORD, _far_from_cookies,
                                  _read_notice, _text_of)
 from brewdoc._urlpage import (_EMBEDDED_TEXT_LIMIT, _OLD_BROWSER, _SPARSE_TEXT_LIMIT, _embedded_snapshot,
-                              _fallback_in_body, _inherited, _lacks_text, _main_area, _page_body, _page_nodes, _page_parts, _page_units, _says_little, _snapshot)
+                              _fallback_in_body, _inherited, _keeps_unscripted, _lacks_text, _main_area, _page_body, _page_nodes, _page_parts, _page_units, _says_little, _snapshot,
+                              _unscripted)
 from brewdoc.common import BrewdocError, new_tally
 
 _MARK = re.compile(r"<\w+>")
@@ -234,11 +235,11 @@ def enriched(static: str, scripted: str, final_url: str, route_url: str, before_
         return False
     page = _snapshot(scripted, final_url, sheets=styles and styles.copy(), scripting=True, route_url=route_url)[0]
     old = _snapshot(static, final_url, sheets=before_styles and before_styles.copy())[0]
-    # Without scripts a `<noscript>` is text too, unless it only asks for them.
-    unscripted = [text for node in htmltext.LexborHTMLParser(old).css("noscript")
-                  if "javascript" not in (text := node.text(separator=" ").lower())]
-    held, shown = {*readable_words(old), *_PARTS.findall(" ".join(unscripted))}, set(readable_words(page))
-    if any(map(str.isalnum, held - shown)) or shows_barrier(page, route_url):
+    before, after = (_words(_page_units(_page_body(state))[0]) for state in (old, page))
+    extra = _words([tuple(_unscripted(old))])
+    held, shown = ({word.lower() for word in words if not _MARK.fullmatch(word)} for words in ([*before, *extra], after))
+    if (any(map(str.isalnum, held - shown)) or not _keeps_unscripted(extra, after) or shows_barrier(page, route_url)
+            or Counter(_numbers(before)) - Counter(_numbers(after)) or _failures(after) > _failures(before)):
         return False
     _notice, rest, errors = _read_notice(page, route_url)
     if rest is not None:

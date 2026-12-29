@@ -1744,8 +1744,10 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                         follow, words = _script_redirect(states, final_url, target)
                         visits, here, there = budget["visits"], _request_key(final_url), _request_key(target)
                         # Scripts open only new addresses or reload their own page once, as cookies may change with every answer.
-                        if follow and (there not in visits or there == here and here not in budget["reloaded"]
-                                       and not asked and not jar.told_by_scripts()):
+                        # A page with little text is what the reader asked for, so they lead nobody away from it.
+                        if follow and not check.thin and (
+                                there not in visits or there == here and here not in budget["reloaded"]
+                                and not asked and not jar.told_by_scripts()):
                             if there == here:
                                 budget["reloaded"].add(here)
                             else:
