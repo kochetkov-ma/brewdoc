@@ -89,6 +89,8 @@ CONTENT = {
     "linked list named after its page numbers": '<div class="pagination"><p><a href="/1">Pear 1 costs 4 EUR</a></p></div>',
     "names in a wrapper of page numbers": '<div class="pagination-wrapper">%s</div>' % "".join(
         '<p><a href="/%s">%s</a></p>' % (name, name) for name in ("Pears", "Plums", "Figs")),
+    "names and blank lines in wrappers of page numbers": '<div class="pagination">' * 5 + "\n<!---->" * 19000 + "".join(
+        '<p><a href="/%s">%s</a></p>' % (name, name) for name in ("Pears", "Plums", "Figs")) + "</div>" * 5,
     "index in a menu": "<main><nav>%s</nav></main>" % LINKS + BANNER,
     "index in a menu beside an error": "<main><nav>%s</nav></main>" % LINKS + ALERT,
     "card that leads to the start page": '<a href="/"><h2>Pears</h2><p>In season</p></a>' + BANNER,

@@ -38,8 +38,11 @@ _CAPTCHA_BOX = ".g-recaptcha, .h-captcha, .cf-turnstile, [data-sitekey]"
 _ROBOT_QUESTION = re.compile(r"not a robot|\bare (?:a )?human\b|\bverify (?:that )?you(?:r visit| are)\b|kein roboter|"
                              r"pas un robot|n[ãa]o (?:é|sou) um rob[ôo]|no (?:eres|soy) un robot|не робот", re.I)
 # reCAPTCHA for one site key only rates a visit. Its frame says that it stays invisible.
-_SCORE_CHECK = re.compile(r"/recaptcha/(?:(?:api|enterprise)\.js\?(?:[^#]*&)?render=(?!(?:explicit|onload)(?:&|$))[\w-]"
-                          r"|(?:api2|enterprise)/anchor\?(?:[^#]*&)?size=invisible(?:&|$))")
+# Settings before the one that counts end at the next such address, else each address is searched to the end.
+_SCORE_CHECK = re.compile("|".join(
+    r"/recaptcha/%s\?(?:(?:[^#/]|/(?!recaptcha/%s\?))*&)?%s" % (file, file, setting) for file, setting in (
+        (r"(?:api|enterprise)\.js", r"render=(?!(?:explicit|onload)(?:&|$))[\w-]"),
+        (r"(?:api2|enterprise)/anchor", r"size=invisible(?:&|$)"))))
 # An empty app root is shell evidence only below this visible text length.
 _SHELL_TEXT_LIMIT = 200
 _NO_JAVASCRIPT = ("enable javascript", "javascript enabled", "включите javascript", "отключен javascript")
@@ -68,11 +71,14 @@ _BESIDE = htmltext._CONTROLS | {"aside", "footer", "header", "nav", "noscript"}
 _BESIDE_ROLES = frozenset(("banner", "button", "complementary", "contentinfo", "navigation"))
 _CONTAINERS = frozenset(("div", "ul", "ol", "section", "table", "tbody"))
 # A text that only stands for content on its way.
-_LOADING = re.compile(r"\s*(?:loading(?:\s*|\b.{0,100}(?:…|\.\.\.))|%s)\s*" % _WAITING.pattern, re.I)
+# Only one part may match each run of white space, so the blanks before "werden geladen…" need a part of their own.
+_LOADING = re.compile(r"\s*+(?:loading(?:\b.{0,100}(?:…|\.\.\.))?|%s|(?<=\s )werden geladen ?(?:…|\.{3}))\s*"
+                      % _WAITING.pattern, re.I)
 # The usual box for screen readers: at most one pixel, out of the text flow and cut off.
 _PIXEL = frozenset(("0", "0px", "1px"))
-_CUT = re.compile(r"rect\((?:\s*[01](?:px)?\s*,?){4}\)|inset\((?:50|100)%\)")
-_IMPORT = re.compile(r"""\bimport\s*(?:\(\s*|(?:[\w${}*,\s]+?\bfrom\s*)?)["'`](?:https?:/)?\.{0,2}/""")
+_CUT = re.compile(r"rect\((?: ?[01](?:px)? ?,?){4}\)|inset\((?:50|100)%\)")
+# An address in quotes and all that may stand between it and its `import`, read once from the start.
+_ADDRESS = re.compile(r"""(?<![\w${}*,\s])([\w${}*,\s]++)(\(\s*)?["'`](?:https?:/)?\.{0,2}/""")
 # An inline script that opens another address fills an empty page as surely as a linked one.
 _LEAVES = re.compile(r"(?<![\w$.\-])(?:(?:window|document|self|top|parent)\s?\.\s?){0,3}location"
                      r"(?:(?:\.href)?\s*=(?![=>])|\.(?:replace|assign)\s*\()")
@@ -124,7 +130,7 @@ _HEAD_NOSCRIPT = re.compile(r"(?:\s+|<!--.*?-->|<(?:link|meta)(?=[\s/>])" + _ATT
 # Comments, scripts and styles are matched to skip them; only CDATA and empty elements change.
 _XHTML = re.compile(r"<!--.*?(?:-->|\Z)|<(script|style)(?=[\s/>])" + _ATTRIBUTES + r">.*?(?:</\1\s*>|\Z)"
                     r"|<!\[CDATA\[(?P<data>.*?)(?:\]\]>|\Z)"
-                    r"|<(?P<tag>[A-Za-z][\w:.-]*)(?P<attributes>" + _ATTRIBUTES + ")/>", re.DOTALL)
+                    r"|<(?P<tag>[A-Za-z][\w:.-]*+)(?P<attributes>" + _ATTRIBUTES + ")/>", re.DOTALL)
 
 
 @dataclass(frozen=True)
@@ -191,7 +197,7 @@ def _pixel_box(node) -> bool:
     rules = {}
     for declaration in style.split(";"):
         name, _colon, value = declaration.partition(":")
-        name, value = name.strip(), re.sub(r"\s*!\s*important$", "", value.strip())
+        name, value = name.strip(), re.sub(r" ?! ?important$", "", " ".join(value.split()))
         if rules.setdefault(name, value) != value:
             return False
     return (rules.get("position") in ("absolute", "fixed") and {rules.get("width"), rules.get("height")} <= _PIXEL
@@ -894,6 +900,15 @@ def _page_code(parser) -> str:
     return "\n".join((*(node.text() for node in parser.css("script")), *addresses)).lower()
 
 
+def _imports_file(code: str) -> bool:
+    """Tell whether a script imports a module by an address, not by a bare name."""
+    for match in _ADDRESS.finditer(code):
+        words = match[1].rstrip()
+        if re.search(r"\bimport$", words) or match[2] is None and re.search(r"\bfrom$", words) and re.search(r"\bimport", words):
+            return True
+    return False
+
+
 def _names_captcha(source: str) -> bool:
     """Tell whether a script comes from a captcha service, so that it fills no page."""
     return any(host in source.lower() for host in _CAPTCHA_HOSTS)
@@ -955,7 +970,7 @@ def _decide_page(html: str, url: str, headers: tuple[tuple[str, str], ...], *, b
                               for script in own_scripts)
     filler = external and linked
     # SvelteKit links no script file: an inline script imports the modules that fill the page.
-    starter = filler or auto and any(_IMPORT.search(script.text()) for script in own_scripts)
+    starter = filler or auto and any(_imports_file(script.text()) for script in own_scripts)
     leaves = auto and not starter and any(
         "src" not in script.attributes and _LEAVES.search(script.text()) for script in own_scripts)
     busy = filler and "aria-busy" in lowered() and _still_loads(parser.body)

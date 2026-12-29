@@ -316,6 +316,9 @@ STARTUP = {
     "module imported by an inline script": auto("shell", "<div><script>{import('/start.js').then(run)}</script></div>"),
     "text beside an inline import": auto(None, "<main><p>Lisbon.</p><div class=list></div></main><script>import('/start.js')</script>"),
     "inline script without an import": auto(None, "<nav>Home</nav><script>important('/start.js')</script>"),
+    "inline import of two names": auto("shell", "<nav>Home</nav><script>import  a,{b}\n from  './start.js'</script>"),
+    "inline imports without an address": auto(
+        None, "<nav>Home</nav><script>%s;</script>" % ("import a from " * 20000 + "import" + " " * 100000)),
     **{"inline script that leaves: " + code: auto("shell", "<script>%s</script>" % code) for code in (
         "s='/en/';location=s", "window.location.href = '/en/'", "document.location='/en/'", "self.location.assign('/en/')",
         "top.location.replace(`${home}/en/`)", "if(a==b)window.top.location.href='/en/'")},
@@ -340,6 +343,12 @@ STARTUP = {
         "width:1px;height:1px;clip:rect(0,0,0,0)", VH + ";width:auto;height:auto", VH + ";min-width:100%",
         VH.replace("1px", "1"), VH + ";display:contents", VH.replace("width:1px", "width:auto!important;width:1px"),
         VH + ";padding:40px")},
+    "visible box with wide gaps in its cut": auto(
+        None, "<div style='position:absolute;width:1px;height:1px;clip:rect(%sx)'>Lisbon.</div>" % (("1" + " " * 200) * 4) + APP),
+    "visible box with a wide gap in another rule": auto(
+        None, "<div style='position:absolute;width:1px;height:1px;a:b%sc'>Lisbon.</div>" % (" " * 200000) + APP),
+    "box with gaps in its cut": auto(
+        "shell", "<h1 style='position:absolute;width:1px;height:1px;clip:rect( 0 , 0  0px,\n0 )  !  important'>Lisbon</h1>" + APP),
     "visible inline box": auto(None, "<p><span style=width:1px;height:1px;overflow:hidden>Lisbon.</span></p>" + APP),
     "box cut by a path": auto("shell", "<h1 style='position:absolute;width:1px;height:1px;clip-path:inset(50%)'>Lisbon</h1>" + APP),
     "picture title": auto(None, "<a href=/f.pdf><svg><title>Fares</title></svg></a>" + APP),
@@ -388,6 +397,7 @@ STARTUP = {
     "footer notice, short main": auto("shell", "<main>Fares</main>" + FOOTER),
     "footer notice, empty element": auto("shell", "<main>%s</main><app-root></app-root>" % LONG + FOOTER),
     "footer notice, loading label": auto("shell", "<main>%s<p>Loading...</p></main>" % LONG + FOOTER),
+    "footer notice, text about loading": auto(None, "<main>%s<p>Loading%sdock</p></main>" % (LONG, " " * 100000) + FOOTER),
     "noscript notice beside a menu": auto("shell", MENU + "<div id=view></div><noscript>%s</noscript>" % NOTICE + APP),
     "footer notice, waiting picture": auto("shell", "<main>%s<div><img src=wait.gif></div></main>" % LONG + FOOTER),
 }
@@ -770,6 +780,8 @@ FRAME = '<h1>One moment</h1><p>Confirm that you are human.</p><iframe src="%s"><
     pytest.param("cloudflare", FRAME % "https://challenges.cloudflare.com/turnstile/v0/b", id="turnstile-frame"),
     pytest.param("recaptcha", '<p>Confirm.</p><script src="https://www.recaptcha.net/recaptcha/api.js"></script>', id="recaptcha-script"),
     pytest.param("recaptcha", '<p>Confirm.</p><script src="https://www.google.com/recaptcha/api.js?onload=a&amp;render=explicit"></script>', id="recaptcha-box"),
+    pytest.param("recaptcha", '<p>Confirm.</p><script src="https://www.google.com%s"></script>' % ("/recaptcha/api.js?&amp;" * 50000),
+                 id="recaptcha-settings-that-never-end"),
     pytest.param(None, "<p>%s</p>" % LONG + '<script src="https://www.recaptcha.net/recaptcha/enterprise.js?hl=en&amp;render=6LcA-b_1"></script>'
                  '<script src="https://www.gstatic.com/recaptcha/releases/a1/recaptcha__en.js"></script>'
                  '<iframe src="https://www.recaptcha.net/recaptcha/enterprise/anchor?k=6LcA-b_1&amp;size=invisible&amp;cb=1"></iframe>', id="recaptcha-score"),

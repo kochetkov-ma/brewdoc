@@ -127,6 +127,8 @@ def compound(name):
 
 PAGES = {
     "xhtml": ((typed("application/xhtml+xml; charset=utf-8"),), XHTML),
+    "xhtml with a long name": ((typed("application/xhtml+xml"),), XHTML.replace(
+        b"<body>", b"<body><%s></%s>" % (b"a" * 100000, b"a" * 100000))),
     "missing type": ((), HTML),
     "empty type bom comment": ((typed(""),), b"\xef\xbb\xbf\n<!-- page --><p>" + TEXT.encode()),
     "same type twice": ((HTML_TYPE, HTML_TYPE), HTML),

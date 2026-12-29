@@ -88,7 +88,8 @@ def _is_path(node) -> bool:
     links = [any(parent.tag == "a" for parent in htmltext._ancestors(part)) for part in named]
     if len(node.css("img[alt]")) > _LABELS or any(map(_is_card, node.css("a[href]"))):
         return False
-    if "pagination" in htmltext._names(node) and len(named) > 2 and not re.search(r"(?:^|\n)\s*\d+\s*(?:\n|$)", node.text(separator="\n")):
+    if "pagination" in htmltext._names(node) and len(named) > 2 and not any(
+            line.strip().isdecimal() for line in node.text(separator="\n").split("\n")):
         return False  # Page numbers are missing, so this wraps a list.
     return len(named) <= _LABEL_WORDS and links.count(False) <= 1 and all(_is_label(part.text()) for part in named)
 
