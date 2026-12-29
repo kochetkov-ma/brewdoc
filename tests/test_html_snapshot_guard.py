@@ -16,8 +16,6 @@ pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="Snapshot guard 
 
 SETUP = """
 globalThis.__guard_calls=0;globalThis.__guard_ready=0;
-document.doctype.name='html';
-if(document.doctype.name!=='html')throw new Error('fixture doctype name absent');
 const key=(node,name)=>Object.getOwnPropertySymbols(node).find(symbol=>symbol.description===name);
 const body=document.body,p=body.querySelector('p');
 const next=key(body,'next'),end=key(body,'end'),start=key(body[end],'start');
@@ -44,6 +42,7 @@ GRAPH = {
     'own-node-type-accessor': """const value=p.nodeType;Object.defineProperty(p,'nodeType',{get(){__guard_calls++;return value;}});""",
     'own-children-value': """Object.defineProperty(p,'childNodes',{value:[]});""",
     'second-document': """p.nodeType=9;""",
+    'own-doctype-name-accessor': """Object.defineProperty(document.doctype,'name',{get(){__guard_calls++;return 'html';}});""",
     'end-of-another-element': """p[end][start]=body;""",
     'inherited-local-name-getter': """
 const name=p.localName,parent=Object.create(Object.getPrototypeOf(p));delete p.localName;
@@ -156,7 +155,7 @@ if(document.createDocumentFragment!==replacement||script.localName!=='template')
 
 # Changes that leave a field of the tree unreadable. The others touch only what the page itself uses.
 BROKEN = {"node-proxy", "own-next-accessor", "own-end-accessor", "own-start-accessor", "own-value-accessor", "own-node-type-accessor",
-          "second-document", "end-of-another-element", "inherited-local-name-getter"}
+          "own-doctype-name-accessor", "second-document", "end-of-another-element", "inherited-local-name-getter"}
 PAGE = "<!DOCTYPE html><html><head></head><body>%s%s</body></html>"
 STYLED = '<style safe="yes">p{color:red}</style>'
 SAFE, STYLE_ONLY = PAGE % ('<p safe="yes">Initial article</p>', ""), PAGE % ("<p>Initial article</p>", "<style>p{color:red}</style>")
@@ -188,9 +187,9 @@ def capture_page(monkeypatch):
         finally:
             looks[0] = None
 
-    def capture(script):
+    def capture(script, doctype="html"):
         """Return the HTML of one captured page, or None after a refusal of the guard, and the counters."""
-        source = ("<!DOCTYPE html><html><head></head><body><p>Initial article</p><script>" + script + "</script></body></html>")
+        source = ("<!DOCTYPE " + doctype + "><html><head></head><body><p>Initial article</p><script>" + script + "</script></body></html>")
         observed.clear()
         try:
             html = htmljs._guarded_call(lambda: htmljs._capture(
@@ -222,8 +221,9 @@ def test_changed_input_of_the_writer_never_runs_page_code(prefix, changes, captu
 
 
 def test_ordinary_document_keeps_the_exact_markup_of_the_dom_library(capture_page):
-    # GIVEN documents without a change of serializer inputs, but with custom members, a borrowed serializer and raw text
-    written = "document.doctype.name='html';" + READY
+    # GIVEN documents without a change of serializer inputs, but with custom members, a borrowed serializer, raw text and long document types
+    types = {"public-doctype": 'html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://a.test/x.dtd"',
+             "system-doctype": 'html SYSTEM "about:legacy-compat"'}
     pages = {
         "custom-element": (SETUP + """
 class Card extends HTMLElement {
@@ -232,24 +232,24 @@ class Card extends HTMLElement {
 }
 customElements.define('x-card',Card);
 const card=document.createElement('x-card');card.setAttribute('safe','yes');card.textContent='Custom article';
-document.body.replaceChildren(card);""" + written, '<x-card safe="yes">Custom article</x-card>'),
+document.body.replaceChildren(card);""" + READY, '<x-card safe="yes">Custom article</x-card>'),
         "borrowed-serializer": (SETUP + """
 const fragment=document.createDocumentFragment(),parent=Object.create(Object.getPrototypeOf(fragment));
 document.body.replaceChildren(p);Object.setPrototypeOf(p,parent);
 if(p.toString!==fragment.toString)throw new Error('fixture borrowed serializer differs');""" + READY, "<p>Initial article</p>"),
-        "text-and-comment": (SETUP + r"""body.innerHTML='\u003cp safe="&quot;&amp;">Text &amp; words\u003c!--note-->\u003c/p>';""" + written,
+        "text-and-comment": (SETUP + r"""body.innerHTML='\u003cp safe="&quot;&amp;">Text &amp; words\u003c!--note-->\u003c/p>';""" + READY,
                              '<p safe="&quot;&amp;">Text &amp; words<!--note--></p>'),
-        "template": (SETUP + r"""body.innerHTML='\u003ctemplate>\u003cp>Template words\u003c/p>\u003c/template>';""" + written,
+        "template": (SETUP + r"""body.innerHTML='\u003ctemplate>\u003cp>Template words\u003c/p>\u003c/template>';""" + READY,
                      "<template><p>Template words</p></template>"),
-        "raw-text": (SETUP + r"""body.innerHTML='\u003cstyle>p{color:red}\u003c/style>\u003ctextarea>A & B\u003c/textarea>';""" + written,
+        "raw-text": (SETUP + r"""body.innerHTML='\u003cstyle>p{color:red}\u003c/style>\u003ctextarea>A & B\u003c/textarea>';""" + READY,
                      "<style>p{color:red}</style><textarea>A &amp; B</textarea>"),
-        "parsed-doctype": ("globalThis.__guard_calls=0;globalThis.__guard_ready=1;document.body.innerHTML='Untouched';", "Untouched"),
+        **dict.fromkeys(types, ("globalThis.__guard_calls=0;globalThis.__guard_ready=1;document.body.innerHTML='Untouched';", "Untouched")),
     }
     # WHEN each is captured
-    found = {name: capture_page(script) for name, (script, _) in pages.items()}
+    found = {name: capture_page(script, types.get(name, "html")) for name, (script, _) in pages.items()}
     # THEN the markup is exact and no page code ran
     assert found == {name: ("<!DOCTYPE %s><html><head></head><body>%s</body></html>" % (
-        "" if name == "parsed-doctype" else "html", body), (0, 1), (0, 0)) for name, (_, body) in pages.items()}, \
+        types.get(name, "html"), body), (0, 1), (0, 0)) for name, (_, body) in pages.items()}, \
         "the guard must accept every healthy document"
 
 
