@@ -224,9 +224,9 @@ def may_replace(page: bytes, url: str, old: Iterable[str]) -> bool:
 def outgrown(static: str, scripted: str, final_url: str, route_url: str, before_styles, styles) -> bool:
     """Tell whether scripts put content in place of a page of a few words, such as a breadcrumb that they translate."""
     page, base = _snapshot(scripted, final_url, sheets=styles and styles.copy(), scripting=True, route_url=route_url)
-    before, base_before = _snapshot(_fallback_in_body(static), final_url, sheets=before_styles and before_styles.copy())
-    had, parts = _page_parts(before, base_before)[0], _page_parts(page, base)[0]
-    return _says_little(had) and len(parts) >= _OUTGROWN * len(had) and not shows_barrier(page, route_url)
+    had = _page_parts(*_snapshot(_fallback_in_body(static), final_url, sheets=before_styles and before_styles.copy()))[0]
+    return (_says_little(had) and len(_page_parts(page, base)[0]) >= _OUTGROWN * len(had)
+            and not shows_barrier(page, route_url))
 
 
 def enriched(static: str, scripted: str, final_url: str, route_url: str, before_styles, styles) -> bool:
