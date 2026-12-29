@@ -84,7 +84,7 @@ def capture(page):
     class Host:
         def send_bytes(self,data):
             message=json.loads(data)
-            clock[0]+=page['delay']
+            clock[0]+=page['delay']*(message['kind']!='timing')
             if message['kind']=='base':
                 self.answer={'base':htmljs._page_url(page['url'],message['value']) or ''}
             elif message['kind']=='request':
@@ -400,7 +400,7 @@ def test_messages_take_turns_with_scripts_and_timers():
     assert records['message-that-waits']['readings'] == 8, 'a chain of messages must not cost a look at the page after each one'
 
 
-def test_page_that_grows_without_end_is_read_in_its_last_saved_state():
+def test_saved_state_replaces_only_a_last_one_that_cannot_be_copied():
     # GIVEN pages whose messages, timers, frames or promises add text without end, up to a size or a copy time beyond the limit
     add = '<p>article</p><script>let n=0;const add=()=>{const p=document.createElement("p");p.textContent=n+++" "+"x".repeat(%d);document.body.append(p)};'
     chains = {
@@ -412,14 +412,23 @@ def test_page_that_grows_without_end_is_read_in_its_last_saved_state():
     pages = {name: {'body': add % 60_000 + chain + '</script>', 'timer_cost': 0.02, 'busy': 0.002} for name, chain in chains.items()}
     pages['slow-copy'] = {'body': add % 30 + 'onmessage=()=>{for(let i=0;i<2000;i++)add()};setTimeout(()=>postMessage(0),50)</script>', 'copy_cost': 0.01}
     pages['no-saved-state'] = add % 9_000_000 + 'add()</script>'
+    change = '<p>article</p><script></script><script>document.querySelector("p").textContent="changed";%s</script>'
+    pages['too-large-for-a-while'] = {'body': '<p></p><script>const p=document.querySelector("p");let n=0;(function again(){setTimeout(()=>{'
+                                      'if(++n===1)p.innerHTML=("<b>"+"x".repeat(3e5)+"</b>").repeat(30);if(n<13)again();else p.textContent="changed"},20)})()</script>', 'copy_cost': 0.01}
+    pages['slow-copy-in-time'] = {'body': change % '', 'copy_cost': 0.33, 'soft_window': 100}
+    pages['copy-after-the-deadline'] = {'body': change % 'fetch("data")', 'copy_cost': 0.008, 'delay': 39.9, 'soft_window': 100}
     # WHEN each is captured
     records = capture_pages(pages, answers={SITE + 'data': ('text/plain', '')}, may_sleep=True)
     # THEN the last saved state is the page and the receipt says why; without one the page stays refused
     assert {name: record.get('stopped') or (record['text'].split()[0], len(record['text']) > 4_000_000, record['result']['capture_status'],
-                                            record['result']['first_cause']['name'], 'fullest' in record['result'])
+                                            (record['result']['first_cause'] or {}).get('name'), 'fullest' in record['result'])
             for name, record in records.items()} == {
         **dict.fromkeys(chains, ('article', True, 'partial', 'heap', False)),
-        'slow-copy': ('article', False, 'partial', 'time', False), 'no-saved-state': 'size'}, 'a page must not be lost because it kept growing'
+        'slow-copy': ('article', False, 'partial', 'time', False), 'no-saved-state': 'size',
+        'too-large-for-a-while': ('changed', False, 'settled', None, False),
+        'slow-copy-in-time': ('changed', False, 'settled', None, False),
+        'copy-after-the-deadline': ('changed', False, 'partial', 'time', False)}, 'a page must not be lost because it kept growing'
+    assert records['slow-copy']['readings'] == 5, 'the saved state needs no second measuring, which could use up the last second'
 
 
 def test_text_is_measured_after_every_tenth_late_callback_and_at_the_end():

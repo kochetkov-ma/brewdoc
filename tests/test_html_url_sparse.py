@@ -53,7 +53,8 @@ def read(monkeypatch, body, answers=None, mode="implicit", **options):
     ("localStorage.getItem('k')", KEPT), ("setInterval(()=>{},50)", DOUBT),
     ("try{localStorage.setItem('k','x'.repeat(1100000))}catch(e){}",
      ("partial", "static_html", ["initial_html_storage_fallback", UNSURE], CONTACT_TEXT)),
-], ids=["filled-then-failed", "storage-read", "endless-interval", "storage-limit"])
+    ("setTimeout(()=>{%sdocument.body.setAttribute('data-state','x'.repeat(9e6))},50)" % FILL, DOUBT),
+], ids=["filled-then-failed", "storage-read", "endless-interval", "storage-limit", "filled-beyond-the-size-limit"])
 def test_short_page_keeps_its_text_whatever_the_engine_reports(monkeypatch, script, expected):
     # GIVEN a short page with an empty container and an outside script
     answers = {PAGE + "app.js": ok(JS, script.encode())}

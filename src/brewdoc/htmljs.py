@@ -1007,7 +1007,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
     measured, asked_at, unanswered = 0, None, False  # Text size now and before the first request; one had no good answer.
     unmeasured = False  # Callbacks ran since the text was measured.
     fullest, most = None, 0  # The state of the page that showed the most text so far, and its size.
-    refused = math.inf  # Size of the text when a copy of the page was last above the size limit.
+    refused = math.inf  # Size of the text when a copy was last above the size limit. Each such try can take seconds.
     try:
         worker = Path(__file__).with_name('_vendor').joinpath('linkedom-worker.js').read_text(encoding='utf-8')
         bundle, marker, suffix = worker.rpartition('\nexport {')
@@ -1095,16 +1095,15 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
             return script_cause(found['kind'], found['name'], found['file'], found['line'], ran)
         def page():
             """Serialize the page with its address, if scripts changed that, and its document base.
-            With a saved state this takes at most half of the time left, so that the saved one can still be sent."""
-            limit = 'loading_deadline' if native.recovery_deadline is None else 'recovery_deadline'
-            whole = getattr(native, limit)
+            After a stop it leaves a third of the time for sending the saved state, if there is one."""
+            whole = native.recovery_deadline
             if fullest and whole is not None:
-                setattr(native, limit, (time.monotonic() + whole) / 2)
+                native.recovery_deadline = whole - (whole - time.monotonic()) / 3
             try:
                 snapshot, route = call('Snapshot'), call('Route')
                 return {'html': snapshot, **({'route_url': route, 'bound_base': call('BoundBase')} if route != url else {})}
             finally:
-                setattr(native, limit, whole)
+                native.recovery_deadline = whole
         def shown():
             """Measure the text of the page for the host; this work costs the page no time."""
             steps = native.steps
@@ -1160,16 +1159,17 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
             try:
                 final = page()
             except NativeError as exc:
-                if not fullest or not exc.timing and exc.fallback != 'size':
+                # Before the recovery a late copy only starts it, and there the page gets one more try.
+                if not fullest or exc.fallback != 'size' and (not exc.timing or native.recovery_deadline is None):
                     raise
-                final, stop = fullest, 'time' if exc.timing else 'heap'  # Text above the size limit counts as memory.
+                final, stop = fullest, stop or 'time' if exc.timing else 'heap'  # Text above the size limit counts as memory.
             first = first_cause(stop or ('time' if timed else None),
                                 timed or bool(recorded) or any(pending.values()) or unknown_modules)
             try:
-                size = shown()
+                emptied = final is not fullest and 3 * shown() < most
             except NativeError:
-                size = 0  # Too late or too large to measure, so the reader of the capture decides.
-            if final is not fullest and 3 * size < most and len(final['html']) + len(fullest['html']) < BYTE_LIMIT:
+                emptied = most > 0  # Too late or too large to measure, so the reader of the capture decides.
+            if emptied and len(final['html']) + len(fullest['html']) < BYTE_LIMIT:
                 final['fullest'] = fullest  # The page was nearly emptied after it had shown its content.
             left = call('Left')
             return {**final, **({'left': left} if left else {}),

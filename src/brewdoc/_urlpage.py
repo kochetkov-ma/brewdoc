@@ -576,7 +576,8 @@ def _shows_loading(snapshot: bytes, *, short: bool = False) -> bool:
 def _quiet(acquisition: dict) -> bool:
     """Tell whether scripts ended by themselves; notes about style, storage or policy leave nothing open."""
     notes = {"csp_policy_unsupported", "ephemeral_storage_only", "inline_style_only"}
-    return (all(type(count) in (int, bool) and not count for count in acquisition["pending"].values())
+    return ((acquisition["first_cause"] or {}).get("kind") != "limit"
+            and all(type(count) in (int, bool) and not count for count in acquisition["pending"].values())
             and all(error["category"] in notes for error in acquisition["errors"]))
 
 
