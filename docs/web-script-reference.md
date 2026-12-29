@@ -29,7 +29,7 @@ Of 60 chosen files of [web-platform-tests](https://github.com/web-platform-tests
 
 - Layout sizes are 0, scrolling does nothing, a canvas stays empty. `ResizeObserver` and `PerformanceObserver` never report. `MutationObserver` names the observed element as `target`.
 - Added style sheets count as loaded, but are not requested. `CSS.supports` always says yes.
-- Pictures are never loaded. One that is not on the page and has a `data:` address reports `error`, so that a script waiting for it goes on.
+- Pictures are never loaded. One outside the page whose `src` a script sets to a `data:` address reports `error`, so a script that handles this goes on.
 - An animation only takes its time.
 - `navigator.sendBeacon` and `no-cors` requests to other sites send nothing.
 - `document.referrer` and `navigator.platform` are empty.

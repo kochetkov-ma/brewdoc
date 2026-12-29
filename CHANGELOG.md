@@ -15,18 +15,18 @@ What changed for users, newest version first. Numbers from 0.9.1 on link to rele
 **Look at these first, they can change your results**
 
 - BrewDoc now calls itself `Mozilla/5.0 (compatible; BrewDoc/0.15)`, also in scripts. In 0.14.0 it was `brewdoc URL acquisition`, in scripts `brewdoc QuickJS-ng`. A site can answer the new name differently.
-- An empty page that only sets a cookie and loads itself again is loaded once more with this cookie. 0.14.0 refused it. The cookie goes only to that site and is not stored. The receipt names it in `reload_cookie`. `--no-render-js` switches this off. [Details](docs/web-script-reference.md#a-page-that-only-sets-a-cookie)
-- A page may run 600 timers, and 400 may wait. In 0.14.0 both limits were 200. If a 601st is due, you get the page as it is, in 0.14.0 the page as loaded, both as `partial`. After 200, text shown only briefly can be missed. [When the capture ends](docs/web-javascript.md#when-the-capture-ends)
+- An empty page whose only script sets a cookie and loads the page again is loaded once more with this cookie, if the script has one of two known forms. 0.14.0 refused such pages. The cookie goes only to that site and is not stored. The receipt names it in `reload_cookie`. `--no-render-js` switches this off. [Details](docs/web-script-reference.md#a-page-that-only-sets-a-cookie)
+- A page may run 600 timers, and 400 may wait. In 0.14.0 both limits were 200. If a 601st is due, you get the page as it is, in 0.14.0 an earlier state such as the page as loaded, both as `partial`. A page without text is refused. After 200, text shown only briefly can be missed. [When the capture ends](docs/web-javascript.md#when-the-capture-ends)
 
 **Fixes**
 
 - Requests of scripts with the content type of a form or plain text go to another site without asking it for permission first, as in browsers.
-- A script that waits for a test picture with a `data:` address goes on.
+- A script that sets `src` of a picture outside the page to a `data:` address now gets the event `error`, so it goes on if it handles that. In 0.14.0 it got no event.
 - `FormData` keeps the file name given to `append` and holds an empty file for an empty file field.
-- Scripts can read a `Request` object and build a new request from it.
+- Scripts can read the data of their own `Request`, for example with `text()` or `json()`, also from a copy of it.
 - A PUT, PATCH or DELETE with data by `XMLHttpRequest` is still not sent, but the receipt now names it.
-- Pages with hundreds of thousands of table cells outside a table convert faster: an 8 MB page with 1.3 million took 2 seconds instead of 18.
-- If the value of an option starts with `-`, the error says how to write it: `--sheet=-Q1`.
+- Pages with hundreds of thousands of table cells outside a table convert faster: a made-up 8 MB page with 1.3 million took 2 seconds instead of 18.
+- If the value of an option starts with `-`, the error says how to write it: `--sheet=-value`.
 
 **Still not possible:** PUT, PATCH and DELETE requests, logins, and pages that need a whole browser.
 

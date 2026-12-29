@@ -75,7 +75,7 @@ BrewDoc never solves a captcha or logs in. It knows captcha pages only by fixed 
 ## What it sends and to whom
 
 - Only public addresses on ports 80 and 443. Every name lookup, connection and redirect is checked.
-- No passwords or proxy settings of your system. No cookies, except when an empty page only [sets one and loads itself again](web-script-reference.md#a-page-that-only-sets-a-cookie).
+- No passwords or proxy settings of your system. No cookies, except for two known forms of [an empty page that sets one](web-script-reference.md#a-page-that-only-sets-a-cookie).
 - With `--allow-post` scripts can send data to any public site.
 - Certificates are checked with the trust store of your system. macOS and Windows may fetch a missing intermediate certificate outside BrewDoc's address checks.
 - A failed request is not repeated. At most 150 requests and 32 MiB in total: [all limits](limits.md#web-addresses).

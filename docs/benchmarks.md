@@ -88,7 +88,7 @@ In 20 whole PDF documents of [AgentDocBench](https://github.com/SylphxAI/anymd/t
 
 **On 60 script pages drawn by lot and hidden from the developer, a candidate of 0.14.0 finds 128 of 300 facts, 0.13.0 113.** [No proof](../benchmarks/results/0.14.0/sealed-script-pages/README.md) of a gain: 3 pages better, 0 worse, all one platform that we knew.
 
-**These 0.15.0 facts come from eleven live pages that its changes aim at: no general rate.** On six BrewDoc finds 18 of 31 facts with `--allow-post`, 5 without, Lightpanda 28. On the others 12 of 25 without it, 0.14.0 none. [Four stay at 0](../benchmarks/results/0.15.0/README.md).
+**0.15.0 ran on eleven live pages that its changes aim at: no general rate.** On six BrewDoc finds 18 of 31 facts with `--allow-post`, 5 without, Lightpanda 28. On the others 12 of 25 without it, 0.14.0 none, Lightpanda 23. [Four stay at 0](../benchmarks/results/0.15.0/README.md).
 
 | Facts found | Static, of 109 | Mixed, of 112 | Script, of 112 |
 |---|---:|---:|---:|
@@ -114,7 +114,7 @@ We loaded 20 public pages of each kind from GitHub's data centre, which some sit
 | Answer from BrewDoc's Markdown, 24 documents | 95.8% | 80 to 99% |
 | Answer from MarkItDown's Markdown, same 120 questions | 78.6% | 59 to 90% |
 
-Without the 17 questions it can answer without a document, BrewDoc is 18.2 points ahead (95% range 7 to 33). BrewDoc wrote nothing for 1 document, MarkItDown for 4. On the 20 that both can read it is 100% against 93.1%.
+Without the 17 questions the model answers without a document, BrewDoc is 18.2 points ahead (95% range 7 to 33). BrewDoc wrote nothing for 1 document, MarkItDown for 4. On the 20 that both read it is 100% against 93.1%.
 
 **One model only (`claude-haiku-5-5`), one other tool, and our own test files, which favor BrewDoc.** [Method](../benchmarks/models/METHODOLOGY.md)
 

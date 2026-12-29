@@ -150,7 +150,7 @@ Public, and reruns the failed job. This works only on the website, and a public 
    branch. Plain uv lock must preserve third-party pins unless separately changed.
    In CHANGELOG.md replace `(draft, not released)`: the heading becomes
    `## [X.Y.Z](https://github.com/kochetkov-ma/brewdoc/releases/tag/vX.Y.Z) (YYYY-MM-DD)`.
-   Replace every `TODO:` in README.md, CHANGELOG.md and `docs/`.
+   Replace every `TODO:` in README.md, CHANGELOG.md, `docs/` and `.github/distribution.json`.
    Write the release notes in `.github/distribution.json`: replace the entries of `release_features` (Added)
    and `release_fixes` (Fixed), check `release_examples` and `release_pr`, then set `release_notes_version` to X.Y.Z.
    Run `release_guide.py check --release`. It refuses open places and notes of another version. The tag workflow
