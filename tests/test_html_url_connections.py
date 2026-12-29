@@ -8,12 +8,15 @@ import json
 import queue
 import socket
 import ssl
+import subprocess
+import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
 from brewdoc import __version__, htmljs, htmlurl
+from brewdoc._urlcookie import CookieJar
 from brewdoc._urlpolicy import _needs_permission
 from brewdoc.common import BrewdocError
 from inspection_contract import readable_markdown
@@ -45,21 +48,23 @@ def secured(stream, server=False):
 
 class Server:
     """Answer requests on real socket pairs. An answer of None ends the connection without a word.
-    A late answer to an address leaves only when the next request arrives on the same connection."""
+    A late answer to an address leaves only when the next request arrives on the same connection.
+    An answer with a gate waits for it, and `arrived` counts the requests."""
 
-    def __init__(self, monkeypatch, answers, addresses=None, late=None, tls=False):
+    def __init__(self, monkeypatch, answers, addresses=None, late=None, tls=False, gates=None):
         self.answers, self.addresses, self.late, self.tls = answers, addresses or {}, late or {}, tls
+        self.gates, self.arrived = gates or {}, threading.Semaphore(0)
         self.lookups, self.seen, self.sent, self.bodies, self.threads = [], [], [], [], []
         self.unsettled = queue.Queue()
         monkeypatch.setattr(htmlurl, "_dns_lookup", self.lookup)
         monkeypatch.setattr(htmlurl, "_connect", self.connect)
 
-    def lookup(self, host, port, deadline):
+    def lookup(self, host, port, deadline, *_hold):
         """Give a host's addresses. A second question gets a private one, like a rebinding attack."""
         self.lookups.append(host)
         return self.addresses.get(host, (PUBLIC,)) if self.lookups.count(host) == 1 else ("10.0.0.5",)
 
-    def connect(self, url, address, deadline, connect_deadline=None):
+    def connect(self, url, address, deadline, connect_deadline=None, *_load):
         """Open one numbered connection."""
         ours, theirs = socket.socketpair()
         for stream, option in ((ours, socket.SO_RCVBUF), (theirs, socket.SO_SNDBUF)):
@@ -90,6 +95,9 @@ class Server:
                 sent = {key.lower(): value for key, value in headers.items()}
                 self.sent.append((method, origin + target, sent))
                 self.bodies.append(body)
+                self.arrived.release()
+                if origin + target in self.gates:
+                    self.gates[origin + target].wait(10)
                 # A table names an answer by address and cookie, by method and address, or by address alone.
                 keys = ((origin + target, sent.get("cookie")), (method, origin + target), origin + target)
                 reply = next((self.answers[key] for key in keys if key in self.answers), answer())
@@ -803,3 +811,329 @@ def test_client_name_that_could_write_another_header_is_refused_before_any_reque
     # THEN nothing is sent
     assert (found, server.sent) == ([(1, "user_agent must be printable ASCII text", "options")] * len(names), []), \
         "a client name must never reach the wire with a line break"
+
+
+def test_cut_of_a_tls_stream_leaves_its_tls_layer_alone():
+    # GIVEN a TLS stream that the time limit cuts just before its handshake
+    ours, theirs = socket.socketpair()
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    stream = context.wrap_socket(ours, server_hostname="a.test", do_handshake_on_connect=False)
+    htmlurl._interrupt_socket(stream)
+    # WHEN the other thread goes on
+    # THEN it gets a network failure, and neither a crash nor raw bytes
+    with stream, theirs, pytest.raises(OSError):
+        stream.do_handshake()
+
+
+def ahead_of(budget, seconds=10):
+    """Return the loader of one page."""
+    return htmlurl._Ahead(budget, htmlurl.time.monotonic() + seconds)
+
+
+def soon(seconds=10):
+    """Return a time limit."""
+    return htmlurl.time.monotonic() + seconds
+
+
+def reached(ahead, state, seconds=10):
+    """Wait for a state of the loads, and say whether it came."""
+    stop = soon(seconds)
+    with ahead.changed:
+        while not state() and htmlurl.time.monotonic() < stop:
+            ahead.changed.wait(0.01)  # Received bytes wake nobody.
+        return bool(state())
+
+
+def idle(ahead):
+    """Wait until every load has ended or the page holds all that it may."""
+    assert reached(ahead, lambda: not ahead.running or ahead.full(False) or ahead.full(True)), "every load must end"
+
+
+def arrivals(server, count):
+    """Wait until the server has so many more requests."""
+    assert all(server.arrived.acquire(timeout=10) for _ in range(count)), "the requests must leave"
+
+
+def test_loads_keep_to_their_limits_and_ask_for_a_host_once(monkeypatch):
+    # GIVEN a page that will need 40 files of three hosts, and servers that do not answer yet
+    gate, budget, jar = threading.Event(), htmlurl._new_budget(htmlurl._Connections()), CookieJar(A + "/")
+    urls = ["https://%s.test/%d" % (host, index) for host, count in (("a", 12), ("b", 4), ("c", 24)) for index in range(count)]
+    server = Server(monkeypatch, {}, gates=dict.fromkeys(urls, gate))
+    with ahead_of(budget) as ahead:
+        # WHEN it is told of all of them, and later asks for the first two
+        for url in urls:
+            ahead.hint(url, jar, kind="api")
+        arrivals(server, 12)
+        first = sorted(url.rpartition("/")[0] for _, _, url, *_ in server.seen)
+        gate.set()
+        arrivals(server, 20)
+        idle(ahead)
+        bodies = [ahead.fetch(url, jar, deadline=soon(), kind="api")["body"] for url in urls[:2]]
+    budget["connections"].close()
+    # THEN six per host and twelve in all run at once, 32 wait to be asked for, and the rest is not loaded
+    assert (first, sorted(url for _, _, url, *_ in server.seen), server.lookups.count("a.test"), len(server.lookups), bodies,
+            budget["accepted_requests"], budget["unused_requests"], server.finished()) == (
+        [A] * 6 + [B] * 4 + ["https://c.test"] * 2, sorted(urls[:32]), 1, 3, [b"ok"] * 2, 2, 30, True), \
+        "loading ahead must not flood a server"
+
+
+def paused(monkeypatch):
+    """Record the loads that ask for room, and count the questions."""
+    grant, waiting, asked_for = htmlurl._Load.grant, set(), threading.Semaphore(0)
+
+    def record(load):
+        """Ask for room."""
+        waiting.add(load)
+        asked_for.release()
+        grant(load)
+        waiting.discard(load)
+
+    monkeypatch.setattr(htmlurl._Load, "grant", record)
+    return waiting, asked_for
+
+
+def test_load_waits_while_the_page_holds_too_much_until_it_is_asked_for(monkeypatch):
+    # GIVEN a page that may hold 100 bytes and has them in a file that no script has asked for
+    monkeypatch.setattr(htmlurl, "_AGGREGATE_LIMIT", 100)
+    budget, jar = htmlurl._new_budget(htmlurl._Connections()), CookieJar(A + "/")
+    server = Server(monkeypatch, {A + "/1": answer(b"x" * 100)})
+    with ahead_of(budget) as ahead:
+        ahead.hint(A + "/1", jar, kind="api")
+        idle(ahead)
+        _waiting, asked_for = paused(monkeypatch)
+        # WHEN another file is loaded and then asked for
+        ahead.hint(A + "/2", jar, kind="api")
+        assert asked_for.acquire(timeout=10), "the second file must ask for room"
+        before = reached(ahead, lambda: len(ahead.running) < 2, 0.3), [load.received for load in ahead.loads.values()]
+        body = ahead.fetch(A + "/2", jar, deadline=soon(), kind="api")["body"]
+        with pytest.raises(BrewdocError) as failure:
+            ahead.fetch(A + "/1", jar, deadline=soon(), kind="api")
+    budget["connections"].close()
+    # THEN it waits only until then, and the first file is refused as if nothing had been loaded ahead
+    assert (before, body, str(failure.value), failure.value.resource_url, server.finished()) == (
+        (False, [100, 0]), b"ok", "URL aggregate byte limit exceeded: 100", A + "/1", True), "an asked load must never wait for room"
+
+
+def test_packed_files_that_nobody_asks_for_stay_within_the_memory_bound(monkeypatch):
+    # GIVEN 32 files that unpack to 8 MiB each, a quarter of what a page may hold
+    budget, jar = htmlurl._new_budget(htmlurl._Connections()), CookieJar(A + "/")
+    packed = answer(gzip.compress(bytes(8 * 1048576)), "Content-Encoding: gzip")
+    urls = [host + "/%d" % index for host in (A, B) for index in range(16)]
+    server = Server(monkeypatch, dict.fromkeys(urls, packed))
+    waiting, _asked_for = paused(monkeypatch)
+    # WHEN all are loaded ahead
+    with ahead_of(budget) as ahead:
+        for url in urls:
+            ahead.hint(url, jar, kind="api")
+        full = reached(ahead, lambda: ahead.running and ahead.running <= waiting and ahead.full(False))
+    budget["connections"].close()
+    # THEN they stop at 32 MiB and the one body that each thread is unpacking
+    assert (full, 32 <= budget["unused_bytes"] / 1048576 < 128, server.finished()) == (True, True, True), \
+        "files that nobody needs must not fill the memory: %d" % budget["unused_bytes"]
+
+
+def test_asked_load_that_has_not_started_runs_at_once_with_the_cookies_of_its_hint(monkeypatch):
+    # GIVEN six loads that take all places of a host, a seventh, and a jar that changes afterwards
+    gate, budget, jar = threading.Event(), htmlurl._new_budget(htmlurl._Connections()), CookieJar(A + "/")
+    urls = [A + "/%d" % index for index in range(7)]
+    server = Server(monkeypatch, {}, gates=dict.fromkeys(urls[:6], gate))
+    jar.write("when=hint")
+    with ahead_of(budget) as ahead:
+        for url in urls:
+            ahead.hint(url, jar, kind="script")
+        arrivals(server, 6)
+        jar.write("when=later")
+        # WHEN it is asked for, and then once more
+        for _ in range(2):
+            ahead.fetch(urls[6], jar, deadline=soon(), kind="script")
+        gate.set()
+    budget["connections"].close()
+    # THEN the calling thread sends it past the others, once with the old cookie and then as a new request
+    assert ([(url, sent.get("cookie")) for _, url, sent in server.sent[6:]], budget["accepted_requests"], budget["unused_requests"],
+            server.finished()) == ([(urls[6], "when=hint"), (urls[6], "when=later")], 2, 6, True), \
+        "neither time nor cookies may depend on the loads of others"
+
+
+@pytest.mark.parametrize("method,kind,counted", [("GET", htmlurl.URLTimeoutError, "decoded_bytes"), ("POST", BrewdocError, "post_bytes")])
+def test_asked_load_ends_with_the_time_of_its_question(monkeypatch, method, kind, counted):
+    # GIVEN a load whose answer stops after two bytes
+    server = Server(monkeypatch, {A + "/1": answer(b"ok", "Content-Length: 9", length=False)})
+    budget, jar, options = htmlurl._new_budget(htmlurl._Connections()), CookieJar(A + "/"), {"kind": "api", "origin": A, "method": method}
+    _waiting, asked_for = paused(monkeypatch)
+    with ahead_of(budget) as ahead:
+        ahead.hint(A + "/1", jar, **options)
+        assert all(asked_for.acquire(timeout=10) for _ in range(2)), "two bytes must come"
+        # WHEN a script asks for it with little time
+        with pytest.raises(BrewdocError) as failure:
+            ahead.fetch(A + "/1", jar, deadline=soon(0.05), **options)
+        running = len(ahead.running)
+    budget["connections"].close()
+    # THEN it is cut, and what it used counts
+    error = failure.value
+    assert (type(error), str(error), error.resource_url, len(error.hops), running, budget["accepted_requests"], budget[counted],
+            budget["unused_requests"], len(budget["post_places"]), server.finished()) == (
+        kind, "URL deadline exceeded", A + "/1", 1, 0, 1, 2, 0, method == "POST", True), "a load must not take more time than a request"
+
+
+def test_cookie_of_one_load_reaches_no_other(monkeypatch):
+    # GIVEN two files that redirect, the first with a cookie, the second only once the first is complete
+    gate = threading.Event()
+    server = Server(monkeypatch, {A + "/1": answer(b"", "Location: /1b", "Set-Cookie: one=1", status="302 Found"),
+                                  A + "/2": answer(b"", "Location: /2b", status="302 Found")}, gates={A + "/2": gate})
+    budget, jar = htmlurl._new_budget(htmlurl._Connections()), CookieJar(A + "/")
+    jar.write("page=0")
+    with ahead_of(budget) as ahead:
+        # WHEN both are loaded ahead with the jar of the page, and the first one is asked for
+        for url in (A + "/1", A + "/2"):
+            ahead.hint(url, jar, kind="script")
+        assert reached(ahead, lambda: len(ahead.running) == 1), "the first file must be complete"
+        gate.set()
+        idle(ahead)
+        loaded = jar.shown()
+        htmlurl._store_cookies(jar, ahead.fetch(A + "/1", jar, deadline=soon(), kind="script")["hops"])
+    budget["connections"].close()
+    # THEN only its own redirect and, from the question on, the page know its cookie
+    assert ({url: sent["cookie"] for _, url, sent in server.sent}, loaded, jar.shown(), server.finished()) == (
+        {A + "/1": "page=0", A + "/1b": "page=0; one=1", A + "/2": "page=0", A + "/2b": "page=0"}, "page=0", "page=0; one=1", True), \
+        "cookies must follow the order of the scripts"
+
+
+MOVED = answer(b"moved", "Location: /2", "Set-Cookie: one=1", status="302 Found")
+ALLOWED = answer(b"yes", "Access-Control-Allow-Origin: " + A, "Access-Control-Allow-Headers: x-a")
+ASKING = {"method": "POST", "origin": A, "page_headers": {"X-A": "1"}, "body": b"q"}
+SAME = {  # name: (answers, address, options of the request, what the page has used before)
+    "file": ({}, A + "/1", {}, {}),
+    "redirect": ({A + "/1": MOVED}, A + "/1", {}, {}),
+    "redirect to a private host": ({A + "/1": MOVED.replace(b"/2", b"https://inside.test/x")}, A + "/1", {}, {}),
+    "error page": ({A + "/1": answer(b"no", status="404 Not Found")}, A + "/1", {}, {}),
+    "dropped": ({A + "/1": None}, A + "/1", {}, {}),
+    "too large": ({A + "/1": answer(b"x" * 1001)}, A + "/1", {}, {}),
+    "wrong type": ({}, A + "/1", {"kind": "module"}, {}),
+    "last request": ({A + "/1": MOVED}, A + "/1", {}, {"accepted_requests": 149}),
+    "no request left": ({}, A + "/1", {}, {"accepted_requests": 150}),
+    "last bytes": ({A + "/1": MOVED}, A + "/1", {}, {"decoded_bytes": 1994}),
+    "no bytes left": ({A + "/1": MOVED}, A + "/1", {}, {"decoded_bytes": 1996}),
+    "post": ({}, B + "/1", ASKING, {}),
+    "post that is not permitted": ({("OPTIONS", B + "/1"): answer()}, B + "/1", ASKING, {}),
+    "last post": ({}, B + "/1", ASKING, {"accepted_requests": 74, "post_requests": 74}),
+    "no post left": ({}, B + "/1", ASKING, {"accepted_requests": 75, "post_requests": 75}),
+    "last bytes of posts": ({}, B + "/1", ASKING, {"post_bytes": 1996}),
+}
+
+
+def outcome(monkeypatch, row, ahead_of_the_question):
+    """Return all that one request gives and changes, loaded ahead or when it is asked for."""
+    answers, url, options, used = row
+    server = Server(monkeypatch, {("OPTIONS", B + "/1"): ALLOWED} | answers, {"inside.test": ("192.168.0.7",)})
+    budget, jar, options = htmlurl._new_budget(htmlurl._Connections()) | used, CookieJar(A + "/"), {"kind": "api", "credentials": "include"} | options
+    kept = []
+    with ahead_of(budget) as ahead:
+        for _ in range(ahead_of_the_question):
+            ahead.hint(url, jar, **options)
+            idle(ahead)
+            kept = [load.result for load in ahead.loads.values() if isinstance(load.result, BaseException)]
+        frames = [part for error in kept for part in (error.__traceback__, error.__cause__, error.__context__) if part]
+        try:
+            result = ahead.fetch(url, jar, deadline=soon(), **options)
+        except BrewdocError as exc:
+            result = {"type": type(exc), "text": str(exc)} | {name: vars(exc).get(name) for name in (
+                "cause", "acquisition_stage", "resource_url", "hops")}
+    budget["connections"].close()
+    shared = {name: value for name, value in budget.items() if name not in ("connections", "cookies", "unused_requests", "unused_bytes")}
+    return result, shared, frames, jar.shown(), len(server.seen) if not used else None, server.finished()
+
+
+def test_load_gives_and_counts_the_same_as_a_request_at_the_question(monkeypatch):
+    # GIVEN small limits
+    monkeypatch.setattr(htmlurl, "_AGGREGATE_LIMIT", 2000)
+    monkeypatch.setattr(htmlurl, "_BODY_LIMIT", 1000)
+    # WHEN each request runs at the question of a script, and ahead of it
+    asked_for = {name: outcome(monkeypatch, row, 0) for name, row in SAME.items()}
+    loaded = {name: outcome(monkeypatch, row, 1) for name, row in SAME.items()}
+    # THEN answers, reasons, addresses, counts and cookies are equal, and no failure holds a frame
+    assert loaded == asked_for, "loading ahead must not change what a page gets"
+
+
+def held_up(monkeypatch, phase, begun):
+    """Let a load of A/1 hang in one phase, and return a check that nothing of it is left."""
+    server = Server(monkeypatch, {}, gates={A + "/1": threading.Event()})
+    streams, children, popen = [], [], subprocess.Popen
+
+    class Child(popen):
+        """Record each DNS child."""
+
+        def __init__(self, *args, **options):
+            super().__init__(*args, **options)
+            children.append(self)
+            begun.set()
+
+    def connect(url, address, deadline, connect_deadline, load):
+        """Hang like a server that does not take the connection."""
+        ours, theirs = socket.socketpair()
+        streams.extend((ours, theirs))
+        with ours, theirs:
+            load.hold(ours)
+            begun.set()
+            ours.recv(1)
+            raise htmlurl._error("URL connect failed", "connect")
+
+    if phase == "read":
+        monkeypatch.setattr(server.arrived, "release", begun.set)
+    if phase == "connect":
+        monkeypatch.setattr(htmlurl, "_connect", connect)
+    if phase == "lookup":
+        monkeypatch.setattr(htmlurl, "_dns_lookup", DNS_LOOKUP)
+        monkeypatch.setattr(htmlurl, "child_command", lambda *_: [sys.executable, "-c", "import time; time.sleep(60)"])
+        monkeypatch.setattr(htmlurl.subprocess, "Popen", Child)
+    return server, lambda: ([stream.fileno() for stream in streams], [child.poll() is None for child in children])
+
+
+DNS_LOOKUP = htmlurl._dns_lookup
+
+
+@pytest.mark.parametrize("reason", [None, KeyboardInterrupt], ids=["end", "ctrl-c"])
+@pytest.mark.parametrize("phase,sent,left", [("read", 1, ([], [])), ("connect", 0, ([-1, -1], [])), ("lookup", 0, ([], [False]))],
+                         ids=["read", "connect", "lookup"])
+def test_end_of_a_page_leaves_nothing_of_its_loads(monkeypatch, phase, sent, left, reason):
+    # GIVEN a load that hangs, and one that waits for the same host
+    begun, budget, jar = threading.Event(), htmlurl._new_budget(htmlurl._Connections()), CookieJar(A + "/")
+    server, rest = held_up(monkeypatch, phase, begun)
+    with contextlib.suppress(KeyboardInterrupt), ahead_of(budget) as ahead:
+        ahead.hint(A + "/1", jar, kind="api")
+        assert begun.wait(10), "the load must begin"
+        # WHEN the page ends
+        for error in filter(None, [reason]):
+            raise error
+    alive = [thread for thread in ahead.threads if thread.is_alive()]
+    ahead.hint(A + "/2", jar, kind="api")
+    budget["connections"].close()
+    server.gates[A + "/1"].set()
+    # THEN no thread, stream or child is left, nothing new starts, and only a request that left counts
+    assert (alive, rest(), len(ahead.threads), ahead.running, ahead.loads, budget["unused_requests"], budget["accepted_requests"],
+            server.finished()) == ([], left, 1, set(), {}, sent, 0, True), "the end of a page must end its loads"
+
+
+def test_load_that_outlives_its_page_sends_nothing(monkeypatch):
+    # GIVEN a load whose connection cannot be cut
+    monkeypatch.setattr(htmlurl, "_END_SECONDS", 0.05)
+    server, begun, gate = Server(monkeypatch, {}), threading.Event(), threading.Event()
+    budget = htmlurl._new_budget(htmlurl._Connections())
+
+    def connect(*args):
+        """Connect only once the page has ended."""
+        begun.set()
+        gate.wait(10)
+        return server.connect(*args)
+
+    monkeypatch.setattr(htmlurl, "_connect", connect)
+    with ahead_of(budget) as ahead:
+        ahead.hint(A + "/1", CookieJar(A + "/"), kind="api", method="POST", origin=A)
+        assert begun.wait(10), "the load must begin"
+    # WHEN the page has ended and the connection comes
+    alive = ahead.threads[0].is_alive()
+    gate.set()
+    ahead.threads[0].join(10)
+    budget["connections"].close()
+    # THEN no request leaves any more
+    assert (alive, ahead.threads[0].is_alive(), server.finished(), server.seen, budget["unused_requests"], budget["post_places"]) == (
+        True, False, True, [], 0, []), "a request after the count would leave unnoticed"
