@@ -164,7 +164,7 @@ def test_page_with_little_text_never_gets_worse(monkeypatch):
                "crash": ended(BrewdocError("worker failed")), "refusal": ended(URLPolicyError("refused"))}
     kept = ("static", "static_html", ARTICLE_TEXT)
     noscript = ARTICLE.replace("</main>", "<noscript>Tickets at gate four</noscript></main>")
-    news, waits = "<p>%s</p>" % ("Old news of the town. " * 60), added("<nav><p>Loading...</p></nav>")
+    news, waits = "<p>%s</p>" % ("Old news of the town. " * 60), added("<select><option>Loading...</option></select>")
     table = {
         "nothing added": (ARTICLE, ARTICLE, kept), "sentence gone": (ARTICLE, ARTICLE.replace(" Entry is free.", ""), kept),
         "sentence gone beside new text": (ARTICLE, added("<p>Kettle 25 EUR</p>").replace(" Entry is free.", ""), kept),
@@ -185,7 +185,7 @@ def test_page_with_little_text_never_gets_worse(monkeypatch):
             *kept[:2], ARTICLE_TEXT.replace("museum", "[museum](https://site.test/museum)"))),
         "cookie text beside a long page": (news + ARTICLE, news + added("<div><p>We use cookies here.</p></div>"), (
             *kept[:2], "Old news of the town. " * 59 + "Old news of the town.\n\n" + ARTICLE_TEXT)),
-        "loading menu": (waits, waits, ("partial", "static_html", ARTICLE_TEXT + "\n\nLoading...")),
+        "loading menu": (waits, waits, ("partial", *kept[1:])),
         "login": (ARTICLE, added("<form><p>Members only</p><input type=password></form>"), kept),
         "sign in": (ARTICLE, added("<p>Sign in to read on.</p>"), kept),
         "error": (ARTICLE, added("<p>Something went wrong. Try again later.</p>"), kept),

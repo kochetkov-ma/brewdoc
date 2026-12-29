@@ -27,7 +27,7 @@ MAIL = b"From: a@x.test\r\nSubject: Fares\r\nMIME-Version: 1.0\r\nContent-Type: 
 TEXT = "Lisbon to Porto costs 25 EUR."
 HTML = ("<!doctype html><html><head><title>Fares</title></head><body><p>%s</p></body></html>" % TEXT).encode()
 XHTML = ('<?xml version="1.0" encoding="utf-8"?><html xmlns="http://www.w3.org/1999/xhtml"><head><meta name="a"/><title/>'
-         '<script src="/a.js"/></head><body><p>Lisbon to <a id="x"/>Porto costs <![CDATA[25 EUR]]>.</p>'
+         '<script src="https://www.googletagmanager.com/gtm.js"/></head><body><p>Lisbon to <a id="x"/>Porto costs <![CDATA[25 EUR]]>.</p>'
          '</body></html>').encode()
 
 
