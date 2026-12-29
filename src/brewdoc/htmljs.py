@@ -1095,15 +1095,25 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
             """Drain native jobs under the cumulative per-capture cap."""
             native.call('__smallTask')
             native.jobs()
+        def work():
+            """Return the page time in microseconds that steps and requests took so far."""
+            return STEP_US * native.steps + 1000 * REQUEST_MS * requested
+        spent = 0  # The part of it that the clock of the page already shows.
         def messages(batches=1):
             """Drain jobs, then run `MESSAGE_BATCH` messages or fewer per batch, also those sent meanwhile, each as a task."""
+            nonlocal spent
+            drain()
             for _ in range(batches * MESSAGE_BATCH):
-                drain()
                 if not int(call('Messages')) or time.monotonic() >= soft_end:
                     return
                 native.count_job()
+                begun = work()
                 call('Message')
-            drain()
+                drain()
+                # React sends messages until enough time has passed, so the clock moves by what each one took.
+                took = work() - begun
+                call('Clock', took)
+                spent += took
         def scripts(*, initial=False):
             """Execute each discovered accepted script once; no source fetch starts after the soft window."""
             nonlocal unfetched
@@ -1181,14 +1191,14 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
         call('Loaded')
         messages(PASS_BATCHES)
         keep()
-        jump, spent, idle = START_MS, 0, 0
+        jump, idle = START_MS, 0
         late = set()  # Timers that running frames alone must not reach.
         while True:
             if deadline is not None and time.monotonic() >= deadline:
                 raise URLTimeoutError('JS loading deadline exceeded')
-            work = STEP_US * native.steps + 1000 * REQUEST_MS * requested
-            now = float(call('Clock', 1000 * jump + work - spent))
-            jump, spent = 0, work
+            done = work()
+            now = float(call('Clock', 1000 * jump + done - spent))
+            jump, spent = 0, done
             queue = records('Requests')
             if queue and unmeasured:
                 keep()

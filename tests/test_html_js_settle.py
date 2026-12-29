@@ -276,6 +276,13 @@ def test_messages_take_turns_with_scripts_and_timers():
         'message-between-two-timers': '<p>article</p><script>' + add + ('addEventListener("message",()=>add("message"));'
                                       'setTimeout(()=>{add("t0");postMessage(1)},0);setTimeout(()=>add("t50"),50)</script>'),
         'chain-beside-a-quick-interval': chain % ('if(n<2500)%s;else add("end")' % again, '') + '<script>setInterval(()=>{},16)</script>',
+        'chain-until-time-has-passed': {'body': '<p>article</p><script>' + add + (
+            'let n=0,start;onmessage=()=>{if(!n++){start=performance.now();import("./late.js").then(()=>postMessage(0))}'
+            'else if(performance.now()-start<100)postMessage(0);else add(n)};postMessage(0)</script>'),
+            'answers': {'https://site.test/late.js': ('text/javascript', '')}},
+        'chain-until-the-last-answer': {'body': chain % ('if(!(window.k>60))%s;else add("end")' % again, '') + (
+            '<script>var k=0;const more=()=>k++<60&&fetch("a?"+k).then(more);more()</script>'),
+            'answers': {f'https://site.test/a?{number}': ('text/plain', '') for number in range(1, 61)}},
     }
     # WHEN each is captured
     records = capture_pages(pages)
@@ -290,6 +297,8 @@ def test_messages_take_turns_with_scripts_and_timers():
         'timer-after-the-chain-of-a-timer': ('article 17', 'settled', 2, IDLE), 'load-after-many-messages': ('article 40', 'settled', 0, IDLE),
         'message-between-two-timers': ('article t0 message t50', 'settled', 2, IDLE),
         'chain-beside-a-quick-interval': ('article script timer end', 'partial', 100, {**IDLE, 'timers': 1}),
+        'chain-until-time-has-passed': ('article 2', 'partial', 0, {**IDLE, 'modules': None}),
+        'chain-until-the-last-answer': ('article script timer end', 'settled', 1, IDLE),
     }, 'a message is a task of its own'
     assert records['message-that-waits']['readings'] == 8, 'a chain of messages must not cost a look at the page after each one'
 
