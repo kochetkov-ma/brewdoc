@@ -67,7 +67,7 @@ Redirects and CORS questions, which ask another site for permission, count as re
 
 A request from an `https` page to `http`, or to a port except 80 and 443, fails alone, and the capture is `partial`. An address with a user name fails too, but is `partial` only for a script or module. A redirect to any of these refuses the page.
 
-With `credentials: 'include'` a page reads the answer of another site only if that names it and sends `Access-Control-Allow-Credentials: true`.
+With `credentials: 'include'` a page reads the answer of another host only if that names it and sends `Access-Control-Allow-Credentials: true`.
 
 Headers that browsers drop are left out, such as `Cookie`, `Host`, `Origin`, `Referer`, `User-Agent`, `Proxy-*`, `Sec-*`, `Access-Control-Request-*`, and those for connection, length, encoding and date. So is an `Authorization` without a value (empty, `Bearer null`, `token`).
 
@@ -92,7 +92,7 @@ Some pages ask for their content by POST, for example with GraphQL. Scripts that
 **How it works:**
 
 - With `--no-allow-post` no POST leaves. Content can then be missing, and the [first cause](web-javascript.md#the-first-cause) can name `POST`. `--allow-post` means the default and stays for older commands.
-- Each POST goes out once per run. If a page sends the same one again after its answer, for example to ask whether a job is done, it gets the first answer again. The capture is then `partial`, and the [first cause](web-javascript.md#the-first-cause) is `repeated_post` if there is no other. Two POSTs are the same if address, body, headers and the site of the page are equal.
+- Each POST goes out once per run. If a page sends the same one again after its answer, for example to ask whether a job is done, it gets the first answer again. The capture is then `partial`, and the [first cause](web-javascript.md#the-first-cause) is `repeated_post` if there is no other. Two POSTs are the same if address, body, headers and the site of the page are equal. Cookies do not count.
 - A POST fails alone, and the page goes on, if it is above a [limit](limits.md#web-addresses), has a refused header, goes to a refused port, a private address or a `.local` name, or gets no permission or no answer. So does one that the server redirects: BrewDoc does not follow with the data. Answers to POST have 32 MiB of their own.
 - BrewDoc waits for a POST and its CORS question at most 5 seconds, or a sixth of `--timeout` if that is less, and a third for all POSTs together. Scripts lose no time by it.
 - A stream as a body is not sent.
@@ -102,7 +102,7 @@ Some pages ask for their content by POST, for example with GraphQL. Scripts that
 
 Every call starts without cookies. Those that a page, its files and scripts set are never saved and end with the call. BrewDoc does not read the cookies of your browser, and you cannot add your own.
 
-They go only to the site of the page: its host without `www.`, and hosts below it. In a browser `shop.example.com` can share cookies with `example.com`, here it cannot.
+They go only to the site of the page: its host without `www.`, and hosts below it. Unlike in a browser, a page of `shop.example.com` gives none to `example.com`.
 
 | Request | Cookies |
 |---|---|

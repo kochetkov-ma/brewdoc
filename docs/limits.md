@@ -114,7 +114,7 @@ Tables in `.odt` and `.odp`:
 | Wait for a POST, at most 1/6 of the total wait, for all 1/3 | 5 s |
 | Redirects | 10 |
 | Cookies held at once. One more drops the oldest | 100 |
-| Bytes of one cookie, name and value | 4,096 |
+| Bytes of one cookie. A larger one is lost | 4,096 |
 | Style sheets with `--fetch-css`, together | 64 KiB |
 | Time to connect | 10 s |
 | Total wait, changed with `--timeout` | 30 s |
@@ -142,7 +142,7 @@ One huge built-in operation, such as sorting a giant list, does not end at the l
 
 A container with less memory than the engine process may use can kill it. BrewDoc then refuses the page.
 
-Between two requests, the last 1,000 cookies that scripts write count, or 1 MiB.
+Only the last 1,000 cookie writes between two requests count, at most 1 MiB.
 
 ## Inspection report
 
