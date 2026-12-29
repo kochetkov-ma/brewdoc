@@ -463,8 +463,9 @@ class Context:
         encoded = value.encode('utf-8')
         return self.lib.JS_NewStringLen(self.context, encoded, len(encoded))
 
-    def _text(self, value, *, read=True):
-        """Return one string, or only its UTF-8 bytes; nothing here runs page code or stops for time."""
+    def _text(self, value, *, read=True, fallback='heap'):
+        """Return one string, or only its UTF-8 bytes; nothing here runs page code or stops for time.
+        A longer one stops the scripts like a full heap; without `fallback` it refuses the page."""
         size = _SIZE()
         pointer = self.lib.JS_ToCStringLen2(self.context, ctypes.byref(size), value, False)
         if not pointer:
@@ -474,7 +475,7 @@ class Context:
             raise NativeError('native string conversion failed', timing=self.interrupted)
         try:
             if size.value > 8 * 1024 * 1024:
-                raise NativeError('native string bytes exceeded', resource=True)
+                raise NativeError('native string bytes exceeded', resource=True, fallback=fallback)
             return _decoded(ctypes.string_at(pointer, size.value)) if read else size.value
         finally:
             self.lib.JS_FreeCString(self.context, pointer)
@@ -656,7 +657,7 @@ class Context:
                     self._refuse_snapshot()
                 # The tree itself holds every linked node, and nothing changes it before the walk ends.
                 value = descriptor.value
-                text = self._text(value) if value.tag in (-7, -6) else None
+                text = self._text(value, fallback=None) if value.tag in (-7, -6) else None
                 return _Value(_Union(pointer=value.u.pointer), value.tag), text
             finally:
                 self.free_descriptor(descriptor)

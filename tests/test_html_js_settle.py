@@ -695,6 +695,7 @@ def test_receipt_names_the_first_cause_without_words_of_the_page(monkeypatch, sc
     pytest.param('try{localStorage.setItem("k","x".repeat(1100000))}catch(e){}',
                  ('initial_html_storage_fallback', cause('limit', 'storage')), id='storage'),
     pytest.param('try{new Uint8Array(%d)}catch(e){}' % HEAP_LIMIT, ('initial_html_heap_fallback', cause('limit', 'heap')), id='heap'),
+    pytest.param('for(let n=0;n<90;n++)fetch("/"+"x".repeat(1e5)+n)', ('initial_html_heap_fallback', cause('limit', 'heap')), id='list-of-requests'),
     pytest.param('while(true);', ('javascript_dom', cause('limit', 'cpu_step')), id='processor'),
     pytest.param('</script><script type=module>while(true);', ('javascript_dom', cause('limit', 'cpu_step')), id='processor-in-a-module'),
     pytest.param('fetch("/x",{method:"PUT"}).catch(()=>{});while(true);', ('javascript_dom', cause('limit', 'cpu_step')), id='nothing-sent-before-the-stop'),
