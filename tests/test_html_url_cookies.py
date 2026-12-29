@@ -338,6 +338,82 @@ def test_files_and_data_carry_and_receive_the_cookies_that_browsers_allow(monkey
     assert found == expected, "a file or data request must carry and receive cookies by its credentials mode alone"
 
 
+DOCS, BOTH = OWN + "/docs/page", "gate=1; sid=1"
+NOTES = ("<main><p></p></main><script>const notes=[],note=text=>{notes.push(text??document.cookie);"
+         "document.querySelector('p').textContent=notes.join(' / ')},set=text=>{document.cookie=text}</script>")
+LAST = "; ".join("n%d=1" % number for number in range(99_900, 100_000))
+SCRIPTED = {  # name: (what the page holds, answers, its text, requests after the page as (address, cookies), cookies at the end)
+    "read at once, nothing requested": (
+        "<script>note();set(' a = 1 ');note();set('b=2; Max-Age=60');note();set('a=3; Path=/docs');note();note(navigator.cookieEnabled)</script>",
+        {}, "gate=1 / gate=1; a=1 / gate=1; a=1; b=2 / gate=1; a=3; b=2 / true", [], 2),
+    "deleted": (
+        "<script>for(const name of 'abcd')set(name+'=1');set('a=; max-age=0');set('b=; expires=Thu, 01 Jan 1970 00:00:00 GMT');"
+        "set('c=; EXPIRES=Thu, 01-Jan-1970 00:00:01 GMT');set('d=2; expires=Fri, 31 Dec 2099 23:59:59 GMT');note();"
+        "fetch('/a').then(()=>note())</script>",
+        {}, "gate=1; d=2 / d=2; gate=1", [("/a", BOTH)], 3),
+    "of other paths": (
+        "<script>set('a=1; path=/shop');set('b=1; path=/doc');set('c=1; path=/docs/');note();fetch('/shop/x').then(()=>note())</script>",
+        {}, "gate=1; c=1 / c=1; gate=1", [("/shop/x", "a=1; " + BOTH)], 5),
+    "hidden from scripts": (
+        "<script>note();set('sid=2; path=/');set('sid=; path=/; max-age=0');set('x=1; path=/; HttpOnly');fetch('/a').then(()=>note())</script>",
+        {OWN + "/a": typed(b"text/plain", "y=1; HttpOnly; Path=/", "z=1; Path=/")},
+        "gate=1 / gate=1; z=1", [("/a", BOTH)], 4),
+    "with the next file and data": (
+        "<script>set('a=1; path=/')</script><script src=/s.js></script><script>note();set('a=2; path=/');fetch('/a').then(()=>note())</script>",
+        {OWN + "/s.js": typed(b"text/javascript", "s=1; Path=/", body=b"note();set('b=1; path=/')")},
+        "gate=1; a=1; s=1 / gate=1; a=1; s=1; b=1 / gate=1; a=2; s=1; b=1",
+        [("/s.js", BOTH + "; a=1"), ("/a", BOTH + "; a=2; s=1; b=1")], 5),
+    "with imports": (
+        "<script>set('a=1; path=/')</script><script type=module>import '/m.js';note()</script>"
+        "<script type=module>set('b=1; path=/');import('/b.js').then(()=>fetch('/a')).then(()=>note())</script>",
+        {OWN + "/m.js": typed(b"text/javascript", "m=1; Path=/", body=b"import '/n.js'"), OWN + "/n.js": code(), OWN + "/b.js": code()},
+        "gate=1; a=1 / gate=1; a=1; m=1; b=1",
+        [("/m.js", BOTH + "; a=1"), ("/n.js", BOTH + "; a=1; m=1"), ("/b.js", BOTH + "; a=1; m=1; b=1"),
+         ("/a", BOTH + "; a=1; m=1; b=1")], 5),
+    "between a task and its import": (
+        "<script>Promise.resolve().then(()=>{set('j=1; path=/');return import('/b.js')}).then(()=>setTimeout(()=>{note();"
+        "fetch('/a').then(()=>note())}))</script>",
+        {OWN + "/b.js": code("s=1; Path=/")}, "gate=1; s=1; j=1 / gate=1; s=1; j=1",
+        [("/b.js", BOTH), ("/a", BOTH + "; s=1; j=1")], 4),
+    "not to a page that the scripts open": (
+        "<script>set('a=1; path=/');fetch('/a').then(()=>{location.href='/next'})</script>",
+        {OWN + "/next": typed(b"text/html", body=STORY.encode())}, "The ferry leaves at 9.",
+        [("/a", BOTH + "; a=1"), ("/next", BOTH)], 2),
+    "unusual text": (
+        "<script>set('a=1\\r\\nX: 1');set('b');set('=c');set('d='+'x'.repeat(4096));set('e=\u0434\u0430; path=/');set('f=\\ud800; path=/');"
+        "note();fetch('/a').then(()=>note())</script>",
+        {}, "gate=1; e=\u0434\u0430; f=\ufffd / gate=1; e=\u0434\u0430; f=\ufffd",
+        [("/a", BOTH + "; e=\u0434\u0430; f=\ufffd".encode().decode("latin-1"))], 4),
+    "100,000 writes": (
+        "<script>for(let i=0;i<100000;i++)set('n'+i+'=1; path=/');note(document.cookie.split('; ').length);"
+        "fetch('/a').then(()=>note(document.cookie.split('; ').length))</script>",
+        {}, "100 / 100", [("/a", LAST)], 100),
+    "more than one message holds": (
+        "<script>for(let i=0;i<900;i++)set('a='+'x'.repeat(3000)+i+'; path=/; mark='+i);note(document.cookie.length);"
+        "fetch('/a').then(()=>note(document.cookie.length))</script>",
+        {}, "3013 / 3013", [("/a", BOTH + "; a=" + "x" * 3000 + "899")], 3)}
+
+
+@native_supported
+def test_page_scripts_read_and_write_the_cookies_of_their_page(monkeypatch):
+    # GIVEN a page with one visible and one hidden cookie, whose scripts write others and note what they read
+    def load(markup, answers):
+        """Return the text of the page, every request after it with its cookies, and what the receipt counts."""
+        with monkeypatch.context() as patch:
+            start = typed(b"text/html", "gate=1; Path=/", "sid=1; Path=/; HttpOnly", body=(
+                "<html><head><meta charset=utf-8></head><body>%s</body></html>" % (NOTES + markup)).encode())
+            server = Server(patch, {DOCS: start} | answers)
+            _code, receipt, markdown = htmlurl._run_url(DOCS, render_js="always", body_only=True)
+        seen = [(url.removeprefix(OWN), headers.get("cookie")) for _method, url, headers in server.sent]
+        return markdown.strip(), seen[1:], receipt["acquisition"].get("cookies")
+
+    # WHEN plain rendering loads each page
+    found, expected = outcomes({name: (markup, given, (text, seen, {"stored": stored, "sent": len(seen)}))
+                                for name, (markup, given, text, seen, stored) in SCRIPTED.items()}, load)
+    # THEN a script reads at once what it wrote, and only the parent decides what is kept and sent
+    assert found == expected, "document.cookie must work as in browsers within one call"
+
+
 def test_answer_and_failure_list_their_cookies_and_leave_the_jar_of_the_page_alone(monkeypatch):
     # GIVEN a jar of a page, and redirects that set cookies and end in an answer or in a refused address
     server, jar = Server(monkeypatch, {OWN + "/a": away("/b", "a=2"), OWN + "/b": typed(b"text/plain", "b=1", "gone=; Max-Age=0"),

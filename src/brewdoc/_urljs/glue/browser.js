@@ -383,7 +383,8 @@
     const pageKind = function HTMLDocument() { throw new NativeTypeError('Illegal constructor'); };
     pageKind.prototype = HTMLDocument.prototype;
     own(Document$1, 'getElementsByTagName', { writable: true, value: ParentNode.prototype.getElementsByTagName });
-    own(Document$1, 'cookie', { get: () => '', set() {} });
+    cookiePath = route.pathname;
+    own(Document$1, 'cookie', { get: readCookies, set: writeCookie });
     own(Document$1, 'referrer', { get: () => '' });
     // A property such as `src` sets its attribute itself. It never calls a method that the page has replaced.
     const read = saved(Element$1.prototype.getAttribute), has = saved(Element$1.prototype.hasAttribute);

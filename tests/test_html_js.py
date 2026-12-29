@@ -297,7 +297,7 @@ cancelAnimationFrame(requestAnimationFrame(()=>{cancelled=true}));
     # THEN every function gave its result and nothing is left to do
     assert (facts, captured['capture_status'], captured['errors'], captured['pending']) == ({
         'fetch': 'fetch content', 'xhr': 'xhr content', 'frame': 0, 'timer': 'loaded', 'cancelled': False,
-        'script': 'script', 'after': None, 'self': [True, 'self alias'], 'cookie': '',
+        'script': 'script', 'after': None, 'self': [True, 'self alias'], 'cookie': 'a=b',
         'url': ['https://fixture.test/a/b/c?x=2+3&y=a+b&z=%21', 'https://fixture.test', 'fixture.test', '', '/a/b/c',
                 '?x=2+3&y=a+b&z=%21', 'a b', False, 'h.test:8443', 'k=v+w', True],
         'location': ['https://fixture.test/p', 'https://fixture.test/'],

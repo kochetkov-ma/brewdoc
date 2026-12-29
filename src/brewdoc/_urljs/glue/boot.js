@@ -214,7 +214,7 @@
       });
     };
     // A beacon has no answer, so none is sent and the page goes on.
-    globalThis.navigator = { userAgent, language: 'en-US', cookieEnabled: false, onLine: true, sendBeacon: () => true, javaEnabled: () => false };
+    globalThis.navigator = { userAgent, language: 'en-US', cookieEnabled: true, onLine: true, sendBeacon: () => true, javaEnabled: () => false };
     globalThis.innerWidth = 1024;
     if (pageDocument.documentElement)
       defineProperty(pageDocument.documentElement, 'clientWidth', { get: () => hostGlobal.innerWidth });

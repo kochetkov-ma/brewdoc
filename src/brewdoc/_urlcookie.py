@@ -61,9 +61,10 @@ class CookieJar:
         self.apply(cookies)
         return cookies
 
-    def write(self, text: str) -> None:
-        """Carry out one `document.cookie = text` of the page."""
-        cookie = _parse(text.encode("utf-8", "replace").decode("latin-1"), self._page, self._page)
+    def write(self, text: str, page: str | None = None) -> None:
+        """Carry out one `document.cookie = text` of the page, or of this `page` in a chain of pages."""
+        page = page or self._page
+        cookie = _parse(text.encode("utf-8", "replace").decode("latin-1"), page, page)
         if cookie and not cookie.hidden:
             old = self._live().get(_key(cookie))
             if not (old and old.hidden):

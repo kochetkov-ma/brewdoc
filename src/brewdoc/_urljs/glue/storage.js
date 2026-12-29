@@ -13,6 +13,81 @@
     return bytes;
   }
 
+  // `document.cookie` until the next answer. The parent keeps the cookies and decides, so this view is only a preview.
+  // The first two limits are those of `_urlcookie.py`, the others those of `_fit_message` in `htmljs.py`.
+  const COOKIE_LIMIT = 100, COOKIE_BYTES = 4096, WRITE_LIMIT = 1000, WRITE_BYTES = 1048576;
+  const keysOf = saved(Map.prototype.keys), nextOf = saved(prototypeOf(new Map().keys()).next);
+  const firstKey = map => nextOf(keysOf(map)).value;
+  let cookieView = new Map(), cookieWrites = new Map(), writeBytes = 0;
+  let cookiePath = '/';
+  const readCookies = () => {
+    let text = '';
+    mapEach(cookieView, pair => { text += (text && '; ') + pair; });
+    return text;
+  };
+  // The parent cuts only spaces, too.
+  const trimSpaces = text => {
+    let start = 0, end = text.length;
+    while (start < end && charCodeAt(text, start) === 32) start++;
+    while (end > start && charCodeAt(text, end - 1) === 32) end--;
+    return sliceText(text, start, end);
+  };
+  // Shows what one write changes. Returns what names the cookie, or nothing for a write that the parent would refuse.
+  const showCookie = text => {
+    const end = indexOfText(text + ';', ';'), equals = indexOfText(text, '=');
+    if (equals < 0 || equals > end || matches(/[\0-\x1f\x7f]/, text)) return;
+    const name = trimSpaces(sliceText(text, 0, equals)), value = trimSpaces(sliceText(text, equals + 1, end));
+    if (!name || utf8Bytes(name + value) > COOKIE_BYTES) return;
+    const fields = create(null);
+    for (let from = end + 1, to; from < text.length; from = to + 1) {
+      to = indexOfText(text, ';', from);
+      if (to < 0) to = text.length;
+      const field = sliceText(text, from, to), at = indexOfText(field + '=', '=');
+      fields[lowerCase(trimSpaces(sliceText(field, 0, at)))] = trimSpaces(sliceText(field, at + 1));
+    }
+    if (fields.httponly !== undefined) return;
+    const { path = '', expires = '', 'max-age': age = '' } = fields;
+    const folder = path[path.length - 1] === '/' ? path : path + '/';
+    if (path[0] !== '/' || path === cookiePath || startsWith(cookiePath, folder)) {
+      if (matches(/^-?\d+$/, age) ? asNumber(age) <= 0 : asDate.parse(expires) <= born + clock) mapDelete(cookieView, name);
+      else mapSet(cookieView, name, name + '=' + value);
+      if (mapSize(cookieView) > COOKIE_LIMIT) mapDelete(cookieView, firstKey(cookieView));
+    }
+    return name + sliceText(text, end);
+  };
+  const forgetWrite = key => {
+    writeBytes -= utf8Bytes(mapGet(cookieWrites, key));
+    mapDelete(cookieWrites, key);
+  };
+  const writeCookie = given => {
+    const text = wellFormed(`${given}`), size = utf8Bytes(text);
+    const key = size > WRITE_BYTES ? undefined : showCookie(text);
+    if (key === undefined) return;
+    if (mapHas(cookieWrites, key)) forgetWrite(key);  // Only the last value counts.
+    mapSet(cookieWrites, key, text);
+    writeBytes += size;
+    while (mapSize(cookieWrites) > WRITE_LIMIT || writeBytes > WRITE_BYTES) forgetWrite(firstKey(cookieWrites));
+  };
+  // Takes what the page may see after an answer, and gives the writes that the parent does not know yet.
+  globalThis.__smallCookies = shown => {
+    if (shown !== undefined) {
+      cookieView = new Map();
+      for (let from = 0, to; from < shown.length; from = to + 2) {
+        to = indexOfText(shown, '; ', from);
+        if (to < 0) to = shown.length;
+        const pair = sliceText(shown, from, to), name = sliceText(pair, 0, indexOfText(pair, '='));
+        const earlier = mapGet(cookieView, name);  // The same name with another path.
+        mapSet(cookieView, name, earlier === undefined ? pair : earlier + '; ' + pair);
+      }
+      mapEach(cookieWrites, showCookie);
+    }
+    const writes = hostList();
+    mapEach(cookieWrites, text => { writes.push(text); });
+    cookieWrites = new Map();
+    writeBytes = 0;
+    return controlJSON(writes);
+  };
+
   class Storage {}
   for (const name of ['getItem', 'setItem', 'removeItem', 'clear', 'key'])
     defineProperty(Storage.prototype, name, { configurable: true, writable: true, value(...args) { return this[name](...args); } });

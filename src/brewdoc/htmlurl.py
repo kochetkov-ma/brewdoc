@@ -33,7 +33,7 @@ from brewdoc._standalone import child_command
 from brewdoc._html_encoding import _BOMS, _ENCODINGS, _REFUSED_LABELS, _codec, _decode_bytes, _label
 from brewdoc._inspection_common import InspectionContext
 from brewdoc._ole import embedded_document_name
-from brewdoc._urlcookie import MODES, Cookie, CookieJar
+from brewdoc._urlcookie import MODES, CookieJar
 from brewdoc._urlcss import MAX_CSS, stylesheet_hrefs
 from brewdoc._urlpage import (_RECEIPT_ERROR_LIMIT, _TRACKERS, PageCheck, _acquisition, _client_redirect,
                               _failed_startup, _html_syntax, _lacks_text,
@@ -964,7 +964,7 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
                     continue
                 if (page and budget.get("reload") and len(redirects) < _REDIRECT_LIMIT
                         and (cookie := _reload_cookie(page, current, response["headers"]))):
-                    cookies.apply((Cookie(*cookie, urlsplit(current).hostname, False, "/", False, False, None),))
+                    cookies.write("%s=%s; path=/" % cookie, current)
                     carried = cookies.header(current, mode)  # Without a proof of a bot check, which the jar refuses.
                     if "=".join(cookie) in carried.split("; ") and carried not in visits[_request_key(current)]:
                         budget.update(reload=False, reload_cookie=cookie[0])
@@ -1265,7 +1265,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                 if capture is None:
                     try:
                         capture = htmljs.render(source, final_url, fetch, deadline, soft_window=soft_window, allow_post=allow_post,
-                                                post_seconds=lambda: budget["post_seconds"],
+                                                post_seconds=lambda: budget["post_seconds"], cookies=jar,
                                                 **({"content_targets": check.targets} if check.targets else {}),
                                                 **({} if user_agent is None else {"user_agent": user_agent}))
                         _bounded(capture["html"])

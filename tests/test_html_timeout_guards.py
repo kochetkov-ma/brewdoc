@@ -268,6 +268,24 @@ def test_malformed_timing_record_refuses_and_kills_the_worker(monkeypatch):
 
 
 @posix
+def test_malformed_cookie_writes_of_the_worker_are_refused_before_any_request(monkeypatch):
+    # GIVEN lists of written cookies of a wrong type, with too many texts or with too many bytes
+    forged = {"text": "a=1", "none": None, "object": {"a": "1"}, "number": [1], "nested": [["a=1"]], "many": ["a=1"] * 1001,
+              "large": ["a=" + "x" * 1048575], "large-in-bytes": ["a=" + "\u0434" * 262144] * 2}
+    outcome, asked = {}, []
+    # WHEN the worker sends each of them with a request
+    for name, writes in forged.items():
+        model = _model_worker(monkeypatch, status=-signal.SIGKILL, records=[
+            {"kind": "request", "request": {"url": "/a", "kind": "api"}, "cookies": writes}])
+        with pytest.raises(BrewdocError) as refused:
+            htmljs.render(INITIAL.decode(), URL, asked.append, 110.0, soft_window=0.5)
+        outcome[name] = str(refused.value), model.kills
+    # THEN each ends the page without a raw error, its worker is killed and nothing is requested
+    assert (outcome, asked) == (dict.fromkeys(forged, ("JS resource cookie IPC invalid", [KILL])), []), \
+        "the parent must not trust what the worker tells about cookies"
+
+
+@posix
 def test_first_timing_record_bounds_recovery_and_a_second_cannot_extend_it(monkeypatch):
     # GIVEN a worker that stops early, offers one second of recovery and then more
     records = [{"kind": "timing", "recovery_deadline": offered} for offered in (101.0, 105.0)]

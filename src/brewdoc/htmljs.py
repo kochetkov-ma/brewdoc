@@ -58,6 +58,8 @@ _FORMATS = ('format_language_unsupported', 'format_time_zone_unsupported', 'form
 _REPORTED = tuple({'category': name} for name in (
     'inline_style_only', 'ephemeral_storage_only', 'request_options_unsupported', 'request_headers_unsupported',
     'page_redirect_not_followed', 'scroll_loading_limited', 'browser_function_unavailable', *_FORMATS))
+# `document.cookie` writes of the page in one message, as in `storage.js`.
+COOKIE_WRITES, COOKIE_WRITE_BYTES = 1000, 1048576
 _LISTED = 20  # The receipt lists so many errors and counts the others.
 _KEEP_BELOW = HEAP_LIMIT - 8 * 1048576  # Above this engine memory no copy of the page is saved.
 _SIGNAL_PREREQUISITE = False
@@ -433,6 +435,11 @@ def _post_body(request):
     return body if len(body) <= POST_BODY_LIMIT else False
 
 
+def _fit_message(writes: list[str]) -> bool:
+    """Tell whether one message may carry these writes of `document.cookie`."""
+    return len(writes) <= COOKIE_WRITES and sum(len(text.encode('utf-8', 'replace')) for text in writes) <= COOKIE_WRITE_BYTES
+
+
 def _host_response(request, fetch, document_url, base_url, allow_post=True):
     """Validate finite request permissions and enforce document-origin CORS. With `allow_post` a POST takes the way of a GET."""
     method = request.get('method', 'GET')
@@ -549,8 +556,9 @@ def _start_worker():
 
 
 def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(), user_agent=_USER_AGENT, allow_post=True,
-           post_seconds=lambda: 0.0):
-    """Acquire child-requested resources and return a bounded frozen DOM. `post_seconds` tells how long POSTs waited so far."""
+           post_seconds=lambda: 0.0, cookies=None):
+    """Acquire child-requested resources and return a bounded frozen DOM. `post_seconds` tells how long POSTs waited so far.
+    `cookies` is the jar of the page: scripts read and write it, and `fetch` sends and changes it."""
     _check_runtime(deadline=deadline)
     if len(source.encode('utf-8')) > BYTE_LIMIT:
         raise BrewdocError('JS resource main source byte limit exceeded')
@@ -574,6 +582,7 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
     parent_errors = []
     parent_error_count = 0
     recovery_deadline = deadline + 1
+    told = cookies.shown() if cookies is not None else ''
     def terminate():
         """Cancel the still-owned child group; macOS EPERM means an exited, unreaped leader."""
         nonlocal cancelled
@@ -607,7 +616,8 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
     watchdog.start()
     try:
         tell({'source': source, 'url': final_url, 'soft_window': soft_window,
-              'deadline': deadline, 'content_targets': content_targets, 'user_agent': user_agent, 'allow_post': allow_post})
+              'deadline': deadline, 'content_targets': content_targets, 'user_agent': user_agent, 'allow_post': allow_post,
+              'cookies': told})
         while True:
             now = time.monotonic()
             timing_stop = timing_stop or now >= deadline
@@ -640,6 +650,12 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
                 request = message.get('request')
                 if not isinstance(request, dict):
                     raise BrewdocError('JS resource request invalid')
+                writes = message.get('cookies', [])
+                if type(writes) is not list or any(type(text) is not str for text in writes) or not _fit_message(writes):
+                    raise BrewdocError('JS resource cookie IPC invalid')
+                if cookies is not None:
+                    for text in writes:
+                        cookies.write(text)
                 request_base = _request_base(request, final_url)
                 charged = post_seconds()
                 try:
@@ -671,6 +687,8 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
                                               _refused_url(request_base, str(request.get('url', '')))})
                 if waited := post_seconds() - charged:
                     response['waited'] = waited
+                if cookies is not None and ((shown := cookies.shown()) != told or writes):
+                    response['cookies'] = told = shown
                 if timing_stop:
                     response = {'timing': True}
                 tell(response)
@@ -873,7 +891,7 @@ def _worker(channel, parent_pid):
                 return
         result = _guarded_call(lambda: _capture(record['source'], record['url'], channel,
                                float(record['soft_window']), float(record['deadline']), record.get('content_targets', ()),
-                               record.get('user_agent', _USER_AGENT), record.get('allow_post', True)),
+                               record.get('user_agent', _USER_AGENT), record.get('allow_post', True), record.get('cookies', '')),
                                protect=True)
         _send(channel, {'kind': 'result', 'result': result})
     except Exception as exc:
@@ -890,7 +908,8 @@ def _worker(channel, parent_pid):
         channel.close()
 
 
-def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_agent=_USER_AGENT, allow_post=True):
+def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_agent=_USER_AGENT, allow_post=True,
+             told=None):
     """Pump proved scripts, native modules, host requests, jobs and finite timers."""
     from ._urljs.native import LONE_SURROGATE, Context, NativeError, process_memory
     started = time.monotonic()
@@ -902,12 +921,15 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
     counts = {'promise_jobs': 0, 'timer_callbacks': 0}
     requested = 0
     ran = {}  # Address -> packed text of each script that ran. Only these addresses can appear in the first cause.
+    written = []  # What scripts wrote to `document.cookie` and the parent does not know yet.
     def request(record):
         """Ask the authoritative parent for one bounded resource."""
-        nonlocal requested, soft_end
+        nonlocal requested, soft_end, told
         requested += 1
-        _send(channel, {'kind': 'request', 'request': record})
+        _send(channel, {'kind': 'request', 'request': record, **({'cookies': written} if written else {})})
+        written.clear()
         response = _receive(channel)
+        told = response.pop('cookies', told)  # The page sees it with its next task, as no import may call the engine.
         soft_end += response.pop('waited', 0)  # Only what the parent charged for a POST, which it bounds.
         if response.get('timing') is True:
             raise URLTimeoutError('JS loading deadline exceeded')
@@ -945,9 +967,18 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
                  'RunTimer', 'Clock', 'Task', 'Waiting', 'Shown', 'Errors', 'Ready', 'Shadow',
                  'Loaded', 'StartScript', 'EndScript', 'AbortScript',
                  'Scripts', 'ScriptDone', 'Styles', 'Base', 'BoundBase', 'SetBase', 'Route', 'Pending', 'Policy', 'Violation',
-                 'Blame', 'Note', 'Refused', 'Cause', 'Lacks', 'OwnPromise', 'Left', 'Message', 'Messages', 'LastMatch')
+                 'Blame', 'Note', 'Refused', 'Cause', 'Lacks', 'OwnPromise', 'Left', 'Message', 'Messages', 'LastMatch',
+                 'Cookies')
         names += ('RawRoot', 'RawKey')
         native.save(['__small' + name for name in names])
+        def cookies():
+            """Show the page the cookies after the last answer and take what its scripts wrote. Without room only the newest count."""
+            nonlocal told
+            fresh = json.loads(native.call('__smallCookies', *(() if told is None else (told,))))
+            told = None
+            if not _fit_message(written + fresh):
+                written.clear()
+            written.extend(fresh)
         def reached_limit():
             """Refuse a hard violation, otherwise name the page limit that was hit, if any."""
             reached = native.call('__smallViolation')
@@ -961,6 +992,8 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
                 native.call('__smallLastMatch')
                 last_match = False
             native.call('__smallTask')
+            if told is not None:
+                cookies()
         def call(name, *args):
             """Use trusted native handles and enforce sticky host limits."""
             if (native.recovery_deadline is not None and name not in
@@ -1153,6 +1186,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
                         # Unfetched sources stay pending requests; later scripts never run out of order.
                         unfetched += sum(bool(item['src']) for item in accepted[position:])
                         break
+                    cookies()
                     response = request({'url': script['src'], 'kind': script['kind'], **binding})
                     if response.get('error') or not 200 <= response['status'] < 300:
                         errors.append({'category': 'script_resource_failed', 'resource_url': None})
@@ -1173,11 +1207,13 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
                     call('StartScript', script['index'], json.dumps(aliases) if aliases else '')
                 last_match = last_match or bool(_LAST_MATCH.search(text))
                 task()
+                cookies()  # The files that a script imports are requested while it runs, when nothing can be taken.
                 try:
                     native.eval(text, name, module=module, meta_url=name if script['src'] else script_base)
                     if active:
                         active = False
                         call('EndScript')
+                    cookies()
                     drain()
                     success = True
                 except NativeError as exc:
@@ -1218,6 +1254,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
                 if time.monotonic() >= soft_end:
                     return finish(inspect_pending(), stop='time')
                 asked_at = measured if asked_at is None else asked_at
+                cookies()
                 response = request({**queued, 'kind': 'api'})
                 unanswered = unanswered or bool(response.get('error')) or not 200 <= response['status'] < 300
                 if response.get('error') == 'request_headers_unsupported':
