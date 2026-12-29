@@ -375,6 +375,7 @@ def test_messages_take_turns_with_scripts_and_timers():
         'chain-until-the-last-answer': {'body': chain % ('if(!(window.k>60))%s;else add("end")' % again, '') + (
             '<script>var k=0;const more=()=>k++<60&&fetch("a?"+k).then(more);more()</script>'),
             'answers': {f'https://site.test/a?{number}': ('text/plain', '') for number in range(1, 61)}},
+        'long-chain': '<p>article</p><script>' + add + 'let n=0;onmessage=()=>{if(++n<6000)postMessage(0);else add(n)};postMessage(0)</script>',
     }
     # WHEN each is captured
     records = capture_pages(pages)
@@ -391,6 +392,7 @@ def test_messages_take_turns_with_scripts_and_timers():
         'chain-beside-a-quick-interval': ('article script timer end', 'partial', 100, {**IDLE, 'timers': 1}),
         'chain-until-time-has-passed': ('article 2', 'partial', 0, {**IDLE, 'modules': None}),
         'chain-until-the-last-answer': ('article script timer end', 'settled', 1, IDLE),
+        'long-chain': ('article 6000', 'settled', 0, IDLE),
     }, 'a message is a task of its own'
     assert records['message-that-waits']['readings'] == 8, 'a chain of messages must not cost a look at the page after each one'
 

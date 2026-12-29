@@ -16,7 +16,7 @@ from . import (HEAP_LIMIT, PROCESS_LIMIT, QUICKJS_ENGINE, QUICKJS_PACKAGE, SCRIP
                WINDOWS_DLL_SHA256)
 from .importmap import resolve
 
-# Promise jobs and messages of one page: a live page used 2,960. An endless loop also ends without it, by work or memory.
+# Promise jobs and messages of one page. Light endless chains end here, others by work, time or memory.
 JOB_LIMIT = 50_000
 
 

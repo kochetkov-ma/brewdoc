@@ -134,13 +134,13 @@ A POST above a limit fails alone, like request 301. After 32 MiB a GET refuses t
 | Memory for scripts | 384 MiB |
 | Memory of the engine process | 768 MiB |
 | Stack for nested calls, enough for several thousand. A deeper call gets a `RangeError`, as in browsers | 8 MiB |
-| Promise jobs and messages | 5,000 |
+| Promise jobs and messages | 50,000 |
 | Timers that ran | 600 |
 | Timers waiting at the same time | 400 |
 | Stored keys | 200 |
 | Stored text | 1 MiB |
 
-Each message is a step of its own, and an endless chain ends at 5,000, or earlier with the time for scripts.
+Each message is a step of its own. An endless chain ends at 50,000, or earlier with the time for scripts.
 
 One huge built-in operation, such as sorting a giant list, outlasts the limit of its step. The total wait ends it with the page as loaded, or the 45 s of the engine with a refusal.
 

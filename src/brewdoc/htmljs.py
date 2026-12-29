@@ -49,7 +49,7 @@ _TASKS = frozenset(('EndScript', 'ScriptDone', 'Styles', 'Ready', 'Loaded', 'Com
 WAITING_MS, IDLE_MS = 3000, 12000
 # Reading the text of a large page costs more than most callbacks: after this many, only every tenth is followed by it.
 ALWAYS_KEPT = 200
-# So many messages run in a row: most chains end before the next timer, and an endless one leaves jobs for 90 scripts.
+# So many messages run in a row: most chains end before the next timer, and an endless one leaves jobs for the scripts.
 MESSAGE_BATCH = 16
 # A pass reads the whole page, so it runs so many batches, each worth `PASS_MS` of page time.
 PASS_BATCHES = 4
