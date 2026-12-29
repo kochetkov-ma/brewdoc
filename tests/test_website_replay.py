@@ -116,7 +116,7 @@ def test_post_answers_belong_to_one_exact_body(tool, tmp_path, answers, requests
 
 @pytest.mark.parametrize("paths, waits, arrived, overlapped", [
     pytest.param(["/b", "/a"], [31, 21], ["a", "b one"], [], id="the-second-request-is-answered-first"),
-    pytest.param(["/b", "/b"], [31, 31], ["b one", "b two"], [gap("GET", SITE + "/b")], id="equal-requests-overlap"),
+    pytest.param(["/b", "/b"], [31, 31], ["b two", "b one"], [gap("GET", SITE + "/b")], id="equal-requests-overlap"),
 ])
 def test_delay_reorders_answers_but_never_equal_requests(tool, tmp_path, monkeypatch, paths, waits, arrived, overlapped):
     # GIVEN three recorded answers, a delay of up to 100 ms and a clock that only this test moves
@@ -134,15 +134,15 @@ def test_delay_reorders_answers_but_never_equal_requests(tool, tmp_path, monkeyp
         texts.append(stream.makefile().read().rpartition(b"\r\n\r\n")[2].decode())
         stream.close()
 
-    # WHEN two threads ask one after the other, and each answer comes when its wait is over
+    # WHEN two threads ask one after the other, and of two equal waits the later one ends first
     for path in paths:
         thread = threading.Thread(target=load_path, args=(path,), daemon=True)
         thread.start()
         loads.append((*sleeping.get(timeout=10), thread))
-    for _, gate, thread in sorted(loads, key=lambda item: item[0]):
+    for _, gate, thread in sorted(reversed(loads), key=lambda item: item[0]):
         gate.set()
         thread.join()
-    # THEN the address decides the wait, equal requests keep the order in which they were asked and are listed
+    # THEN the address decides the wait, equal requests get their answers in the order of asking and are listed
     actual = {"waits": [round(seconds * 1000) for seconds, *_ in loads], "arrived": texts,
               "overlapped": [{**item, "sent": PLAIN} for item in recording.overlapped]}
     assert actual == {"waits": waits, "arrived": arrived, "overlapped": overlapped}, "the waits, the order or the report is wrong"

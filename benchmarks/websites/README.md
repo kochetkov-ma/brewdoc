@@ -61,7 +61,8 @@ python3 benchmarks/websites/replay.py compare before.json after.json
 - `overlapped` counts requests that started while an equal one was still waiting
   for its answer. The JSON file lists them. Such requests get the recorded
   answers in the order in which they were sent. Without `--delay` hardly any
-  request waits long enough to be counted.
+  request waits long enough to be counted. If a redirect leads to an address that
+  is also loaded directly, timing decides which of the two gets the first answer.
 - `--page TEXT` selects pages. `--repeat 3` runs each page three times and exits
   with 1 if complete recordings give different Markdown.
 - `compare` lists every lost and won fact and exits with 1 if one was lost.
@@ -72,9 +73,10 @@ each. A POST first looks for its exact address and body. The store keeps only a
 hash of each body, so a missing answer names the address and that hash. Two
 different bodies never share an answer. Several answers of one address are given
 in recorded order, and the last one repeats. Pages see the date of their
-recording in UTC, and cookies end by the same clock in versions that keep them. The tool raises the two limits in real time (`--soft-window`,
-`--timeout`), so that a busy computer changes less. The processor limits of
-BrewDoc stay as they are.
+recording in UTC, and cookies end by the same clock in versions that keep them.
+The tool raises the two limits in real time (`--soft-window`, `--timeout`), so
+that a busy computer changes less. The processor limits of BrewDoc stay as they
+are.
 
 The operating system blocks the network for BrewDoc and its child processes.
 The tool first tries to connect and stops if that is possible.
@@ -85,7 +87,7 @@ both steps until `record` exits with 1, which means that it added nothing:
 
 ```sh
 while python3 benchmarks/websites/replay.py run --store "$store" --source . --json after.json --work "$work" --jobs 4 &&
-  python3 benchmarks/websites/replay.py record after.json --store "$store"; do :; done
+  python3 benchmarks/websites/replay.py record after.json --store "$store" --env "$before" "$after"; do :; done
 ```
 
 - `record` is the only step that contacts the recorded sites. It sends GET, HEAD

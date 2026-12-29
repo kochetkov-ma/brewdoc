@@ -69,8 +69,6 @@ def hidden(sent: dict[str, str]) -> dict[str, str]:
 class Recording:
     """Answer requests of one page from the store and note what was asked. Threads may share it."""
 
-    hides_cookies = True
-
     def __init__(self, answers: list[dict], bodies: Path, delay: int = 0):
         self.answers, self.bodies, self.asked = {}, bodies, {}
         self.missing, self.differences, self.unknown = [], [], 0
@@ -90,8 +88,13 @@ class Recording:
         return ([item for item in same if item["url"].partition("#")[0] == url] or same  # Another body never shares an answer.
                 or [item for item in self.answers.get(name, []) if self.given.get(id(item), exact) == exact])
 
+    def ask(self, method: str, url: str, sent: dict[str, str], body: bytes) -> dict | None:
+        """Look for the answer without the cookie, which no file or subclass of `answer` may show."""
+        return self.answer(method, url, hidden(sent), body)
+
     def answer(self, method: str, url: str, sent: dict[str, str], body: bytes) -> dict | None:
-        """Return the next answer of this request, the last one again when all were used, or None."""
+        """Return the next answer of this request, the last one again when all were used, or None.
+        A given answer is under way until `travel` ends; one more for an equal request meanwhile is listed."""
         exact = digest(body) if body else ""
         with self.lock:
             known = self.known(method, url, body, exact)
@@ -102,6 +105,10 @@ class Recording:
             position = self.asked[id(same[0])] = self.asked.get(id(same[0]), -1) + 1
             chosen = same[min(position, len(same) - 1)]
             self.given[id(chosen)] = exact
+            name = key(method, url, body)
+            if self.under_way[name]:
+                self.overlapped.append({"method": method, "url": url, "request_body_sha256": exact})
+            self.under_way[name] += 1
             if chosen["sent"] is None:
                 self.unknown += 1
             elif chosen["sent"] != sent:
@@ -114,12 +121,8 @@ class Recording:
             return chosen
 
     def travel(self, method: str, url: str, body: bytes) -> None:
-        """Wait as long as the address says, and list a request that starts while an equal one is under way."""
+        """Wait as long as the address says."""
         name = key(method, url, body)
-        with self.lock:
-            if self.under_way[name]:
-                self.overlapped.append({"method": method, "url": url, "request_body_sha256": digest(body) if body else ""})
-            self.under_way[name] += 1
         time.sleep(int(digest(name[1].encode())[:8], 16) % (self.delay + 1) / 1000)
         with self.lock:
             self.under_way[name] -= 1
@@ -165,7 +168,7 @@ class RecordedSocket:
         method, target, _ = first.split(" ")
         sent = {name.lower(): value for name, _, value in (line.partition(": ") for line in lines)}
         sent = {name: value for name, value in sent.items() if name not in FIXED}
-        answer = self.recording.answer(method, self.base + target, hidden(sent) if self.recording.hides_cookies else sent, body)
+        answer = self.recording.ask(method, self.base + target, sent, body)
         if answer is None:
             raise self.refuse("URL transport failed", "connect")
         self.recording.travel(method, self.base + target, body)
@@ -401,13 +404,11 @@ class Recorder:
 class LiveRecording(Recording):
     """Repeat what the page file already holds; ask the site for the rest, with the cookies of the candidate."""
 
-    hides_cookies = False
-
     def __init__(self, answers: list[dict], bodies: Path, timeout: float):
         super().__init__(answers, bodies)
         self.recorder, self.turns, self.refused = Recorder(timeout), Counter(), []
 
-    def answer(self, method: str, url: str, sent: dict[str, str], body: bytes) -> dict | None:
+    def ask(self, method: str, url: str, sent: dict[str, str], body: bytes) -> dict | None:
         """Return the next answer to a request with these headers, and store a new one without the cookie."""
         gap = {"method": method, "url": url, "sent": hidden(sent), "request_body_sha256": digest(body) if body else ""}
         name = key(method, url, b"")
