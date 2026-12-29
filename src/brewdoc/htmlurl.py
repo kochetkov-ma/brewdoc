@@ -756,7 +756,7 @@ def _text_snapshot(body: bytes, label: str | None) -> bytes:
 def _next_hop(current: str, location: str, redirects: list[str], status: int, cookies: CookieJar, mode: str,
               visits: dict[tuple, set[str | None]]) -> str:
     """Validate one HTTP or client redirect: shared hop limit, no HTTPS downgrade, no address twice with the same cookies.
-    None in `visits`: the page itself led on from there, as checks for bots do, so nothing leads back to it."""
+    None in `visits`: a page led on from or after it, as checks for bots do, so nothing leads back to it."""
     if len(redirects) == _REDIRECT_LIMIT:
         raise _error("URL redirect limit exceeded after %d hops (last status %d)", "redirect", URLPolicyError,
                      _REDIRECT_LIMIT, status)
@@ -958,7 +958,8 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
                 page = _validate_media(response["body"], response["headers"], kind, current)
                 location = page and _forward(_bounded(page), current, response["headers"])
                 if location:
-                    visits[_request_key(current)].add(None)
+                    for seen in visits.values():  # Also of the addresses that led here.
+                        seen.add(None)
                     target = _next_hop(current, location, redirects, response["status"], cookies, mode, visits)
                     redirects.append(current)
                     current = target
@@ -1061,8 +1062,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
     # Where scripts may run, one page of the call may set a cookie and load again.
     budget = _sent["budget"] if _sent else {"accepted_requests": 0, "decoded_bytes": 0, "connections": connections,
                                             "reload": bool(render_js),
-                                            # Of the chain of pages: its jar, and address -> values of `Cookie` sent there.
-                                            "cookies": CookieJar(), "visits": {}, "cookie_requests": 0,
+                                            # Of the chain of pages: its jar, address -> values of `Cookie` sent there, reloaded ones.
+                                            "cookies": CookieJar(), "visits": {}, "reloaded": set(), "cookie_requests": 0,
                                             # Each POST by its key: "answer" (or failure) and "left_in" (page and round of its
                                             # requests) once it left, before that the refusal of each credentials mode.
                                             "posts": {}, "post_places": [], "post_requests": 0, "post_bytes": 0, "post_seconds": 0.0}
@@ -1294,10 +1295,13 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                                            budget["cookies"], "include", budget["visits"])
                         follow, words = _script_redirect(states, final_url, target)
                         visits, here, there = budget["visits"], _request_key(final_url), _request_key(target)
-                        # Scripts load an address only once more, because a server may change its cookies with every answer.
-                        if follow and len(visits.get(there, ())) < 2:
-                            if there != here:
-                                visits.setdefault(here, set()).add(None)
+                        # Scripts open only new addresses or reload their own page once, as cookies may change with every answer.
+                        if follow and (there not in visits or there == here and here not in budget["reloaded"]):
+                            if there == here:
+                                budget["reloaded"].add(here)
+                            else:
+                                for seen in visits.values():
+                                    seen.add(None)
                             followed = _run_url(
                                 target, out, render_js=mode, fetch_css=fetch_css, timeout=timeout, article=article,
                                 body_only=body_only, links=links, user_agent=user_agent, allow_post=allow_post, _sent={

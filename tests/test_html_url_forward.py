@@ -598,6 +598,12 @@ def test_cookies_of_servers_go_back_to_their_site_along_a_chain_of_pages(monkeyp
         "page that leads on to an address that leads back": (
             START, {START: markup('<meta http-equiv=refresh content="0; url=next">'), NEXT: sent_on("/docs/", SETS), again: story}, (),
             unread(first, (NEXT, None), cookie=ABSENT, stored=1, reason=REPEATED)),
+        "redirect to a page that leads on to an address that leads back": (
+            START, {START: sent_on("next"), NEXT: markup('<meta http-equiv=refresh content="0; url=third">'), THIRD: sent_on("/docs/", SETS),
+                    again: story}, (), unread(first, (NEXT, None), (THIRD, None), cookie=ABSENT, stored=1, reason=REPEATED)),
+        "redirect to a page that leads back": (
+            START, {START: sent_on("next"), NEXT: markup('<meta http-equiv=refresh content="0; url=/docs/">', SETS), again: story}, (),
+            unread(first, (NEXT, None), cookie=ABSENT, stored=1, reason=REPEATED)),
         "last page": (START, {START: markup(STORY, SETS)}, (), read(first, cookie=ABSENT, stored=1)),
         "same cookie again": (START, {START: sent_on("/docs/", SETS)}, (), unread(first, again, cookie=ABSENT, stored=1, reason=REPEATED)),
         "cookie of another path": (START, {START: sent_on("/docs/", "Set-Cookie: gate=open7; Path=/shop")}, (),
@@ -636,6 +642,18 @@ def test_script_that_reloads_its_page_is_followed_only_after_a_new_cookie_of_the
         "script that leads on to an address that leads back": (
             {START: markup(page.replace("reload()", "replace('next')") % ""), NEXT: sent_on("/docs/", SETS), again: story},
             unread(first, (APP, None), (NEXT, None), cookie=ABSENT, stored=1, reason=REPEATED, hops=1)),
+        "redirect to a script that leads on to an address that leads back": (
+            {START: sent_on("next"), NEXT: markup(page.replace("reload()", "replace('third')") % ""), THIRD: sent_on("/docs/", SETS), again: story},
+            unread(first, (NEXT, None), (APP, None), (THIRD, None), cookie=ABSENT, stored=1, reason=REPEATED, hops=2)),
+        "redirect to a script that leads back": (
+            {START: sent_on("next"), NEXT: markup(page.replace("reload()", "replace('/docs/')") % "", SETS), again: story},
+            unread(first, (NEXT, None), code, cookie=ABSENT, stored=1, reason=EMPTY, hops=1)),
+        "server, after a redirect to itself": (
+            {START: sent_on("/docs/", "Set-Cookie: gate=0; Path=/"), (START, "gate=0"): markup(page % "", SETS), again: story},
+            read(first, (START, "gate=0"), code, again, cookie=ABSENT, stored=1, hops=2)),
+        "server, after the literal cookie of a script": (
+            {START: markup(LITERAL), again: markup(page % "", "Set-Cookie: gate=8; Path=/"), (START, "gate=8"): story},
+            read(first, again, (APP, "gate=8"), (START, "gate=8"), stored=1, hops=2)),
         "server, another cookie each time": (
             {(START, "gate=%d" % number if number else None): markup(page % "", "Set-Cookie: gate=%d; Path=/" % (number + 1)) for number in range(5)},
             unread(first, (APP, "gate=1"), (START, "gate=1"), (APP, "gate=2"), cookie=ABSENT, stored=1, reason=EMPTY, hops=1)),
@@ -643,7 +661,7 @@ def test_script_that_reloads_its_page_is_followed_only_after_a_new_cookie_of_the
         "nobody": ({START: markup(page % "")}, unread(first, (APP, None), cookie=ABSENT, reason=EMPTY, hops=0))}
     # WHEN plain URL conversion runs their scripts
     found, expected = outcomes(table, lambda answers: printed(monkeypatch, capsys, START, {APP: script} | answers))
-    # THEN only another cookie of the server makes the same address a new page
+    # THEN only another cookie of the server makes the same address a new page, once per page and never one that led there
     assert found == expected, "a reload without a new cookie would only repeat the request"
 
 
