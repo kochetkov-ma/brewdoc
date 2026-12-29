@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 import time
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from email.utils import mktime_tz, parsedate_tz
 from urllib.parse import urlsplit
 
@@ -34,6 +34,7 @@ class Cookie:
     secure: bool
     hidden: bool  # HttpOnly: page scripts neither see nor replace it.
     ends: float | None  # None: with the call.
+    written: bool = False  # By a script of the page, with a value that no server gave it.
 
 
 class CookieJar:
@@ -43,16 +44,26 @@ class CookieJar:
     def __init__(self, page: str | None = None):
         self._page = page
         self._cookies: dict[tuple, Cookie] = {}
+        self._sent_written: set[bool] = set()  # Not empty once a cookie of a script has left. Copies for the same page share it.
 
     def copy(self, page: str | None = None) -> CookieJar:
         """Return a separate jar with the same cookies, for `page` or for the same page."""
         jar = CookieJar(page or self._page)
         jar._cookies = dict(self._cookies)
+        if page is None:
+            jar._sent_written = self._sent_written
         return jar
 
     def header(self, url: str, mode: str) -> str:
         """Return the value of `Cookie` for a request with this credentials mode, or an empty string."""
-        return _text(self._matching(url, mode))
+        cookies = self._matching(url, mode)
+        if any(cookie.written for cookie in cookies):
+            self._sent_written.add(True)
+        return _text(cookies)
+
+    def told_by_scripts(self) -> bool:
+        """Tell whether a request of this page has carried a cookie that its scripts wrote."""
+        return bool(self._sent_written)
 
     def receive(self, url: str, headers: tuple[tuple[str, str], ...], mode: str) -> tuple[Cookie, ...]:
         """Apply the `Set-Cookie` headers of one answer and return their usable cookies for another jar."""
@@ -66,12 +77,14 @@ class CookieJar:
 
     def write(self, text: str, page: str | None = None) -> None:
         """Carry out one `document.cookie = text` of the page, or of this `page` in a chain of pages."""
-        page = page or self._page
+        chain, page = page is not None, page or self._page
         cookie = _parse(text.encode("utf-8", "replace").decode("latin-1"), page, page)
         if cookie and not cookie.hidden:
-            old = self._live().get(_key(cookie))
+            live = self._live()
+            old = live.get(_key(cookie))
             if not (old and old.hidden):
-                self.apply((cookie,))
+                known = any((one.name, one.value, one.written) == (cookie.name, cookie.value, False) for one in live.values())
+                self.apply((replace(cookie, written=not (chain or known)),))
 
     def apply(self, cookies: Iterable[Cookie]) -> None:
         """Store, replace or delete cookies in order. Nothing else changes the jar."""

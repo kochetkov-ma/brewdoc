@@ -657,6 +657,10 @@ def test_script_that_reloads_its_page_is_followed_only_after_a_new_cookie_of_the
     solved = page.replace("location.reload()", "fetch('/solved'%s).then(()=>location.reload())") % ("", "%s")
     asked = unread(first, code, (SITE + "/solved", COOKIE), cookie=ABSENT, stored=1, reason=EMPTY, hops=0)
     adds = "const s=document.createElement('script');s.src='/solved';s.onload=s.onerror=()=>location.reload();document.body.append(s)"
+    # Scripts that write a cookie before a file that the HTML names is loaded, which loads the page again
+    more, late = SITE + "/more.js", ("<html><head><link rel=next href=/more.js></head><body><script src=/app.js></script><script>document.cookie='%s';"
+                                     "const s=document.createElement('script');s.src='/more.js';document.head.append(s)</script></body></html>")
+    reloads, proof = answer(b"location.reload()").replace(b"text/plain", b"text/javascript"), COOKIE + "; proof=7"
     names = "<base href=/docs/><link rel=preload as=script href=../app.js#top>" + page % ""
     table = {
         "server, after the script sent it an answer": (
@@ -666,6 +670,22 @@ def test_script_that_reloads_its_page_is_followed_only_after_a_new_cookie_of_the
             (*asked[:7], [*asked[7][:2], ("POST", *asked[7][2][1:])], [])),
         "server, after the script loaded a file whose address is an answer": (
             {START: markup(page.replace("location.reload()", adds) % "", SETS), SITE + "/solved": script, again: story}, asked),
+        "server, after its file took along a cookie of the script": (
+            {START: markup("<html><body><script>document.cookie='proof='+(3+4)+';path=/'</script><script src=/app.js></script></body></html>", SETS),
+             APP: reloads, again: story}, unread(first, (APP, proof), cookie=ABSENT, stored=2, reason=EMPTY, hops=0)),
+        "server, after a later file took along a cookie of the script": (
+            {START: markup(late % "proof=7;path=/", SETS), more: reloads, again: story},
+            unread(first, code, (more, proof), cookie=ABSENT, stored=2, reason=EMPTY, hops=0)),
+        "server, cookie of the script that no file took along": (
+            {START: markup(page % "document.cookie='proof=7;path=/';", SETS), again: story}, read(first, code, again, cookie=ABSENT, stored=1, hops=1)),
+        **{"server, script wrote " + name: (
+            {START: markup(late % text, SETS), more: reloads, again: story},
+            read(first, code, (more, sent), again, cookie=ABSENT, stored=1, hops=1)) for name, text, sent in (
+                ("its cookie back", COOKIE + ";path=/", COOKIE), ("its cookie back for a folder", COOKIE + ";path=/more.js", "gate=open7; gate=open7"),
+                ("a cookie of Google", "_ga=7;path=/", COOKIE))},
+        "server, beside the literal cookie of a script": (
+            {START: markup(LITERAL), again: markup(page % "", "Set-Cookie: seen=1; Path=/"), (START, COOKIE + "; seen=1"): story},
+            read(first, again, (APP, COOKIE + "; seen=1"), (START, COOKIE + "; seen=1"), stored=2, hops=2)),
         "server": ({START: markup(page % "", SETS), again: story}, read(first, code, again, cookie=ABSENT, stored=1, hops=1)),
         "server, file named from the base of the page": (
             {START: markup(names, SETS), again: story}, read(first, code, again, cookie=ABSENT, stored=1, hops=1)),
