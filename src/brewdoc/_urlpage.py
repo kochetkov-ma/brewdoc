@@ -108,22 +108,22 @@ _FORWARD = re.compile(r"""\s*0*[0-5](?:\.[\d.]*)?(?:\s*[;,]\s*|\s+)(?:url\s*=\s*
                       re.ASCII | re.IGNORECASE | re.DOTALL)
 # The only whole scripts that set one literal cookie for the whole site and load the page again. Longer pages do more.
 _RELOAD_PAGE_LIMIT = 16384
-_COOKIE = r"""(?P<quote>["'])(?P<name>[\w!#-&*+.^`|~-]+)=(?P<value>[!#-&(-+\--:<-\[\]-~]+)(?P=quote)"""
+_COOKIE = r"""(?P<quote>["'])(?P<name>[\w!#-&*+.^`|~-]+)=(?P<value>[!#-&(-+\--:<-\[\]-~]+)"""
 _RELOAD = r"(?:window\.)?location(?:\.reload\((?:true)?\)|(?:\.href)?\s*=\s*(?:window\.)?location\.href)[\s;]*"
 # A year that is over or near would delete the cookie, so the date must lie far ahead whatever the clock says.
 _FAR_DATE = r"expires=[A-Z][a-z]{2}, \d\d[ -][A-Z][a-z]{2}[ -](?:20[3-9]|2[1-9]\d)\d \d\d:\d\d:\d\d GMT"
 _COOKIE_LITERAL = re.compile(
-    r"\s*document\.cookie\s*=\s*" + _COOKIE + r"""\s*\+\s*(?P<rest>["']);\s*""" + _FAR_DATE +
+    r"\s*document\.cookie\s*=\s*" + _COOKIE + r"""(?P=quote)\s*\+\s*(?P<rest>["']);\s*""" + _FAR_DATE +
     r";\s*path=/(?P=rest)\s*;\s*" + _RELOAD, re.ASCII)
 # The cookie and its attributes in one text: the path must stand there.
 _COOKIE_TEXT = re.compile(
-    r"\s*document\.cookie\s*=\s*" + _COOKIE.removesuffix("(?P=quote)") + r"""(?=;(?:[^"']*;)?\s*path=/)"""
+    r"\s*document\.cookie\s*=\s*" + _COOKIE + r"""(?=;(?:[^"']*;)?\s*path=/)"""
     r"""(?:;\s*(?:path=/|max-age=[1-9]\d*+|""" + _FAR_DATE + r"""))+(?P=quote)\s*;\s*""" + _RELOAD, re.ASCII)
 _COOKIE_HELPER = re.compile(
     r"\s*function\s+(?P<helper>[A-Za-z_]\w*)\(\)\s*\{\s*var\s+(?P<date>[A-Za-z_]\w*)\s*=\s*new Date\(\)\s*;"
     r"\s*var\s+(?P<time>[A-Za-z_]\w*)\s*=\s*(?P=date)\.getTime\(\)\s*;\s*(?P=time)\s*\+=\s*[1-9]\d*\s*\*\s*1000\s*;"
     r"\s*(?P=date)\.setTime\((?P=time)\)\s*;\s*document\.cookie\s*=\s*" + _COOKIE +
-    r"""\s*\+\s*(?P<lead>["']);\s*expires=(?P=lead)\s*\+\s*(?P=date)\.to(?:GMT|UTC)String\(\)\s*\+"""
+    r"""(?P=quote)\s*\+\s*(?P<lead>["']);\s*expires=(?P=lead)\s*\+\s*(?P=date)\.to(?:GMT|UTC)String\(\)\s*\+"""
     r"""\s*(?P<rest>["']);\s*path=/(?P=rest)\s*;\s*\}\s*(?P=helper)\(\)\s*;\s*""" + _RELOAD, re.ASCII)
 # A `<noscript>` counts only without content: it may hold the only text of the page, which a failed reload would lose.
 _BLANK_PAGE = frozenset(("html", "head", "body", "meta", "title", "script", "noscript", "-comment"))

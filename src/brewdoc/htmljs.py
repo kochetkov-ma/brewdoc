@@ -1162,7 +1162,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
                 # Before the recovery a late copy only starts it, and there the page gets one more try.
                 if not fullest or exc.fallback != 'size' and (not exc.timing or native.recovery_deadline is None):
                     raise
-                final, stop = fullest, stop or 'time' if exc.timing else 'heap'  # Text above the size limit counts as memory.
+                final, stop = fullest, (stop or 'time') if exc.timing else 'heap'  # Text above the size limit counts as memory.
             first = first_cause(stop or ('time' if timed else None),
                                 timed or bool(recorded) or any(pending.values()) or unknown_modules)
             try:
