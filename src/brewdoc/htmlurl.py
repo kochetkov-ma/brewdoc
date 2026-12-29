@@ -1323,13 +1323,14 @@ class _Ahead:
                     or sum(other.origin == load.origin for other in self.running) >= _HOST_LOAD_LIMIT):
                 continue
             thread = threading.Thread(target=self._run, args=(load,), daemon=True)
-            load.queued, now = False, time.monotonic()
+            load.queued, load.began = False, time.monotonic()
+            self.running.add(load)  # Before its start, so that Ctrl-C there still lets `close` cut it.
             try:
                 thread.start()
             except RuntimeError:  # The system gives no more threads, so its script will run it.
+                self.running.remove(load)
+                load.began = None
                 return
-            load.began = now
-            self.running.add(load)  # In time, because the thread needs the lock to end.
             self.threads.append(thread)
 
     def _run(self, load: _Load) -> None:
