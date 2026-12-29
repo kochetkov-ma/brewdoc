@@ -42,9 +42,10 @@ _SCRIPT_TYPES = frozenset({"application/ecmascript", "application/javascript", "
                            "text/javascript1.5", "text/jscript", "text/livescript", "text/x-ecmascript",
                            "text/x-javascript"})
 # Consume comments and quoted literals before matching statements, both here and in QuickJS.
+# An open literal may end in a lone backslash: refusing it would search again from each quote.
 _WRITES = re.compile(
     r"""//[^\r\n\u2028\u2029]*|/\*[\s\S]*?(?:\*/|$)|"""
-    + ''.join(rf"""{q}[^{q}\\]*(?:\\[\s\S][^{q}\\]*)*(?:{q}|$)|""" for q in "'\"`")
+    + ''.join(rf"""{q}[^{q}\\]*(?:\\[\s\S][^{q}\\]*)*(?:{q}|\\?$)|""" for q in "'\"`")
     + r"""(?:^|[;{]|=>)\s*document\.(?=(?:(getElementById|querySelector)\s*\(\s*(['"`])"""
       r"""([#.]?[A-Za-z_][A-Za-z0-9_-]{0,255})\2\s*\)\s*\.(innerHTML|textContent|innerText)\s*\+?=(?!=)|write(?:ln)?\s*\()"""
       r"""(?!\s*(?:null|"\s*"|'\s*'|`\s*`)\s*(?:$|[;)}\r\n\u2028\u2029]))"""

@@ -299,6 +299,9 @@ STARTUP = {
     "empty widget beside content": auto(None, CATALOG + '<aside id="app"></aside>' + DEFER),
     "challenge host": auto("hcaptcha", "<app-root></app-root>" + MODULE.replace("/boot.js", "https://js.hcaptcha.com/1/api.js")),
     "write into the body": auto("shell", "<nav>Home</nav><script>document.write('<p>Station 9</p>')</script>"),
+    **{"write inside an open text that ends in a backslash: " + mark: auto(
+        None, "<nav>Home</nav><script>s=%s;document.write(%s<p>Station 9</p>%s)\\</script>" % (mark, other, other))
+       for mark, other in ("'\"", "\"'", "`'")},
     "write into a stored target": auto(
         "shell", "<main><p id=rows></p></main><script>const rows=document.getElementById('rows');rows.textContent='9'</script>"),
     "data in forced mode": case(None, GUIDE + DATA, render_js="always"),
