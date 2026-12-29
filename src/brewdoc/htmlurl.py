@@ -1348,6 +1348,14 @@ class _Ahead:
             self.changed.notify_all()
 
 
+def _fetch_options(request: dict) -> dict:
+    """Return what `_fetch` gets of a script's request, the same ahead of its question as at it."""
+    return {"kind": request["kind"], "origin": request.get("origin"), "requested_with": request.get("requested_with", False),
+            "method": request.get("method", "GET"), "page_headers": request.get("headers"),
+            "credentials": request.get("credentials", "omit"),
+            **({"body": request["body"]} if request.get("method") == "POST" else {})}
+
+
 def _load_key(url: str, options: dict) -> bytes:
     """Name a request in 32 bytes by all that `_fetch` gets of it, because a body can be of any size. A POST is named as in `posts`."""
     if options.get("method") == "POST":
@@ -1563,20 +1571,13 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                         return _error("URL private or special-use destination refused", "url")
                     return None
 
-                def options(request: dict) -> dict:
-                    """Return what `_fetch` gets of a request, the same ahead of its question as at it."""
-                    return {"kind": request["kind"], "origin": request.get("origin"),
-                            "requested_with": request.get("requested_with", False), "method": request.get("method", "GET"),
-                            "page_headers": request.get("headers"), "credentials": request.get("credentials", "omit"),
-                            **({"body": request["body"]} if request.get("method") == "POST" else {})}
-
                 def hint(request: dict) -> None:
                     """Load what `fetch` would ask a server for."""
                     address = request["url"].partition("#")[0]
                     known = (_post_key(request) in budget["posts"] if request.get("method") == "POST"
                              else (request["kind"], address) in answers)
                     if not known and answered_here(request) is None:
-                        ahead.hint(address, jar, **options(request))
+                        ahead.hint(address, jar, **_fetch_options(request))
 
                 def fetch(request: dict) -> dict:
                     """Revalidate the finite parent request before guarded acquisition."""
@@ -1608,14 +1609,15 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                             _check_request_count(budget)
                     if answer is None:
                         # A page that is readable already waits for its scripts no longer than they may run.
-                        asked_at, stop, limit = time.monotonic(), min(deadline, window_end()) if kept else deadline, {}
+                        asked_at, options = time.monotonic(), _fetch_options(request)
+                        stop, seconds = min(deadline, window_end()) if kept else deadline, math.inf
                         if post:
                             total = acquisition["timeout_seconds"]
                             left = total / 3 - budget["post_seconds"]
-                            ahead.permit(address, left, **options(request))  # Without a trace, because a page may try any number.
-                            stop, limit = min(deadline, asked_at + left), {"seconds": min(_POST_SECONDS, total / 6)}
+                            ahead.permit(address, left, **options)  # Without a trace, because a page may try any number.
+                            stop, seconds = min(deadline, asked_at + left), min(_POST_SECONDS, total / 6)
                         try:
-                            answer = ahead.fetch(address, jar, deadline=stop, **limit, **options(request))
+                            answer = ahead.fetch(address, jar, deadline=stop, seconds=seconds, **options)
                             # Only here, so a remembered answer or failure sets nothing again.
                             _store_cookies(jar, answer.pop("hops", ()))
                             answer.setdefault("credentials", credentials)  # A POST names those that it really left with.
