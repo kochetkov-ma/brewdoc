@@ -51,7 +51,8 @@ JAR = {
                            (HOME, "include"), ("__Host-a=1", "__Host-a=1")),
     "proof of a bot check": (HOME, [
         answer(HOME, "cf_clearance=1", "aws-waf-token=1", "datadome=1", "_fs_ch_st_x=1", "techaro.lol-anubis-auth=1", "_abck=1",
-               "KP_UIDz=1", "KP_UIDz-ssn=1", "_px3=1", "_pxhd=1", "reese84=1", "a=1"), write("cf_clearance=2")],
+               "KP_UIDz=1", "KP_UIDz-ssn=1", "_px3=1", "_pxhd=1", "reese84=1",
+               "sucuri_cloudproxy_uuid_1a2b=1", "a=1"), write("cf_clearance=2")],
         (HOME, "include"), ("a=1", "a=1")),
     "names like a proof": (HOME, [answer(HOME, "datadome2=1", "my_datadome=1", "_pixel=1", "anubis=1")],
                            (HOME, "include"), ("datadome2=1; my_datadome=1; _pixel=1; anubis=1",) * 2),
