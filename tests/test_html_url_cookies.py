@@ -1,6 +1,7 @@
 """Cookies of one call: what the jar keeps, what it sends where and what page scripts read."""
 
 import json
+import re
 
 import pytest
 
@@ -359,10 +360,10 @@ SCRIPTED = {  # name: (what the page holds, answers, its text, requests after th
         {OWN + "/a": typed(b"text/plain", "y=1; HttpOnly; Path=/", "z=1; Path=/")},
         "gate=1 / gate=1; z=1", [("/a", BOTH)], 4),
     "with the next file and data": (
-        "<script>set('a=1; path=/')</script><script src=/s.js></script><script>note();set('a=2; path=/');fetch('/a').then(()=>note())</script>",
+        "<script>set('cart=1; path=/')</script><script src=/s.js></script><script>note();set('cart=2; path=/');fetch('/a').then(()=>note())</script>",
         {OWN + "/s.js": typed(b"text/javascript", "s=1; Path=/", body=b"note();set('b=1; path=/')")},
-        "gate=1; a=1; s=1 / gate=1; a=1; s=1; b=1 / gate=1; a=2; s=1; b=1",
-        [("/s.js", BOTH + "; a=1"), ("/a", BOTH + "; a=2; s=1; b=1")], 5),
+        "gate=1; cart=1; s=1 / gate=1; cart=1; s=1; b=1 / gate=1; cart=2; s=1; b=1",
+        [("/s.js", BOTH + "; cart=1"), ("/a", BOTH + "; cart=2; s=1; b=1")], 5),
     "with imports": (
         "<script>set('a=1; path=/')</script><script type=module>import '/m.js';note()</script>"
         "<script type=module>set('b=1; path=/');import('/b.js').then(()=>fetch('/a')).then(()=>note())</script>",
@@ -395,22 +396,23 @@ SCRIPTED = {  # name: (what the page holds, answers, its text, requests after th
 
 
 @native_supported
-def test_page_scripts_read_and_write_the_cookies_of_their_page(monkeypatch):
+def test_page_scripts_read_and_write_the_cookies_of_their_page(monkeypatch, capsys):
     # GIVEN a page with one visible and one hidden cookie, whose scripts write others and note what they read
     def load(markup, answers):
-        """Return the text of the page, every request after it with its cookies, and what the receipt counts."""
+        """Return the text of the page, every request after it with its cookies, the counts and every name that is told."""
         with monkeypatch.context() as patch:
             start = typed(b"text/html", "gate=1; Path=/", "sid=1; Path=/; HttpOnly", body=(
                 "<html><head><meta charset=utf-8></head><body>%s</body></html>" % (NOTES + markup)).encode())
             server = Server(patch, {DOCS: start} | answers)
             _code, receipt, markdown = htmlurl._run_url(DOCS, render_js="always", body_only=True)
         seen = [(url.removeprefix(OWN), headers.get("cookie")) for _method, url, headers in server.sent]
-        return markdown.strip(), seen[1:], receipt["acquisition"].get("cookies")
+        told = re.findall(r"\b(?:gate|sid|cart)\b", json.dumps(receipt) + "".join(capsys.readouterr()))
+        return markdown.strip(), seen[1:], receipt["acquisition"].get("cookies"), told
 
     # WHEN plain rendering loads each page
-    found, expected = outcomes({name: (markup, given, (text, seen, {"stored": stored, "sent": len(seen)}))
+    found, expected = outcomes({name: (markup, given, (text, seen, {"stored": stored, "sent": len(seen)}, []))
                                 for name, (markup, given, text, seen, stored) in SCRIPTED.items()}, load)
-    # THEN a script reads at once what it wrote, and only the parent decides what is kept and sent
+    # THEN a script reads at once what it wrote, only the parent decides what is kept and sent, and no receipt names a cookie
     assert found == expected, "document.cookie must work as in browsers within one call"
 
 
