@@ -352,6 +352,11 @@ PAGES = {
         '<details><summary>When?</summary><p>At night.</p></details>'
         '<ul><li><button>Ebb</button></li><li><button>Flood</button></li></ul></article>',
         STORY + "\n\nWhy does it rain?\n\nWet wind rises.\n\nWhen?\n\nAt night.\n\n- Ebb\n- Flood", 7, 0, False),
+    "recipe part that an author uses twice": (
+        '<main><p>' + STORY + '</p>' + ''.join('<section><h2>%s</h2><p>Serve cold.</p></section><section><h2>Dressing</h2><p>' % name
+        + STORY[:107] + ' Use <a href="/oil">good oil</a>.</p></section>' for name in ("Bean salad", "Leek salad")) + '</main>',
+        STORY + "".join("\n\n#### %s\n\nServe cold.\n\n#### Dressing\n\n%s Use [good oil](/oil)." % (name, STORY[:107])
+                        for name in ("Bean salad", "Leek salad")), 9, 0, False),
     "main with empty blocks": ('<main><blockquote> </blockquote><ul><li></li></ul></main><p>Out</p>', "Out", 1, 0, True),
 }
 
