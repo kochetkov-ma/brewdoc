@@ -1,6 +1,7 @@
 """One row per browser name that stopped a sampled page, with the smallest behavior that lets the page go on."""
 
 import hashlib
+import html
 import json
 import re
 import time
@@ -16,6 +17,7 @@ from test_html_js_content import IDLE, native_supported
 pytestmark = native_supported
 LAYOUT = ("offsetWidth offsetHeight offsetTop offsetLeft clientWidth clientHeight clientTop clientLeft scrollWidth "
           "scrollHeight scrollTop scrollLeft")
+XHTML = "-//W3C//DTD XHTML 1.0 Strict//EN"
 LENGTHS = (0, 55, 56, 63, 64, 111, 112, 127, 128, 1000)
 NAMES = {
     "listeners-of-the-window": ("const stale=()=>out('stale'),ready=[];addEventListener('DOMContentLoaded',stale);window.removeEventListener('DOMContentLoaded',stale);"
@@ -238,6 +240,12 @@ DOM_REPAIRS = {
     # LinkeDOM reports no added text. A report of one led this callback into a loop without end.
     "observer-that-writes-text": (ITEMS + "let n=0;const o=new MutationObserver(()=>{n++;d.append('w');o.takeRecords()});o.observe(d,{childList:true});"
         "d.append(document.createElement('b'));setTimeout(()=>out([n,d.textContent]),50)", [1, "123w"]),
+    "document-type": ("const read=d=>d.doctype&&[d.doctype.name,d.doctype.publicId,d.doctype.systemId],parse=(text,type)=>new DOMParser().parseFromString(text,type),"
+        "made=document.implementation.createHTMLDocument('T');out([read(document),read(made),read(made.cloneNode(true)),read(parse('<p>','text/html')),"
+        "read(parse('<!DOCTYPE HTML SYSTEM \"about:legacy-compat\"><p>','text/html')),read(parse('<!DOCTYPE Note SYSTEM \"n.dtd\"><Note/>','text/xml')),"
+        "new XMLSerializer().serializeToString(parse('<!DOCTYPE html PUBLIC \"p\" \"s\"><p>x','text/html'))])",
+        [None, ["html", "", ""], ["html", "", ""], None, ["html", "", "about:legacy-compat"], ["Note", "", "n.dtd"],
+         '<!DOCTYPE html PUBLIC "p" "s"><html><head></head><body><p>x</p></body></html>']),
     "endless-animation": ("const a=document.body.animate([],{duration:10,iterations:Infinity});a.onfinish=()=>out('finished');"
         "setTimeout(()=>out([a.playState,a.currentTime>=100]),100)", ["running", True]),
     "stream-ends": ("(async()=>{const seen=[],of=(...parts)=>new ReadableStream({start(c){parts.forEach(part=>c.enqueue(part));c.close();"
@@ -687,6 +695,32 @@ def test_text_that_looks_like_markup_stays_text_in_the_written_page():
         "<textarea>&lt;/textarea&gt;&lt;h1&gt;Leak&lt;/h1&gt; &amp;amp;</textarea><style><\\/style>%s</style><script>\"<\\/script>%s\"</script>"
         "<script>\"<!-- \\u003cscript>\"</script><pre>row</pre><pre>&lt;/xmp&gt;&lt;h1&gt;Leak&lt;/h1&gt;</pre><!----&gt;%s--><!--&gt;%s--><!---&gt;%s--><!----!&gt;%s--><!--note--></body></html>"
         % ((leak,) * 6)), "text of the page must not become a heading or swallow the rest"
+
+
+DOCUMENT_TYPES = {
+    "short": ("<!DOCTYPE html>", ["html", "", ""], "<!DOCTYPE html>"),
+    "upper case": ("<!DOCTYPE HTML>", ["html", "", ""], "<!DOCTYPE html>"),
+    "both addresses": ('<!doctype html\n PUBLIC "%s"\n "http://a.test/x.dtd">' % XHTML, ["html", XHTML, "http://a.test/x.dtd"],
+                       '<!DOCTYPE html PUBLIC "%s" "http://a.test/x.dtd">' % XHTML),
+    "single quotes": ("<!DOCTYPE html public '%s'>" % XHTML, ["html", XHTML, ""], '<!DOCTYPE html PUBLIC "%s">' % XHTML),
+    "old tools": ("<!DOCTYPE html SYSTEM 'about:legacy-compat'>", ["html", "", "about:legacy-compat"], '<!DOCTYPE html SYSTEM "about:legacy-compat">'),
+    "second one": ('<!DOCTYPE html><p></p><!DOCTYPE old PUBLIC "x">', ["html", "", ""], "<!DOCTYPE html>"),
+    "none": ("", None, ""),
+}
+
+
+def test_page_reads_its_document_type_and_the_written_page_keeps_it():
+    # GIVEN pages that differ only in their document type
+    script = "const t=document.doctype;document.title=JSON.stringify(t&&[t.name.toLowerCase(),t.publicId,t.systemId])"
+    found = {}
+    # WHEN a script of each page reads it
+    for name, (written, _, _) in DOCUMENT_TYPES.items():
+        captured = render(written + '<title>"stopped"</title>' "<script>%s</script>" % script, "https://site.test/", lambda request: None,
+                          time.monotonic() + 10, soft_window=5)
+        before, rest = captured["html"].split("<html>")
+        found[name] = json.loads(html.unescape(re.search("<title>(.*?)</title>", rest)[1])), before
+    # THEN it gets the values of a browser, and the written page has the same type once
+    assert found == {name: (seen, kept) for name, (_, seen, kept) in DOCUMENT_TYPES.items()}, "a script must not stop at the document type"
 
 
 def test_import_map_gives_modules_their_addresses():
