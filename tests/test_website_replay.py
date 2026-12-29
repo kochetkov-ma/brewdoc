@@ -15,6 +15,9 @@ from types import SimpleNamespace
 
 import pytest
 
+from brewdoc import htmljs, htmlurl
+from test_html_js_content import native_supported
+
 SCRIPT = Path(__file__).resolve().parents[1] / "benchmarks/websites/replay.py"
 SITE = "https://shop.example"
 PLAIN = {"accept": "*/*"}
@@ -160,9 +163,18 @@ def with_post(_url, _out, *, render_js, timeout, allow_post=True):
     return ask(render_js, timeout, ("GET", "/app.js", None, {"Accept": "text/javascript"}), *[post] * allow_post)
 
 
+def whole_page(url, out, *, render_js, timeout, allow_post, convert=htmlurl._run_url, run=htmlurl._Ahead._run):
+    """Convert the page for real; return its text and the addresses that threads loaded ahead of the scripts."""
+    ahead = []
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(htmlurl._Ahead, "_run", lambda self, load: ahead.append(load.url) or run(self, load))
+        code, receipt, _ = convert(url, out, render_js=render_js, timeout=timeout, allow_post=allow_post, body_only=True)
+    text = Path(out).read_text(encoding="utf-8") if code == 0 else receipt["reason"]
+    return code, {"render_js": render_js, "timeout": timeout, "texts": [text, *ahead]}, ""
+
+
 def ask(render_js, timeout, *requests):
     """Send requests through the replaced connection and return what they gave as the receipt."""
-    from brewdoc import htmlurl
     texts = []
     for method, path, body, headers in requests:
         address, = htmlurl._dns_lookup("shop.example", 443, 9.0, None)  # Loads ahead pass one more argument.
@@ -173,32 +185,44 @@ def ask(render_js, timeout, *requests):
     return 0, {"render_js": render_js, "timeout": timeout, "texts": texts}, ""
 
 
+# Its second script is loaded ahead of the first one, and then posts the time of the recording.
+SHOP = b"<html><body><div id=app></div><script src=/app.js></script><script src=/more.js></script></body></html>"
+MORE = (b"fetch('/api',{method:'POST',body:'id='+Date.now()}).then(answer=>answer.text())"
+        b".then(text=>document.querySelector('#app').append(text))")
+
+
 def prepare(tool, folder, monkeypatch, candidate):
     """Store one page, let the stand-in play BrewDoc and return the call that replays the page."""
-    from brewdoc import htmljs, htmlurl
     for module, name in ((htmlurl, "_connect"), (htmlurl, "_dns_lookup"), (htmlurl, "_SOFT_WINDOW"), (htmljs, "child_command")):
         monkeypatch.setattr(module, name, getattr(module, name))  # The tool replaces them for good.
     monkeypatch.setattr(htmlurl, "_run_url", candidate)
     answers = [{**recorded("script", path="/app.js", sent={"accept": "text/javascript"}), "body_sha256": hashlib.sha256(b"").hexdigest()},
-               {**recorded("post", "POST", body=b"id=T"), "body_sha256": "stock"}]
+               {**recorded("post", "POST", body=b"id=T"), "body_sha256": "stock"},
+               {**recorded("page", path="/", sent=None), "body_sha256": "page"}, {**recorded("more", path="/more.js", sent=None), "body_sha256": "more"}]
     for name in ("pages", "bodies"):
         (folder / name).mkdir()
-    (folder / "bodies/stock").write_bytes(b"stock 7")
+    for name, body in {"stock": b"stock 7", "page": SHOP, "more": MORE}.items():
+        (folder / "bodies" / name).write_bytes(body)
     (folder / "bodies" / answers[0]["body_sha256"]).write_bytes(b"")
     (folder / "pages/shop.json").write_text(json.dumps(
         {"url": SITE, "recorded_ms": 1798320106755, "answers": [{**item, "status": 200, "headers": []} for item in answers]}), encoding="utf-8")
-    return lambda *options: tool.replay_page(folder, "shop", folder, 1, 9, *options)
+    return lambda *options: tool.replay_page(folder, "shop", folder, 60, 90, *options)
 
 
 POST_ROW = loose("/api", b"id=1798320106755", "/api", b"id=T")
 POST_HEADERS = {"request": f"POST {SITE}/api", "recorded": PLAIN, "sent": {"cookie": "hidden"}}
+REAL_HEADERS = [{**POST_HEADERS, "sent": PLAIN | {"origin": SITE, "content-type": "text/plain;charset=UTF-8"}},
+                {"request": f"GET {SITE}/app.js", "recorded": {"accept": "text/javascript"},
+                 "sent": {"accept": "text/javascript, application/javascript"}}]
+REPORTS = {"loosened": [POST_ROW], "empty_scripts": [SITE + "/app.js"]}
 
 
 @pytest.mark.parametrize("candidate, options, texts, differences, reports", [
     pytest.param(without_post, [], [""], [], {}, id="old-version-as-before"),
     pytest.param(with_post, [], [""], [], {}, id="new-version-without-the-option"),
-    pytest.param(with_post, [True], ["", "stock 7"], [POST_HEADERS], {"loosened": [POST_ROW], "empty_scripts": [SITE + "/app.js"]},
-                 id="new-version-with-the-option"),
+    pytest.param(with_post, [True], ["", "stock 7"], [POST_HEADERS], REPORTS, id="new-version-with-the-option"),
+    pytest.param(whole_page, [True], ["stock 7\n", SITE + "/more.js"], REAL_HEADERS, REPORTS | {"headers_unknown": 2},
+                 marks=native_supported, id="real-page-that-loads-a-file-ahead"),
 ])
 def test_page_sends_post_only_with_the_option(tool, tmp_path, monkeypatch, candidate, options, texts, differences, reports):
     # GIVEN a recorded page with an empty script and one POST answer
@@ -211,7 +235,7 @@ def test_page_sends_post_only_with_the_option(tool, tmp_path, monkeypatch, candi
     assert actual == [
         {"version": brewdoc.__version__, "folder": str(Path(brewdoc.__file__).parent), "exit": 0, "missing": [],
          "headers_unknown": 0, "header_differences": differences, **reports},
-        {"render_js": "implicit", "timeout": 9, "texts": texts}], "the requests or the reports are wrong"
+        {"render_js": "implicit", "timeout": 90, "texts": texts}], "the requests or the reports are wrong"
 
 
 def test_option_is_refused_for_a_version_without_post(tool, tmp_path, monkeypatch):
@@ -392,7 +416,6 @@ KEPT = "INCOMPLETE shop: old recording kept, "
 ])
 def test_page_that_sets_cookies_is_recorded_as_a_whole(tool, tmp_path, monkeypatch, missed, before, after, gone, sent, kept, line, code):
     # GIVEN a page with a cookie from its server, one gap, two versions and at most one address that no longer answers well
-    from brewdoc import htmlurl
     prepare(tool, tmp_path, monkeypatch, None)
     asked, versions = [], {"before": before, "after": after}
 

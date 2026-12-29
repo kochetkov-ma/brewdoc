@@ -61,8 +61,9 @@ python3 benchmarks/websites/replay.py compare before.json after.json
 - `overlapped` counts requests that started while an equal one was still waiting
   for its answer. The JSON file lists them. Such requests get the recorded
   answers in the order in which they were sent. Without `--delay` hardly any
-  request waits long enough to be counted. If a redirect leads to an address that
-  is also loaded directly, timing decides which of the two gets the first answer.
+  request waits long enough to be counted. BrewDoc loads files in parallel. If a
+  page needs one address in two ways, for example as a script and as a module, or
+  directly and through a redirect, timing decides which gets the first answer.
 - `--page TEXT` selects pages. `--repeat 3` runs each page three times and exits
   with 1 if complete recordings give different Markdown.
 - `compare` lists every lost and won fact and exits with 1 if one was lost.

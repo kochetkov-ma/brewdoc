@@ -174,7 +174,12 @@ class RecordedSocket:
         self.recording.travel(method, self.base + target, body)
         if "failed" in answer:
             raise self.refuse(answer["failed"], answer["stage"], *answer["values"])
-        return io.BufferedReader(io.BytesIO(wire(answer, method, self.recording.bodies)))  # Like a real socket.
+        self.answer = io.BytesIO(wire(answer, method, self.recording.bodies))
+        return io.BufferedReader(self.answer)  # Like a real socket.
+
+    def recv_into(self, buffer) -> int:
+        """Read the answer as a real socket does, also where the candidate replaced `readinto` of the file."""
+        return io.BytesIO.readinto(self.answer, buffer)
 
     def settimeout(self, _seconds) -> None:
         """Ignore time limits of a real connection."""
