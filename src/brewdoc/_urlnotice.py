@@ -295,7 +295,9 @@ def _read_notice(snapshot: bytes, url: str) -> tuple[str | None, list | None, se
     too long or too deep for a mere notice, and the `mem_id` of each element around an error message."""
     parser = htmltext.LexborHTMLParser(snapshot)
     parser.strip_tags(["script", "style", "template", "noscript"])
-    if parser.body is None or len(parser.body.text()) > _TEXT_LIMIT:
+    if parser.body is None:
+        return None, [], set()  # A page of frames holds no text of its own.
+    if len(parser.body.text()) > _TEXT_LIMIT:
         return None, None, set()
     page, is_label, contexts, unseen, around = _Page(parser.root), cache(_is_label), {}, {}, {}
     buttons = [node for node in parser.body.css("button") if htmltext._contextual_button(node, contexts)

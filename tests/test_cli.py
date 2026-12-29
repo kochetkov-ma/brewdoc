@@ -313,6 +313,8 @@ REFUSALS = {
     "scan": ("scan.pdf", lambda path: pdf(path, ""), {},
         "no text layer: 1 of 1 pages carry zero characters in scan.pdf - this reader does no OCR", OCR),
     "empty-text": ("empty.txt", text_file(b"\xef\xbb\xbf \n"), {}, "no readable text: empty.txt", NO_TEXT),
+    "frames": ("frames.html", text_file(b"<html><head></head><frameset></frameset></html>"), {},
+               "no readable text: a page of frames has no body", NO_TEXT),
     "empty-word": ("empty.docx", lambda path: docx(path, "<w:p/>"), {}, "no readable text: empty.docx", NO_TEXT),
     "embedded-text-word": ("chunk.docx", lambda path: docx(path, "<w:altChunk/><w:p/>"), {},
         "no readable text: chunk.docx", EMBEDDED),

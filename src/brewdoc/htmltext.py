@@ -1215,6 +1215,8 @@ def _html_content(decoded_text: str, tally: dict, *, article: bool = False,
     _check_depth(decoded_text)
     parser = LexborHTMLParser(decoded_text)
     _validate_html(parser)
+    if parser.body is None:
+        raise BrewdocError("no readable text: a page of frames has no body")
     _bracket_readings(parser)
     _prepare_destinations(parser, links)
     body = parser.body

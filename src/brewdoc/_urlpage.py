@@ -164,8 +164,9 @@ def _fallback_in_body(html: str) -> str:
 
 
 def _page_nodes(area) -> Iterator:
-    """Yield elements and text nodes in source order, without hidden parts, controls, comments and page chrome."""
-    pending, landmarks = [area], {}
+    """Yield elements and text nodes in source order, without hidden parts, controls, comments and page chrome.
+    A page of frames has no body, so its `area` is None and holds nothing."""
+    pending, landmarks = [] if area is None else [area], {}
     while pending:
         node = pending.pop()
         if node.tag == "-text":
@@ -257,7 +258,7 @@ def _page_units(area, base: str = "") -> tuple[list[tuple[str, ...]], bool]:
     """Return what a reader gets, one tuple per text, and whether a loading label stands in it. Words count, and a
     mark before them for each picture text, table row, cell and link, but no link to `base`: that was "#"."""
     units, marks, loading = [], [], False
-    for node in _page_nodes(area) if area is not None else ():
+    for node in _page_nodes(area):
         if node.tag == "-text" and _LOADING.fullmatch(node.text()):
             loading = True
         elif node.tag in ("-text", "img"):
@@ -367,7 +368,7 @@ def _script_redirect(pages: list[str], url: str, target: str) -> tuple[bool, fro
         parser, labels, links = htmltext.LexborHTMLParser(_fallback_in_body(html)), {}, {}
         if not _only_forwards(parser):
             return False, frozenset()
-        nodes = list(_page_nodes(parser.body)) if parser.body is not None else []
+        nodes = list(_page_nodes(parser.body))
         leads = any(node.tag == "-text" and _LEADS_ON.search(node.text()) for node in nodes)
         said = [node.attributes.get("alt") or "" if node.tag == "img" else node.text() for node in nodes
                 if node.tag == "img" or node.tag == "-text" and node.text().strip() and not _is_waiting(node, labels)
