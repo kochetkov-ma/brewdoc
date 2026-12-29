@@ -21,6 +21,7 @@ import subprocess
 import threading
 import time
 import zlib
+from collections.abc import Callable
 from pathlib import Path, PurePosixPath
 from urllib.parse import unquote, urlsplit, urlunsplit
 
@@ -43,9 +44,9 @@ from brewdoc._urlchoice import (_converts, _scripts_lost_text, _shell_content, _
 from brewdoc._urlnotice import holds_content, only_notice
 from brewdoc._urljs.causes import cause, spent_budget
 from brewdoc._urlpolicy import (_BODY_LIMIT, _SCRIPT_TYPES, _USER_AGENT, QUOTA_LABELS, URLPolicyError,
-                                URLPermissionError, URLQuotaError, URLResourceError, URLTimeoutError, _browser_target,
-                                _error, _failed_again, _header, _needs_permission, _permits, _refused_header, _remaining,
-                                _request_key, _request_target, _validate_url)
+                                URLPermissionError, URLQuotaError, URLResourceError, URLTimeoutError,
+                                _browser_target, _error, _failed_again, _header, _needs_permission, _permits,
+                                _refused_header, _remaining, _request_key, _request_target, _validate_url)
 from brewdoc._urlrefusal import acquisition_refusal, conversion_refusal, media_name
 from brewdoc import htmltext
 from brewdoc.output import temporary_folder
@@ -70,6 +71,7 @@ _REDIRECT_LIMIT = 10  # One address may forward this often, over HTTP and by pag
 _CONNECT_ATTEMPTS = 3
 _CONNECT_SLICE = 3.0
 _CONNECT_LIMIT = 10.0  # Seconds for all TCP attempts of one request.
+_IDLE_LIMIT = 6  # Free connections kept per scheme and host.
 _V4_DENY = tuple(ipaddress.ip_network(value) for value in (
     "0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16",
     "172.16.0.0/12", "192.0.0.0/24", "192.0.2.0/24", "192.88.99.0/24",
@@ -198,19 +200,27 @@ def _public_address(address: str) -> bool:
     return parsed in _V6_ALLOW and not any(parsed in network for network in _V6_DENY)
 
 
-def _dns_lookup(host: str, port: int, deadline: float) -> tuple[str, ...]:
-    """Resolve in a terminable child so libc DNS cannot outlive the deadline."""
+def _dns_lookup(host: str, port: int, deadline: float,
+                hold: Callable[[subprocess.Popen], object] | None = None) -> tuple[str, ...]:
+    """Resolve in a terminable child so libc DNS cannot outlive the deadline. `hold` gets the child, and may kill it."""
     try:
-        result = subprocess.run(child_command("dns", host, str(port), str(os.getpid())),
-                                capture_output=True, timeout=_remaining(deadline), check=False)
+        seconds = _remaining(deadline)
+        with subprocess.Popen(child_command("dns", host, str(port), str(os.getpid())),
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
+            try:
+                if hold is not None:
+                    hold(process)
+                output = process.communicate(timeout=seconds)[0]
+            finally:
+                process.kill()  # Does nothing to a child that has ended.
     except subprocess.TimeoutExpired as exc:
         raise _error("URL DNS deadline exceeded", "dns", URLTimeoutError) from exc
     except OSError as exc:
         raise _error("URL DNS worker failed", "dns") from exc
-    if result.returncode != 0 or len(result.stdout) > 16384:
+    if process.returncode != 0 or len(output) > 16384:
         raise _error("URL DNS resolution failed", "dns")
     try:
-        addresses = json.loads(result.stdout)
+        addresses = json.loads(output)
     except (ValueError, UnicodeError) as exc:
         raise _error("URL DNS response invalid", "dns") from exc
     if not isinstance(addresses, list) or len(addresses) > 128:
@@ -218,14 +228,12 @@ def _dns_lookup(host: str, port: int, deadline: float) -> tuple[str, ...]:
     return tuple(addresses)
 
 
-def _resolve(host: str, port: int, deadline: float, known: dict | None = None) -> tuple[str, ...]:
-    """Require every DNS candidate to satisfy the same fixed destination policy. `known` keeps one capture's answers."""
+def _resolve(host: str, port: int, deadline: float, connections: _Connections | None = None) -> tuple[str, ...]:
+    """Require every DNS candidate to satisfy the same fixed destination policy. `connections` keeps one capture's answers."""
     try:
         addresses = (str(ipaddress.ip_address(host)),)
     except ValueError:
-        addresses = (known or {}).get(host) or _dns_lookup(host, port, deadline)
-        if known is not None:
-            known[host] = addresses
+        addresses = (_dns_lookup if connections is None else connections.lookup)(host, port, deadline)
     if not addresses or any(not isinstance(value, str) or not _public_address(value)
                             for value in addresses):
         raise _error("URL private or special-use destination refused", "dns", URLPolicyError)
@@ -327,28 +335,54 @@ def _connect(url: str, address: str, deadline: float,
 
 
 class _Connections:
-    """The client name, DNS answers and at most one idle connection per scheme and host of one capture."""
+    """The client name, DNS answers and idle connections per scheme and host of one capture, for all its threads."""
 
     def __init__(self):
         self.user_agent, self.addresses, self.idle = _USER_AGENT, {}, {}
+        self.lock, self.lookups, self.closed = threading.Lock(), {}, False
+
+    def lookup(self, host: str, port: int, deadline: float) -> tuple[str, ...]:
+        """Ask for a host once. Other threads wait for that answer, and only after a failure does the next one ask."""
+        with self.lock:
+            asking = self.lookups.setdefault(host, threading.Lock())
+        while not asking.acquire(timeout=min(0.25, _remaining(deadline))):
+            pass  # Windows ends no lock wait on Ctrl-C, so each one is short.
+        try:
+            if not self.addresses.get(host):
+                self.addresses[host] = _dns_lookup(host, port, deadline)
+            return self.addresses[host]
+        finally:
+            asking.release()
 
     def take(self, origin: tuple[str, str]) -> http.client.HTTPConnection | None:
-        """Return the idle connection of `origin`, unless its server ended it or sent something unasked."""
-        connection = self.idle.pop(origin, None)
-        if connection is None:
-            return None
-        stream = connection.sock
-        with selectors.DefaultSelector() as selector:
-            selector.register(stream, selectors.EVENT_READ)
-            if not selector.select(0) and not (isinstance(stream, ssl.SSLSocket) and stream.pending()):
-                return connection
+        """Return the newest idle connection of `origin` that its server neither ended nor sent something unasked."""
+        while True:
+            with self.lock:
+                if not self.idle.get(origin):
+                    return None
+                connection = self.idle[origin].pop()
+            stream = connection.sock
+            with selectors.DefaultSelector() as selector:
+                selector.register(stream, selectors.EVENT_READ)
+                if not selector.select(0) and not (isinstance(stream, ssl.SSLSocket) and stream.pending()):
+                    return connection
+            connection.close()
+
+    def put(self, origin: tuple[str, str], connection: http.client.HTTPConnection) -> None:
+        """Keep a free connection, or end it if there are enough or the capture is over."""
+        with self.lock:
+            kept = self.idle.setdefault(origin, [])
+            if not self.closed and len(kept) < _IDLE_LIMIT:
+                kept.append(connection)
+                return
         connection.close()
-        return None
 
     def close(self) -> None:
-        """End every idle connection."""
-        while self.idle:
-            self.idle.popitem()[1].close()
+        """End every idle connection, and from now on each that becomes free."""
+        with self.lock:
+            self.closed, idle, self.idle = True, self.idle, {}
+        for connection in itertools.chain(*idle.values()):
+            connection.close()
 
 
 def _too_large(limit: int) -> BrewdocError:
@@ -446,8 +480,7 @@ def _request(url: str, deadline: float, accept: str, origin: str | None = None,
     It never sends bytes twice, so a request on a kept connection that ends early fails."""
     parts = urlsplit(url)
     kept = None if method == "POST" else connections  # A POST always gets a connection of its own.
-    known = {} if connections is None else connections.addresses
-    candidates = _candidates(_resolve(parts.hostname, 443 if parts.scheme == "https" else 80, deadline, known))
+    candidates = _candidates(_resolve(parts.hostname, 443 if parts.scheme == "https" else 80, deadline, connections))
     connection = kept and kept.take((parts.scheme, parts.hostname))
     watchdog = None
     stage = "connect"
@@ -494,7 +527,8 @@ def _request(url: str, deadline: float, accept: str, origin: str | None = None,
         entity, content = _read_response(response, deadline, _AGGREGATE_LIMIT if document else limit, text=accept != _ACCEPT["html"])
         _remaining(deadline)
         if kept and response.status >= 200 and not response.will_close:  # After 1xx the real answer still follows.
-            kept.idle[parts.scheme, parts.hostname], connection = connection, None
+            kept.put((parts.scheme, parts.hostname), connection)
+            connection = None
         return {"status": response.status, "headers": headers, "entity": entity, "body": content}
     except (OSError, http.client.HTTPException, zlib.error) as exc:
         if isinstance(exc, ssl.SSLError):

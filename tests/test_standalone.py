@@ -45,21 +45,35 @@ def test_dns_lookup_bounds_its_child_and_names_every_refusal(tmp_path, monkeypat
     # GIVEN a child that answers or outlives its limit, and Windows runtimes without a usable base interpreter
     calls = []
 
-    def run(answer):
-        """Return a process launcher that records its options."""
-        def launch(arguments, **options):
-            """Answer, or fail as subprocess does at the limit."""
+    class Child:
+        """Record its options and how long it may take."""
+        returncode = 0
+
+        def __init__(self, arguments, **options):
             calls.append(options)
-            if answer is None:
-                raise subprocess.TimeoutExpired(arguments, options["timeout"])
-            return subprocess.CompletedProcess(arguments, 0, answer, b"")
-        return launch
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_exc):
+            calls.append("wait")
+
+        def communicate(self, timeout):
+            """Answer, or fail as subprocess does at the limit."""
+            calls.append(timeout)
+            if self.answer is None:
+                raise subprocess.TimeoutExpired("dns", timeout)
+            return self.answer, b""
+
+        def kill(self):
+            calls.append("kill")
 
     def lookup(platform, base, answer):
         """Resolve once and return the addresses or the named refusal."""
         monkeypatch.setattr(sys, "platform", platform)
         monkeypatch.setattr(sys, "_base_executable", base)
-        monkeypatch.setattr(htmlurl.subprocess, "run", run(answer))
+        monkeypatch.setattr(Child, "answer", answer, raising=False)
+        monkeypatch.setattr(htmlurl.subprocess, "Popen", Child)
         try:
             return htmlurl._dns_lookup("localhost", 443, 100.5)
         except htmlurl.BrewdocError as error:
@@ -75,7 +89,7 @@ def test_dns_lookup_bounds_its_child_and_names_every_refusal(tmp_path, monkeypat
     failed = ("BrewdocError", "URL DNS worker failed", "dns")
     assert actual == {"answer": ("127.0.0.1",), "limit": ("URLTimeoutError", "URL DNS deadline exceeded", "dns"),
                       **dict.fromkeys(bases, failed)}, "every failure keeps its public name and stage"
-    assert calls == [{"capture_output": True, "timeout": 0.5, "check": False}] * 2, "an invalid runtime starts no process"
+    assert calls == [{"stdout": subprocess.PIPE, "stderr": subprocess.PIPE}, 0.5, "kill", "wait"] * 2, "an invalid runtime starts no process"
 
 
 def test_entry_starts_only_exact_private_requests_and_forwards_the_rest(monkeypatch, capsys):
@@ -230,6 +244,28 @@ def _blocked_dns_probe(tmp_path):
         "raise SystemExit(worker['main'](sys.argv[1:]))\n" % str(Path(standalone.__file__).resolve()),
         encoding="utf-8")
     return probe
+
+
+def _refuse(_process):
+    """Refuse a child as a capture that has ended."""
+    raise htmlurl.BrewdocError("URL capture ended")
+
+
+@pytest.mark.parametrize("seconds,act,refusal", [
+    pytest.param(0.25, lambda process: None, "URL DNS deadline exceeded", id="time-limit"),
+    pytest.param(30, lambda process: threading.Thread(target=process.kill).start(), "URL DNS resolution failed", id="killed-by-its-holder"),
+    pytest.param(30, _refuse, "URL capture ended", id="refused-by-its-holder")])
+def test_dns_child_never_outlives_its_lookup(tmp_path, monkeypatch, seconds, act, refusal):
+    # GIVEN a real child whose resolver blocks, and a holder that gets it at the start
+    probe, children = str(_blocked_dns_probe(tmp_path)), []
+    monkeypatch.setattr(htmlurl, "child_command", lambda *arguments: [
+        probe if part.endswith("_standalone.py") else part for part in _standalone.child_command(*arguments)])
+    # WHEN the time ends, the holder kills it or the holder does not want it any more
+    with pytest.raises(htmlurl.BrewdocError) as raised:
+        htmlurl._dns_lookup("localhost", 443, htmlurl.time.monotonic() + seconds, lambda process: children.append(process) or act(process))
+    # THEN the lookup fails at once and its child has been killed and reaped
+    assert (str(raised.value), [child.returncode for child in children]) == (refusal, [1 if sys.platform == "win32" else -9]), \
+        "a blocked resolver must not keep a process alive"
 
 
 def _read_probe_record(process):

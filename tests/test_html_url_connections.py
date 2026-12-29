@@ -9,6 +9,7 @@ import queue
 import socket
 import ssl
 import threading
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -199,11 +200,99 @@ def test_kept_connection_gets_the_time_limit_of_each_request(monkeypatch):
     # WHEN requests with more and with less time use it
     for index, seconds in enumerate((1.0, 30.0, 4.0)):
         htmlurl._request("%s/%d" % (A, index), 100.0 + seconds, "*/*", connections=connections)
-        limits.append(connections.idle["https", "a.test"].sock.gettimeout())
+        limits.append(connections.idle["https", "a.test"][-1].sock.gettimeout())
     connections.close()
     # THEN each has its own limit
     assert (limits, [number for number, *_ in server.seen], server.finished()) == ([1.0, 30.0, 4.0], [1, 1, 1], True), \
         "a style sheet's short limit must not end the wait for a script"
+
+
+@pytest.mark.parametrize("answers,expected", [
+    ([(PUBLIC,), ("10.0.0.5",)], ([(PUBLIC,)] * 8, 1)),
+    ([BrewdocError("URL DNS resolution failed"), (PUBLIC,), ("10.0.0.5",)], ([(PUBLIC,)] * 7 + ["URL DNS resolution failed"], 2)),
+], ids=["answered", "first-one-fails"])
+def test_threads_of_one_capture_share_one_lookup_of_a_host(monkeypatch, answers, expected):
+    # GIVEN a resolver that would answer a further question privately, and that waits a moment for a second question at once
+    connections, asked_for, start, second = htmlurl._Connections(), [], threading.Barrier(8), threading.Barrier(2)
+
+    def lookup(host, port, deadline):
+        """Give the next answer, or fail with it."""
+        asked_for.append(host)
+        found = answers[len(asked_for) - 1]
+        with contextlib.suppress(threading.BrokenBarrierError):
+            second.wait(0.2)
+        if isinstance(found, BrewdocError):
+            raise found
+        return found
+
+    def resolve(_index):
+        """Return the addresses or the reason."""
+        start.wait(10)
+        try:
+            return htmlurl._resolve("a.test", 443, htmlurl.time.monotonic() + 10, connections)
+        except BrewdocError as exc:
+            return str(exc)
+
+    monkeypatch.setattr(htmlurl, "_dns_lookup", lookup)
+    # WHEN eight threads need the host at once
+    with ThreadPoolExecutor(8) as pool:
+        found = sorted(pool.map(resolve, range(8)), key=str)
+    # THEN all get the address that was checked, and only a failed question is asked again
+    assert (found, len(asked_for)) == expected, "a host must not get a second chance to name another address"
+
+
+def test_wait_for_the_lookup_of_another_thread_ends_with_the_time_and_holds_up_no_other_host(monkeypatch):
+    # GIVEN a thread whose lookup of one host does not end
+    connections, begun, gates = htmlurl._Connections(), threading.Event(), {"a.test": threading.Event(), "b.test": threading.Event()}
+    gates["b.test"].set()
+
+    def lookup(host, port, deadline):
+        """Answer once the gate of the host is open."""
+        begun.set()
+        assert gates[host].wait(10), "the slow lookup must be released"
+        return (PUBLIC,)
+
+    monkeypatch.setattr(htmlurl, "_dns_lookup", lookup)
+    with ThreadPoolExecutor(1) as pool:
+        slow = pool.submit(htmlurl._resolve, "a.test", 443, htmlurl.time.monotonic() + 10, connections)
+        assert begun.wait(10), "the slow lookup must run"
+        # WHEN others need another host and the same one, the latter with little time left
+        other = htmlurl._resolve("b.test", 443, htmlurl.time.monotonic() + 10, connections)
+        with pytest.raises(htmlurl.URLTimeoutError) as late:
+            htmlurl._resolve("a.test", 443, htmlurl.time.monotonic() + 0.05, connections)
+        gates["a.test"].set()
+        # THEN only the same host has to wait, and no longer than its time
+        assert (other, str(late.value), slow.result(10)) == ((PUBLIC,), "URL deadline exceeded", (PUBLIC,)), \
+            "a slow name server must not take the time of other requests"
+
+
+def test_idle_connections_of_a_host_are_used_newest_first_and_all_end_with_the_capture():
+    # GIVEN eight connections to one host
+    connections, origin, ends = htmlurl._Connections(), ("https", "a.test"), []
+    kept = [http.client.HTTPConnection("a.test") for _ in range(8)]
+    for connection in kept:
+        connection.sock, end = socket.socketpair()
+        ends.append(end)
+
+    def left():
+        """Say which connections are still open."""
+        return [index for index, connection in enumerate(kept) if connection.sock]
+
+    # WHEN seven become idle at once, the server ends the newest of those kept, two are taken, and the last one becomes idle after the end
+    for connection in kept[:7]:
+        connections.put(origin, connection)
+    after_put = left()
+    ends[5].close()
+    taken = [kept.index(connections.take(origin)) for _ in range(2)]
+    connections.put(origin, kept[taken[0]])
+    connections.close()
+    after_close = left()
+    connections.put(origin, kept[7])
+    # THEN six are kept, a dead one is passed over, and only the one in use outlives the capture
+    assert (after_put, taken, after_close, left(), connections.take(origin)) == ([0, 1, 2, 3, 4, 5, 7], [4, 3], [3, 7], [3], None), \
+        "no connection may stay open after its capture"
+    for stream in (kept[3], *ends):
+        stream.close()
 
 
 def framed(size, coding="chunked"):
