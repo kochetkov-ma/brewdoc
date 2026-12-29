@@ -12,8 +12,8 @@ from html import escape
 from urllib.parse import urlsplit
 
 from brewdoc import htmltext
-from brewdoc._urlcookie import COOKIE_BYTES
 from brewdoc._urlcss import apply_display
+from brewdoc._urljs import COOKIE_BYTES
 from brewdoc._urlpolicy import (_BODY_LIMIT, _CONTENT_TAGS, _WRITES, URLPolicyError, URLResourceError, URLSyntaxError,
                                 _browser_target, _error, _request_key, _script_kind, _stored_writes, _validate_url)
 from brewdoc.common import BrewdocError, _joined_url, new_tally
