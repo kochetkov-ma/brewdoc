@@ -1,4 +1,4 @@
-"""URL acquisition rules shared with the JavaScript worker: standard library and common only."""
+"""URL acquisition rules shared with the JavaScript worker: imports only the standard library, common and the version."""
 
 from __future__ import annotations
 
