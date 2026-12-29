@@ -185,7 +185,7 @@ COPY --from=ghcr.io/kochetkov-ma/brewdoc:X.Y.Z-alpine / /
 
 It adds `/usr/local/lib/brewdoc` and `/usr/local/bin/brewdoc`. Check it with `RUN brewdoc --version`. The wrong line for a system fails there.
 
-**An x64 image built on a Mac with Apple Silicon** (`--platform linux/amd64`) needs the `COPY` line: scripts of web pages do not run there, so `install.sh` fails at its self-check. On a real x64 computer they run.
+**An x64 image with glibc, such as Debian, built on a Mac with Apple Silicon** (`--platform linux/amd64`) needs the `COPY` line: web page scripts do not run there, so `install.sh` fails its self-check. On Alpine or a real x64 computer they run.
 
 ## Platforms
 

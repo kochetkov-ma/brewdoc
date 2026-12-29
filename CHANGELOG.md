@@ -8,27 +8,27 @@ What changed for users, newest version first. Numbers from 0.9.1 on link to rele
 
 **New options for `--url`**
 
-- `--allow-post` lets page scripts send POST requests, which some pages need to get their content. It is off by default. **The scripts can then change something on a server, such as an order or a vote, and send data to any public site.** BrewDoc does not check what a POST does, and two runs send it twice. No login and no cookie is added. [Read this first](docs/web-script-reference.md#post-requests)
-- Each POST goes out once per run. A page that repeats one after its answer gets the first answer again, as `partial`. The receipt says in `acquisition.post` how many were sent and to which hosts and paths, never what they held.
-- `--user-agent TEXT` sets the name that servers and page scripts see. [The name that sites see](docs/web.md#the-name-that-sites-see)
+- `--allow-post` lets page scripts send POST requests, which some pages need for their content. Off by default. **The scripts can then change something on a server, such as an order or a vote, and send data to any public site.** BrewDoc does not check what a POST does. Two runs send it twice. No login or cookie is added. [Read this first](docs/web-script-reference.md#post-requests)
+- Each POST goes out once per run. A page that repeats one after its answer gets the first answer again, `partial`. The receipt says in `acquisition.post` how many were sent and to which hosts and paths, never what they held.
+- `--user-agent TEXT` sets the [name that servers and page scripts see](docs/web.md#the-name-that-sites-see).
 
 **Look at these first, they can change your results**
 
-- BrewDoc now calls itself `Mozilla/5.0 (compatible; BrewDoc/0.15)`, also in scripts. In 0.14.0 it was `brewdoc URL acquisition`, in scripts `brewdoc QuickJS-ng`. A site can answer the new name differently.
-- An empty page whose only script sets a cookie and loads the page again is loaded once more with this cookie, if the script has one of two known forms. 0.14.0 refused such pages. The cookie goes only to that site and is not stored. The receipt names it in `reload_cookie`. `--no-render-js` switches this off. [Details](docs/web-script-reference.md#a-page-that-only-sets-a-cookie)
-- A page may run 600 timers, and 400 may wait. In 0.14.0 both limits were 200. If a 601st is due, you get the page as it is, in 0.14.0 an earlier state such as the page as loaded, both as `partial`. A page without text is refused. After 200, text shown only briefly can be missed. [When the capture ends](docs/web-javascript.md#when-the-capture-ends)
+- BrewDoc now calls itself `Mozilla/5.0 (compatible; BrewDoc/0.15)`, also in scripts. In 0.14.0 it was `brewdoc URL acquisition`, in scripts `brewdoc QuickJS-ng`. Sites can answer differently. One of 37 live pages lost all 5 checked facts in 7 of 8 loads: its ads then reach a script limit. If text is missing, try `--user-agent "brewdoc URL acquisition"`, which kept all 5.
+- An empty page whose only script sets a cookie and reloads the page is loaded once more with this cookie, if the script has one of two known forms. 0.14.0 refused such pages. The cookie goes only to that site, is not stored and is in the receipt as `reload_cookie`. `--no-render-js` switches this off. [Details](docs/web-script-reference.md#a-page-that-only-sets-a-cookie)
+- A page may run 600 timers, and 400 may wait. In 0.14.0 both were 200. If a 601st is due, you get the page as it is, in 0.14.0 an earlier state such as the page as loaded, both `partial`. A page without text is refused. After 200, text shown briefly can be missed. [When the capture ends](docs/web-javascript.md#when-the-capture-ends)
 
 **Fixes**
 
-- Requests of scripts with the content type of a form or plain text go to another site without asking it for permission first, as in browsers.
-- A script that sets `src` of a picture outside the page to a `data:` address now gets the event `error`, so it goes on if it handles that. In 0.14.0 it got no event.
+- Script requests with the content type of a form or plain text go to another site without asking its permission first, as in browsers.
+- A script that sets `src` of a picture outside the page to a `data:` address now gets the event `error`, in 0.14.0 none, so it goes on if it handles that.
 - `FormData` keeps the file name given to `append` and holds an empty file for an empty file field.
-- Scripts can read the data of their own `Request`, for example with `text()` or `json()`, also from a copy of it.
+- Scripts can read the data of their own `Request` or a copy of it, for example with `text()` or `json()`.
 - A PUT, PATCH or DELETE with data by `XMLHttpRequest` is still not sent, but the receipt now names it.
-- Pages with hundreds of thousands of table cells outside a table convert faster: a made-up 8 MB page with 1.3 million took 2 seconds instead of 18.
-- If the value of an option starts with `-`, the error says how to write it: `--sheet=-value`.
+- Pages with hundreds of thousands of table cells outside a table convert faster: a made-up 8 MB page with 1.3 million took 2 seconds, not 18.
+- If an option value starts with `-`, the error says how to write it: `--sheet=-value`.
 
-**Still not possible:** PUT, PATCH and DELETE requests, logins, and pages that need a whole browser.
+**Still not possible:** PUT, PATCH and DELETE requests, logins and pages that need a whole browser.
 
 ## [0.14.0](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.14.0) (2026-12-28)
 
