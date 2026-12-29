@@ -4,9 +4,9 @@ When BrewDoc runs scripts, which state you get, and why it can be incomplete.
 
 ## The engine
 
-Scripts run in QuickJS-NG, LinkeDOM builds the page. BrewDoc has both, nothing is downloaded. No browser, layout or screen.
+Scripts run in QuickJS-NG, LinkeDOM builds the page. BrewDoc has both, it downloads nothing. No browser, layout or screen.
 
-**Many script pages need more than this engine.** On 20 pages that need scripts, recorded on 26 December 2026 and replayed offline with more time than a normal run, 0.12.1 found 4 of 112 facts, 0.13.0 found 64 with [4.6 times the processor work](speed.md#web-pages). Loaded live, 0.13.0 and 0.14.0 gave [67 of 112](benchmarks.md#which-tool-finds-the-facts-on-live-web-pages). We developed with these pages, so expect less on others.
+**Many script pages need more than this engine.** On 20 pages that need scripts, recorded on 26 December 2026 and replayed offline with more time than a normal run, 0.12.1 found 4 of 112 facts, 0.13.0 found 64 with [4.6 times the processor work](speed.md#web-pages). Live, 0.13.0 and 0.14.0 gave [67 of 112](benchmarks.md#which-tool-finds-the-facts-on-live-web-pages). We developed with these pages, so expect less on others.
 
 | Installation | Scripts |
 |---|---|
@@ -28,7 +28,7 @@ In the default mode and with `--render-js auto`, one of these signs is enough:
 - The page has no readable text outside its menu and footer, or only `Loading…` or `Please wait`, and links a script file that is no known tracker, imports a module or opens an address. A `<title>` in the body does not count, nor `<noscript>` in the head, nor text for screen readers cut to 1 by 1 pixel by its style. If the scripts bring nothing better, it is converted as `partial`.
 - The main section has under 300 characters, an empty `div`, list, section or table with an `id` or `class`, and a script file that is no known tracker. Or it has under 1,000 characters and a loading text or a part marked `aria-busy="true"`.
 
-On the short pages of the last point scripts can only add text. If its words, links, table cells or numbers disappear, the page as loaded is kept, unless it had under ten, no number, and gets 20 times as many: `partial`. If they change nothing and nothing still loads, the result is `static`. Known trackers are not requested, except on their own site.
+On the short pages of the last point scripts can only add text. If its words, links, table cells or numbers disappear, the page as loaded is kept, unless it had under ten, no number, and gets 20 times as many: `partial`. If they change nothing and nothing still loads, the result is `static`. Known trackers are requested only on their own site.
 
 A captcha is refused before any script runs:
 
@@ -55,9 +55,9 @@ Scripts are done when no request is open, no script waits and no timer is due wi
 - It can see that the timer fills an empty or `Loading…` container. The limit is 12 seconds of page time.
 - The main section shows nothing but headings, buttons and a loading label, or an empty container with an `id` or `class`. The limit is 3 seconds of page time, or 100 timers.
 
-Animation frames and intervals of up to 100 ms run on for up to 3 seconds of page time or 100 timers, but not into a timer due in more than 500 ms.
+Animation frames and intervals of up to 100 ms run for up to 3 seconds of page time or 100 timers, but not into a timer due in more than 500 ms.
 
-After 200 timers, BrewDoc looks for an earlier state with more text only every tenth timer and before requests, so it may miss brief text.
+After 200 timers, BrewDoc looks for a state with more text only every tenth timer and before requests, so it may miss brief text.
 
 If nothing is left and nothing failed, the capture is `settled`, otherwise `partial`.
 
@@ -69,7 +69,7 @@ After 12 seconds of real time, or half of a shorter `--timeout`, plus up to a th
 
 `partial` warns of a possible loss, but proves none. Once scripts have run, each of these is enough, even with all text:
 
-- The page has a content security policy, in the header `Content-Security-Policy` or its HTML. BrewDoc does not apply its rules.
+- The page has a content security policy, in the header `Content-Security-Policy` or its HTML. BrewDoc does not apply it.
 - A script uses `localStorage` or `sessionStorage`, or asks for computed styles.
 - A script waits for the answer of a worker or a database, or loads a font. A mere test does not count.
 - A module imports another file. BrewDoc cannot see its end. Then `pending.modules` is `null`.
@@ -102,7 +102,7 @@ After 12 seconds of real time, or half of a shorter `--timeout`, plus up to a th
 - `stylesheet_unavailable`: `--fetch-css` could not use the style sheets
 - `javascript_unavailable`: The engine is missing
 - `javascript_required`: Only the summary for search engines was found
-- `initial_html_…_fallback`: The original page was converted. The [names](#what-happens-when-something-fails) say why
+- `initial_html_…_fallback`: The original page was converted. [Names](#what-happens-when-something-fails) say why
 
 Any other `category` is the step that refused, like `dns` or `resource`.
 
@@ -138,7 +138,7 @@ Any other `category` is the step that refused, like `dns` or `resource`.
 | One script has an error | The others run on. `partial` |
 | A script file or data request fails or is above 300, or a data answer is above 8 MiB | The page continues without it. `partial` |
 | A page limit is reached: script size, waiting timers, promise jobs and messages, storage, memory | The original page, or the earlier state of an empty page as below. `partial` |
-| Time is over, or a 601st timer is due | The page as it is, or the original page if the engine does not answer. `partial` |
+| Time is over, or a 601st timer is due | The page as it is, on a slow computer the last saved state, or the original page if the engine does not answer. `partial` |
 | A script clears the content it should fill | The original page. `partial` |
 | With `--render-js always`, scripts take text from a main section of 300 characters or more | [The original page](#which-page-wins). `partial` |
 | Scripts fill an empty page, but at the end it shows less than a third of that text and only `Loading…`, a [notice](#pages-that-start-empty) or nothing. Or they stop at a limit | The earlier state with the most text. `partial` with `content_not_confirmed` |
@@ -146,7 +146,7 @@ Any other `category` is the step that refused, like `dns` or `resource`.
 | Scripts of an empty page show only an error message, a cookie notice, share links or navigation | The summary, else refused |
 | The page needs over 32 MiB, or leads to another one after 300 requests | Refused. `--render-js never` reads the page without its scripts |
 | A script asks for a private address, not by POST, or breaks a safety rule | Refused |
-| The page grows above 8 MiB | Refused. On a very slow computer the original page as `partial` |
+| The page grows above 8 MiB | The last saved state, `partial` with cause `heap`. Refused without one |
 | The engine crashes or cannot be stopped | Refused |
 
 A short page that was readable before its scripts ran, or has text for screen readers, is not refused for these reasons. It stays as loaded, as `partial`.
@@ -173,7 +173,7 @@ The others mean the original page, because:
 
 ### Which page wins
 
-This rule holds for a main section of 300 characters or more. The scripted page wins if its section still has every text, link, table cell and number, at any place. These changes are no loss:
+This rule is for a main section of 300 characters or more. The scripted page wins if its section still has every text, link, table cell and number, at any place. These changes are no loss:
 
 - new numbers, such as prices
 - a new value in place of up to 8 words
@@ -196,25 +196,25 @@ If there is neither, you get what the scripts show. Otherwise:
 
 If the page has text for screen readers, the longer of it and the summary stays when the scripts show a login, error, cookie notice or demand for another browser of up to 400 words. This text also stays if they show under 300 characters without its words. A Chinese or Japanese sign counts as two.
 
-If the scripts show only the following, you get the summary, or without one a refusal:
+If the scripts show only the following, you get the summary, else a refusal:
 
-- an error message, also with a menu or footer beside it
+- an error message, also beside a menu or footer
 - a cookie notice of up to 200 words. It is a dialog, or its `class` or `id` has a word that starts with `cookie`, `consent`, `gdpr` or `onetrust`. It says that the site uses cookies, asks to accept or reject them, and has a button or field for each of its titles. Without button or field it has no title and no other text. A longer one is a policy: content
 - share links to other sites: one or two words each, in an element named `share` or `social`
 - navigation: up to six short names in a `<nav>` or an element named `breadcrumb` or `pagination`. More than two names without page numbers in `pagination` are content
 
 ## Hidden text and style sheets
 
-- Text hidden by an element's own style, by `hidden` or by `aria-hidden` is left out.
-- Rules for `display` in the page's own `<style>` blocks count at a width of 1,024 pixels.
+- Text hidden by its element's own style, `hidden` or `aria-hidden` is left out.
+- Rules for `display` in `<style>` blocks count at a width of 1,024 pixels.
 - `--fetch-css` also loads up to four linked style sheets from the same site, 64 KiB together. If they cannot be used as a whole, the capture is `partial`.
 - `<noscript>` is left out after scripts ran. Closed `<details>` are printed.
 
 ## Known problems
 
 - A script that breaks a safety rule and then blocks the engine ends as `partial`, without the name of the rule.
-- A short page that asks to enable cookies or loads a captcha service can be refused as a bot check by mistake.
+- A short page that asks to enable cookies or loads a captcha service can be mistaken for a bot check and refused.
 - The order of `async` and `defer` scripts is only close to a browser's.
-- A script that waits in a loop instead of using a timer is stopped after 2 seconds of work: `partial`.
+- A script that waits in a loop, not with a timer, stops after 2 seconds of work: `partial`.
 
 Up: [Websites](web.md) · Next: [What page scripts can use](web-script-reference.md) · [Limits](limits.md) · [Receipt](receipt.md)

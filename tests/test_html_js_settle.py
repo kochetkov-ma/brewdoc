@@ -49,11 +49,11 @@ native.time=SimpleNamespace(monotonic=lambda:clock[-1],thread_time=lambda:0.0)
 htmljs._worker_fd(int(sys.argv[1]),os.getppid())
 """
 # Capture many pages in one process on that clock. An answer takes `delay` seconds, a look at the clock `busy` and a timer
-# callback `timer_cost`. Only a page that `may_sleep` waits, for work of its own timers.
+# callback `timer_cost`, a field read for a copy `copy_cost`. Only a page that `may_sleep` waits, for work of its own timers.
 PAGES_WORKER = SIMULATED_CLOCK.rpartition("htmljs._worker_fd")[0] + """
 import json
 htmljs._CHILD_ONLY=True
-invoke,ask=Context._invoke,Context.call
+invoke,ask,field=Context._invoke,Context.call,Context.own_descriptor
 def capture(page):
     def step(self,name,arguments,**options):
         clock[0]+=page['timer_cost']*(name=='__smallRunTimer')
@@ -65,7 +65,10 @@ def capture(page):
             if sizes[-1:]!=[int(value)]:
                 sizes.append(int(value))
         return value
-    Context._invoke,Context.call=step,answer
+    def read(self,value,key):
+        clock[0]+=page['copy_cost']
+        return field(self,value,key)
+    Context._invoke,Context.call,Context.own_descriptor=step,answer,read
     def boot(self,*args,**options):
         start(self,*args,**options)
         self.allocated_bytes+=page['heap_used']
@@ -113,7 +116,7 @@ print(json.dumps({name:capture(page) for name,page in json.load(sys.stdin).items
 
 def capture_pages(pages, **shared):
     """Return the visible text and the raw record of every page; a page is its HTML body or a dictionary of options."""
-    defaults = {"url": "https://site.test/", "answers": {}, "delay": 0, "busy": 0, "timer_cost": 0, "soft_window": 12.0, "heap_used": 0, "targets": (),
+    defaults = {"url": "https://site.test/", "answers": {}, "delay": 0, "busy": 0, "timer_cost": 0, "copy_cost": 0, "soft_window": 12.0, "heap_used": 0, "targets": (),
                 "may_sleep": False, "silent": None}
     ready = {}
     for name, page in pages.items():
@@ -395,6 +398,28 @@ def test_messages_take_turns_with_scripts_and_timers():
         'long-chain': ('article 6000', 'settled', 0, IDLE),
     }, 'a message is a task of its own'
     assert records['message-that-waits']['readings'] == 8, 'a chain of messages must not cost a look at the page after each one'
+
+
+def test_page_that_grows_without_end_is_read_in_its_last_saved_state():
+    # GIVEN pages whose messages, timers, frames or promises add text without end, up to a size or a copy time beyond the limit
+    add = '<p>article</p><script>let n=0;const add=()=>{const p=document.createElement("p");p.textContent=n+++" "+"x".repeat(%d);document.body.append(p)};'
+    chains = {
+        'messages': 'onmessage=()=>{add();postMessage(0)};postMessage(0)',
+        'timers': '(function again(){add();setTimeout(again,0)})()',
+        'frames': '(function again(){add();requestAnimationFrame(again)})()',
+        'answers': '(function again(){add();fetch("data").then(again)})()',
+    }
+    pages = {name: {'body': add % 60_000 + chain + '</script>', 'timer_cost': 0.02, 'busy': 0.002} for name, chain in chains.items()}
+    pages['slow-copy'] = {'body': add % 30 + 'onmessage=()=>{for(let i=0;i<2000;i++)add()};setTimeout(()=>postMessage(0),50)</script>', 'copy_cost': 0.01}
+    pages['no-saved-state'] = add % 9_000_000 + 'add()</script>'
+    # WHEN each is captured
+    records = capture_pages(pages, answers={SITE + 'data': ('text/plain', '')}, may_sleep=True)
+    # THEN the last saved state is the page and the receipt says why; without one the page stays refused
+    assert {name: record.get('stopped') or (record['text'].split()[0], len(record['text']) > 4_000_000, record['result']['capture_status'],
+                                            record['result']['first_cause']['name'], 'fullest' in record['result'])
+            for name, record in records.items()} == {
+        **dict.fromkeys(chains, ('article', True, 'partial', 'heap', False)),
+        'slow-copy': ('article', False, 'partial', 'time', False), 'no-saved-state': 'size'}, 'a page must not be lost because it kept growing'
 
 
 def test_text_is_measured_after_every_tenth_late_callback_and_at_the_end():

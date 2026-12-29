@@ -1007,6 +1007,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
     measured, asked_at, unanswered = 0, None, False  # Text size now and before the first request; one had no good answer.
     unmeasured = False  # Callbacks ran since the text was measured.
     fullest, most = None, 0  # The state of the page that showed the most text so far, and its size.
+    refused = math.inf  # Size of the text when a copy of the page was last above the size limit.
     try:
         worker = Path(__file__).with_name('_vendor').joinpath('linkedom-worker.js').read_text(encoding='utf-8')
         bundle, marker, suffix = worker.rpartition('\nexport {')
@@ -1093,9 +1094,17 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
                     found.update(kind='browser_function', name=name)
             return script_cause(found['kind'], found['name'], found['file'], found['line'], ran)
         def page():
-            """Serialize the page with its address, if scripts changed that, and its document base."""
-            snapshot, route = call('Snapshot'), call('Route')
-            return {'html': snapshot, **({'route_url': route, 'bound_base': call('BoundBase')} if route != url else {})}
+            """Serialize the page with its address, if scripts changed that, and its document base.
+            With a saved state this takes at most half of the time left, so that the saved one can still be sent."""
+            limit = 'loading_deadline' if native.recovery_deadline is None else 'recovery_deadline'
+            whole = getattr(native, limit)
+            if fullest and whole is not None:
+                setattr(native, limit, (time.monotonic() + whole) / 2)
+            try:
+                snapshot, route = call('Snapshot'), call('Route')
+                return {'html': snapshot, **({'route_url': route, 'bound_base': call('BoundBase')} if route != url else {})}
+            finally:
+                setattr(native, limit, whole)
         def shown():
             """Measure the text of the page for the host; this work costs the page no time."""
             steps = native.steps
@@ -1105,7 +1114,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
                 native.steps = steps
         def keep():
             """Save the page whenever it shows more text than before, because later scripts may empty it."""
-            nonlocal fullest, most, measured, unmeasured
+            nonlocal fullest, most, refused, measured, unmeasured
             unmeasured = False
             try:
                 size = measured = shown()
@@ -1113,15 +1122,16 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
                 if exc.fallback != 'dom':
                     raise  # A getter of the page can run here, and a limit that it hits ends the page as in any task.
                 return
-            if 4 * size <= 5 * most:
+            if 4 * size <= 5 * most or refused <= size <= 1.25 * refused:
                 return  # A copy for every small addition would use up the time of the page.
             steps, overrun = native.steps, native.overrun
             try:
                 # The copy exists twice for a moment, and it must never use up the memory of the page.
                 if native.allocated_bytes + 4 * len(fullest['html'] if fullest else source) < _KEEP_BELOW:
                     fullest, most = page(), size
-            except NativeError:
+            except NativeError as exc:
                 # Page code cannot run here, so only this copy failed. Limits that the page hit stop its next task.
+                refused = size if exc.fallback == 'size' else refused
                 native.heap_exhausted = native.snapshot_refused = False
             finally:
                 native.steps, native.overrun = steps, overrun
@@ -1147,14 +1157,19 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
                 recorded.append({'category': 'capture_timeout', 'resource_url': None})
             elif not recorded and hides_work():
                 recorded.append({'category': 'promise_completion_unobservable', 'resource_url': None})
+            try:
+                final = page()
+            except NativeError as exc:
+                if not fullest or not exc.timing and exc.fallback != 'size':
+                    raise
+                final, stop = fullest, 'time' if exc.timing else 'heap'  # Text above the size limit counts as memory.
             first = first_cause(stop or ('time' if timed else None),
                                 timed or bool(recorded) or any(pending.values()) or unknown_modules)
-            final = page()
             try:
                 size = shown()
             except NativeError:
                 size = 0  # Too late or too large to measure, so the reader of the capture decides.
-            if 3 * size < most and len(final['html']) + len(fullest['html']) < BYTE_LIMIT:
+            if final is not fullest and 3 * size < most and len(final['html']) + len(fullest['html']) < BYTE_LIMIT:
                 final['fullest'] = fullest  # The page was nearly emptied after it had shown its content.
             left = call('Left')
             return {**final, **({'left': left} if left else {}),
