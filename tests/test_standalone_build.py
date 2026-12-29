@@ -965,7 +965,7 @@ def test_verified_archive_runs_every_check_and_its_report_admits_the_release(tmp
     BUILDER.write_json(bundle / "ci-package/manifest.json", {"version": "0.7.1", "checkout_sha": "a" * 40})
     settled = subprocess.CompletedProcess([], 0, b'{"acquisition": {"capture_status": "settled"}}\n', b"")
     fixed = {("--self-check",): subprocess.CompletedProcess([], 0, ("self-check: ok (39 checks)" + os.linesep).encode(), b""),
-             ("--url", BUILDER.PUBLIC_PAGE, "--timeout", "30"): tls_answer(None, 0),
+             ("--url", BUILDER.PUBLIC_PAGE, "--no-render-js", "--timeout", "30"): tls_answer(None, 0),
              ("--url", "https://self-signed.badssl.com/", "--timeout", "30"): tls_answer("tls"),
              ("--url", BUILDER.PUBLIC_PAGE, "--render-js", "--timeout", "5"): settled}
     calls = []

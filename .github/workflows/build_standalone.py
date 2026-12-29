@@ -133,8 +133,9 @@ def invalid_tls_probe(binary: Path, work: Path, environment: dict) -> dict:
 
 
 def https_probe(binary: Path, work: Path, environment: dict) -> dict:
-    """Fetch one public page with the certificates of this system."""
-    public = command([str(binary), '--url', PUBLIC_PAGE, '--timeout', '30'], cwd=work, env=environment, timeout=35)
+    """Fetch one public page with the certificates of this system; its scripts are not part of this proof."""
+    public = command([str(binary), '--url', PUBLIC_PAGE, '--no-render-js', '--timeout', '30'],
+                     cwd=work, env=environment, timeout=35)
     receipt = json.loads(public.stdout.splitlines()[0])
     if not receipt['file_ok'] or receipt['acquisition']['capture_status'] != 'static':
         raise ValueError('Frozen valid HTTPS acquisition failed')

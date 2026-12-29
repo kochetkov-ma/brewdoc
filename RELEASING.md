@@ -214,8 +214,9 @@ rendering concise notes. Keep public byte/consumer gates when shortening text.
 Full lifecycle details belong in [INSTALL.md](INSTALL.md); retain usable installation
 commands in release notes. Format contracts belong in [FORMATS.md](FORMATS.md).
 
-Native verification uses `https://example.org/` for static HTTPS and supported
-JavaScript capture. Unsupported JavaScript targets must refuse before HTTP.
+Native verification reads `https://example.org/` twice: with `--no-render-js` to prove HTTPS and
+with `--render-js` to prove JavaScript capture. The first runs no script of that page, so new scripts there cannot fail it.
+Unsupported JavaScript targets must refuse before HTTP.
 The invalid-certificate check requires exit 1 with refusal at `tls`. If
 `self-signed.badssl.com` cannot reach TLS (DNS, connect or timeout), it tries
 Amazon Trust Services' independent `expired.rootca1.demo.amazontrust.com` once.
