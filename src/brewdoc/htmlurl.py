@@ -18,6 +18,7 @@ import selectors
 import socket
 import ssl
 import subprocess
+import sys
 import threading
 import time
 import zlib
@@ -247,13 +248,17 @@ def _resolve(host: str, port: int, deadline: float,
     return tuple(dict.fromkeys(str(ipaddress.ip_address(value)) for value in addresses))
 
 
-def _interrupt_socket(stream: socket.socket) -> None:
-    """Unblock a deadline-expired connect, handshake or response read."""
+def _interrupt_socket(stream: socket.socket, close: bool = False) -> None:
+    """Unblock a deadline-expired connect, handshake or response read.
+    `close` also ends the handle. TLS keeps its number, so use it only while nobody can open a new connection."""
     try:
         # Not by the TLS layer: it would drop its state first, and the reading thread would go on without it.
         (super(ssl.SSLSocket, stream) if isinstance(stream, ssl.SSLSocket) else stream).shutdown(socket.SHUT_RDWR)
     except OSError:
         pass
+    if close:
+        with contextlib.suppress(OSError):  # It may have ended already.
+            socket.close(stream.detach())  # `stream.close()` would wait for its reader.
 
 
 class _Lines(io.BufferedReader):
@@ -328,6 +333,8 @@ def _connect(url: str, address: str, deadline: float, connect_deadline: float | 
         if parts.scheme == "https":
             context = truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)  # OS trust store; never inject_into_ssl()
             context.set_alpn_protocols(["http/1.1"])  # WordPress.com edge answers 403 to a ClientHello without ALPN
+            if load:
+                load.hold()  # While the handle changes its owner, no cut may close it.
             stream = context.wrap_socket(
                 stream, server_hostname=parts.hostname, do_handshake_on_connect=False)
             if load:
@@ -1138,7 +1145,8 @@ class _Load:
         if isinstance(self.held, subprocess.Popen):
             self.held.kill()
         elif self.held is not None:
-            _interrupt_socket(self.held)
+            # On Windows only the end of the handle wakes the thread. A closed page opens no new connections.
+            _interrupt_socket(self.held, close=sys.platform == "win32" and self.ahead.closed)
         self.ahead.changed.notify_all()
 
     def cut_short(self, failure: BaseException | None) -> BrewdocError:

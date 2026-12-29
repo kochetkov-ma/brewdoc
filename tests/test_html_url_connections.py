@@ -12,6 +12,7 @@ import ssl
 import subprocess
 import sys
 import threading
+import types
 import weakref
 from concurrent.futures import ThreadPoolExecutor
 
@@ -1190,13 +1191,34 @@ def held_up(monkeypatch, phase, begun):
 DNS_LOOKUP, CONNECT = htmlurl._dns_lookup, htmlurl._connect
 
 
-@pytest.mark.parametrize("reason", [None, KeyboardInterrupt], ids=["end", "ctrl-c"])
+def like_windows(monkeypatch):
+    """Let nothing but the end of its handle wake a thread that waits for a socket, and return the ended handles."""
+    ended = []
+
+    def silent(_stream, _how):
+        """Wake nobody, and fail as for a socket without a connection."""
+        raise OSError("not connected")
+
+    def close(handle):
+        """Wake who waits. Here a handle must outlive that, because its end alone wakes nobody."""
+        ended.append(socket.SocketType(fileno=handle))
+        ended[-1].shutdown(socket.SHUT_RDWR)
+
+    monkeypatch.setattr(socket.socket, "shutdown", silent)
+    monkeypatch.setattr(socket, "close", close)
+    monkeypatch.setattr(htmlurl, "sys", types.SimpleNamespace(platform="win32"))
+    return ended
+
+
+@pytest.mark.parametrize("reason,system", [(None, lambda _: []), (KeyboardInterrupt, lambda _: []), (None, like_windows)],
+                         ids=["end", "ctrl-c", "windows"])
 @pytest.mark.parametrize("phase,sent,left", [("lookup", 0, ([], [False])), ("connect", 0, ([-1], [])),
                                              ("handshake", 0, ([-1, -1], [])), ("read", 1, ([], []))],
                          ids=["lookup", "connect", "handshake", "read"])
-def test_end_of_a_page_leaves_nothing_of_its_loads(monkeypatch, phase, sent, left, reason):
+def test_end_of_a_page_leaves_nothing_of_its_loads(monkeypatch, phase, sent, left, reason, system):
     # GIVEN a load that hangs
     begun, budget, jar = threading.Event(), htmlurl._new_budget(htmlurl._Connections()), CookieJar(A + "/")
+    ended = system(monkeypatch)
     server, pair, rest = held_up(monkeypatch, phase, begun)
     with contextlib.suppress(KeyboardInterrupt), ahead_of(budget) as ahead:
         ahead.hint(A + "/1", jar, kind="api", method="POST", origin=A)
@@ -1208,7 +1230,7 @@ def test_end_of_a_page_leaves_nothing_of_its_loads(monkeypatch, phase, sent, lef
     ahead.hint(A + "/2", jar, kind="api")
     budget["connections"].close()
     server.gates[A + "/1"].set()
-    for stream in pair:
+    for stream in (*pair, *ended):
         stream.close()
     # THEN no thread, stream or child is left, nothing new starts, and only a request that left counts
     assert (alive, rest(), len(ahead.threads), ahead.running, ahead.loads, budget["unused_requests"], len(budget["post_places"]),
