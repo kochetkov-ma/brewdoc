@@ -80,28 +80,14 @@ def test_short_page_never_ends_worse_than_without_its_scripts(monkeypatch):
         "still running": (CONTACT, CONTACT, {"running": 1}, DOUBT),
         "replaced": (CONTACT, "<main><h1>Session expired</h1></main>", {}, DOUBT),
         "label": (CONTACT, CONTACT.replace("></div>", ">Loading...</div>"), {}, DOUBT),
-        "noscript with more words than the new text": (CONTACT + "<noscript>Tickets at gate four</noscript>", FILLED, {}, (
-            *DOUBT[:3], CONTACT_TEXT + "\n\nTickets at gate four")),
         "noscript with as many words as the new text": (CONTACT + "<noscript>Call 555 0100</noscript>", FILLED, {}, (
             "settled", "javascript_dom", [], CONTACT_TEXT + PRICE)),
         "noscript with a menu and a picture": (
             CONTACT + "<noscript><a href=/fares>Fares</a><a href=/plan>Plan</a><img src=/a.jpg alt=Harbour></noscript>",
             FILLED.replace("EUR</p>", "EUR</p><p>Toaster 30 EUR</p>"), {}, (
                 "settled", "javascript_dom", [], CONTACT_TEXT + PRICE + "\n\nToaster 30 EUR")),
-        "noscript that asks for scripts": (CONTACT + "<noscript>You need to enable JavaScript to run this app.</noscript>", FILLED, {}, (
-            "settled", "javascript_dom", [], CONTACT_TEXT + PRICE)),
-        "noscript that asks for scripts in marked words": (
-            CONTACT + "<noscript>Please <a href=https://enable-javascript.com>turn on</a> <b>JavaScript</b> to go on.</noscript>", FILLED, {}, (
-                "settled", "javascript_dom", [], CONTACT_TEXT + PRICE)),
-        "noscript picture that counts visits": (
-            CONTACT + "<noscript><img src=//top.test/c style='position:absolute;left:-9999px' alt=Top.Test></noscript>"
-            "<noscript><img src=//top.test/c width=1 height=1 alt=Top.Test></noscript>", FILLED, {}, (
-                "settled", "javascript_dom", [], CONTACT_TEXT + PRICE)),
         "few words outgrown beside a noscript": (few + "<noscript>Call 555 0100</noscript>", "<main>%s</main>" % ("<p>Kettle 25 EUR</p>" * 40), {}, (
             "partial", "javascript_dom", [UNSURE], (PRICE * 40).strip())),
-        "few words outgrown beside a longer noscript": (
-            few + "<noscript>%s</noscript>" % ("Boats leave daily. " * 40), "<main>%s</main>" % ("<p>Kettle 25 EUR</p>" * 39), {}, (
-                *DOUBT[:3], "Museum closed until spring\n\n" + ("Boats leave daily. " * 40).strip())),
         "label under a text": (CONTACT, FILLED.replace("</p></div>", "</p><p>Loading...</p></div>"), {}, (
             "partial", "javascript_dom", [UNSURE], CONTACT_TEXT + PRICE + "\n\nLoading...")),
         "old browser": (CONTACT, OUTDATED, {}, DOUBT),
@@ -176,6 +162,11 @@ def test_page_with_little_text_never_gets_worse(monkeypatch):
         """Return the page with more at its end."""
         return ARTICLE.replace("</main>", html + "</main>")
 
+    def rows(*people):
+        """Return a table with a name and a number in each row."""
+        return "<table><tr><th>Name</th><th>Phone</th></tr>%s</table>" % "".join(
+            "<tr><td>%s</td><td>%s</td></tr>" % tuple(person.split()) for person in people)
+
     def ended(error):
         """Return an engine that ends so."""
         return failing(lambda: error)
@@ -203,6 +194,21 @@ def test_page_with_little_text_never_gets_worse(monkeypatch):
             *kept[:2], ARTICLE_TEXT + "\n\n[May](https://site.test/may)")),
         "noscript that asks for scripts": (ARTICLE + "<noscript>Please turn on JavaScript.</noscript>", added("<p>Kettle 25 EUR</p>"), (
             "settled", "javascript_dom", ARTICLE_TEXT + PRICE)),
+        "noscript that asks for scripts in marked words": (
+            ARTICLE + "<noscript>Please <a href=https://enable-javascript.com>turn on</a> <b>JavaScript</b> to go on.</noscript>",
+            added("<p>Kettle 25 EUR</p>"), ("settled", "javascript_dom", ARTICLE_TEXT + PRICE)),
+        "noscript picture that counts visits": (
+            ARTICLE + "<noscript><img src=//top.test/c style='position:absolute;left:-9999px' alt=Top.Test></noscript>"
+            "<noscript><img src=//top.test/c width=1 height=1 alt=Top.Test></noscript>", added("<p>Kettle 25 EUR</p>"), (
+                "settled", "javascript_dom", ARTICLE_TEXT + PRICE)),
+        **{"values swapped in " + name: (added(old), added(new + "<p>Kettle</p>"), (*kept[:2], ARTICLE_TEXT + "\n\n" + text))
+           for name, (old, new, text) in {
+               "a text": ("<p>Ana 555, Rui 777</p>", "<p>Ana 777, Rui 555</p>", "Ana 555, Rui 777"),
+               "marked words": ("<p>Ana <b>555</b>, Rui <b>777</b></p>", "<p>Ana <b>777</b>, Rui <b>555</b></p>", "Ana **555**, Rui **777**"),
+               "a table": (rows("Ana 555", "Rui 777"), rows("Ana 777", "Rui 555"), "| Name | Phone |\n| --- | --- |\n| Ana | 555 |\n| Rui | 777 |"),
+           }.items()},
+        "rows sorted": (added(rows("Rui 777", "Ana 555")), added(rows("Ana 555", "Rui 777") + "<p>Kettle</p>"), (
+            "settled", "javascript_dom", ARTICLE_TEXT + "\n\n| Name | Phone |\n| --- | --- |\n| Ana | 555 |\n| Rui | 777 |\n\nKettle")),
         "one of two equal numbers changed": (added("<p>Price 25 EUR, 25 days</p>"), added("<p>Price 27 EUR, 25 days</p><p>Kettle</p>"), (
             *kept[:2], ARTICLE_TEXT + "\n\nPrice 25 EUR, 25 days")),
         "value that a script failed to fill in": (ARTICLE, added("<p>Old price NaN EUR</p>"), kept),

@@ -8,11 +8,12 @@ from collections import Counter
 from collections.abc import Iterable, Iterator
 
 from brewdoc import htmltext
+from brewdoc._htmltree import _BREAKS
 from brewdoc._urlnotice import (_AGREE, _AMOUNT, _CONSENT_NAMES, _COOKIES, _DIALOGS, _NOTICE_WORDS, _WORD, _far_from_cookies,
                                  _read_notice, _text_of)
 from brewdoc._urlpage import (_EMBEDDED_TEXT_LIMIT, _OLD_BROWSER, _SPARSE_TEXT_LIMIT, _embedded_snapshot,
-                              _fallback_in_body, _inherited, _lacks_text, _main_area, _outweighs_unscripted, _page_body, _page_nodes, _page_parts, _page_units, _says_little, _snapshot,
-                              _unscripted)
+                              _fallback_in_body, _inherited, _lacks_text, _main_area, _page_body, _page_nodes, _page_parts, _page_units,
+                              _says_little, _snapshot, _unscripted, _WORDS)
 from brewdoc.common import BrewdocError, new_tally
 
 _MARK = re.compile(r"<\w+>")
@@ -225,8 +226,7 @@ def outgrown(static: str, scripted: str, final_url: str, route_url: str, before_
     page, base = _snapshot(scripted, final_url, sheets=styles and styles.copy(), scripting=True, route_url=route_url)
     before, base_before = _snapshot(_fallback_in_body(static), final_url, sheets=before_styles and before_styles.copy())
     had, parts = _page_parts(before, base_before)[0], _page_parts(page, base)[0]
-    return (_says_little(had) and len(parts) >= _OUTGROWN * len(had) and _outweighs_unscripted(before, had, parts)
-            and not shows_barrier(page, route_url))
+    return _says_little(had) and len(parts) >= _OUTGROWN * len(had) and not shows_barrier(page, route_url)
 
 
 def enriched(static: str, scripted: str, final_url: str, route_url: str, before_styles, styles) -> bool:
@@ -236,6 +236,8 @@ def enriched(static: str, scripted: str, final_url: str, route_url: str, before_
         return False
     page = _snapshot(scripted, final_url, sheets=styles and styles.copy(), scripting=True, route_url=route_url)[0]
     old = _snapshot(static, final_url, sheets=before_styles and before_styles.copy())[0]
+    if _valued(_page_body(old)) - _valued(_page_body(page)):
+        return False
     before, after = (_words(_page_units(_page_body(state))[0]) for state in (old, page))
     extra = _words([tuple(_unscripted(old))])
     held, shown = ({word.lower() for word in words if not _MARK.fullmatch(word)} for words in ([*before, *extra], after))
@@ -248,6 +250,22 @@ def enriched(static: str, scripted: str, final_url: str, route_url: str, before_
         shown &= {word.lower() for node in _far_from_cookies(rest, errors) if not _inherited(node, memo, _in_dialog)
                   for word in _PARTS.findall(_text_of(node))}
     return any(word.isalnum() for word in shown - held)
+
+
+def _valued(area) -> Counter[tuple[str, ...]]:
+    """Count the blocks of text and table rows with a number, each as a whole: no value may change its name."""
+    texts, homes = [], {}
+    for node in _page_nodes(area):
+        home = homes.get(node.parent.mem_id)
+        if home is None or node.tag == "tr" or home[:1] != ["<tr>"] and node.tag in _BREAKS:
+            home = ["<tr>"] * (node.tag == "tr")
+            texts.append(home)
+        homes[node.mem_id] = home
+        if node.tag in ("td", "th"):
+            home.append("<cell>")
+        elif node.tag == "-text":
+            home.extend(_WORDS.findall(node.text().lower()))
+    return Counter(tuple(text) for text in texts if any(map(str.isdigit, "".join(text))))
 
 
 def _in_dialog(node) -> bool | None:

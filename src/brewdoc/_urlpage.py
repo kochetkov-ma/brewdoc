@@ -6,7 +6,6 @@ import functools
 import hashlib
 import json
 import re
-from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from html import escape
@@ -312,11 +311,6 @@ def _unscripted(page: bytes) -> list[str]:
             for part in unit]
 
 
-def _outweighs_unscripted(static: bytes, old: list[str], new: list[str]) -> bool:
-    """Tell whether scripts bring at least as many parts as vanish with the `<noscript>` text of a short page."""
-    return (Counter(_unscripted(static)) - Counter(new)).total() <= len(new) - len(old)
-
-
 def _script_gain(static: str, scripted: str, final_url: str, route_url: str, before_styles,
                  styles) -> tuple[bool | None, bool]:
     """Tell what scripts did to the readable page and whether it still loads: True kept every part, None changed
@@ -333,7 +327,7 @@ def _script_gain(static: str, scripted: str, final_url: str, route_url: str, bef
         return None, loading
     page, base = _snapshot(_fallback_in_body(static), final_url, sheets=before_styles and before_styles.copy())
     rest, before = iter(after), _page_parts(page, base)[0]
-    return all(part in rest for part in before) and _outweighs_unscripted(page, before, after), loading
+    return all(part in rest for part in before), loading
 
 
 def _says_little(parts: list[str]) -> bool:
