@@ -1128,7 +1128,7 @@ class _Load:
         self.places = 0  # Of the limit of POSTs, held until its script asks.
         self.held = self.result = None  # `held` is the stream or DNS child that `end` cuts.
         self.begun = self.sent = self.received = 0  # `begun` also has a request that is about to leave.
-        self.began = math.inf  # When its thread started.
+        self.began: float | None = None  # When its thread started.
 
     def hold(self, held: socket.socket | subprocess.Popen | None = None, sending: bool = False) -> None:
         """Name what a cut has to end now, and count a request that leaves. Refuse once the load is over."""
@@ -1235,7 +1235,7 @@ class _Ahead:
         with self.changed:
             load = self.loads.get(key := _load_key(url, options))
             if load:
-                if load in self.running or load.result is not None:
+                if load.began is not None:
                     return
                 self._release(load)
             try:
@@ -1251,7 +1251,7 @@ class _Ahead:
         The request may take so many `seconds` from its own start."""
         with self.changed:
             load = self.loads.get(key := _load_key(url, options))
-            started = load is not None and (load in self.running or load.result is not None)
+            started = load is not None and load.began is not None
             deadline = min(deadline, (load.began if started else time.monotonic()) + seconds)
             if started:
                 load.wanted = True
@@ -1323,13 +1323,13 @@ class _Ahead:
                     or sum(other.origin == load.origin for other in self.running) >= _HOST_LOAD_LIMIT):
                 continue
             thread = threading.Thread(target=self._run, args=(load,), daemon=True)
-            load.queued, load.began = False, time.monotonic()
-            self.running.add(load)
+            load.queued, now = False, time.monotonic()
             try:
                 thread.start()
             except RuntimeError:  # The system gives no more threads, so its script will run it.
-                self.running.remove(load)
                 return
+            load.began = now
+            self.running.add(load)  # In time, because the thread needs the lock to end.
             self.threads.append(thread)
 
     def _run(self, load: _Load) -> None:
