@@ -148,7 +148,7 @@ GROWING = {
     "page number in its wrappers": lambda times: nested('div class="pagination"', "<p></p>", times).replace("<p>", '<a href="/2">2</a><p>', 1),
     "menus": lambda times: "<main>%s</main>" % nested("nav", "<p></p>", times).replace("<p>", '<a href="/2">Pears</a><p>', 1),
     "cookie notices": lambda times: nested('div class="cookie"', '<p class="x"></p>', times).replace("<p", BANNER + "<p", 1),
-    "words beside an error": lambda times: ALERT + nested("div", "<p></p>", times).replace("<p>", "<b>Pears</b>" * 50 + "<p>", 1),
+    "words beside an error": lambda times: ALERT + nested("div", "<p></p>" * 5, times).replace("<p>", "<b>Pears</b>" * 50 + "<p>", 1),
     "pictures": lambda times: nested("div", '<img alt="Pears">', times),
     "names in one link": lambda times: '<a href="/pears">%s</a>' % ("a<b></b>" * 500 * times)}
 
