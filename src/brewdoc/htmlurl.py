@@ -1084,7 +1084,7 @@ class _Load:
         self.ahead, self.url, self.cookies, self.options = ahead, url, cookies, options
         self.origin, self.post = urlsplit(url)[:2], options.get("method") == "POST"
         self.user_agent, self.take = ahead.connections.user_agent, ahead.connections.take
-        self.budget = _new_budget(self)
+        self.budget = _new_budget()
         self.queued = self.wanted = self.over = False
         self.held = self.result = None  # `held` is the stream or DNS child that `end` cuts.
         self.sent = self.received = 0
@@ -1123,6 +1123,13 @@ class _Load:
             _interrupt_socket(self.held)
         self.ahead.changed.notify_all()
 
+    def cut_short(self, failure: BaseException | None) -> BrewdocError:
+        """Say that the time of the question was over, with what is known of the cut load. None: its thread still runs."""
+        error = _error("URL deadline exceeded", "timeout", URLTimeoutError)
+        known = vars(failure) if failure else {"resource_url": self.url, "hops": (_Hop(self.url, self.post, size=self.received),)}
+        vars(error).update(known | vars(error))
+        return _failed_again(error, BrewdocError) if self.post else error
+
 
 class _Ahead:
     """Loads files and data of one page in parallel before its scripts ask for them.
@@ -1148,11 +1155,12 @@ class _Ahead:
             if self.closed or key in self.loads or len(self.loads) >= _HINT_LIMIT:
                 return
             load = self.loads[key] = _Load(self, url, cookies.copy(), options)
-            posts = self.budget["post_requests"]
-            count, limit = ((posts, POST_REQUEST_LIMIT) if load.post else
-                            (self.budget["accepted_requests"] + self.budget["unused_requests"] - posts, _REQUEST_LIMIT))
             # Without room it waits for its script, but keeps its cookies: they must not depend on timing.
-            load.queued = count + len(self.loads) <= limit
+            if load.post:  # Two for each, because a question may go before it.
+                load.queued = self.budget["post_requests"] + 2 * len(self.loads) <= POST_REQUEST_LIMIT
+            else:
+                counted = self.budget["accepted_requests"] - self.budget["post_requests"] + self.budget["unused_requests"]
+                load.queued = counted + len(self.loads) <= _REQUEST_LIMIT
             self._start()
 
     def fetch(self, url: str, cookies: CookieJar, *, deadline: float, **options) -> dict:
@@ -1170,17 +1178,17 @@ class _Ahead:
             self.loads.pop(key, None)
         if not started:
             return _fetch(url, deadline=deadline, budget=self.budget, cookies=load.cookies if load else cookies.copy(), **options)
-        result = load.result
+        result, load.result = load.result, None
         if late and not isinstance(result, dict):
-            failure = _error("URL deadline exceeded", "timeout", URLTimeoutError)
-            known = vars(result) if result else {"resource_url": url, "hops": (_Hop(url, load.post, size=load.received),)}
-            vars(failure).update(known | vars(failure))
-            result = _failed_again(failure, BrewdocError) if load.post else failure
+            result = load.cut_short(result)
         self.budget["post_places"] += load.budget["post_places"]
-        _settle(self.budget, result["hops"] if isinstance(result, dict) else getattr(result, "hops", ()))
+        result = _settle(self.budget, result["hops"] if isinstance(result, dict) else getattr(result, "hops", ())) or result
         if isinstance(result, dict):
             return result
-        raise result
+        try:
+            raise result
+        finally:
+            del result  # Else the failure keeps this frame, and the frame keeps the failure.
 
     def close(self) -> None:
         """End every load, and count what left without being asked for."""
@@ -1229,13 +1237,15 @@ class _Ahead:
 
     def _run(self, load: _Load) -> None:
         """Run one load in its own thread."""
+        load.budget["connections"] = load
         try:
             result = _fetch(load.url, deadline=self.deadline, budget=load.budget, cookies=load.cookies, **load.options)
         except BaseException as exc:  # Whatever it is, the script that asks gets it.
             result = _failed_again(exc)
+            exc.__traceback__ = exc.__cause__ = exc.__context__ = None  # They hold frames that hold them, with bodies.
         with self.changed:
             load.result, load.held = result, None
-            load.budget["connections"] = None  # Else this circle keeps the body until Python looks for circles.
+            load.budget["connections"] = None  # Else this circle keeps the body until Python collects circles.
             self.running.remove(load)
             self._start()
             self.changed.notify_all()
@@ -1246,8 +1256,8 @@ def _load_key(url: str, options: dict) -> bytes:
     return hashlib.sha256(repr((url, sorted(options.items()))).encode("utf-8", "surrogatepass")).digest()
 
 
-def _settle(budget: dict, hops: tuple[_Hop, ...]) -> None:
-    """Count what a load used, and refuse at the request where the page itself would have stopped."""
+def _settle(budget: dict, hops: tuple[_Hop, ...]) -> BrewdocError | None:
+    """Count what a load used, and return a refusal at the request where the page itself would have stopped."""
     done = 0
     for hop in hops:
         try:
@@ -1257,7 +1267,8 @@ def _settle(budget: dict, hops: tuple[_Hop, ...]) -> None:
         except BrewdocError as exc:
             spent = _failed_again(exc, BrewdocError if hop.post else None)  # A POST fails alone.
             spent.resource_url, spent.hops = hop.address, hops[:done]
-            raise spent from None
+            return spent
+    return None
 
 
 def _stylesheets(parser, final_url: str, budget: dict, deadline: float, scripting: bool, jar: CookieJar) -> dict | None:

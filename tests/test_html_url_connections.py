@@ -1,6 +1,7 @@
 """One capture looks up each host once and keeps one connection per origin, without sending a request twice."""
 
 import contextlib
+import gc
 import gzip
 import http.client
 import io
@@ -11,6 +12,7 @@ import ssl
 import subprocess
 import sys
 import threading
+import weakref
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -1000,7 +1002,7 @@ def test_cookie_of_one_load_reaches_no_other(monkeypatch):
 
 MOVED = answer(b"moved", "Location: /2", "Set-Cookie: one=1", status="302 Found")
 ALLOWED = answer(b"yes", "Access-Control-Allow-Origin: " + A, "Access-Control-Allow-Headers: x-a")
-ASKING = {"method": "POST", "origin": A, "page_headers": {"X-A": "1"}, "body": b"q"}
+ASKING = {"method": "POST", "origin": A, "page_headers": {"x-a": "1"}, "body": b"q", "credentials": "omit"}
 SAME = {  # name: (answers, address, options of the request, what the page has used before)
     "file": ({}, A + "/1", {}, {}),
     "redirect": ({A + "/1": MOVED}, A + "/1", {}, {}),
@@ -1026,31 +1028,39 @@ def outcome(monkeypatch, row, ahead_of_the_question):
     answers, url, options, used = row
     server = Server(monkeypatch, {("OPTIONS", B + "/1"): ALLOWED} | answers, {"inside.test": ("192.168.0.7",)})
     budget, jar, options = htmlurl._new_budget(htmlurl._Connections()) | used, CookieJar(A + "/"), {"kind": "api", "credentials": "include"} | options
-    kept = []
+    kept, loads = [], []
     with ahead_of(budget) as ahead:
         for _ in range(ahead_of_the_question):
             ahead.hint(url, jar, **options)
             idle(ahead)
+            loads = [*map(weakref.ref, ahead.loads.values())]
             kept = [load.result for load in ahead.loads.values() if isinstance(load.result, BaseException)]
         frames = [part for error in kept for part in (error.__traceback__, error.__cause__, error.__context__) if part]
+        del kept
         try:
             result = ahead.fetch(url, jar, deadline=soon(), **options)
         except BrewdocError as exc:
             result = {"type": type(exc), "text": str(exc)} | {name: vars(exc).get(name) for name in (
                 "cause", "acquisition_stage", "resource_url", "hops")}
+        htmlurl._store_cookies(jar, result["hops"] or ())
     budget["connections"].close()
+    frames += [load() for load in loads if load()]
+    # A load may already follow a redirect that the page is refused.
+    requests = None if used and result["hops"] else len(server.seen)
     shared = {name: value for name, value in budget.items() if name not in ("connections", "cookies", "unused_requests", "unused_bytes")}
-    return result, shared, frames, jar.shown(), len(server.seen) if not used else None, server.finished()
+    return result, shared, frames, jar.shown(), requests, server.finished()
 
 
 def test_load_gives_and_counts_the_same_as_a_request_at_the_question(monkeypatch):
     # GIVEN small limits
     monkeypatch.setattr(htmlurl, "_AGGREGATE_LIMIT", 2000)
     monkeypatch.setattr(htmlurl, "_BODY_LIMIT", 1000)
+    gc.disable()  # A load must go without it, because each may hold 8 MiB.
     # WHEN each request runs at the question of a script, and ahead of it
     asked_for = {name: outcome(monkeypatch, row, 0) for name, row in SAME.items()}
     loaded = {name: outcome(monkeypatch, row, 1) for name, row in SAME.items()}
-    # THEN answers, reasons, addresses, counts and cookies are equal, and no failure holds a frame
+    gc.enable()
+    # THEN answers, reasons, addresses, counts and cookies are equal, and nothing keeps a frame or a load
     assert loaded == asked_for, "loading ahead must not change what a page gets"
 
 
@@ -1113,27 +1123,50 @@ def test_end_of_a_page_leaves_nothing_of_its_loads(monkeypatch, phase, sent, lef
             server.finished()) == ([], left, 1, set(), {}, sent, 0, True), "the end of a page must end its loads"
 
 
-def test_load_that_outlives_its_page_sends_nothing(monkeypatch):
-    # GIVEN a load whose connection cannot be cut
+@pytest.mark.parametrize("phase", ["_dns_lookup", "_connect"])
+def test_load_that_outlives_its_page_sends_nothing(monkeypatch, phase):
+    # GIVEN two loads for one host, held up where no cut reaches them
     monkeypatch.setattr(htmlurl, "_END_SECONDS", 0.05)
     server, begun, gate = Server(monkeypatch, {}), threading.Event(), threading.Event()
-    budget = htmlurl._new_budget(htmlurl._Connections())
+    budget, go_on = htmlurl._new_budget(htmlurl._Connections()), getattr(htmlurl, phase)
 
-    def connect(*args):
-        """Connect only once the page has ended."""
+    def slow(*args):
+        """Go on only once the page has ended. A lookup then fails, so the other load would ask again."""
         begun.set()
         gate.wait(10)
-        return server.connect(*args)
+        found = go_on(*args)
+        if phase == "_dns_lookup":
+            raise htmlurl._error("URL DNS resolution failed", "dns")
+        return found
 
-    monkeypatch.setattr(htmlurl, "_connect", connect)
+    monkeypatch.setattr(htmlurl, phase, slow)
     with ahead_of(budget) as ahead:
-        ahead.hint(A + "/1", CookieJar(A + "/"), kind="api", method="POST", origin=A)
-        assert begun.wait(10), "the load must begin"
-    # WHEN the page has ended and the connection comes
+        for path in "/1", "/2":
+            ahead.hint(A + path, CookieJar(A + "/"), kind="api", method="POST", origin=A)
+        assert begun.wait(10), "a load must begin"
+    # WHEN the page has ended and they go on
     alive = ahead.threads[0].is_alive()
     gate.set()
-    ahead.threads[0].join(10)
+    for thread in ahead.threads:
+        thread.join(10)
     budget["connections"].close()
-    # THEN no request leaves any more
-    assert (alive, ahead.threads[0].is_alive(), server.finished(), server.seen, budget["unused_requests"], budget["post_places"]) == (
-        True, False, True, [], 0, []), "a request after the count would leave unnoticed"
+    # THEN no lookup and no request follows
+    assert (alive, [thread.is_alive() for thread in ahead.threads], server.finished(), server.lookups, server.seen,
+            budget["unused_requests"], budget["post_places"]) == (True, [False] * 2, True, ["a.test"], [], 0, []), \
+        "a request after the count would leave unnoticed"
+
+
+def test_cut_of_a_load_spares_a_connection_that_it_gave_back():
+    # GIVEN a load that has given its connection back
+    connections, (ours, theirs) = htmlurl._Connections(), socket.socketpair()
+    load = htmlurl._Load(ahead_of(htmlurl._new_budget(connections)), A + "/1", CookieJar(A + "/"), {})
+    connection = http.client.HTTPConnection("a.test")
+    connection.sock = ours
+    load.hold(ours, sending=True)
+    load.put(("https", "a.test"), connection)
+    # WHEN it is cut
+    with load.ahead.changed:
+        load.end()
+    # THEN another request can use the connection
+    with ours, theirs:
+        assert connections.take(("https", "a.test")) is connection, "a cut must not reach the request of another thread"
