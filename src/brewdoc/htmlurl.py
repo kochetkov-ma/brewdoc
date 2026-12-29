@@ -890,6 +890,17 @@ def _check_post_count(budget: dict) -> None:
         raise _error("URL request count limit exceeded: %d", "resource", BrewdocError, POST_REQUEST_LIMIT)
 
 
+def _count_request(budget: dict, hop: _Hop) -> None:
+    """Count one request, or refuse it as one too many."""
+    if hop.post:
+        _check_post_count(budget)
+    else:
+        _check_request_count(budget)
+    budget["accepted_requests"] += 1
+    budget["post_requests"] += hop.post
+    budget["cookie_requests"] += hop.carried
+
+
 def _check_request_count(budget: dict) -> None:
     """Refuse one request too many that belongs to no POST. That of a script fails alone, that of a page refuses the page."""
     if budget["accepted_requests"] - budget["post_requests"] >= _REQUEST_LIMIT:
@@ -901,14 +912,6 @@ def _limit_cause(budget: dict, repeated: bool) -> dict | None:
     """Name the limit at which a page lost a request without ending its scripts."""
     name = "requests" if budget["requests_refused"] else "repeated_post" if repeated else None
     return name and cause("limit", name)
-
-
-def _count_request(budget: dict, hop: _Hop) -> None:
-    """Count one request, or refuse it as one too many."""
-    (_check_post_count if hop.post else _check_request_count)(budget)
-    budget["accepted_requests"] += 1
-    budget["post_requests"] += hop.post
-    budget["cookie_requests"] += hop.carried
 
 
 def _answer_size(answer: dict) -> int:
@@ -1608,6 +1611,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                         answer = record.get("answer", record.get(credentials == "include"))
                     else:
                         answer = answers.get((kind, address))
+                        if answer is None:  # Without a trace too, even if it was loaded ahead.
+                            _check_request_count(budget)
                     if answer is None:
                         # A page that is readable already waits for its scripts no longer than they may run.
                         asked_at, stop, limit = time.monotonic(), min(deadline, window_end()) if kept else deadline, {}
@@ -1616,8 +1621,6 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                             left = total / 3 - budget["post_seconds"]
                             ahead.permit(address, left, **options(request))  # Without a trace, because a page may try any number.
                             stop, limit = min(deadline, asked_at + left), {"seconds": min(_POST_SECONDS, total / 6)}
-                        else:  # Also without a trace, even if it was loaded ahead.
-                            _check_request_count(budget)
                         try:
                             answer = ahead.fetch(address, jar, deadline=stop, **limit, **options(request))
                             # Only here, so a remembered answer or failure sets nothing again.
