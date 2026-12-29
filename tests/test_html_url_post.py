@@ -961,7 +961,7 @@ def test_open_loads_keep_their_places(monkeypatch):
         "a load that is under way must find room for its question and its POST"
 
 
-def test_refused_post_never_starts_later_and_frees_its_place(monkeypatch):
+def test_refused_posts_never_start_later_and_free_their_places(monkeypatch):
     # GIVEN one load at a time, taken by a file, and as many POSTs behind it as may wait
     monkeypatch.setattr(htmlurl, "_LOAD_LIMIT", 1)
     gate, budget, jar = threading.Event(), htmlurl._new_budget(htmlurl._Connections()), CookieJar(A + "/")
@@ -973,17 +973,17 @@ def test_refused_post_never_starts_later_and_frees_its_place(monkeypatch):
         for url in urls:
             ahead.hint(url, jar, **options)
         arrivals(server, 1)
-        # WHEN scripts ask for them after the time for POSTs, and then the page tells of another file
+        # WHEN scripts ask for them after the time for POSTs, and the page then tells of one more that no script asks for
         for url in urls:
             with pytest.raises(BrewdocError, match="^URL deadline exceeded$"):
                 ahead.permit(url, 0, **options)
-        ahead.hint(A + "/more", jar, kind="api")
+        ahead.hint(A + "/more", jar, **options)
         gate.set()
         idle(ahead)
     budget["connections"].close()
-    # THEN only the files leave
+    # THEN only the last one leaves, and it keeps the one place that it used
     assert ([url for _, _, url, *_ in server.seen], budget["post_places"], budget["post_held"], budget["unused_requests"]) == (
-        [A + "/late", A + "/more"], [], 0, 2), "a refused POST must neither leave after all nor take room from others"
+        [A + "/late", A + "/more"], [("a.test", "/more")], 1, 2), "a refused POST must neither leave after all nor take room from others"
 
 
 def test_time_of_a_loaded_post_counts_from_its_start(monkeypatch):
