@@ -130,19 +130,19 @@ A POST above a limit fails alone, like request 301. After 32 MiB a GET refuses t
 | Time for scripts, without POSTs | 12 s, or half of `--timeout` |
 | Processor time of one step of page code, or of reading its result | 2 s |
 | Processor time of the engine process | 45 s |
-| Page after its scripts | 8 MiB |
+| Page after its scripts, and any text that they hand over at once | 8 MiB |
 | Memory for scripts | 384 MiB |
 | Memory of the engine process | 768 MiB |
-| Stack for nested calls, enough for several thousand. A deeper call gets a `RangeError`, as in browsers | 8 MiB |
+| Stack for several thousand nested calls. A deeper one gets a `RangeError`, as in browsers | 8 MiB |
 | Promise jobs and messages | 50,000 |
 | Timers that ran | 600 |
 | Timers waiting at the same time | 400 |
 | Stored keys | 200 |
 | Stored text | 1 MiB |
 
-Each message is a step of its own. An endless chain ends at 50,000, or earlier with the time for scripts.
+Each message is its own step. An endless chain ends at 50,000, or earlier with the time for scripts.
 
-One huge built-in operation, such as sorting a giant list, outlasts the limit of its step. The total wait ends it with the page as loaded, or the 45 s of the engine with a refusal.
+One huge operation, such as sorting a giant list, outlasts the limit of its step. The total wait ends it with the page as loaded, or the 45 s with a refusal.
 
 If a container with less memory kills the engine, BrewDoc refuses the page.
 

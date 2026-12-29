@@ -163,12 +163,12 @@ A limit, or an error that the page does not catch, gives `partial` or a refusal.
 The others mean the original page, because:
 
 - `initial_html_timeout_fallback`: The engine did not answer in time
-- `initial_html_heap_fallback`: Scripts used up their memory
+- `initial_html_heap_fallback`: Scripts used up their memory, or gave BrewDoc over 8 MiB of text at once
 - `initial_html_timer_fallback`: Too many timers waited
 - `initial_html_job_fallback`: Too many promise jobs and messages
 - `initial_html_storage_fallback`: Scripts stored too much
 - `initial_html_script_size_fallback`: Its scripts are too large
-- `initial_html_dom_fallback`: Scripts changed the page in a way that cannot be read safely
+- `initial_html_dom_fallback`: Scripts changed the page in a way that is unsafe to read
 - `initial_html_content_fallback`: The scripted one lacks a part
 
 ### Which page wins
