@@ -447,7 +447,7 @@ def test_answer_and_failure_list_their_cookies_and_leave_the_jar_of_the_page_alo
     server, jar = Server(monkeypatch, {OWN + "/a": away("/b", "a=2"), OWN + "/b": typed(b"text/plain", "b=1", "gone=; Max-Age=0"),
                                        OWN + "/c": away("http://site.test/", "c=1")}), _urlcookie.CookieJar(OWN + "/")
     jar.write("a=1")
-    budget = {"accepted_requests": 0, "decoded_bytes": 0, "connections": htmlurl._Connections()}
+    budget = htmlurl._new_budget(htmlurl._Connections())
     options = {"kind": "api", "origin": OWN, "credentials": "include", "budget": budget}
     # WHEN both are requested with a copy of the jar, and the page takes both results afterwards
     answered = htmlurl._fetch(OWN + "/a", cookies=jar.copy(), **options)

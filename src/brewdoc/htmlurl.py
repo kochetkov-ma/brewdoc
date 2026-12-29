@@ -791,6 +791,20 @@ def _forward(page: str, url: str, headers: tuple[tuple[str, str], ...]) -> str |
     return _client_redirect(page, url, headers)
 
 
+def _new_budget(connections: _Connections | None = None, reload: bool = False) -> dict:
+    """Return what all requests of one call share: counts, limits and what earlier pages leave behind."""
+    return {"connections": connections, "accepted_requests": 0, "decoded_bytes": 0,
+            # Of the chain of pages: its jar, the values of `Cookie` sent to each address, and the pages that scripts reloaded.
+            "cookies": CookieJar(), "visits": {}, "reloaded": set(), "cookie_requests": 0,
+            # Whether a page may still set a cookie and load again. Then `reload_cookie` holds its name.
+            "reload": reload,
+            # Stylesheets of the current page by address, None where a request would repeat one, and the bytes of all pages.
+            "css_cache": {}, "css_bytes": 0,
+            # Each POST by its key: "answer" (or failure) and "left_in" (page and round of its
+            # requests) once it left, before that the refusal of each credentials mode.
+            "posts": {}, "post_places": [], "post_requests": 0, "post_bytes": 0, "post_seconds": 0.0}
+
+
 def _check_post_count(budget: dict) -> None:
     """Refuse one POST, or the question before one, too many or after all bytes. It fails alone and leaves the page the rest."""
     if budget["post_bytes"] >= _AGGREGATE_LIMIT:
@@ -804,7 +818,7 @@ def _check_request_count(budget: dict, post: bool = False) -> None:
     if post:
         _check_post_count(budget)
         budget["post_requests"] += 1
-    elif budget["accepted_requests"] - budget.get("post_requests", 0) >= _REQUEST_LIMIT:
+    elif budget["accepted_requests"] - budget["post_requests"] >= _REQUEST_LIMIT:
         raise _error("URL request count limit exceeded: %d", "resource", URLResourceError, _REQUEST_LIMIT)
 
 
@@ -848,7 +862,7 @@ def _ask_permission(url: str, deadline: float, origin: str, method: str, names: 
     _remaining(deadline)
     _check_request_count(budget, method == "POST")
     budget["accepted_requests"] += 1
-    answer = _request(url, deadline, _ACCEPT["api"], origin, False, budget.get("connections"), method="OPTIONS",
+    answer = _request(url, deadline, _ACCEPT["api"], origin, False, budget["connections"], method="OPTIONS",
                       page_headers={"Access-Control-Request-Method": method,
                                     "Access-Control-Request-Headers": ",".join(names)})
     _charge(budget, _answer_size(answer), method == "POST")
@@ -878,16 +892,15 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
     if own and (kind != "api" or origin is None or method not in ("GET", "HEAD", "POST")
                 or _refused_header(page_headers or {}) is not None):
         raise _error("URL child request policy refused", "url", URLPolicyError)
+    budget = budget if budget is not None else _new_budget()
     post = method == "POST"
     if post:
         own |= {"body": body, "places": budget["post_places"]}
     deadline = deadline if deadline is not None else time.monotonic() + _DEFAULT_TIMEOUT
-    budget = budget if budget is not None else {"accepted_requests": 0, "decoded_bytes": 0}
-    connections = budget.get("connections")
+    connections = budget["connections"]
     redirects = [*earlier]
-    chain = budget if kind == "html" else {}  # Pages share a jar and what was sent to each address.
-    cookies = cookies or chain.setdefault("cookies", CookieJar())
-    visits = chain.setdefault("visits", {})
+    chain = budget if kind == "html" else {"cookies": CookieJar(), "visits": {}}  # Pages share a jar and what was sent to each address.
+    cookies, visits = cookies or chain["cookies"], chain["visits"]
     mode, changes = MODES.get(kind, credentials), []
     response = site = None
     try:
@@ -897,7 +910,7 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
                 key = _request_key(current)
                 if origin != key[0]:
                     raise _error("URL stylesheet origin refused", "url", URLPolicyError)
-                cache = budget.setdefault("css_cache", {})
+                cache = budget["css_cache"]
                 if key in cache and key not in map(_request_key, redirects):  # `_next_hop` has allowed a repeated one.
                     if cache[key] is None:
                         raise _error("URL stylesheet request repeated", "redirect", URLPolicyError)
@@ -917,12 +930,12 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
             budget["accepted_requests"] += 1
             carried = cookies.header(current, mode)
             visits.setdefault(_request_key(current), set()).add(carried)
-            budget["cookie_requests"] = budget.get("cookie_requests", 0) + bool(carried)
+            budget["cookie_requests"] += bool(carried)
             # Merged only here, because the checks above are about headers of the page's own scripts.
             options = own | {"page_headers": {**(page_headers or {}), "Cookie": carried}} if carried else own
             cap = _AGGREGATE_LIMIT if kind == "html" else _BODY_LIMIT
             if kind == "css":
-                cap = MAX_CSS - budget.get("css_bytes", 0)
+                cap = MAX_CSS - budget["css_bytes"]
                 response = _request(current, deadline, _ACCEPT[kind], origin, False, connections, limit=cap, **options)
                 budget["css_bytes"] = MAX_CSS - cap + len(response["body"])
             else:
@@ -962,7 +975,7 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
                     redirects.append(current)
                     current = target
                     continue
-                if (page and budget.get("reload") and len(redirects) < _REDIRECT_LIMIT
+                if (page and budget["reload"] and len(redirects) < _REDIRECT_LIMIT
                         and (cookie := _reload_cookie(page, current, response["headers"]))):
                     cookies.write("%s=%s; path=/" % cookie, current)
                     carried = cookies.header(current, mode)  # Without a proof of a bot check, which the jar refuses.
@@ -1058,13 +1071,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
     repeated = bool(_sent) and _sent["repeated"]  # A page on the way here asked for an answered POST again.
     connections = _sent["budget"]["connections"] if _sent else _Connections()
     # Where scripts may run, one page of the call may set a cookie and load again.
-    budget = _sent["budget"] if _sent else {"accepted_requests": 0, "decoded_bytes": 0, "connections": connections,
-                                            "reload": bool(render_js),
-                                            # Of the chain of pages: its jar, the values of `Cookie` sent to each address, and the pages that scripts reloaded.
-                                            "cookies": CookieJar(), "visits": {}, "reloaded": set(), "cookie_requests": 0,
-                                            # Each POST by its key: "answer" (or failure) and "left_in" (page and round of its
-                                            # requests) once it left, before that the refusal of each credentials mode.
-                                            "posts": {}, "post_places": [], "post_requests": 0, "post_bytes": 0, "post_seconds": 0.0}
+    budget = _sent["budget"] if _sent else _new_budget(connections, reload=bool(render_js))
     jar = budget["cookies"]
     try:
         acquisition["timeout_seconds"] = _timeout_seconds(timeout)

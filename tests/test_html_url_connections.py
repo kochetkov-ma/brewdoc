@@ -111,7 +111,7 @@ class Server:
 
 def asked(server, urls):
     """Fetch addresses one after the other as one capture, and return each body or reason."""
-    budget = {"accepted_requests": 0, "decoded_bytes": 0, "connections": htmlurl._Connections()}
+    budget = htmlurl._new_budget(htmlurl._Connections())
     results = []
     for line in urls:
         method, _, url = line.rpartition(" ")
@@ -621,7 +621,7 @@ def test_bytes_of_an_oversized_data_answer_count_against_the_total(monkeypatch, 
     monkeypatch.setattr(htmlurl, "_AGGREGATE_LIMIT", left)
     urls = ["%s/%d" % (A, index) for index in range(3)]
     Server(monkeypatch, {url: answer(b"x" * (size + 1), length=False) if size else answer() for url, size in zip(urls, sizes)})
-    budget, found = {"accepted_requests": 0, "decoded_bytes": 0, "connections": htmlurl._Connections()}, []
+    budget, found = htmlurl._new_budget(htmlurl._Connections()), []
     # WHEN they are requested in one capture
     for url in urls:
         try:
@@ -651,7 +651,7 @@ def test_every_received_byte_counts_whatever_ends_the_answer(monkeypatch, raw, r
     # GIVEN an answer that breaks off or unpacks to nothing, and room for one of its kind
     monkeypatch.setattr(htmlurl, "_AGGREGATE_LIMIT", 2 * size - 1)
     Server(monkeypatch, {"%s/%d" % (A, index): raw for index in range(2)})
-    budget, found = {"accepted_requests": 0, "decoded_bytes": 0, "connections": htmlurl._Connections()}, []
+    budget, found = htmlurl._new_budget(htmlurl._Connections()), []
     # WHEN it is requested twice
     for index in range(2):
         try:
@@ -671,12 +671,12 @@ def test_permission_question_obeys_the_limits_of_all_requests(monkeypatch, sent,
     monkeypatch.setattr(htmlurl, "_AGGREGATE_LIMIT", 1000)
     server = Server(monkeypatch, {("OPTIONS", B + "/d"): PERMIT.replace(b"204 No Content", b"200 OK").replace(b"Content-Length: 0", b"Content-Length: 2") + b"no",
                                   B + "/d": OPEN})
-    budget = {"accepted_requests": sent, "decoded_bytes": received}
+    budget = htmlurl._new_budget() | {"accepted_requests": sent, "decoded_bytes": received}
     # WHEN the page sends its own header there
     with pytest.raises(BrewdocError) as refused:
         htmlurl._fetch(B + "/d", kind="api", budget=budget, origin=A, page_headers={"x-client": "web"})
     # THEN the question itself counts, and nothing leaves above a limit
-    assert (str(refused.value), [method for _, method, *_ in server.seen], *budget.values()) == expected, \
+    assert (str(refused.value), [method for _, method, *_ in server.seen], budget["accepted_requests"], budget["decoded_bytes"]) == expected, \
         "a permission question is a request like any other"
 
 
