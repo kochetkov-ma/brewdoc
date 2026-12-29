@@ -813,13 +813,14 @@ def _check_post_count(budget: dict) -> None:
         raise _error("URL request count limit exceeded: %d", "resource", BrewdocError, POST_REQUEST_LIMIT)
 
 
-def _check_request_count(budget: dict, post: bool = False) -> None:
-    """Refuse one request too many."""
+def _count_request(budget: dict, post: bool = False) -> None:
+    """Count one request, or refuse it as one too many."""
     if post:
         _check_post_count(budget)
-        budget["post_requests"] += 1
     elif budget["accepted_requests"] - budget["post_requests"] >= _REQUEST_LIMIT:
         raise _error("URL request count limit exceeded: %d", "resource", URLResourceError, _REQUEST_LIMIT)
+    budget["accepted_requests"] += 1
+    budget["post_requests"] += post
 
 
 def _answer_size(answer: dict) -> int:
@@ -860,8 +861,7 @@ def _ask_permission(url: str, deadline: float, origin: str, method: str, names: 
                     credentials: bool = False) -> None:
     """Ask another site by a CORS preflight whether a page may send it these headers."""
     _remaining(deadline)
-    _check_request_count(budget, method == "POST")
-    budget["accepted_requests"] += 1
+    _count_request(budget, method == "POST")
     answer = _request(url, deadline, _ACCEPT["api"], origin, False, budget["connections"], method="OPTIONS",
                       page_headers={"Access-Control-Request-Method": method,
                                     "Access-Control-Request-Headers": ",".join(names)})
@@ -926,8 +926,7 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
                 mode = "omit"  # For good, as in browsers, also after a redirect back.
             if page_headers and origin != site and (names := _needs_permission(page_headers)):
                 _ask_permission(current, deadline, origin, method, names, budget, mode == "include")
-            _check_request_count(budget, post)
-            budget["accepted_requests"] += 1
+            _count_request(budget, post)
             carried = cookies.header(current, mode)
             visits.setdefault(_request_key(current), set()).add(carried)
             budget["cookie_requests"] += bool(carried)
