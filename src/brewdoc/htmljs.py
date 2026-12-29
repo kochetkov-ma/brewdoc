@@ -47,8 +47,10 @@ _TASKS = frozenset(('EndScript', 'ScriptDone', 'Styles', 'Ready', 'Loaded', 'Com
 WAITING_MS, IDLE_MS = 3000, 12000
 # Reading the text of a large page costs more than most callbacks: after this many, only every tenth is followed by it.
 ALWAYS_KEPT = 200
-# While messages follow each other, the page is looked at after 1, 2, 4 and so on rounds of them, at last after so many.
-MESSAGE_ROUNDS = 64
+# So many messages run in a row: most chains end before the next timer, and an endless one leaves jobs for 90 scripts.
+MESSAGE_BATCH = 16
+# A pass reads the whole page, so it runs so many batches, each worth `PASS_MS` of page time.
+PASS_BATCHES = 4
 # Formats of numbers and dates that the browser layer has no data for.
 _FORMATS = ('format_language_unsupported', 'format_time_zone_unsupported', 'format_option_unsupported')
 # What the browser layer may report by name; anything else counts as a failed callback.
@@ -1093,17 +1095,15 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
             """Drain native jobs under the cumulative per-capture cap."""
             native.call('__smallTask')
             native.jobs()
-        def messages():
-            """Run at most the messages that wait now, each as a task; what they send waits for the next round."""
-            waiting = int(call('Messages'))
-            for _ in range(waiting):
+        def messages(batches=1):
+            """Drain jobs, then run `MESSAGE_BATCH` messages or fewer per batch, also those sent meanwhile, each as a task."""
+            for _ in range(batches * MESSAGE_BATCH):
                 drain()
-                if time.monotonic() >= soft_end:
+                if not int(call('Messages')) or time.monotonic() >= soft_end:
                     return
                 native.count_job()
                 call('Message')
-            if waiting:
-                drain()
+            drain()
         def scripts(*, initial=False):
             """Execute each discovered accepted script once; no source fetch starts after the soft window."""
             nonlocal unfetched
@@ -1176,13 +1176,12 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
             return scripts() + int(call('Styles'))
         scripts(initial=True)
         call('Ready')
-        drain()
+        messages()
         keep()
         call('Loaded')
-        drain()
+        messages()
         keep()
         jump, spent, idle = START_MS, 0, 0
-        rounds, gap = 0, 1  # Rounds of messages since the last look at the page, and how many make the next one due.
         late = set()  # Timers that running frames alone must not reach.
         while True:
             if deadline is not None and time.monotonic() >= deadline:
@@ -1205,17 +1204,10 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
                 elif response.get('error') == 'request_options_unsupported':
                     call('Refused', queued['id'], *_refused_option(queued))
                 call('Complete', json.dumps({**response, 'id': queued['id']}))
-            drain()
-            messages()
-            chained = not queue and int(call('Messages')) > 0
-            rounds = rounds + 1 if chained else gap
-            if rounds < gap:
-                unmeasured, added = True, 0
-            else:
-                if chained or not unmeasured:
-                    keep()
-                added = discover()
-                rounds, gap = 0, 1 if added or not chained else min(2 * gap, MESSAGE_ROUNDS)
+            messages(PASS_BATCHES)
+            if not unmeasured:
+                keep()
+            added = discover()
             for timer in sorted(json.loads(call('Timers')), key=lambda item: (item['due'], item['id'])):
                 if timer['due'] > now:
                     continue
@@ -1232,11 +1224,11 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
                 if not int(call('RunTimer', timer['id'])):
                     counts['timer_callbacks'] -= counted
                     continue
-                drain()
+                messages()
                 unmeasured = counted and counts['timer_callbacks'] > ALWAYS_KEPT and counts['timer_callbacks'] % 10 > 0
                 if not unmeasured:
                     keep()
-            timers = json.loads(call('Timers', int(bool(targets) and not (queue or added or chained))))
+            timers = json.loads(call('Timers', int(bool(targets) and not queue and not added)))
             pending = inspect_pending(timers)
             if time.monotonic() >= soft_end:
                 # A page that still inserts scripts or styles is not finished, even with nothing pending.
@@ -1261,7 +1253,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
                 continue
             if not queue and not added:
                 if pending['jobs']:
-                    jump = PASS_MS  # Only messages wait here, and without this no timer comes due beside a chain of them.
+                    jump = PASS_BATCHES * PASS_MS  # Only messages wait here, and an endless chain must not keep timers from coming due.
                 else:
                     time.sleep(0.005)
     except (NativeError, URLTimeoutError) as exc:

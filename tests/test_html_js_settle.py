@@ -254,16 +254,24 @@ def test_page_limits_stop_a_page_under_their_own_name():
 
 
 def test_messages_take_turns_with_scripts_and_timers():
-    # GIVEN chains of messages beside a second script and a timer: without an end but with a new script, ended, or on a slow host
+    # GIVEN messages beside scripts, events and timers: endless, long or short chains, and one between two timers
     add = 'const add=text=>document.body.append(document.createElement("p").textContent=" "+text+" ");'
     chain = ('<p>article</p><script>' + add + 'let n=0;const c=new MessageChannel();c.port1.onmessage=()=>{n++;%s};c.port2.postMessage(0);</script>'
              '<script>add("script");setTimeout(()=>{add("timer");%s},50)</script>')
     again = 'c.port2.postMessage(0)'
+    mount = ('<p>article</p><script>' + add + 'let n=0;const c=new MessageChannel();c.port1.onmessage=()=>{if(++n<3)' + again + ';else '
+             'document.body.append(Object.assign(document.createElement("div"),{id:"app"}))};' + again + ';')
     pages = {
-        'without-end': chain % ('if(n===99){const s=document.createElement("script");s.textContent="add(\\"inserted\\")";document.body.append(s)}' + again, ''),
+        'without-end': chain % ('if(n===199){const s=document.createElement("script");s.textContent="add(\\"inserted\\")";document.body.append(s)}' + again, ''),
         'ended-by-the-timer': chain % ('if(n<1e6)' + again, 'n=1e6;c.port1.onmessage=()=>add("last")'),
         'message-that-waits': chain % ('if(n<300)%s;else add("end")' % again, ''),
         'after-the-soft-window': {'body': chain % (again, ''), 'busy': 0.01, 'soft_window': 2},
+        'ended-by-a-late-timer': chain.replace('},50)', '},1000)') % ('if(n<1e6)' + again, 'n=1e6'),
+        'timer-after-a-short-chain': mount + 'setTimeout(()=>{add(document.querySelector("#app").id)},20)</script>',
+        'load-after-a-short-chain': mount + 'addEventListener("load",()=>add(document.querySelector("#app").id))</script>',
+        'message-between-two-timers': '<p>article</p><script>' + add + ('addEventListener("message",()=>add("message"));'
+                                      'setTimeout(()=>{add("t0");postMessage(1)},0);setTimeout(()=>add("t50"),50)</script>'),
+        'chain-beside-a-quick-interval': chain % ('if(n<2500)%s;else add("end")' % again, '') + '<script>setInterval(()=>{},16)</script>',
     }
     # WHEN each is captured
     records = capture_pages(pages)
@@ -272,8 +280,13 @@ def test_messages_take_turns_with_scripts_and_timers():
         'without-end': ('jobs', 'article script timer inserted'),
         'ended-by-the-timer': ('article script timer last', 'settled', 1, IDLE),
         'message-that-waits': ('article script timer end', 'settled', 1, IDLE),
-        'after-the-soft-window': ('article script timer', 'partial', 1, {**IDLE, 'jobs': True})}, 'a message is a task of its own'
-    assert records['message-that-waits']['readings'] == 16, 'a chain of messages must not cost a look at the page after each one'
+        'after-the-soft-window': ('article script timer', 'partial', 1, {**IDLE, 'jobs': True}),
+        'ended-by-a-late-timer': ('article script timer', 'settled', 1, IDLE),
+        'timer-after-a-short-chain': ('article app', 'settled', 1, IDLE), 'load-after-a-short-chain': ('article app', 'settled', 0, IDLE),
+        'message-between-two-timers': ('article t0 message t50', 'settled', 2, IDLE),
+        'chain-beside-a-quick-interval': ('article script timer end', 'partial', 100, {**IDLE, 'timers': 1}),
+    }, 'a message is a task of its own'
+    assert records['message-that-waits']['readings'] == 10, 'a chain of messages must not cost a look at the page after each one'
 
 
 def test_text_is_measured_after_every_tenth_late_callback_and_at_the_end():
