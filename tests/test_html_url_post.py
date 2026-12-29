@@ -938,18 +938,43 @@ def test_question_and_start_of_a_load_never_send_a_post_twice(monkeypatch):
 
 
 def test_time_of_a_loaded_post_counts_from_its_start(monkeypatch):
-    # GIVEN a POST that left five seconds ago and has no answer yet
+    # GIVEN a POST that left thirty seconds ago and has no answer yet
     gate, budget, jar = threading.Event(), htmlurl._new_budget(htmlurl._Connections()), CookieJar(A + "/")
     server = Server(monkeypatch, {}, gates={A + "/d": gate})
     options = {"kind": "api", "method": "POST", "origin": A, "body": b"a"}
     with ahead_of(budget, 30) as ahead:
         ahead.hint(A + "/d", jar, **options)
         arrivals(server, 1)
-        next(iter(ahead.loads.values())).began -= 5
-        # WHEN a script asks for it and could wait five seconds
+        next(iter(ahead.loads.values())).began -= 30
+        # WHEN a script asks for it and could wait twenty seconds more
         with pytest.raises(BrewdocError, match="^URL deadline exceeded$"):
-            ahead.fetch(A + "/d", jar, deadline=soon(20), seconds=5, **options)
+            ahead.fetch(A + "/d", jar, deadline=soon(20), seconds=30, **options)
         gate.set()
     budget["connections"].close()
     # THEN it fails at once and is named
     assert (budget["post_places"], server.finished()) == ([OWN_D], True), "a load must not get its time twice"
+
+
+def test_answer_that_is_there_needs_no_time_for_posts(monkeypatch):
+    # GIVEN a call that has waited for POSTs as long as it may, and a worker that asks for one that is complete and for a new one
+    complete, load, budget_of = threading.Event(), htmlurl._fetch, htmlurl._new_budget
+
+    def fetch(url, **options):
+        """Tell when the POST is complete."""
+        try:
+            return load(url, **options)
+        finally:
+            {A + "/d": complete}.get(url, threading.Event()).set()
+
+    monkeypatch.setattr(htmlurl, "_fetch", fetch)
+    monkeypatch.setattr(htmlurl, "_new_budget", lambda *args, **options: budget_of(*args, **options) | {"post_seconds": 1000.0})
+    _replace_worker(monkeypatch, STAND_IN)
+    requests = [{"url": "/late"}, post("/d", "a=1", told=True), post("/e", "a=1")]
+    server = Server(monkeypatch, {A + "/": page(*requests, text=FARES)}, gates={A + "/late": complete})
+    # WHEN the page is rendered
+    _, receipt, _ = htmlurl._run_url(A + "/", render_js="always")
+    assert server.finished(), "every connection must end with the capture"
+    # THEN it gets the first answer, and the new POST fails alone and never leaves
+    entry = receipt["acquisition"]
+    assert (entry["post"], entry["errors"]) == (
+        tally(1, 1, OWN_D), [{"category": "ancillary_transport_failed", "resource_url": A + "/e"}]), "nobody waits for an answer that is there"
