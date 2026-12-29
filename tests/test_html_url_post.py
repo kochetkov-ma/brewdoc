@@ -689,6 +689,38 @@ def test_kept_failure_holds_no_body(monkeypatch, markup):
     assert (code, alive) == (0, [[None, None]]), "75 failures of 8 MiB each would fill the memory"
 
 
+class Request(dict):
+    """A request whose lifetime can be watched."""
+
+
+def test_post_that_never_leaves_frees_its_body_at_once(monkeypatch):
+    # GIVEN a page with POSTs that are refused before any connection, while Python collects no circles
+    kept, render = {}, htmljs.render
+
+    def rendered(source, final_url, fetch, *args, **options):
+        """Send each POST and look whether its request is still there."""
+        for url in ("http://a.test/d", "https://printer.local/d"):
+            request = Request(url=url, kind="api", method="POST", origin=A, body=b"a")
+            watched = weakref.ref(request)
+            with contextlib.suppress(BrewdocError):
+                fetch(request)
+            del request
+            kept[url] = watched()
+        return render(source, final_url, fetch, *args, **options)
+
+    monkeypatch.setattr(htmljs, "render", rendered)
+    server = Server(monkeypatch, {A + "/": page(text=FARES)})
+    gc.disable()
+    # WHEN it is rendered
+    try:
+        htmlurl._run_url(A + "/", render_js="always", body_only=True)
+    finally:
+        gc.enable()
+    # THEN no refusal keeps the request
+    assert (kept, requested(server)) == ({"http://a.test/d": None, "https://printer.local/d": None}, []), \
+        "a page may try any number of them, each with 1 MiB"
+
+
 def test_kept_failure_says_the_same_again():
     # GIVEN every kind of refusal with all that a caller reads from it
     refusals = [htmlurl._error("URL %s", "bytes", kind, "x") for kind in (

@@ -1442,3 +1442,60 @@ def test_hinted_file_is_loaded_beside_the_first_and_told_if_no_script_wants_it(m
     cookies = sorted((url.removeprefix(A), headers.get("cookie")) for _, url, headers in server.sent[1:])
     assert (code, text, left, cookies) == (0, " ".join(["file"] * len(asked_for) + ["ok"]), unused, [("/1", None), ("/2", None), ("/3", "one=1")]), \
         "requests of one message leave with the cookies of that moment"
+
+
+ROWS = (b"document.querySelector('p').append(' a');(async()=>{const read=url=>fetch(url).then(reply=>reply.text());"
+        b"const all=await Promise.all(['/1','/2','/3'].map(read));document.querySelector('p').append(all.join('')+await read('/4'))})()")
+PIECES = {A + "/a.js": answer(ROWS, "Set-Cookie: a=1"), A + "/old.js": hop("/b.js", "Set-Cookie: old=1"),
+         A + "/b.js": answer(b"document.querySelector('p').append(' b')", "Set-Cookie: b=1"), A + "/1": answer(b" 1", "Set-Cookie: one=1"),
+         A + "/2": answer(b" 2", "Set-Cookie: two=1"), A + "/3": answer(b" 3"), A + "/4": answer(b" 4")}
+AT_START, LATER = "a=1; old=1; b=1", "a=1; old=1; b=1; one=1; two=1"
+# What each request sends, whenever the answers before it came. This /b.js is the target of the redirect.
+CARRIED = [("/", None), ("/1", AT_START), ("/2", AT_START), ("/3", AT_START), ("/4", LATER), ("/a.js", None), ("/b.js", "old=1"), ("/old.js", None)]
+UNUSED = [("/b.js", None)]
+# name: (loads at once, order in which the answers are complete, requests whose answer no script needs). /old.js needs /b.js first.
+ORDERS = {
+    "each-leaves-after-the-answer-before": (0, ["/a.js", "/old.js", "/1", "/2", "/3", "/4"], []),
+    "first-answer-first": (12, ["/a.js", "/b.js", "/old.js", "/1", "/2", "/3", "/4"], UNUSED),
+    "first-answer-last": (12, ["/b.js", "/old.js", "/a.js", "/3", "/2", "/1", "/4"], UNUSED),
+    "first-answer-between": (12, ["/b.js", "/a.js", "/old.js", "/2", "/1", "/3", "/4"], UNUSED),
+}
+
+
+@native_supported
+def test_order_of_the_answers_changes_neither_text_nor_receipt_nor_cookies(monkeypatch):
+    # GIVEN a page with three files, one of them behind a redirect to another, and three data requests at once, whose answers set cookies
+    page = answer(b"<html><body><p>Seats</p>%s</body></html>" % b"".join(b"<script src=/%s.js></script>" % name for name in (b"a", b"old", b"b")))
+    found, load = {}, htmlurl._fetch
+
+    def visited(limit, order):
+        """Render the page while each answer waits until the one before it is complete."""
+        complete, ended = {A + path: threading.Event() for path in order}, []
+
+        def fetch(url, **options):
+            """Tell when an answer is complete."""
+            try:
+                return load(url, **options)
+            finally:
+                ended.append(url.removeprefix(A))
+                complete.get(url, threading.Event()).set()
+
+        with monkeypatch.context() as patch:
+            patch.setattr(htmlurl, "_LOAD_LIMIT", limit)
+            patch.setattr(htmlurl, "_fetch", fetch)
+            server = Server(patch, {A + "/": page.replace(b"text/plain", b"text/html", 1)} | PIECES,
+                            gates={A + later: complete[A + earlier] for earlier, later in zip(order, order[1:])})
+            code, receipt, markdown = htmlurl._run_url(A + "/", render_js="always", body_only=True)
+            assert server.finished(), "every connection must end with the capture"
+        cookies = sorted(((url.removeprefix(A), headers.get("cookie")) for _, url, headers in server.sent), key=str)
+        return ended[1:], receipt["acquisition"].pop("unused_requests", 0), cookies, (code, receipt, readable_markdown(markdown))
+
+    # WHEN the answers come in different orders
+    for name, (limit, order, _unused) in ORDERS.items():
+        found[name] = visited(limit, order)
+    # THEN every request carries the same cookies, and text and receipt are the same but for the file that nobody asked for
+    same = found["first-answer-first"][3]
+    assert (same[0], same[2], same[1]["acquisition"]["cookies"]) == (0, "Seats a b b 1 2 3 4\n", {"stored": 5, "sent": 5}), \
+        "the page must be complete"
+    assert found == {name: (order, len(unused), sorted(CARRIED + unused, key=str), same) for name, (_limit, order, unused) in ORDERS.items()}, \
+        "how fast a server answers must not show in the output"
