@@ -290,12 +290,12 @@ class _Lines(io.BufferedReader):
 class _Response(http.client.HTTPResponse):
     """Bound the bytes outside the body, and accept only hexadecimal digits as a chunk size."""
 
-    def __init__(self, stream, *args, wait: Callable | None = None, **options):
-        """Read the socket through the counter, that of a load by `wait`."""
+    def __init__(self, stream, *args, load: _Load | None = None, **options):
+        """Read the socket through the counter, that of a load in slices."""
         super().__init__(stream, *args, **options)
         raw = self.fp.detach()
-        if wait:
-            raw.readinto = functools.partial(wait, stream.recv_into)
+        if load:
+            raw.readinto = functools.partial(_in_slices, stream, load.ahead.deadline, load, stream.recv_into)
         self.fp = _Lines(raw, io.DEFAULT_BUFFER_SIZE)
 
     def _read_next_chunk_size(self) -> int:
@@ -354,7 +354,6 @@ def _connect(url: str, address: str, deadline: float, connect_deadline: float | 
                 stream, server_hostname=parts.hostname, do_handshake_on_connect=False)
             if load:
                 load.hold(stream)
-            if load:
                 _in_slices(stream, deadline, load, stream.do_handshake)
             stream.settimeout(_remaining(deadline))
             if not load:
@@ -558,8 +557,7 @@ def _request(url: str, deadline: float, accept: str, origin: str | None = None,
                 if last or type(exc) is not BrewdocError or getattr(exc, "acquisition_stage", None) != "connect":
                     raise
         stream = connection.sock
-        connection.response_class = functools.partial(
-            _Response, wait=functools.partial(_in_slices, stream, deadline, load)) if load else _Response
+        connection.response_class = functools.partial(_Response, load=load)
 
         watchdog = threading.Timer(max(0, deadline - time.monotonic()), lambda: _interrupt_socket(stream))
         watchdog.daemon = True
@@ -586,7 +584,7 @@ def _request(url: str, deadline: float, accept: str, origin: str | None = None,
                       if key.lower() == "content-type"})
         document = accept == _ACCEPT["html"] and len(types) == 1 and _MEDIA.get(types[0], ".html") != ".html"
         entity, content = _read_response(response, deadline, _AGGREGATE_LIMIT if document else limit,
-                                         text=accept != _ACCEPT["html"], **({"load": load} if load else {}))
+                                         text=accept != _ACCEPT["html"], load=load)
         _remaining(deadline)
         if kept and response.status >= 200 and not response.will_close:  # After 1xx the real answer still follows.
             watchdog.cancel()  # Another thread may use the connection from here on.
@@ -863,7 +861,7 @@ class _Hop:
     cookies: tuple[Cookie, ...] = ()  # Set by its answer.
 
 
-def _new_budget(connections: _Connections | _Load | None = None, reload: bool = False) -> dict:
+def _new_budget(connections: _Connections | None = None, reload: bool = False) -> dict:
     """Return what all requests of one call share: counts, limits and what earlier pages leave behind."""
     return {"connections": connections, "accepted_requests": 0, "decoded_bytes": 0,
             # Of the chain of pages: its jar, the values of `Cookie` sent to each address, and the pages that scripts reloaded.
