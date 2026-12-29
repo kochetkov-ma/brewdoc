@@ -676,6 +676,7 @@ def test_page_is_not_fetched_again_without_one_literal_cookie_and_a_reload(monke
     # GIVEN check pages that differ in one point, pages without a check, and switched off scripts
     captcha = '<div class="g-recaptcha" data-sitekey="k"></div><script src="https://www.google.com/recaptcha/api.js"></script>'
     waits = unread((START, None), cookie=ABSENT)
+    check = LITERAL[LITERAL.index("document."):LITERAL.index("</script>")]
     table = {
         **{name: (LITERAL.replace(old, new), (), waits) for name, old, new in (
             ("computed value", '"gate=open7"', '"gate="+(3+4)'),
@@ -693,6 +694,12 @@ def test_page_is_not_fetched_again_without_one_literal_cookie_and_a_reload(monke
             ("reload under a condition", "window.", "if(top===self)window."),
             ("address beside the script", "<script>", "<script src>"),
             ("page of 16,385 characters", "<body>", "<body><!--%s-->" % ("x" * (16378 - len(LITERAL)))),
+            ("value from the address", '"gate=open7"', '"gate=open7"+location.hash'),
+            ("value from the date", '"gate=open7"', '"gate=open7"+Date.now()'),
+            ("proof of a bot check beside the cookie", "document.", 'document.cookie="cf_clearance=1; path=/";document.'),
+            ("code in a text", check, "eval('%s')" % check),
+            ("reload in a timer after work", "window.location.reload(true);",
+             "for(var sum=0,i=0;i<9;i++)sum+=i;setTimeout(function(){window.location.reload(true)},sum);"),
             ("cookie without a reload", "window.location.reload(true);", ""),
             ("reload without a cookie", LITERAL[LITERAL.index("document."):LITERAL.index("window.")], ""))},
         "text for readers without scripts": (LITERAL.replace("</body>", "<noscript>%s</noscript></body>" % STORY), (), read((START, None), cookie=ABSENT)),
