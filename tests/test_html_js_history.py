@@ -137,8 +137,8 @@ def test_fetch_and_xhr_freeze_the_base_before_a_later_history_change(monkeypatch
     # WHEN all three resources are drained after the script finishes
     code, receipt, text = rendering_result(htmlurl._run_url(PAGE, render_js="always", body_only=True))
     # THEN the first two requests use the original base even though send follows the push
-    assert (code, receipt["acquisition"]["capture_status"], calls, text) == (
-        0, "settled", [PAGE, *targets], "pending\n",
+    assert (code, receipt["acquisition"]["capture_status"], sorted(calls), text) == (
+        0, "settled", sorted([PAGE, *targets]), "pending\n",
     ), "Relative requests must resolve at fetch or XHR.open without any route navigation."
 
 

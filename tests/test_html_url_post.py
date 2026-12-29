@@ -81,15 +81,20 @@ def capture(monkeypatch, answers, url=A + "/", **options):
 
 
 def requested(server):
-    """Return method, address, headers and body of all that left after the first page."""
+    """Return method, address, headers and body of all that left after the first page, as it arrived."""
     return [(method, url, {name: value for name, value in headers.items() if name not in CLIENT}, body)
             for (method, url, headers), body in list(zip(server.sent, server.bodies, strict=True))[1:]]
+
+
+def by_sender(lines):
+    """Return first what leaves one after the other, in its order, then each GET by address, because it may leave beside the others."""
+    return sorted(lines, key=lambda line: line[1] if line[0] == "GET" else "")
 
 
 def outcome(monkeypatch, requests, answers):
     """Return the text of a page after its requests, all that left, and what the receipt counts."""
     server, _, receipt, text = capture(monkeypatch, {A + "/": page(*requests), **answers})
-    return text, requested(server), receipt["acquisition"].get("post"), receipt["acquisition"]["counts"]["requests"]
+    return text, by_sender(requested(server)), receipt["acquisition"].get("post"), receipt["acquisition"]["counts"]["requests"]
 
 
 TEXT, JSON = "text/plain;charset=UTF-8", "application/json"
@@ -174,7 +179,7 @@ SENT = {  # name: (requests of the page, answers, (text shown, what left, receip
         [post(B + "/d", "{}", JSON), post("/d", "a=1"), *[{"url": "/%d" % index} for index in range(149)]],
         {("OPTIONS", B + "/d"): allow("Content-Type"), B + "/d": OPEN},
         ("ok;" * 151, [asked(B + "/d"), sent(B + "/d", b"{}", JSON), sent(A + "/d", b"a=1"),
-                       *[("GET", "%s/%d" % (A, index), ANY, b"") for index in range(149)]], tally(2, 0, OTHER_D, OWN_D))),
+                       *[("GET", url, ANY, b"") for url in sorted("%s/%d" % (A, index) for index in range(149))]], tally(2, 0, OTHER_D, OWN_D))),
     "several-places": (
         [post(B + "/z", "a=1"), post("/d?key=1", "a=1"), post("/d?key=2", "a=1"), post(C + "/d", "{}", JSON), post(B + "/z", "a=2")],
         {B + "/z": OPEN}, ("ok;ok;ok;failed;ok;", [
@@ -324,7 +329,7 @@ def test_post_without_an_answer_fails_alone(monkeypatch, text, render_js, shown)
         A + "/": page(*requests, text=text), A + "/d": SILENT, ("OPTIONS", B + "/d"): SILENT, C + "/d": SILENT}, render_js=render_js)
     # THEN each fails once and by itself, and the page still gets its other content
     entry = receipt["acquisition"]
-    assert (code, found, requested(server), entry["capture_status"], entry["post"], entry["errors"]) == (
+    assert (code, found, by_sender(requested(server)), entry["capture_status"], entry["post"], entry["errors"]) == (
         0, shown + "failed;" * 4 + "ok;", [sent(A + "/d", b"a=1"), asked(B + "/d"), sent(C + "/d", b"a=1"), GOT], "partial",
         tally(2, 1, OWN_D, ("c.test", "/d")), [{"category": "ancillary_transport_failed", "resource_url": url} for url in (
             A + "/d", B + "/d", C + "/d", A + "/d")]), "a silent server must not cost the page its text"

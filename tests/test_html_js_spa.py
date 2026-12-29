@@ -5,7 +5,7 @@ from brewdoc._urlpage import _page_check
 from inspection_contract import readable_markdown
 from test_html_js_content import native_supported
 from test_html_js_settle import capture_pages
-from test_html_url import HTML_TYPE, moved, ok, serve
+from test_html_url_connections import Server, answer, hop, together
 
 
 pytestmark = native_supported
@@ -96,35 +96,41 @@ def test_page_scripts_see_a_browser_without_old_fallbacks():
 
 def test_every_tag_of_one_module_sees_its_own_fragment(monkeypatch):
     # GIVEN tags that share one module address, directly or through a redirect, and differ in the fragment
-    module = ok((("Content-Type", "text/javascript"),), b"document.querySelector('p').append(' '+import.meta.url.slice(17))")
+    module = answer(b"document.querySelector('p').append(' '+import.meta.url.slice(17))").replace(b"text/plain", b"text/javascript", 1)
     redirects = {"/old-c.js": "/c.js", "/old-d.js": "/d.js#own", "/old-e.js": "/e.js#own"}
     tags = {"/a.js#one": "/a.js#one", "/a.js#two": "/a.js#two", "/b.js": "/b.js", "/b.js#two": "/b.js#two",
             "/old-c.js#one": "/c.js#one", "/c.js": "/c.js", "/old-d.js#one": "/d.js#own",
             "/old-e.js": "/e.js#own", "/e.js#two": "/e.js#two", "/old-e.js#one": "/e.js#own"}
     page = "<html><body><p></p>%s</body></html>" % "".join("<script type=module src=%s></script>" % name for name in tags)
-    calls = serve(htmlurl, monkeypatch, {SITE + "/": ok((HTML_TYPE,), page.encode())}
-                  | {SITE + name: module for name in ("/a.js", "/b.js", "/c.js", "/d.js#own", "/e.js#own")}
-                  | {SITE + start: moved(target) for start, target in redirects.items()})
-    # WHEN the page runs them
-    status, _receipt, markdown = htmlurl._run_url(SITE + "/", render_js="always", body_only=True)
-    # THEN every address is asked once and every tag reads its own address
-    assert (status, calls, readable_markdown(markdown).split()) == (
-        0, [SITE + name for name in ("/", "/a.js", "/b.js", "/old-c.js", "/c.js", "/old-d.js", "/d.js#own", "/old-e.js", "/e.js#own")],
-        list(tags.values())), "a kept answer must not carry the fragment of another tag"
+    files = [SITE + name for name in ("/a.js", "/b.js", "/old-c.js", "/c.js", "/old-d.js", "/old-e.js", "/e.js")]
+    server = Server(monkeypatch, {SITE + "/": answer(page.encode()).replace(b"text/plain", b"text/html", 1)}
+                    | {SITE + name: module for name in ("/a.js", "/b.js", "/c.js", "/d.js", "/e.js")}
+                    | {SITE + start: hop(target) for start, target in redirects.items()}, gates=together(*files))
+    monkeypatch.setattr(htmlurl, "_HOST_LOAD_LIMIT", len(files))  # Else the last file may start too late to be asked for.
+    # WHEN the page runs them, and no file is answered before all that it names have been asked for
+    status, receipt, markdown = htmlurl._run_url(SITE + "/", render_js="always", body_only=True)
+    # THEN every named address and every redirect is asked once, two files so without need, and every tag reads its own address
+    assert (status, sorted(url for _, _, url, *_ in server.seen), receipt["acquisition"]["unused_requests"], readable_markdown(markdown).split()) == (
+        0, sorted([SITE + "/", *files, *(SITE + name for name in ("/c.js", "/d.js", "/e.js"))]), 2, list(tags.values())), \
+        "a kept answer must not carry the fragment of another tag"
 
 
 def test_script_file_is_requested_once_per_kind_and_runs_for_every_tag(monkeypatch):
     # GIVEN one classic script in three tags, once behind a redirect and once as a module, and a file that is no script in two tags
-    script = ok((("Content-Type", "text/javascript"),),
-                b"{const kind=typeof this;fetch('/data').then(r=>r.text()).then(t=>document.querySelector('p').append(t+kind))}")
+    script = answer(b"{const kind=typeof this;fetch('/data').then(r=>r.text()).then(t=>document.querySelector('p').append(t+kind))}")
     names = ("src=/a.js", "src=/a.js#again", "src=/b.js", "src=/no.js", "src=/no.js", "type=module src=/b.js")
     page = "<html><body><p>Seats</p>%s</body></html>" % "".join("<script %s></script>" % name for name in names)
-    calls = serve(htmlurl, monkeypatch, {
-        SITE + "/": ok((HTML_TYPE,), page.encode()), SITE + "/a.js": moved("/b.js"), SITE + "/b.js": script,
-        SITE + "/no.js": ok((HTML_TYPE,), b"not a script"), SITE + "/data": ok((("Content-Type", "text/plain"),), b" 8")})
-    # WHEN the page runs its scripts
+    files = [SITE + name for name in ("/a.js", "/b.js", "/no.js", "/b.js")]
+    server = Server(monkeypatch, {
+        SITE + "/": answer(page.encode()).replace(b"text/plain", b"text/html", 1), SITE + "/a.js": hop("/b.js"),
+        SITE + "/b.js": script.replace(b"text/plain", b"text/javascript", 1),
+        SITE + "/no.js": answer(b"not a script").replace(b"text/plain", b"text/html", 1), SITE + "/data": answer(b" 8")}, gates=together(*files))
+    # WHEN the page runs its scripts, and no file is answered before all that it names have been asked for
     status, receipt, markdown = htmlurl._run_url(SITE + "/", render_js="always", body_only=True)
-    # THEN no kind reuses the answer of the other, a failure is not asked again, and requests of the page are never reused
-    assert (status, [call.removeprefix(SITE) for call in calls], readable_markdown(markdown), receipt["acquisition"]["counts"]["requests"]) == (
-        0, ["/", "/a.js", "/b.js", "/no.js", "/b.js"] + ["/data"] * 4, "Seats 8object 8object 8object 8undefined\n", 9), \
+    # THEN no kind reuses the answer of the other, a failure is not asked again, requests of the page are never reused,
+    # and the one file more is the target of the redirect, which was under way already
+    acquisition = receipt["acquisition"]
+    assert (status, sorted(url for _, _, url, *_ in server.seen), readable_markdown(markdown), acquisition["counts"]["requests"],
+            acquisition["unused_requests"]) == (
+        0, sorted([SITE + "/", *files, SITE + "/b.js", *[SITE + "/data"] * 4]), "Seats 8object 8object 8object 8undefined\n", 9, 1), \
         "one address must cost one request for each kind"

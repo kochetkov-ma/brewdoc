@@ -125,6 +125,13 @@ class Server:
         return not any(thread.is_alive() for thread in self.threads)
 
 
+def together(*urls):
+    """Return gates that hold the first answer of each address until all these requests are there."""
+    gates = {}
+    gates.update(dict.fromkeys(urls, threading.Barrier(len(urls), gates.clear)))
+    return gates
+
+
 def asked(server, urls):
     """Fetch addresses one after the other as one capture, and return each body or reason."""
     budget = htmlurl._new_budget(htmlurl._Connections())
@@ -651,9 +658,9 @@ def test_oversized_data_answer_fails_only_its_own_request(monkeypatch):
     # GIVEN a page that loads one answer above the size limit and one small answer
     monkeypatch.setattr(htmlurl, "_BODY_LIMIT", 1000)
     # WHEN the real engine runs it
-    found = wire(monkeypatch, ask("/big") + ask("/small"), {A + "/big": answer(b"x" * 1001)})
+    text, sent, count = wire(monkeypatch, ask("/big") + ask("/small"), {A + "/big": answer(b"x" * 1001)})
     # THEN the page sees one failure and keeps the other answer
-    assert found == ("failed;200 ok;", [("GET", A + "/big", ANY), ("GET", A + "/small", ANY)], 3), \
+    assert (text, sorted(sent, key=lambda line: line[1]), count) == ("failed;200 ok;", [("GET", A + "/big", ANY), ("GET", A + "/small", ANY)], 3), \
         "one large data file must not cost the whole page"
 
 
@@ -1407,7 +1414,7 @@ def told_page(monkeypatch, messages, answers, mode="always", **options):
 def test_hints_change_neither_the_page_nor_its_receipt(monkeypatch, row, mode):
     # GIVEN a page whose scripts ask for data one after the other
     urls, more, answers, limits, expected, allowed = row
-    records = [{"url": url, "kind": "api"} for url in urls]
+    records = [{"url": url, "kind": "api", "credentials": "same-origin"} for url in urls]
     hints = records[1:] + [{"kind": "api"} | hint for hint in more]
     for name, value in limits.items():
         monkeypatch.setattr(htmlurl, name, value)

@@ -565,7 +565,7 @@ def _start_worker():
 def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(), user_agent=_USER_AGENT, allow_post=True,
            post_seconds=lambda: 0.0, cookies=None, ahead=None):
     """Acquire child-requested resources and return a bounded frozen DOM. `post_seconds` tells how long POSTs waited so far.
-    `cookies` is the jar of the page. `ahead` gets each request that the worker will make later, checked like that request."""
+    `cookies` is the jar of the page. `ahead` gets each request that the worker announces, checked like that request."""
     _check_runtime(deadline=deadline)
     if len(source.encode('utf-8')) > BYTE_LIMIT:
         raise BrewdocError('JS resource main source byte limit exceeded')

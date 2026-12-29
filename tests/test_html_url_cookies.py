@@ -224,10 +224,10 @@ def away(target, *cookies):
     return typed(b"text/plain", *cookies, status="302 Found", headers=(*NAMED, "Location: " + target))
 
 
-def asks(*requests, then=""):
+def asks(*requests, first="", then=""):
     """Return a script that sends these requests of (address, options) one after the other, whatever becomes of each."""
-    return ("<script>(async()=>{for(const [url,options] of %s)await fetch(url,options).catch(()=>0);%s})()</script>"
-            % (json.dumps(requests), then))
+    return ("<script>(async()=>{%sfor(const [url,options] of %s)await fetch(url,options).catch(()=>0);%s})()</script>"
+            % (first, json.dumps(requests), then))
 
 
 def tags(markup, *urls):
@@ -236,23 +236,26 @@ def tags(markup, *urls):
 
 
 SCRIPT, MODULE, STYLE = "<script src='%s'></script>", "<script type=module src='%s'></script>", "<link rel=stylesheet href='%s'>"
-XHR = "<script>for(const url of %s){const x=new XMLHttpRequest();x.open('GET',url);x.withCredentials=%s;x.send()}</script>"
+XHR = ("await Promise.all(%s.map(url=>new Promise(done=>{const x=new XMLHttpRequest();x.onloadend=done;x.open('GET',url);"
+       "x.withCredentials=%s;x.send()})));")
 AGAIN = {"credentials": "include"}
 FILES, PROBES = [host + "/file" for host in HOSTS], [(host + "/probe", AGAIN) for host in HOSTS]
 PROBE = PROBES[0]
 # How a page asks all four hosts and then each again for its cookies, and the credentials mode that a browser uses for it.
 WAYS = {
-    "script": (tags(SCRIPT, *FILES) + asks(*PROBES), "GET", "include"),
-    "module": (tags(MODULE, *FILES) + asks(*PROBES).replace("<script>", "<script type=module>"), "GET", "same-origin"),
-    "XMLHttpRequest": (XHR % (json.dumps(FILES), "false") + asks(*PROBES), "GET", "same-origin"),
-    "XMLHttpRequest with credentials": (XHR % (json.dumps(FILES), "true") + asks(*PROBES), "GET", "include"),
+    "scripts at once, none with the cookie of another": (tags(SCRIPT, *FILES) + asks(*PROBES), "GET", "include, at once"),
+    "modules at once": (tags(MODULE, *FILES) + asks(*PROBES).replace("<script>", "<script type=module>"), "GET", "same-origin"),
+    "XMLHttpRequests at once": (asks(*PROBES, first=XHR % (json.dumps(FILES), "false")), "GET", "same-origin"),
+    "XMLHttpRequests with credentials at once, none with the cookie of another": (
+        asks(*PROBES, first=XHR % (json.dumps(FILES), "true")), "GET", "include, at once"),
     "fetch without a word": (asks(*((url, {}) for url in FILES), *PROBES), "GET", "same-origin"),
     **{"%s, %s" % (method, word): (asks(*((url, {"method": method, "credentials": word}) for url in FILES), *PROBES), method, word)
        for method in ("GET", "HEAD", "POST") for word in ("omit", "same-origin", "include")}}
 # Mode -> cookies that reach each host, and those that come back to the first host and the one below it afterwards.
 SENT = {"omit": ((None, None, None, None), "gate=1"),
         "same-origin": (("gate=1", None, None, None), "gate=1; own=1"),
-        "include": (("gate=1", "gate=1; own=1", None, None), "gate=1; own=1; api=1")}
+        "include": (("gate=1", "gate=1; own=1", None, None), "gate=1; own=1; api=1"),
+        "include, at once": (("gate=1", "gate=1", None, None), "gate=1; own=1; api=1")}
 PAGES = {  # name: (what the page holds, answers, requests after the page as (method, address, cookies), cookies at the end)
     "style": (tags(STYLE, "/file") + asks(PROBE), {OWN + "/file": typed(b"text/css", GIVES[OWN], body=b"p{color:red}")},
               [("GET", OWN + "/file", "gate=1"), ("GET", OWN + "/probe", "gate=1; own=1")], 2),
@@ -297,12 +300,12 @@ PAGES = {  # name: (what the page holds, answers, requests after the page as (me
         asks(("/a", {"method": "POST"}), ("/b", {}), ("/a", {"method": "POST"}), PROBE),
         {OWN + "/a": typed(b"text/plain", "a=1"), OWN + "/b": typed(b"text/plain", "a=2")},
         [("POST", OWN + "/a", "gate=1"), ("GET", OWN + "/b", "gate=1; a=1"), ("GET", OWN + "/probe", "gate=1; a=2")], 2),
-    "file that two elements name": (
+    "two files at once, the second without the cookie of the first": (
         tags(SCRIPT, "/a", "/b", "/a") + asks(PROBE), {OWN + "/a": code("a=1"), OWN + "/b": code("a=2")},
-        [("GET", OWN + "/a", "gate=1"), ("GET", OWN + "/b", "gate=1; a=1"), ("GET", OWN + "/probe", "gate=1; a=2")], 2),
-    "broken file that two elements name": (
+        [("GET", OWN + "/a", "gate=1"), ("GET", OWN + "/b", "gate=1"), ("GET", OWN + "/probe", "gate=1; a=2")], 2),
+    "two files at once, the second without the cookie of the broken first": (
         tags(SCRIPT, "/a", "/b", "/a") + asks(PROBE), {OWN + "/a": typed(b"image/png", "a=1"), OWN + "/b": code("a=2")},
-        [("GET", OWN + "/a", "gate=1"), ("GET", OWN + "/b", "gate=1; a=1"), ("GET", OWN + "/probe", "gate=1; a=2")], 2),
+        [("GET", OWN + "/a", "gate=1"), ("GET", OWN + "/b", "gate=1"), ("GET", OWN + "/probe", "gate=1; a=2")], 2),
     "page that the scripts open": (
         tags(SCRIPT, "/a") + asks(PROBE, then="location.href='/next'"),
         {OWN + "/a": code("a=1"), OWN + "/next": typed(b"text/html", "next=1", body=STORY.encode())},
@@ -314,22 +317,30 @@ MATRIX = {name: (markup, {host + "/file": code(cookie) for host, cookie in GIVES
     *(("GET", url, cookie) for (url, _), cookie in zip(PROBES, (SENT[mode][1], SENT[mode][1], None, None), strict=True))],
     SENT[mode][1].count("=")) for name, (markup, method, mode) in WAYS.items()}
 
+AT_ONCE = {name: 4 if name in WAYS else 2 for name in [*WAYS, *PAGES] if " at once" in name}  # Requests that may arrive in any order.
+
+
+def by_address(lines, count):
+    """Return requests with the first ones, which left at once, in the order of their addresses."""
+    return sorted(lines[:count], key=lambda line: line[1]) + lines[count:]
+
 
 @native_supported
 @pytest.mark.parametrize("rows", [MATRIX, PAGES], ids=["every-way-to-every-host", "order-redirects-and-answers"])
 def test_files_and_data_carry_and_receive_the_cookies_that_browsers_allow(monkeypatch, rows):
     # GIVEN a page with a cookie for its site, whose elements and scripts ask its own host, one below it and other sites
-    def load(markup, answers):
+    def load(markup, answers, at_once):
         """Return every request after the page with its cookies, and what the receipt counts."""
         with monkeypatch.context() as patch:
             start = typed(b"text/html", GATE, body=("<html><body>%s</body></html>" % markup).encode())
             server = Server(patch, {OWN + "/": start} | answers)
             _code, receipt, _markdown = htmlurl._run_url(OWN + "/", render_js="always", fetch_css=True)
         seen = [(method, url, headers.get("cookie")) for method, url, headers in server.sent]
-        return seen[1:], receipt["acquisition"].get("cookies")
+        return by_address(seen[1:], at_once), receipt["acquisition"].get("cookies")
 
     # WHEN plain rendering loads each page
-    found, expected = outcomes({name: (markup, given, (seen, {"stored": stored, "sent": sum(cookie is not None for *_, cookie in seen)}))
+    found, expected = outcomes({name: (markup, given, AT_ONCE.get(name, 0), (
+        by_address(seen, AT_ONCE.get(name, 0)), {"stored": stored, "sent": sum(cookie is not None for *_, cookie in seen)}))
                                 for name, (markup, given, seen, stored) in rows.items()}, load)
     # THEN every server sees exactly the cookies of the table, and none is taken from an answer that may not set one
     assert found == expected, "a file or data request must carry and receive cookies by its credentials mode alone"
