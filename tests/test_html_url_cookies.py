@@ -1,7 +1,14 @@
 """Cookies of one call: what the jar keeps, what it sends where and what page scripts read."""
 
-from brewdoc import _urlcookie
+import json
+
+import pytest
+
+from brewdoc import _urlcookie, htmlurl
+from brewdoc.common import BrewdocError
 from table_contract import outcomes
+from test_html_js_content import native_supported
+from test_html_url_connections import Server, answer as raw
 
 NOW = 1_800_000_000.0  # A float, as `time.time` returns.
 HOME = "https://site.test/"
@@ -195,3 +202,150 @@ def test_copies_share_nothing_until_changes_are_applied(monkeypatch):
     assert (foreign, before, applied, jar.count(), changes) == ((), ("a=1; b=1", "b=1; c=1"), ("b=1; c=1", 2), 1, (
         _urlcookie.Cookie("a", "", "site.test", False, "/", False, False, 0.0),
         _urlcookie.Cookie("c", "1", "site.test", False, "/", True, True, None))), "a copy and its jar are not separate"
+
+
+OWN, BELOW, OTHER, ALIKE = HOSTS = "https://site.test", "https://api.site.test", "https://other.test", "https://evil-site.test"
+GATE, STORY = "gate=1; Domain=site.test; Path=/", "<main><p>The ferry leaves at 9.</p></main>"
+# What each host sets with every answer.
+GIVES = {OWN: "own=1; Domain=site.test; Path=/", BELOW: "api=1; Domain=site.test; Path=/", OTHER: "other=1; Path=/", ALIKE: "evil=1; Path=/"}
+NAMED = "Access-Control-Allow-Origin: " + OWN, "Access-Control-Allow-Credentials: true"
+MIXED = {"credentials": "include", "headers": {"X-Client": "web"}}
+
+
+def typed(media, *cookies, body=b"", status="200 OK", headers=NAMED):
+    """Return a raw answer that a page of the first host may read and that sets these cookies."""
+    return raw(body, *headers, *("Set-Cookie: " + cookie for cookie in cookies), status=status).replace(b"text/plain", media, 1)
+
+
+def code(*cookies):
+    """Return a script file that sets these cookies."""
+    return typed(b"text/javascript", *cookies)
+
+
+def away(target, *cookies):
+    """Return a redirect that sets these cookies."""
+    return typed(b"text/plain", *cookies, status="302 Found", headers=(*NAMED, "Location: " + target))
+
+
+def asks(*requests, then=""):
+    """Return a script that sends these requests of (address, options) one after the other, whatever becomes of each."""
+    return ("<script>(async()=>{for(const [url,options] of %s)await fetch(url,options).catch(()=>0);%s})()</script>"
+            % (json.dumps(requests), then))
+
+
+def tags(markup, *urls):
+    """Return one element for each address."""
+    return "".join(markup % url for url in urls)
+
+
+SCRIPT, MODULE, STYLE = "<script src='%s'></script>", "<script type=module src='%s'></script>", "<link rel=stylesheet href='%s'>"
+XHR = "<script>for(const url of %s){const x=new XMLHttpRequest();x.open('GET',url);x.withCredentials=%s;x.send()}</script>"
+AGAIN = {"credentials": "include"}
+FILES, PROBES = [host + "/file" for host in HOSTS], [(host + "/probe", AGAIN) for host in HOSTS]
+PROBE = PROBES[0]
+# How a page asks all four hosts and then each again for its cookies, and the credentials mode that a browser uses for it.
+WAYS = {
+    "script": (tags(SCRIPT, *FILES) + asks(*PROBES), "GET", "include"),
+    "module": (tags(MODULE, *FILES) + asks(*PROBES).replace("<script>", "<script type=module>"), "GET", "same-origin"),
+    "XMLHttpRequest": (XHR % (json.dumps(FILES), "false") + asks(*PROBES), "GET", "same-origin"),
+    "XMLHttpRequest with credentials": (XHR % (json.dumps(FILES), "true") + asks(*PROBES), "GET", "include"),
+    "fetch without a word": (asks(*((url, {}) for url in FILES), *PROBES), "GET", "same-origin"),
+    **{"%s, %s" % (method, word): (asks(*((url, {"method": method, "credentials": word}) for url in FILES), *PROBES), method, word)
+       for method in ("GET", "HEAD", "POST") for word in ("omit", "same-origin", "include")}}
+# Mode -> cookies that reach each host, and those that come back to the first host and the one below it afterwards.
+SENT = {"omit": ((None, None, None, None), "gate=1"),
+        "same-origin": (("gate=1", None, None, None), "gate=1; own=1"),
+        "include": (("gate=1", "gate=1; own=1", None, None), "gate=1; own=1; api=1")}
+PAGES = {  # name: (what the page holds, answers, requests after the page as (method, address, cookies), cookies at the end)
+    "style": (tags(STYLE, "/file") + asks(PROBE), {OWN + "/file": typed(b"text/css", GIVES[OWN], body=b"p{color:red}")},
+              [("GET", OWN + "/file", "gate=1"), ("GET", OWN + "/probe", "gate=1; own=1")], 2),
+    "style behind a redirect to one that is known": (
+        tags(STYLE, "/a", "/b") + asks(PROBE), {OWN + "/a": typed(b"text/css", "a=1"), OWN + "/b": away("/a", "a=2")},
+        [("GET", OWN + "/a", "gate=1"), ("GET", OWN + "/b", "gate=1; a=1"), ("GET", OWN + "/probe", "gate=1; a=2")], 2),
+    "missing style": (tags(STYLE, "/a") + asks(PROBE), {OWN + "/a": typed(b"text/css", "a=1", status="404 Not Found")},
+                      [("GET", OWN + "/a", "gate=1"), ("GET", OWN + "/probe", "gate=1; a=1")], 2),
+    "question before a request": (
+        asks((OWN + "/a", MIXED), (BELOW + "/a", MIXED), PROBE),
+        {("OPTIONS", BELOW + "/a"): typed(b"text/plain", "asked=1; Domain=site.test", headers=(*NAMED, "Access-Control-Allow-Headers: x-client")),
+         BELOW + "/a": typed(b"text/plain", GIVES[BELOW])},
+        [("GET", OWN + "/a", "gate=1"), ("OPTIONS", BELOW + "/a", None), ("GET", BELOW + "/a", "gate=1"),
+         ("GET", OWN + "/probe", "gate=1; api=1")], 2),
+    **{"question answered for everybody, " + word: (
+        asks((BELOW + "/a", MIXED | {"credentials": word})),
+        {("OPTIONS", BELOW + "/a"): typed(b"text/plain", headers=("Access-Control-Allow-Origin: *", "Access-Control-Allow-Headers: *"))},
+        [("OPTIONS", BELOW + "/a", None), *sent], 1)
+       for word, sent in (("include", []), ("same-origin", [("GET", BELOW + "/a", None)]))},
+    **{"%s to another site and back" % name: (
+        markup, {OWN + "/a": away(OTHER + "/b", "a=1"), OTHER + "/b": away(OWN + "/c", "b=1; Domain=site.test"),
+                 OWN + "/c": code("c=1")},
+        [("GET", OWN + "/a", "gate=1"), ("GET", OTHER + "/b", None), ("GET", OWN + "/c", back)], stored)
+       for name, markup, back, stored in (
+           ("script", tags(SCRIPT, "/a"), "gate=1; a=1", 3), ("module", tags(MODULE, "/a"), None, 2),
+           ("fetch with include", asks(("/a", AGAIN)), "gate=1; a=1", 3), ("fetch", asks(("/a", {})), None, 2))},
+    "redirect to itself with a cookie": (tags(SCRIPT, "/a"), {OWN + "/a": away("/a", "a=1"), (OWN + "/a", "gate=1; a=1"): code()},
+                                         [("GET", OWN + "/a", "gate=1"), ("GET", OWN + "/a", "gate=1; a=1")], 2),
+    "answers with an error": (
+        asks(("/a", {}), ("/b", {"method": "POST"}), PROBE), {
+            OWN + "/a": typed(b"text/plain", "a=1", status="401 Unauthorized"), OWN + "/b": typed(b"text/plain", "b=1", status="403 Forbidden")},
+        [("GET", OWN + "/a", "gate=1"), ("POST", OWN + "/b", "gate=1; a=1"), ("GET", OWN + "/probe", "gate=1; a=1; b=1")], 3),
+    "same POST with another cookie": (
+        asks(("/a", {"method": "POST"}), ("/b", {}), ("/a", {"method": "POST"}), PROBE),
+        {OWN + "/a": typed(b"text/plain", "a=1"), OWN + "/b": typed(b"text/plain", "a=2")},
+        [("POST", OWN + "/a", "gate=1"), ("GET", OWN + "/b", "gate=1; a=1"), ("GET", OWN + "/probe", "gate=1; a=2")], 2),
+    "file that two elements name": (
+        tags(SCRIPT, "/a", "/b", "/a") + asks(PROBE), {OWN + "/a": code("a=1"), OWN + "/b": code("a=2")},
+        [("GET", OWN + "/a", "gate=1"), ("GET", OWN + "/b", "gate=1; a=1"), ("GET", OWN + "/probe", "gate=1; a=2")], 2),
+    "broken file that two elements name": (
+        tags(SCRIPT, "/a", "/b", "/a") + asks(PROBE), {OWN + "/a": typed(b"image/png", "a=1"), OWN + "/b": code("a=2")},
+        [("GET", OWN + "/a", "gate=1"), ("GET", OWN + "/b", "gate=1; a=1"), ("GET", OWN + "/probe", "gate=1; a=2")], 2),
+    "page that the scripts open": (
+        tags(SCRIPT, "/a") + asks(PROBE, then="location.href='/next'"),
+        {OWN + "/a": code("a=1"), OWN + "/next": typed(b"text/html", "next=1", body=STORY.encode())},
+        [("GET", OWN + "/a", "gate=1"), ("GET", OWN + "/probe", "gate=1; a=1"), ("GET", OWN + "/next", "gate=1")], 2)}
+
+
+MATRIX = {name: (markup, {host + "/file": code(cookie) for host, cookie in GIVES.items()}, [
+    *((method, url, cookie) for url, cookie in zip(FILES, SENT[mode][0], strict=True)),
+    *(("GET", url, cookie) for (url, _), cookie in zip(PROBES, (SENT[mode][1], SENT[mode][1], None, None), strict=True))],
+    SENT[mode][1].count("=")) for name, (markup, method, mode) in WAYS.items()}
+
+
+@native_supported
+@pytest.mark.parametrize("rows", [MATRIX, PAGES], ids=["every-way-to-every-host", "order-redirects-and-answers"])
+def test_files_and_data_carry_and_receive_the_cookies_that_browsers_allow(monkeypatch, rows):
+    # GIVEN a page with a cookie for its site, whose elements and scripts ask its own host, one below it and other sites
+    def load(markup, answers):
+        """Return every request after the page with its cookies, and what the receipt counts."""
+        with monkeypatch.context() as patch:
+            start = typed(b"text/html", GATE, body=("<html><body>%s</body></html>" % markup).encode())
+            server = Server(patch, {OWN + "/": start} | answers)
+            _code, receipt, _markdown = htmlurl._run_url(OWN + "/", render_js="always", fetch_css=True)
+        seen = [(method, url, headers.get("cookie")) for method, url, headers in server.sent]
+        return seen[1:], receipt["acquisition"].get("cookies")
+
+    # WHEN plain rendering loads each page
+    found, expected = outcomes({name: (markup, given, (seen, {"stored": stored, "sent": sum(cookie is not None for *_, cookie in seen)}))
+                                for name, (markup, given, seen, stored) in rows.items()}, load)
+    # THEN every server sees exactly the cookies of the table, and none is taken from an answer that may not set one
+    assert found == expected, "a file or data request must carry and receive cookies by its credentials mode alone"
+
+
+def test_answer_and_failure_list_their_cookies_and_leave_the_jar_of_the_page_alone(monkeypatch):
+    # GIVEN a jar of a page, and redirects that set cookies and end in an answer or in a refused address
+    server, jar = Server(monkeypatch, {OWN + "/a": away("/b", "a=2"), OWN + "/b": typed(b"text/plain", "b=1", "gone=; Max-Age=0"),
+                                       OWN + "/c": away("http://site.test/", "c=1")}), _urlcookie.CookieJar(OWN + "/")
+    jar.write("a=1")
+    budget = {"accepted_requests": 0, "decoded_bytes": 0, "connections": htmlurl._Connections()}
+    options = {"kind": "api", "origin": OWN, "credentials": "include", "budget": budget}
+    # WHEN both are requested with a copy of the jar, and the page takes both results afterwards
+    answered = htmlurl._fetch(OWN + "/a", cookies=jar.copy(), **options)
+    with pytest.raises(BrewdocError, match="^URL HTTPS downgrade refused$") as failed:
+        htmlurl._fetch(OWN + "/c", cookies=jar.copy(), **options)
+    budget["connections"].close()
+    before = jar.shown()
+    for cookies in (answered["cookies"], failed.value.cookies):
+        jar.apply(cookies)
+    # THEN no request sees the cookies of the other, and only the page changes its jar
+    assert ([(url, headers.get("cookie")) for _, url, headers in server.sent], before, jar.shown()) == (
+        [(OWN + "/a", "a=1"), (OWN + "/b", "a=2"), (OWN + "/c", "a=1")], "a=1", "a=2; b=1; c=1"), \
+        "a request must hand over its cookies instead of storing them"

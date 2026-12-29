@@ -79,7 +79,7 @@ def _capture_errors(errors: list[dict], limit: int) -> list[dict]:
 
 OMISSIONS = (
     'whole_document_parsed_before_scripts', 'no_layout',
-    'no_cookies_or_credentials', 'no_browser_csp_enforcement',
+    'cookies_of_this_site_and_call_only', 'no_browser_csp_enforcement',
     'no_closed_shadow_root_or_subframe_export', 'no_canvas_media_or_service_workers',
     'coarse_async_defer_and_module_event_order', 'document_write_buffered',
     'imported_module_completion_unobservable',
@@ -476,11 +476,11 @@ def _host_response(request, fetch, document_url, base_url, allow_post=True):
     admitted = {'url': url, 'kind': kind,
                 'origin': _origin(document_url) if kind != 'script' else None,
                 'requested_with': marked,
-                **({'headers': own} if own else {}), **({'method': 'HEAD'} if method == 'HEAD' else {})}
+                **({'headers': own} if own else {}), **({'method': 'HEAD'} if method == 'HEAD' else {}),
+                **({'credentials': request['credentials']} if 'credentials' in request else {})}
     if post:
         waited = request.get('round')
-        admitted.update(method='POST', body=body, credentials=request.get('credentials') == 'include',
-                        round=waited if type(waited) is int else None)
+        admitted.update(method='POST', body=body, round=waited if type(waited) is int else None)
     try:
         response = fetch(admitted)
     except URLPermissionError:
@@ -500,7 +500,7 @@ def _host_response(request, fetch, document_url, base_url, allow_post=True):
             return {'error': 'cors_denied'}
         if allow_origin not in ('*', _origin(document_url)):
             return {'error': 'cors_denied'}
-        # No cookie was sent, but as in browsers a page that asked for them reads only an answer meant for it by name.
+        # As in browsers, a page that asked for cookies reads only an answer meant for it by name.
         if request.get('credentials') == 'include' and (
                 allow_origin == '*' or allow_credentials != 'true'):
             return {'error': 'cors_denied'}

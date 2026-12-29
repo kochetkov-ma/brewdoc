@@ -33,7 +33,7 @@ from brewdoc._standalone import child_command
 from brewdoc._html_encoding import _BOMS, _ENCODINGS, _REFUSED_LABELS, _codec, _decode_bytes, _label
 from brewdoc._inspection_common import InspectionContext
 from brewdoc._ole import embedded_document_name
-from brewdoc._urlcookie import Cookie, CookieJar
+from brewdoc._urlcookie import MODES, Cookie, CookieJar
 from brewdoc._urlcss import MAX_CSS, stylesheet_hrefs
 from brewdoc._urlpage import (_RECEIPT_ERROR_LIMIT, _TRACKERS, PageCheck, _acquisition, _client_redirect,
                               _failed_startup, _html_syntax, _lacks_text,
@@ -858,8 +858,10 @@ def _ask_permission(url: str, deadline: float, origin: str, method: str, names: 
 def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
            budget: dict | None = None, origin: str | None = None,
            requested_with: bool = False, method: str = "GET", page_headers: dict[str, str] | None = None,
-           earlier: tuple[str, ...] = (), body: bytes | None = None, credentials: bool = False) -> dict:
-    """Acquire one bounded resource, revalidating every redirect and shared budget. `body` belongs to a POST of the page."""
+           earlier: tuple[str, ...] = (), body: bytes | None = None, credentials: str = "omit",
+           cookies: CookieJar | None = None) -> dict:
+    """Acquire one bounded resource, revalidating every redirect and shared budget. `body` belongs to a POST of the page.
+    The answer or failure lists what it changed in `cookies`, so pass a copy of a shared jar. `credentials` is for data."""
     requested = current = _validate_url(url)
     if kind not in _ACCEPT:
         raise _error("URL request kind refused", "url", URLPolicyError)
@@ -882,11 +884,12 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
     budget = budget if budget is not None else {"accepted_requests": 0, "decoded_bytes": 0}
     connections = budget.get("connections")
     redirects = [*earlier]
-    # Pages share a jar and what was sent to each address. Files and data carry no cookie yet.
+    # Pages share a jar and what was sent to each address.
     page_chain = kind == "html"
-    cookies = budget.setdefault("cookies", CookieJar()) if page_chain else CookieJar()
+    if cookies is None:
+        cookies = budget.setdefault("cookies", CookieJar()) if page_chain else CookieJar()
     visits = budget.setdefault("visits", {}) if page_chain else {}
-    mode = "include" if page_chain else "omit"
+    mode, changes = MODES.get(kind, credentials), []
     response = site = None
     try:
         while True:
@@ -901,14 +904,16 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
                         raise _error("URL stylesheet request repeated", "redirect", URLPolicyError)
                     for alias in redirects:
                         cache[_request_key(alias)] = cache[key]
-                    return cache[key]
+                    return cache[key] | {"cookies": tuple(changes)}
                 cache[key] = None
             _remaining(deadline)
             left, site = site, "%s://%s" % urlsplit(current)[:2]
             if own and left not in (None, site):
                 page_headers = own["page_headers"] = None  # For good: own headers are for the first site.
+            if mode == "same-origin" and origin != site:
+                mode = "omit"  # For good, as in browsers, also after a redirect back.
             if page_headers and origin != site and (names := _needs_permission(page_headers)):
-                _ask_permission(current, deadline, origin, method, names, budget, credentials)
+                _ask_permission(current, deadline, origin, method, names, budget, mode == "include")
             _check_request_count(budget, post)
             budget["accepted_requests"] += 1
             carried = cookies.header(current, mode)
@@ -919,12 +924,12 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
             cap = _AGGREGATE_LIMIT if kind == "html" else _BODY_LIMIT
             if kind == "css":
                 cap = MAX_CSS - budget.get("css_bytes", 0)
-                response = _request(current, deadline, _ACCEPT[kind], origin, False, connections, limit=cap)
+                response = _request(current, deadline, _ACCEPT[kind], origin, False, connections, limit=cap, **options)
                 budget["css_bytes"] = MAX_CSS - cap + len(response["body"])
             else:
                 response = _request(current, deadline, _ACCEPT[kind], origin,
                                     requested_with and origin == site, connections, **options)
-            cookies.receive(current, response["headers"], mode)
+            changes += cookies.receive(current, response["headers"], mode)
             if len(response["entity"]) > cap or len(response["body"]) > cap:
                 raise _too_large(cap)
             _charge(budget, _answer_size(response), post)
@@ -974,7 +979,7 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
             response.update({"requested_url": requested, "final_url": current,
                              "entity_sha256": hashlib.sha256(response["entity"]).hexdigest(),
                              "body_sha256": hashlib.sha256(response["body"]).hexdigest(),
-                             "redirects": tuple(redirects)})
+                             "redirects": tuple(redirects), "cookies": tuple(changes)})
             if kind == "css":
                 for resource in (*redirects, current):
                     cache[_request_key(resource)] = response
@@ -996,10 +1001,11 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
         exc.resource_url = current
         exc.http_status = None if response is None else response["status"]
         exc.redirect_count = len(redirects)
+        exc.cookies = tuple(changes)
         raise exc
 
 
-def _stylesheets(parser, final_url: str, budget: dict, deadline: float, scripting: bool) -> dict | None:
+def _stylesheets(parser, final_url: str, budget: dict, deadline: float, scripting: bool, jar: CookieJar) -> dict | None:
     """Return absent, incomplete (empty) or complete first-party styles for this page."""
     hrefs = stylesheet_hrefs(parser, scripting=scripting)
     if hrefs is None:
@@ -1020,11 +1026,13 @@ def _stylesheets(parser, final_url: str, budget: dict, deadline: float, scriptin
     stop = now + min(1.0, (deadline - now) / 4)
     try:
         for key, url in sheets.items():
-            reply = _fetch(url, kind="css", deadline=stop, budget=budget, origin=origin)
+            reply = _fetch(url, kind="css", deadline=stop, budget=budget, origin=origin, cookies=jar.copy())
+            jar.apply(reply["cookies"])
             if not 200 <= reply["status"] < 300:
                 return {}
             sheets[key] = reply["body"].decode("utf-8-sig")
-    except BrewdocError:
+    except BrewdocError as exc:
+        jar.apply(getattr(exc, "cookies", ()))
         return {}
     return sheets
 
@@ -1057,6 +1065,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                                             # Each POST by its key: "answer" (or failure) and "left_in" (page and round of its
                                             # requests) once it left, before that the refusal of each credentials mode.
                                             "posts": {}, "post_places": [], "post_requests": 0, "post_bytes": 0, "post_seconds": 0.0}
+    jar = budget["cookies"]
     try:
         acquisition["timeout_seconds"] = _timeout_seconds(timeout)
         javascript = {key: value for key, value in _acquisition(True).items()
@@ -1092,6 +1101,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
         response = (_fetch(url, deadline=deadline, budget=budget, earlier=_sent["redirects"]) if _sent
                     else _fetch(requested, deadline=deadline, budget=budget))
         final_url = response["final_url"]
+        jar = jar.copy(final_url)  # Of this document with its files and scripts. A page that follows does not get it.
         acquisition.update({"final_url": _display_url(final_url), "http_status": response["status"],
                             "redirect_count": len(response["redirects"])})
         acquisition["response"] = {"entity_bytes": len(response["entity"]),
@@ -1128,7 +1138,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                 parser = htmltext.LexborHTMLParser(source)
                 scripting = render_js == "always" or (render_js == "auto" and check.kind == "shell" and not check.unseen)
                 budget["css_cache"] = dict.fromkeys(map(_request_key, (*response["redirects"], final_url)))
-                styles = _stylesheets(parser, final_url, budget, deadline, scripting)
+                styles = _stylesheets(parser, final_url, budget, deadline, scripting, jar)
                 if styles:
                     check = _page_check(source, final_url, response["headers"], render_js=render_js, sheets=styles,
                                         parser=parser, scripting=scripting, own=own)
@@ -1189,6 +1199,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                         raise URLPolicyError("URL child request policy refused")
                     kind = request["kind"]
                     address, mark, fragment = request["url"].partition("#")
+                    credentials = request.get("credentials", "omit")
                     if post:
                         record = budget["posts"].setdefault(_post_key(request), {})
                         if request.get("refused"):
@@ -1204,7 +1215,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                     if post:
                         left_in, places = (len(redirects), request.get("round")), len(budget["post_places"])
                         repeated |= record.get("left_in", left_in) != left_in
-                        answer = record.get("answer", record.get(request["credentials"]))
+                        answer = record.get("answer", record.get(credentials == "include"))
                     else:
                         answer = answers.get((kind, address))
                     if answer is None:
@@ -1221,16 +1232,20 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                                             origin=request.get("origin"),
                                             requested_with=request.get("requested_with", False),
                                             method=request.get("method", "GET"), page_headers=request.get("headers"),
-                                            **({"body": request["body"], "credentials": request["credentials"]} if post else {}))
+                                            credentials=credentials, cookies=jar.copy(),
+                                            **({"body": request["body"]} if post else {}))
+                            # Once, because a remembered answer or failure sets nothing again.
+                            jar.apply(answer.pop("cookies", ()))
                             aliases = (address, *answer["redirects"])
                         except BrewdocError as exc:
+                            jar.apply(vars(exc).pop("cookies", ()))
                             aliases = address, getattr(exc, "resource_url", address)
                             # After a timeout only this request ends: other scripts may have filled the page.
                             answer = (_error("URL transport failed", "timeout")
                                       if kept and isinstance(exc, URLTimeoutError) else _failed_again(exc))
                         budget["post_seconds"] += post and time.monotonic() - asked_at
                         if post and len(budget["post_places"]) == places:
-                            record[request["credentials"]] = answer
+                            record[credentials == "include"] = answer
                         elif post:  # Also a failure, so it never leaves again.
                             record.update(answer=answer, left_in=left_in)
                         elif kind != "api":
@@ -1469,7 +1484,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
         return followed  # Neither page can be converted, and a reader would see the second one.
     if "reload_cookie" in budget:
         acquisition["reload_cookie"] = budget["reload_cookie"]  # The name alone
-    cookies = {"stored": budget["cookies"].count(), "sent": budget["cookie_requests"]}
+    cookies = {"stored": jar.count(), "sent": budget["cookie_requests"]}
     if any(cookies.values()):
         acquisition["cookies"] = cookies  # Counts alone
     if budget["posts"]:

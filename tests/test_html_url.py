@@ -858,7 +858,7 @@ def test_main_document_fetch_accepts_a_document_body_over_the_page_cap(htmlurl, 
     # THEN the post-read check uses the document cap for the main document
     assert captured == dict(hop, headers=(("Content-Type", "application/pdf"), ("Content-Length", "100")),
                             requested_url="https://example.com/report", final_url="https://example.com/report",
-                            entity_sha256=sha256(body), body_sha256=sha256(body), redirects=()), \
+                            entity_sha256=sha256(body), body_sha256=sha256(body), redirects=(), cookies=()), \
         "the main document must not be refused by the 8 MiB page cap"
 
 
@@ -1214,7 +1214,7 @@ def test_main_document_request_offers_browser_accept_and_gzip_then_decodes_the_b
                            "Accept-Encoding": "gzip", "Connection": "close"})],
         {"status": 200, "headers": (HTML_TYPE, ("Content-Length", "13")), "entity": entity, "body": body,
          "requested_url": "https://example.com/page", "final_url": "https://example.com/page",
-         "entity_sha256": sha256(entity), "body_sha256": sha256(body), "redirects": ()},
+         "entity_sha256": sha256(entity), "body_sha256": sha256(body), "redirects": (), "cookies": ()},
     ), "the main request must negotiate documents and gzip like a browser"
 
 

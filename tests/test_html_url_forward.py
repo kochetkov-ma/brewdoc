@@ -624,13 +624,13 @@ def test_cookies_of_servers_go_back_to_their_site_along_a_chain_of_pages(monkeyp
 def test_script_that_reloads_its_page_is_followed_only_after_a_new_cookie_of_the_server(monkeypatch, capsys):
     # GIVEN empty pages whose script loads them again, after a cookie of the server, of the script or none
     page, story = "<html><body><script src=/app.js></script><script>%slocation.reload()</script></body></html>", markup(STORY)
-    writes, first, again, code = "document.cookie='gate=open7;path=/';", (START, None), (START, COOKIE), (APP, None)
+    writes, first, again, code = "document.cookie='gate=open7;path=/';", (START, None), (START, COOKIE), (APP, COOKIE)
     script = answer(b"window.ready=1").replace(b"text/plain", b"text/javascript")
     table = {
         "server": ({START: markup(page % "", SETS), again: story}, read(first, code, again, cookie=ABSENT, stored=1, hops=1)),
         "server, for ever": ({START: markup(page % "", SETS)}, unread(first, code, again, code, cookie=ABSENT, stored=1, reason=EMPTY, hops=1)),
-        "script alone": ({START: markup(page % writes), again: story}, unread(first, code, cookie=ABSENT, reason=EMPTY, hops=0)),
-        "nobody": ({START: markup(page % "")}, unread(first, code, cookie=ABSENT, reason=EMPTY, hops=0))}
+        "script alone": ({START: markup(page % writes), again: story}, unread(first, (APP, None), cookie=ABSENT, reason=EMPTY, hops=0)),
+        "nobody": ({START: markup(page % "")}, unread(first, (APP, None), cookie=ABSENT, reason=EMPTY, hops=0))}
     # WHEN plain URL conversion runs their scripts
     found, expected = outcomes(table, lambda answers: printed(monkeypatch, capsys, START, {APP: script} | answers))
     # THEN only another cookie of the server makes the same address a new page
@@ -682,7 +682,7 @@ def test_page_is_not_fetched_again_without_one_literal_cookie_and_a_reload(monke
 
 @native_supported
 @pytest.mark.parametrize("mode", [(), ("--render-js", "auto"), ("--render-js", "always")], ids=["plain", "auto", "always"])
-def test_scripts_and_styles_of_a_reloaded_page_are_requested_without_its_cookie(monkeypatch, capsys, mode):
+def test_scripts_and_styles_of_a_reloaded_page_are_requested_with_its_cookie(monkeypatch, capsys, mode):
     # GIVEN a page behind a cookie check that needs its style sheet, its script and the data of that script
     style, words = SITE + "/page.css", SITE + "/words"
     shell = "<html><head><link rel=stylesheet href=/page.css></head><body><div id=root></div><script src=/app.js></script></body></html>"
@@ -692,6 +692,6 @@ def test_scripts_and_styles_of_a_reloaded_page_are_requested_without_its_cookie(
                APP: answer(code).replace(b"text/plain", b"text/javascript")}
     # WHEN URL conversion reads it with its style sheets
     found = printed(monkeypatch, capsys, START, answers, "--fetch-css", *mode)
-    # THEN only the second request for the page carries the cookie
-    assert found == read((START, None), (START, COOKIE), (style, None), (APP, None), (words, None), hops=1), \
-        "a cookie of the check must not reach the requests of the page"
+    # THEN they carry the cookie of the check like the second request for the page
+    assert found == read((START, None), *((url, COOKIE) for url in (START, style, APP, words)), hops=1), \
+        "the site of the page must get its cookie with every request, as from a browser"

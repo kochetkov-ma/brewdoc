@@ -359,7 +359,7 @@ def test_posts_take_no_time_from_other_scripts_and_a_third_of_the_call_at_most(m
         """Send the requests of the page."""
         for index in range(len(needs)):
             with contextlib.suppress(BrewdocError):
-                fetch({"url": A + "/d", "kind": "api", "origin": A, "method": "POST", "body": b"%d" % index, "credentials": False})
+                fetch({"url": A + "/d", "kind": "api", "origin": A, "method": "POST", "body": b"%d" % index, "credentials": "omit"})
         fetch({"url": A + "/after", "kind": "api", "origin": A})
         return htmljs._initial_capture(source, 0.0)
 

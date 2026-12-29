@@ -196,7 +196,7 @@ def test_watchdog_and_main_loop_signal_the_worker_group_once(monkeypatch):
          "counts": {"promise_jobs": None, "timer_callbacks": None},
          "engine": "QuickJS-ng 0.18.0", "dom_bundle": "LinkeDOM 0.18.14", "soft_window_seconds": 0.5,
          "unsupported": ["whole_document_parsed_before_scripts", "no_layout",
-                         "no_cookies_or_credentials", "no_browser_csp_enforcement",
+                         "cookies_of_this_site_and_call_only", "no_browser_csp_enforcement",
                          "no_closed_shadow_root_or_subframe_export", "no_canvas_media_or_service_workers",
                          "coarse_async_defer_and_module_event_order", "document_write_buffered",
                          "imported_module_completion_unobservable"]},

@@ -320,7 +320,8 @@ Promise.all(both).then(()=>document.querySelector("p").textContent=names);fetch(
     captured = render(source, 'https://fixture.test/', fetch, time.monotonic() + 10, soft_window=10)
     # THEN the page sees both cancellations and only the live request reaches the parent
     assert (requests, captured['html'], captured['capture_status'], captured['errors'], captured['pending']) == (
-        [{'url': 'https://fixture.test/keep', 'kind': 'api', 'origin': 'https://fixture.test', 'requested_with': False}],
+        [{'url': 'https://fixture.test/keep', 'kind': 'api', 'origin': 'https://fixture.test', 'requested_with': False,
+          'credentials': 'same-origin'}],
         source.replace('>pending<', '>AbortError,AbortError<'), 'settled', [], IDLE,
     ), 'a cancelled fetch must reject without a request and leave the queue settled'
 
