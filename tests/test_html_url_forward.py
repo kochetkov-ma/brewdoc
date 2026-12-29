@@ -636,7 +636,14 @@ def test_script_that_reloads_its_page_is_followed_only_after_a_new_cookie_of_the
     page, story = "<html><body><script src=/app.js></script><script>%slocation.reload()</script></body></html>", markup(STORY)
     writes, first, again, code = "document.cookie='gate=open7;path=/';", (START, None), (START, COOKIE), (APP, COOKIE)
     script = answer(b"window.ready=1").replace(b"text/plain", b"text/javascript")
+    solved = page.replace("location.reload()", "fetch('/solved'%s).then(()=>location.reload())") % ("", "%s")
+    asked = unread(first, code, (SITE + "/solved", COOKIE), cookie=ABSENT, stored=1, reason=EMPTY, hops=0)
     table = {
+        "server, after the script sent it an answer": (
+            {START: markup(solved % "", SETS), SITE + "/solved": answer(b"ok"), again: story}, asked),
+        "server, after the script posted it an answer": (
+            {START: markup(solved % ",{method:'POST',body:'7'}", SETS), SITE + "/solved": answer(b"ok"), again: story},
+            (*asked[:7], [*asked[7][:2], ("POST", *asked[7][2][1:])], [])),
         "server": ({START: markup(page % "", SETS), again: story}, read(first, code, again, cookie=ABSENT, stored=1, hops=1)),
         "server, for ever": ({START: markup(page % "", SETS)}, unread(first, code, again, code, cookie=ABSENT, stored=1, reason=EMPTY, hops=1)),
         "script that leads on to an address that leads back": (
@@ -661,7 +668,7 @@ def test_script_that_reloads_its_page_is_followed_only_after_a_new_cookie_of_the
         "nobody": ({START: markup(page % "")}, unread(first, (APP, None), cookie=ABSENT, reason=EMPTY, hops=0))}
     # WHEN plain URL conversion runs their scripts
     found, expected = outcomes(table, lambda answers: printed(monkeypatch, capsys, START, {APP: script} | answers))
-    # THEN only another cookie of the server makes the same address a new page, once per page and never one that led there
+    # THEN only another cookie of the server makes the same address a new page, once per page, without data asked for, and never one that led there
     assert found == expected, "a reload without a new cookie would only repeat the request"
 
 

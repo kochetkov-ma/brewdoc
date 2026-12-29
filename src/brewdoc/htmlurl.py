@@ -1062,7 +1062,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
     # Where scripts may run, one page of the call may set a cookie and load again.
     budget = _sent["budget"] if _sent else {"accepted_requests": 0, "decoded_bytes": 0, "connections": connections,
                                             "reload": bool(render_js),
-                                            # Of the chain of pages: its jar, address -> values of `Cookie` sent there, reloaded ones.
+                                            # Of the chain of pages: its jar, the values of `Cookie` sent to each address, and the pages that scripts reloaded.
                                             "cookies": CookieJar(), "visits": {}, "reloaded": set(), "cookie_requests": 0,
                                             # Each POST by its key: "answer" (or failure) and "left_in" (page and round of its
                                             # requests) once it left, before that the refusal of each credentials mode.
@@ -1188,12 +1188,12 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                     """Return when the scripts must end. Waiting for a POST takes no time from them."""
                     return started + acquisition["soft_window_seconds"] + budget["post_seconds"]
 
-                unanswered = False
+                unanswered = asked = False
                 answers = {}  # (kind, address without fragment) -> answer or failure, so several tags cost one request
 
                 def fetch(request: dict) -> dict:
                     """Revalidate the finite parent request before guarded acquisition."""
-                    nonlocal unanswered, repeated
+                    nonlocal unanswered, repeated, asked
                     post = isinstance(request, dict) and request.get("method") == "POST"
                     if (not isinstance(request, dict) or request.get("kind") not in ("script", "module", "api")
                             or post and not allow_post or request.get("method", "GET") not in ("GET", "HEAD", "POST")
@@ -1210,6 +1210,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                     if (check.sparse or check.empty) and not _own_host(host, own) and _TRACKERS.search(host):
                         return {"status": 204, "headers": (("Access-Control-Allow-Origin", "*"),), "body": b"",
                                 "final_url": address}
+                    asked |= kind == "api"
                     if final_url.startswith("https:") and address.startswith("http:"):  # Like a browser: only it fails.
                         raise _error("URL HTTPS downgrade refused", "url")
                     if post and host.endswith(".local"):  # The time of a lookup would tell the names of the user's network.
@@ -1296,7 +1297,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                         follow, words = _script_redirect(states, final_url, target)
                         visits, here, there = budget["visits"], _request_key(final_url), _request_key(target)
                         # Scripts open only new addresses or reload their own page once, as cookies may change with every answer.
-                        if follow and (there not in visits or there == here and here not in budget["reloaded"]):
+                        if follow and (there not in visits or there == here and here not in budget["reloaded"] and not asked):
                             if there == here:
                                 budget["reloaded"].add(here)
                             else:
