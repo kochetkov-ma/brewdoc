@@ -32,19 +32,25 @@
   const namedLinks = new WeakSet(), NAMED_LINKS = 256, LINK_LENGTH = 2048;
   let namedCount = 0, namedVersion = -1;
   globalThis.__smallAhead = () => {
-    const found = hostList(), now = pageVersion();
+    const found = hostList(), nodes = hostList(), now = pageVersion();
     if (namedVersion === now) return '[]';
-    namedVersion = now;
-    for (let node = pageDocument[NEXT]; node && namedCount < NAMED_LINKS; node = node[NEXT]) {
-      if (node.nodeType !== 1 || lowerCase(node.localName) !== 'link' || wasSeen(namedLinks, node)) continue;
+    for (let node = pageDocument[NEXT]; node && namedCount + nodes.length < NAMED_LINKS; node = node[NEXT]) {
+      if (node.nodeType !== 1 || node.localName !== 'link' || wasSeen(namedLinks, node)) continue;
       const rel = rawAttribute(node, 'rel') || '', url = rawAttribute(node, 'href');
       const kind = matches(/(?:^|\s)modulepreload(?:\s|$)/i, rel) ? 'module'
         : matches(/(?:^|\s)preload(?:\s|$)/i, rel) && lowerCase(rawAttribute(node, 'as') || '') === 'script' ? 'script' : '';
       if (!kind || !url || url.length > LINK_LENGTH) continue;
-      markSeen(namedLinks, node);
-      namedCount++;
+      nodes.push(node);
       found.push({ kind, url });
     }
+    if (nodes.length && hasBase) {
+      // `readBase` may refuse the page for a changed base, so the links wait until something else has read it.
+      const base = baseWithAddress();
+      if (base !== baseElement || (base && rawAttribute(base, 'href') || '') !== baseValue) return '[]';
+    }
+    for (let index = 0; index < nodes.length; index++) markSeen(namedLinks, nodes[index]);
+    namedCount += nodes.length;
+    namedVersion = now;
     return controlJSON(found);
   };
   const report = (node, type) => {
