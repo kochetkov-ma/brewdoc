@@ -325,7 +325,7 @@ CONSENT = '<div class="cookie-consent"><p>%s</p></div>' % ("We use cookies, you 
 @native_supported
 @pytest.mark.parametrize("first,later,expected", [
     pytest.param(TRIPS, "root.innerHTML=''", EARLIER, id="emptied-later"),
-    pytest.param(TRIPS, "root.innerHTML=''/*held*/", EARLIER, id="emptied-later-with-90-mib-in-use"),
+    pytest.param(TRIPS, "root.innerHTML=''/*held*/", EARLIER, id="emptied-later-with-38-mib-left"),
     pytest.param(TRIPS, "root.innerHTML='<p>Error</p>'", EARLIER, id="error-later"),
     pytest.param(TRIPS + "<p>Port 11</p>", "root.innerHTML='<p>Loading</p>'",
                  (*EARLIER[:4], EARLIER[4] + "\nPort 11\n"), id="label-later"),
@@ -340,7 +340,7 @@ CONSENT = '<div class="cookie-consent"><p>%s</p></div>' % ("We use cookies, you 
 ])
 def test_earlier_state_of_a_shell_stands_only_for_a_later_one_without_content(monkeypatch, first, later, expected):
     # GIVEN a shell that its script fills at once and changes again in a later timer
-    boot = ("globalThis.held=new Uint8Array(%d);" % (90 * 1048576 if "held" in later else 0) +
+    boot = ("globalThis.held=new Uint8Array(%d);" % (htmljs.HEAP_LIMIT - 38 * 1048576 if "held" in later else 0) +
             "const root=document.getElementById('root');root.innerHTML=%s;"
             "setTimeout(()=>{%s},20)" % (json.dumps(first), later))
     serve(htmlurl, monkeypatch, {URL: page_hop("<html><body><div id=root></div><script src=/boot.js></script></body></html>"),

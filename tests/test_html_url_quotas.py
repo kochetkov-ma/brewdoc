@@ -23,7 +23,7 @@ LIMITS = {"storage": "try{localStorage.setItem('k','x'.repeat(1100000))}catch(e)
           "jobs": "let p=Promise.resolve();for(let i=0;i<5001;i++)p=p.then(()=>{});"}
 # A relative base after a changed address: a hard violation that a module can commit too.
 HARD = "history.pushState(null,'','/a/b');document.head.innerHTML='<base href=c/>';try{document.baseURI}catch(e){}"
-HEAP = "try{new Uint8Array(160*1048576)}catch(e){}"
+HEAP = "try{new Uint8Array(%d)}catch(e){}" % htmljs.HEAP_LIMIT
 TIME_OVER = {"loading_deadline": 0.0}
 MODULE_LATE = {"host_error": URLTimeoutError("JS loading deadline exceeded")}
 
