@@ -40,13 +40,18 @@ def answer(body=b"ok", *headers, status="200 OK", length=True, version="1.1"):
     return "\r\n".join(lines).encode() + b"\r\n\r\n" + body
 
 
-def secured(stream, server=False):
-    """Encrypt one end of a socket pair for real, without a certificate."""
+def anonymous(server=False):
+    """Return a TLS context that needs no certificate."""
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER if server else ssl.PROTOCOL_TLS_CLIENT)
     context.check_hostname, context.verify_mode = False, ssl.CERT_NONE
     context.maximum_version = ssl.TLSVersion.TLSv1_2
     context.set_ciphers("AECDH-AES256-SHA:@SECLEVEL=0")
-    return context.wrap_socket(stream, server_side=server)
+    return context
+
+
+def secured(stream, server=False):
+    """Encrypt one end of a socket pair for real, without a certificate."""
+    return anonymous(server).wrap_socket(stream, server_side=server)
 
 
 class Server:
@@ -57,7 +62,7 @@ class Server:
         self.answers, self.addresses, self.late, self.tls = answers, addresses or {}, late or {}, tls
         self.gates, self.arrived = gates or {}, threading.Semaphore(0)
         self.lookups, self.seen, self.sent, self.bodies, self.threads = [], [], [], [], []
-        self.unsettled = queue.Queue()
+        self.unsettled, self.pieces = queue.Queue(), lambda raw: (raw,)
         monkeypatch.setattr(htmlurl, "_dns_lookup", self.lookup)
         monkeypatch.setattr(htmlurl, "_connect", self.connect)
 
@@ -104,7 +109,8 @@ class Server:
                 keys = ((origin + target, sent.get("cookie")), (method, origin + target), origin + target)
                 reply = next((self.answers[key] for key in keys if key in self.answers), answer())
                 ends = reply is None or b": close\r\n" in reply or b"Content-Length" not in reply and method != "HEAD"
-                stream.sendall(held + (reply or b""))
+                for piece in self.pieces(held + (reply or b"")):
+                    stream.sendall(piece)
                 held = self.late.get(origin + target, b"")
                 if ends:
                     break
@@ -1114,8 +1120,8 @@ def outcome(monkeypatch, row, ahead_of_the_question):
             result = {"type": type(exc), "text": str(exc)} | {name: vars(exc).get(name) for name in (
                 "cause", "acquisition_stage", "resource_url", "hops")}
         htmlurl._store_cookies(jar, result["hops"] or ())
+    frames += [load() for load in loads if load()]  # While its connection is idle, not once that is closed.
     budget["connections"].close()
-    frames += [load() for load in loads if load()]
     # A load may already follow a redirect that the page is refused.
     requests = None if used and result["hops"] else len(server.seen)
     shared = {name: value for name, value in budget.items() if name not in ("connections", "cookies", "unused_requests", "unused_bytes")}
@@ -1139,7 +1145,7 @@ def test_load_gives_and_counts_the_same_as_a_request_at_the_question(monkeypatch
 
 def held_up(monkeypatch, phase, begun):
     """Let a load of A/1 hang in one phase, and return a check that nothing of it is left."""
-    server = Server(monkeypatch, {}, gates={A + "/1": threading.Event()})
+    server = Server(monkeypatch, {}, tls=phase == "read-tls", gates={A + "/1": threading.Event()})
     streams, children, popen, handshake = [], [], subprocess.Popen, ssl.SSLSocket.do_handshake
     ours, _theirs = pair = socket.socketpair()
 
@@ -1175,7 +1181,7 @@ def held_up(monkeypatch, phase, begun):
         begun.set()
         handshake(stream, *block)
 
-    if phase == "read":
+    if phase in ("read", "read-tls"):
         monkeypatch.setattr(server.arrived, "release", begun.set)
     if phase in ("connect", "handshake"):
         monkeypatch.setattr(htmlurl, "_connect", CONNECT)
@@ -1212,10 +1218,10 @@ def like_windows(monkeypatch):
 
 @pytest.mark.parametrize("reason,system", [(None, lambda _: []), (KeyboardInterrupt, lambda _: []), (None, like_windows)],
                          ids=["end", "ctrl-c", "windows"])
-@pytest.mark.parametrize("phase,sent,left", [("lookup", 0, ([], [False])), ("connect", 0, ([-1], [])),
-                                             ("handshake", 0, ([-1, -1], [])), ("read", 1, ([], []))],
-                         ids=["lookup", "connect", "handshake", "read"])
-def test_end_of_a_page_leaves_nothing_of_its_loads(monkeypatch, phase, sent, left, reason, system):
+@pytest.mark.parametrize("phase,sent,left,closed", [
+    ("lookup", 0, ([], [False]), 0), ("connect", 0, ([-1], []), 1), ("handshake", 0, ([-1, -1], []), 0),
+    ("read", 1, ([], []), 1), ("read-tls", 1, ([], []), 0)], ids=["lookup", "connect", "handshake", "read", "read-tls"])
+def test_end_of_a_page_leaves_nothing_of_its_loads(monkeypatch, phase, sent, left, closed, reason, system):
     # GIVEN a load that hangs
     begun, budget, jar = threading.Event(), htmlurl._new_budget(htmlurl._Connections()), CookieJar(A + "/")
     ended = system(monkeypatch)
@@ -1232,9 +1238,87 @@ def test_end_of_a_page_leaves_nothing_of_its_loads(monkeypatch, phase, sent, lef
     server.gates[A + "/1"].set()
     for stream in (*pair, *ended):
         stream.close()
-    # THEN no thread, stream or child is left, nothing new starts, and only a request that left counts
-    assert (alive, rest(), len(ahead.threads), ahead.running, ahead.loads, budget["unused_requests"], len(budget["post_places"]),
-            budget["accepted_requests"], server.finished()) == ([], left, 1, set(), {}, sent, sent, 0, True), "the end of a page must end its loads"
+    # THEN nothing is left or starts, only a request that left counts, and no cut ends a TLS handle under its reader
+    assert (len(ended), alive, rest(), len(ahead.threads), ahead.running, ahead.loads, budget["unused_requests"], len(budget["post_places"]),
+            budget["accepted_requests"], server.finished()) == (
+        closed * (system is like_windows), [], left, 1, set(), {}, sent, sent, 0, True), "the end of a page must end its loads"
+
+
+@pytest.mark.parametrize("phase,closed", [("connect", 1), ("handshake", 0), ("read", 1), ("read-tls", 0)])
+def test_late_question_ends_its_load_where_only_a_closed_handle_wakes_a_thread(monkeypatch, phase, closed):
+    # GIVEN a load that hangs on Windows
+    begun, budget, jar = threading.Event(), htmlurl._new_budget(htmlurl._Connections()), CookieJar(A + "/")
+    ended = like_windows(monkeypatch)
+    server, pair, _rest = held_up(monkeypatch, phase, begun)
+    with ahead_of(budget) as ahead:
+        ahead.hint(A + "/1", jar, kind="api")
+        assert begun.wait(10), "the load must begin"
+        # WHEN the script that asks for it has little time
+        with pytest.raises(htmlurl.URLTimeoutError) as failure:
+            ahead.fetch(A + "/1", jar, deadline=soon(0.05), kind="api")
+        running = len(ahead.running)
+    budget["connections"].close()
+    server.gates[A + "/1"].set()
+    for stream in (*pair, *ended):
+        stream.close()
+    # THEN the load is over before its page is, and only a plain handle was closed under it
+    assert (str(failure.value), running, len(ended), server.finished()) == ("URL deadline exceeded", 0, closed, True), \
+        "a late load must neither hang nor lose its TLS handle"
+
+
+@pytest.mark.parametrize("site", ["http://a.test", A], ids=["plain", "tls"])
+def test_slow_answer_of_a_load_arrives_whole_and_leaves_its_connection_usable(monkeypatch, site):
+    # GIVEN a server that begins TLS and sends every 16 bytes only after the load has waited in vain
+    monkeypatch.setattr(htmlurl, "_WAIT_SLICE", 0.02)
+    in_slices, request, waited, waits, limits = htmlurl._in_slices, http.client.HTTPConnection.request, threading.Event(), [], []
+
+    def watched(stream, deadline, load, step, *args):
+        """Tell the server about each wait that ends without a byte."""
+        def once(*args):
+            """Do the step."""
+            try:
+                return step(*args)
+            except TimeoutError:
+                waited.set()
+                raise
+        return in_slices(stream, deadline, load, once, *args)
+
+    def pieces(raw):
+        """Give the next bytes after a wait."""
+        for start in range(0, len(raw), 16):
+            waited.clear()
+            waits.append(waited.wait(5))
+            yield raw[start:start + 16]
+
+    def send(connection, *args, **options):
+        """Record whether sending has more time than one wait."""
+        limits.append(connection.sock.gettimeout() > 1)
+        request(connection, *args, **options)
+
+    def serve():
+        """Begin TLS late too."""
+        waits.append(waited.wait(5))
+        server.serve(theirs, 1, site)
+
+    monkeypatch.setattr(htmlurl, "_in_slices", watched)
+    monkeypatch.setattr(http.client.HTTPConnection, "request", send)
+    monkeypatch.setattr(htmlurl.truststore, "SSLContext", lambda _protocol: anonymous())
+    server, (_ours, theirs), _rest = held_up(monkeypatch, "handshake", threading.Event())
+    server.tls, server.gates, server.pieces = site == A, {}, pieces
+    server.answers[site + "/1"] = answer(b"12\r\nSeat 30 EUR by the\r\n0\r\n\r\n", STAYS, "Transfer-Encoding: chunked", length=False)
+    server.threads.append(threading.Thread(target=serve, daemon=True))
+    server.threads[0].start()
+    budget, jar = htmlurl._new_budget(htmlurl._Connections()), CookieJar(site + "/")
+    with ahead_of(budget) as ahead:
+        # WHEN two files are loaded one after the other
+        for path in "/1", "/2":
+            ahead.hint(site + path, jar, kind="api")
+            idle(ahead)
+        bodies = [ahead.fetch(site + path, jar, deadline=soon(), kind="api")["body"] for path in ("/1", "/2")]
+    budget["connections"].close()
+    # THEN both are whole and came over one connection, and no request had to leave within one short wait
+    assert (bodies, [(number, url) for number, _, url, *_ in server.seen], set(waits), limits, server.finished()) == (
+        [b"Seat 30 EUR by the", b"ok"], [(1, site + "/1"), (1, site + "/2")], {True}, [True] * 2, True), "a pause must not cost a byte or a connection"
 
 
 @pytest.mark.parametrize("phase", ["_dns_lookup", "_connect"])
