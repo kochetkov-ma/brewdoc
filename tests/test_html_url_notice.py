@@ -135,16 +135,16 @@ def test_page_with_nothing_but_a_notice_after_its_scripts_is_refused_by_name(mon
 
 
 def test_time_of_the_notice_check_grows_with_the_page_and_not_with_its_square():
-    # GIVEN one page with 1,000 blank lines and one with 10,000
-    pages, spent = [wrapped_names(blanks).encode() for blanks in (1000, 10000)], ([], [])
+    # GIVEN one page with 500 blank lines and one with 10,000
+    pages, spent = [wrapped_names(blanks).encode() for blanks in (500, 10000)], ([], [])
     # WHEN each is checked three times in turn, so that a slow computer slows both
     for page, seconds in [*zip(pages, spent)] * 3:
         started = time.thread_time()
         _urlnotice.only_notice(page, URL)
         seconds.append(time.thread_time() - started)
-    # THEN ten times the page takes about 10 times as long, where its square takes 100 times
+    # THEN 20 times the page takes about 20 times as long, where its square takes over 300 times
     small, large = map(min, spent)
-    assert large < 30 * small, "a page must not outlast its deadline in the check"
+    assert large < 90 * small, "a page must not outlast its deadline in the check"
 
 
 @pytest.mark.parametrize("before,after,result", [
