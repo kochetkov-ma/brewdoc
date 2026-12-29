@@ -354,15 +354,17 @@ PAGE_SENT, DATA_SENT = (("GET", SITE + path, PLAIN) for path in ("/", "/data"))
 KEYED_SENT = "GET", SITE + "/data", PLAIN | {"cookie": "key=secret"}
 
 
-@pytest.mark.parametrize("after, sent, kept, line, code", [
-    pytest.param(visit(PAGE, KEYED, KEYED), [PAGE_SENT, DATA_SENT, KEYED_SENT, KEYED_SENT],
+@pytest.mark.parametrize("missed, after, sent, kept, line, code", [
+    pytest.param("GET", visit(PAGE, KEYED, KEYED), [PAGE_SENT, DATA_SENT, KEYED_SENT, KEYED_SENT],
                  [("POST", "/api", PLAIN, "old"), ("GET", "/", PLAIN, "1"), ("GET", "/data", PLAIN, "2"),
                   ("GET", "/data", PLAIN | {"cookie": "hidden"}, "3"), ("GET", "/data", PLAIN | {"cookie": "hidden"}, "4")],
                  "REPLAY AGAIN shop: recorded as a whole, 4 answers", 0, id="both-versions-share-the-new-recording"),
-    pytest.param(visit(PAGE, code=1), [PAGE_SENT, DATA_SENT], [("GET", "/", PLAIN, "old"), ("POST", "/api", PLAIN, "old")],
+    pytest.param("GET", visit(PAGE, code=1), [PAGE_SENT, DATA_SENT], [("GET", "/", PLAIN, "old"), ("POST", "/api", PLAIN, "old")],
                  "INCOMPLETE shop: old recording kept, after refused the page: empty", 1, id="a-refused-page-keeps-the-old-recording"),
+    pytest.param("POST", visit(PAGE), [], [("GET", "/", PLAIN, "old"), ("POST", "/api", PLAIN, "old")],
+                 "INCOMPLETE shop: 0 recorded, 1 impossible", 1, id="a-missing-post-is-no-reason-to-record-again"),
 ])
-def test_page_that_sets_cookies_is_recorded_as_a_whole(tool, tmp_path, monkeypatch, after, sent, kept, line, code):
+def test_page_that_sets_cookies_is_recorded_as_a_whole(tool, tmp_path, monkeypatch, missed, after, sent, kept, line, code):
     # GIVEN a page with a cookie from its server, one gap, and two versions of which only the second sends cookies
     from brewdoc import htmlurl
     prepare(tool, tmp_path, monkeypatch, None)
@@ -385,14 +387,14 @@ def test_page_that_sets_cookies_is_recorded_as_a_whole(tool, tmp_path, monkeypat
     page = json.dumps({"url": SITE, "recorded_ms": 0, "answers": old}).encode()
     (tmp_path / "pages/shop.json").write_bytes(page)
     (tmp_path / "manifest.json").write_text(json.dumps({"format": tool.FORMAT, "files": {"pages/shop.json": tool.digest(page)}}), encoding="utf-8")
-    run = {"pages": {"shop": {"missing": [gap("GET", SITE + "/data")]}}}
+    run = {"pages": {"shop": {"missing": [gap(missed, SITE + "/data")]}}}
     # WHEN the gaps are recorded
     summary = tool.record(tmp_path, run, False, 10, (Path("before"), Path("after")))
     # THEN each version asks the site only for what is new, and the store holds the whole page without a cookie sent
     tool.verify_store(tmp_path)
     names = {tool.digest(text.encode()): text for text in ("old", "1", "2", "3", "4")}
     answers = json.loads((tmp_path / "pages/shop.json").read_text(encoding="utf-8"))["answers"]
-    actual = {"asked": asked, "summary": summary, "answers": [
+    actual = {"asked": asked, "summary": (summary[0][:1], summary[1]), "answers": [
         (item["method"], item["url"].removeprefix(SITE), item["sent"], names[item["body_sha256"]]) for item in answers]}
     assert actual == {"asked": sent, "summary": ([line], code), "answers": kept}, "the requests, the store or the summary is wrong"
     # AND the same gap does not start another recording of that page

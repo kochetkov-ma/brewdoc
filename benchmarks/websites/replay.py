@@ -489,7 +489,8 @@ def record(store: Path, result: dict, retry: bool, timeout: float, versions: tup
             continue
         page = json.loads((store / "pages" / f"{page_id}.json").read_text(encoding="utf-8"))
         cookies = sets_cookies(page, judged["missing"])
-        if cookies and versions and (retry or not page.get("whole")):
+        sendable = any(gap["method"] in SAFE and not gap["request_body_sha256"] for gap in judged["missing"])
+        if cookies and versions and sendable and (retry or not page.get("whole")):
             fresh_page, report = record_whole(store, page_id, page, versions, timeout)
             if fresh_page:
                 for item in fresh_page["answers"]:

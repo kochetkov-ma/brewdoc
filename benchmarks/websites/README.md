@@ -105,7 +105,8 @@ while python3 benchmarks/websites/replay.py run --store "$store" --source . --js
   starts without cookies. The second one gets the answers of the first where it
   sends the same request, and the site answers the rest.
 - The new recording replaces the old one, except for its POST answers, which
-  `record` cannot fetch. If a version does not end with exit code 0, the old
+  `record` cannot fetch. Requests that a page sends only after a POST are missing
+  then. A page that misses nothing but POST answers is not recorded again. If a version does not end with exit code 0, the old
   recording stays. Each page is recorded as a whole only once, so the loop above
   ends. The facts of the page can have changed since the first recording.
 - Requests are stored with `hidden` instead of the value of their cookie. Answers
