@@ -1,10 +1,5 @@
   // Custom elements and slots. LinkeDOM calls the callbacks of a class for only a part of what joins or leaves the page,
   // so it does the linking alone, and the callbacks run here in the order of the page.
-  const linking = work => {
-    const before = reactive;
-    reactive = false;
-    try { return work(); } finally { reactive = before; }
-  };
   // All elements at or below the nodes, each shadow tree before the children of its host. Templates stay inert.
   function elementsBelow(nodes, wanted) {
     const found = hostList(), left = hostList();

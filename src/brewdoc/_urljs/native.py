@@ -783,14 +783,11 @@ class Context:
     def jobs(self):
         """Drain promise jobs and count each."""
         self._begin()
-        count = 0
         while self.lib.JS_IsJobPending(self.runtime):
             self.count_job()
             context = _PTR()
             state = self.lib.JS_ExecutePendingJob(self.runtime, ctypes.byref(context))
             self._check(_Value(_Union(integer=0), 6 if state < 0 else 3))
-            count += 1
-        return count
 
     @property
     def pending(self):
