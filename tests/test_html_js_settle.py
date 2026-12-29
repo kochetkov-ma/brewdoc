@@ -710,11 +710,14 @@ def test_receipt_names_the_limit_that_stopped_the_scripts(monkeypatch, script, e
         0, 'partial', *expected), 'a limit must be named in the receipt'
 
 
-@pytest.mark.parametrize('hints', [32, 0], ids=['loaded-ahead', 'one-by-one'])
-def test_request_301_fails_alone(monkeypatch, hints):
+@pytest.mark.parametrize('hints,more', [
+    pytest.param(32, '', id='loaded-ahead'), pytest.param(0, '', id='one-by-one'),
+    pytest.param(32, '<div>Loading...</div>', id='page-that-still-loads'),
+])
+def test_request_301_fails_alone(monkeypatch, hints, more):
     # GIVEN a page that asks for 300 addresses, so with its own for one more than allowed
     script = 'for(let i=0;i<300;i++)fetch("/data/"+i).catch(()=>{})'
-    source, calls = ok((HTML_TYPE,), ('<html><body>%s<script>%s</script></body></html>' % (SHOP, script)).encode()), []
+    source, calls = ok((HTML_TYPE,), ('<html><body>%s<script>%s</script></body></html>' % (SHOP + more, script)).encode()), []
     monkeypatch.setattr(htmlurl, '_request', lambda url, *args: (calls.append(url), dict(source))[1])
     monkeypatch.setattr(htmlurl, 'HINT_LIMIT', hints)
     found = []
@@ -727,7 +730,7 @@ def test_request_301_fails_alone(monkeypatch, hints):
     # THEN only the last one fails, never leaves, and the receipt differs in nothing else
     acquisition = whole['acquisition']
     assert (limited, sorted(calls[301:])) == ((0, whole | {
-        'reason': whole['reason'] + '. Partial page capture. Some content may be missing.',
+        'reason': whole['reason'].partition('. Partial')[0] + '. Partial page capture. Some content may be missing.',
         'acquisition': acquisition | {
             'capture_status': 'partial', 'first_cause': cause('limit', 'requests'), 'error_count': 1,
             'errors': [{'category': 'ancillary_transport_failed', 'resource_url': SITE + 'data/299'}],

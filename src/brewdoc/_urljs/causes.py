@@ -111,8 +111,7 @@ METHODS = frozenset(("CONNECT", "DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "PO
 LIMITS = frozenset(("bytes", "cpu_step", "dom", "heap", "jobs", "repeated_post", "requests", "script_size", "storage", "time",
                     "timers"))
 NAMES = {"browser_function": FUNCTIONS | MEMBERS, "request_header": HEADERS, "request_method": METHODS, "limit": LIMITS}
-_BUDGETS = {"URL request count limit exceeded: %d": "requests", "URL aggregate byte limit exceeded: %d": "bytes",
-            "URL response byte limit exceeded: %d": "bytes"}
+_BUDGETS = {"URL aggregate byte limit exceeded: %d": "bytes", "URL response byte limit exceeded: %d": "bytes"}
 _LINES = 100_000_000
 
 
@@ -163,6 +162,6 @@ def refused_header(headers: dict[str, object]) -> str:
 
 
 def spent_budget(error: BaseException) -> dict | None:
-    """Name the request or byte budget that ended a page, or None after any other refusal."""
+    """Name the byte budget that ended a page, or None after any other refusal."""
     name = _BUDGETS.get(getattr(error, "cause", None))
     return cause("limit", name) if name else None

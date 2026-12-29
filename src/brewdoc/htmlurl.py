@@ -908,12 +908,6 @@ def _check_request_count(budget: dict) -> None:
         raise _error("URL request count limit exceeded: %d", "resource", BrewdocError, _REQUEST_LIMIT)
 
 
-def _limit_cause(budget: dict, repeated: bool) -> dict | None:
-    """Name the limit at which a page lost a request without ending its scripts."""
-    name = "requests" if budget["requests_refused"] else "repeated_post" if repeated else None
-    return name and cause("limit", name)
-
-
 def _answer_size(answer: dict) -> int:
     """Return the larger of the received and the unpacked size, because a body can also unpack to less."""
     return max(len(answer["entity"]), len(answer["body"]))
@@ -1374,6 +1368,7 @@ def _settle(budget: dict, hops: tuple[_Hop, ...]) -> BrewdocError | None:
         except BrewdocError as exc:
             spent = _failed_again(exc, BrewdocError if hop.post else None)  # A POST fails alone.
             spent.resource_url, spent.hops = hop.address, hops[:done]
+            budget["unused_requests"] += len(hops) - done  # They have left, but the page gets nothing of them.
             return spent
     return None
 
@@ -1704,12 +1699,13 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                 route_url = capture.get("route_url", final_url)
                 source, fullest = capture["html"], capture.get("fullest")
                 # The page may have waited for another answer than the first one that it got again.
-                lost = _limit_cause(budget, repeated)
-                acquisition["capture_status"] = ("settled" if capture.get("capture_status") == "settled" and not lost
+                acquisition["capture_status"] = ("settled" if capture.get("capture_status") == "settled" and not repeated
                                                   else "partial")
                 version = htmljs.QUICKJS_ENGINE if os.name == "nt" else htmljs.QUICKJS_PACKAGE
                 acquisition["engine"].update({"version": version, "dom_version": htmljs.LINKEDOM_VERSION})
-                acquisition["first_cause"] = capture.get("first_cause") or lost
+                acquisition["first_cause"] = capture.get("first_cause") or (
+                    cause("limit", "requests") if budget["requests_refused"] else
+                    cause("limit", "repeated_post") if repeated else None)
                 errors = capture.get("errors", [])
                 acquisition["error_count"] = capture.get("error_count", len(errors))
                 acquisition["errors"] = [{"category": error.get("category", "script"),
@@ -1830,8 +1826,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
             elif styles is not None:
                 _record_partial(acquisition, "stylesheet_unavailable")
             acquisition["effective_base_url"] = _display_url(base)
-        if (lost := _limit_cause(budget, repeated)) and acquisition["first_cause"] in (None, cause("scripts_not_started")):
-            acquisition.update(capture_status="partial", first_cause=lost)
+        if repeated and acquisition["first_cause"] in (None, cause("scripts_not_started")):
+            acquisition.update(capture_status="partial", first_cause=cause("limit", "repeated_post"))
         if words_before:
             _record_partial(acquisition, "content_not_confirmed", acquisition["final_url"])
         acquisition["snapshot"] = {"kind": snapshot_kind,

@@ -1129,10 +1129,11 @@ def outcome(monkeypatch, row, ahead_of_the_question):
         htmlurl._store_cookies(jar, result["hops"] or ())
     frames += [load() for load in loads if load()]  # While its connection is idle, not once that is closed.
     budget["connections"].close()
-    # A load may already follow a redirect that the page is refused.
+    # A load may already follow a redirect that the page is refused. Such a request is unused, so all that left are counted.
     requests = None if used and result["hops"] else len(server.seen)
+    uncounted = len(server.seen) - budget["accepted_requests"] - budget["unused_requests"]
     shared = {name: value for name, value in budget.items() if name not in ("connections", "cookies", "unused_requests", "unused_bytes")}
-    return result, shared, frames, jar.shown(), requests, server.finished()
+    return result, shared, frames, jar.shown(), requests, uncounted, server.finished()
 
 
 def test_load_gives_and_counts_the_same_as_a_request_at_the_question(monkeypatch):
@@ -1386,6 +1387,7 @@ HINTED = {  # name: (requests, more hints, answers, limits, what the page or its
     "private": (["/1", "https://inside.test/x"], [], {}, {}, PRIVATE, {"/1"}),
     "sent-to-a-private-host": (["/1", "/2"], [], {A + "/2": hop("https://inside.test/x")}, {}, PRIVATE, {"/1", "/2"}),
     "count": (["/1", "/2", "/3"], [], {}, {"_REQUEST_LIMIT": 3}, "ok ok ancillary_transport_failed", {"/1", "/2", "/3"}),
+    "redirect-beyond-the-count": (["/1", "/2"], [], {A + "/2": hop("/2b")}, {"_REQUEST_LIMIT": 2}, "ok ancillary_transport_failed", {"/1", "/2"}),
     "bytes": (["/1", "/2", "/3"], [], dict.fromkeys([A + "/1", A + "/2"], LARGE), {"_AGGREGATE_LIMIT": 2000},
               "URL aggregate byte limit exceeded: 2000", {"/1", "/2", "/3"}),
     "tracker": (["/1", TRACKER], [{"url": TRACKER + "?2"}], {}, {}, "ok stopped", {"/1"}),
