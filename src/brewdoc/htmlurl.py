@@ -1241,8 +1241,8 @@ class _Ahead:
         try:
             result = _fetch(load.url, deadline=self.deadline, budget=load.budget, cookies=load.cookies, **load.options)
         except BaseException as exc:  # Whatever it is, the script that asks gets it.
-            result = _failed_again(exc)
-            exc.__traceback__ = exc.__cause__ = exc.__context__ = None  # They hold frames that hold them, with bodies.
+            exc.__traceback__ = exc.__cause__ = exc.__context__ = None  # They hold frames with bodies.
+            result = exc
         with self.changed:
             load.result, load.held = result, None
             load.budget["connections"] = None  # Else this circle keeps the body until Python collects circles.

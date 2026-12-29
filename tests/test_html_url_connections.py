@@ -866,16 +866,16 @@ def test_loads_keep_to_their_limits_and_ask_for_a_host_once(monkeypatch):
         for url in urls:
             ahead.hint(url, jar, kind="api")
         arrivals(server, 12)
-        first = sorted(url.rpartition("/")[0] for _, _, url, *_ in server.seen)
+        running, first = len(ahead.running), sorted(url.rpartition("/")[0] for _, _, url, *_ in server.seen)
         gate.set()
         arrivals(server, 20)
         idle(ahead)
         bodies = [ahead.fetch(url, jar, deadline=soon(), kind="api")["body"] for url in urls[:2]]
     budget["connections"].close()
     # THEN six per host and twelve in all run at once, 32 wait to be asked for, and the rest is not loaded
-    assert (first, sorted(url for _, _, url, *_ in server.seen), server.lookups.count("a.test"), len(server.lookups), bodies,
+    assert (running, first, sorted(url for _, _, url, *_ in server.seen), server.lookups.count("a.test"), len(server.lookups), bodies,
             budget["accepted_requests"], budget["unused_requests"], server.finished()) == (
-        [A] * 6 + [B] * 4 + ["https://c.test"] * 2, sorted(urls[:32]), 1, 3, [b"ok"] * 2, 2, 30, True), \
+        12, [A] * 6 + [B] * 4 + ["https://c.test"] * 2, sorted(urls[:32]), 1, 3, [b"ok"] * 2, 2, 30, True), \
         "loading ahead must not flood a server"
 
 
@@ -1067,7 +1067,8 @@ def test_load_gives_and_counts_the_same_as_a_request_at_the_question(monkeypatch
 def held_up(monkeypatch, phase, begun):
     """Let a load of A/1 hang in one phase, and return a check that nothing of it is left."""
     server = Server(monkeypatch, {}, gates={A + "/1": threading.Event()})
-    streams, children, popen = [], [], subprocess.Popen
+    streams, children, popen, handshake = [], [], subprocess.Popen, ssl.SSLSocket.do_handshake
+    ours, _theirs = pair = socket.socketpair()
 
     class Child(popen):
         """Record each DNS child."""
@@ -1077,39 +1078,56 @@ def held_up(monkeypatch, phase, begun):
             children.append(self)
             begun.set()
 
-    def connect(url, address, deadline, connect_deadline, load):
-        """Hang like a server that does not take the connection."""
-        ours, theirs = socket.socketpair()
-        streams.extend((ours, theirs))
-        with ours, theirs:
-            load.hold(ours)
-            begun.set()
-            ours.recv(1)
-            raise htmlurl._error("URL connect failed", "connect")
+    class Stream(socket.socket):
+        """Take no connection, or take it and stay silent."""
+
+        def __init__(self, *_family):
+            super().__init__(fileno=ours.detach())
+            streams.append(self)
+
+        def connect(self, address):
+            """Hang until the stream is cut, or say that it is connected."""
+            if phase == "connect":
+                begun.set()
+                self.recv(1)
+                raise OSError("cut")
+
+        def getpeername(self):
+            """Name the public address."""
+            return PUBLIC, 443
+
+    def shake(stream, *block):
+        """Record the TLS stream and begin."""
+        streams.append(stream)
+        begun.set()
+        handshake(stream, *block)
 
     if phase == "read":
         monkeypatch.setattr(server.arrived, "release", begun.set)
-    if phase == "connect":
-        monkeypatch.setattr(htmlurl, "_connect", connect)
+    if phase in ("connect", "handshake"):
+        monkeypatch.setattr(htmlurl, "_connect", CONNECT)
+        monkeypatch.setattr(htmlurl.socket, "socket", Stream)
+        monkeypatch.setattr(ssl.SSLSocket, "do_handshake", shake)
     if phase == "lookup":
         monkeypatch.setattr(htmlurl, "_dns_lookup", DNS_LOOKUP)
         monkeypatch.setattr(htmlurl, "child_command", lambda *_: [sys.executable, "-c", "import time; time.sleep(60)"])
         monkeypatch.setattr(htmlurl.subprocess, "Popen", Child)
-    return server, lambda: ([stream.fileno() for stream in streams], [child.poll() is None for child in children])
+    return server, pair, lambda: ([stream.fileno() for stream in streams], [child.poll() is None for child in children])
 
 
-DNS_LOOKUP = htmlurl._dns_lookup
+DNS_LOOKUP, CONNECT = htmlurl._dns_lookup, htmlurl._connect
 
 
 @pytest.mark.parametrize("reason", [None, KeyboardInterrupt], ids=["end", "ctrl-c"])
-@pytest.mark.parametrize("phase,sent,left", [("read", 1, ([], [])), ("connect", 0, ([-1, -1], [])), ("lookup", 0, ([], [False]))],
-                         ids=["read", "connect", "lookup"])
+@pytest.mark.parametrize("phase,sent,left", [("lookup", 0, ([], [False])), ("connect", 0, ([-1], [])),
+                                             ("handshake", 0, ([-1, -1], [])), ("read", 1, ([], []))],
+                         ids=["lookup", "connect", "handshake", "read"])
 def test_end_of_a_page_leaves_nothing_of_its_loads(monkeypatch, phase, sent, left, reason):
-    # GIVEN a load that hangs, and one that waits for the same host
+    # GIVEN a load that hangs
     begun, budget, jar = threading.Event(), htmlurl._new_budget(htmlurl._Connections()), CookieJar(A + "/")
-    server, rest = held_up(monkeypatch, phase, begun)
+    server, pair, rest = held_up(monkeypatch, phase, begun)
     with contextlib.suppress(KeyboardInterrupt), ahead_of(budget) as ahead:
-        ahead.hint(A + "/1", jar, kind="api")
+        ahead.hint(A + "/1", jar, kind="api", method="POST", origin=A)
         assert begun.wait(10), "the load must begin"
         # WHEN the page ends
         for error in filter(None, [reason]):
@@ -1118,9 +1136,11 @@ def test_end_of_a_page_leaves_nothing_of_its_loads(monkeypatch, phase, sent, lef
     ahead.hint(A + "/2", jar, kind="api")
     budget["connections"].close()
     server.gates[A + "/1"].set()
+    for stream in pair:
+        stream.close()
     # THEN no thread, stream or child is left, nothing new starts, and only a request that left counts
-    assert (alive, rest(), len(ahead.threads), ahead.running, ahead.loads, budget["unused_requests"], budget["accepted_requests"],
-            server.finished()) == ([], left, 1, set(), {}, sent, 0, True), "the end of a page must end its loads"
+    assert (alive, rest(), len(ahead.threads), ahead.running, ahead.loads, budget["unused_requests"], len(budget["post_places"]),
+            budget["accepted_requests"], server.finished()) == ([], left, 1, set(), {}, sent, sent, 0, True), "the end of a page must end its loads"
 
 
 @pytest.mark.parametrize("phase", ["_dns_lookup", "_connect"])
