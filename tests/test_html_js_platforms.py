@@ -12,6 +12,7 @@ import sys
 import pytest
 
 from brewdoc import cli, htmljs, htmlurl
+from brewdoc._urljs import HEAP_LIMIT
 from brewdoc.inspection import readable_projection
 
 
@@ -53,6 +54,15 @@ htmlurl._request = lambda *args, **options: page
 code, receipt, markdown = htmlurl._run_url("https://fixture.test/", render_js="always", body_only=True)
 print(json.dumps([code, receipt["acquisition"]["capture_status"], markdown]))
 """
+# Each step holds more memory, one shows the price, and the page goes on while the last condition is true.
+# The worker saves a new copy of a page only for a quarter more text, so the price is longer than the placeholder.
+FILL = """const held=[];let step=0;(function more(){%s;
+    if(++step===%d)document.getElementById("offer").textContent="Seat 30 EUR, by the window";if(%s)setTimeout(more,0)})()"""
+TEXT = 'for(let n=0;n<25;n++)held.push("x".repeat(1048576)+held.length)'
+OBJECTS = "for(let n=0;n<100000;n++)held.push({seat:n,free:[n]})"
+BUFFER = "held.push(new Uint8Array(8*1048576).fill(1))"
+ROOMY = HEAP_LIMIT // (8 * 1048576) - 4  # Buffers that leave 32 MiB for the page itself.
+HEAP = {"kind": "limit", "name": "heap", "script_host": None, "script_line": None}
 ENGINE = {"name": "quickjs-ng", "version": {"Windows": "0.18.0"}.get(platform.system(), "0.18.0.2"),
           "dom_name": "linkedom", "dom_version": "0.18.14"}
 
@@ -179,6 +189,34 @@ def test_native_worker_reaps_a_runaway_script_after_a_caught_fault(monkeypatch, 
             readable_projection(body), destination.read_bytes() == b"previous", calls,
             [child.returncode in STOPPED for child in processes]) == (*expected, [PAGE], [True]), \
         "The parent must reap its only worker without a crash and never publish an interrupted result."
+
+
+@pytest.mark.parametrize("script,expected", [
+    (FILL % (BUFFER, ROOMY, "step<%d" % ROOMY), ("settled", None)),
+    (FILL % (TEXT, 8, "true"), ("partial", HEAP)),
+    (FILL % (OBJECTS, 8, "true"), ("partial", HEAP)),
+], ids=["touched-buffers-below-the-limit", "endless-text", "endless-small-objects"])
+def test_page_that_fills_the_script_memory_keeps_its_text(monkeypatch, script, expected):
+    # GIVEN a page that shows its price while its scripts hold much memory, and then stops or never stops taking more
+    calls = _serve(monkeypatch, script)
+    htmljs._check_runtime()
+    processes = []
+    launch = subprocess.Popen
+
+    def record(*args, **kwargs):
+        processes.append(launch(*args, **kwargs))
+        return processes[-1]
+
+    monkeypatch.setattr(subprocess, "Popen", record)
+    assert (calls, processes) == ([], []), "The transport and the worker start unused."
+    # WHEN the installed worker renders the page
+    code, receipt, body = htmlurl._run_url(PAGE, render_js="always", body_only=True)
+    acquisition = receipt["acquisition"]
+    # THEN memory below the limit changes nothing, and a full memory costs only what came after the price
+    assert (code, acquisition["capture_status"], acquisition["first_cause"], acquisition["snapshot"]["kind"],
+            readable_projection(body), calls, [child.returncode in STOPPED for child in processes]) == (
+        0, *expected, "javascript_dom", "Seat 30 EUR, by the window\n", [PAGE], [True]), \
+        "A page may use the script memory up to its limit, and beyond it the worker must hand over the text shown before."
 
 
 @pytest.mark.parametrize("before,expected", [
