@@ -6,7 +6,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import importlib.util
 import json
 from pathlib import Path
+import queue
+import sys
 import threading
+import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -110,6 +114,40 @@ def test_post_answers_belong_to_one_exact_body(tool, tmp_path, answers, requests
     assert actual == expected, "the answers, gaps or loosened matches are wrong"
 
 
+@pytest.mark.parametrize("paths, waits, arrived, overlapped", [
+    pytest.param(["/b", "/a"], [31, 21], ["a", "b one"], [], id="the-second-request-is-answered-first"),
+    pytest.param(["/b", "/b"], [31, 31], ["b one", "b two"], [gap("GET", SITE + "/b")], id="equal-requests-overlap"),
+])
+def test_delay_reorders_answers_but_never_equal_requests(tool, tmp_path, monkeypatch, paths, waits, arrived, overlapped):
+    # GIVEN three recorded answers, a delay of up to 100 ms and a clock that only this test moves
+    sleeping, texts, loads = queue.Queue(), [], []
+    monkeypatch.setattr(tool, "time", SimpleNamespace(sleep=lambda seconds: (gate := threading.Event(), sleeping.put((seconds, gate)), gate.wait(10))))
+    answers = [{**recorded(name, path=path), "status": 200, "headers": [], "body_sha256": name}
+               for name, path in (("b one", "/b"), ("b two", "/b"), ("a", "/a"))]
+    for item in answers:
+        (tmp_path / item["name"]).write_text(item["name"], encoding="utf-8")
+    recording = tool.Recording(answers, tmp_path, 100)
+
+    def load_path(path):
+        stream = tool.RecordedSocket(SITE, recording, None)
+        stream.sendall(f"GET {path} HTTP/1.1\r\nAccept: */*\r\n\r\n".encode())
+        texts.append(stream.makefile().read().rpartition(b"\r\n\r\n")[2].decode())
+        stream.close()
+
+    # WHEN two threads ask one after the other, and each answer comes when its wait is over
+    for path in paths:
+        thread = threading.Thread(target=load_path, args=(path,), daemon=True)
+        thread.start()
+        loads.append((*sleeping.get(timeout=10), thread))
+    for _, gate, thread in sorted(loads, key=lambda item: item[0]):
+        gate.set()
+        thread.join()
+    # THEN the address decides the wait, equal requests keep the order in which they were asked and are listed
+    actual = {"waits": [round(seconds * 1000) for seconds, *_ in loads], "arrived": texts,
+              "overlapped": [{**item, "sent": PLAIN} for item in recording.overlapped]}
+    assert actual == {"waits": waits, "arrived": arrived, "overlapped": overlapped}, "the waits, the order or the report is wrong"
+
+
 def without_post(_url, _out, *, render_js, timeout):
     """Stand in for a version that cannot send POST and only loads one empty script."""
     return ask(render_js, timeout, ("GET", "/app.js", None, {"Accept": "text/javascript"}))
@@ -126,7 +164,8 @@ def ask(render_js, timeout, *requests):
     from brewdoc import htmlurl
     texts = []
     for method, path, body, headers in requests:
-        connection = htmlurl._connect(SITE + path)
+        address, = htmlurl._dns_lookup("shop.example", 443, 9.0, None)  # Loads ahead pass one more argument.
+        connection = htmlurl._connect(SITE + path, address, 9.0, 9.0, None)
         connection.request(method, path, body=body, headers=headers)
         texts.append(connection.getresponse().read().decode())
         connection.close()
@@ -146,7 +185,7 @@ def prepare(tool, folder, monkeypatch, candidate):
     (folder / "bodies/stock").write_bytes(b"stock 7")
     (folder / "bodies" / answers[0]["body_sha256"]).write_bytes(b"")
     (folder / "pages/shop.json").write_text(json.dumps(
-        {"url": SITE, "recorded_ms": 0, "answers": [{**item, "status": 200, "headers": []} for item in answers]}), encoding="utf-8")
+        {"url": SITE, "recorded_ms": 1798320106755, "answers": [{**item, "status": 200, "headers": []} for item in answers]}), encoding="utf-8")
     return lambda *options: tool.replay_page(folder, "shop", folder, 1, 9, *options)
 
 
@@ -180,6 +219,19 @@ def test_option_is_refused_for_a_version_without_post(tool, tmp_path, monkeypatc
     with pytest.raises(SystemExit) as refused:
         prepare(tool, tmp_path, monkeypatch, without_post)(True)
     assert str(refused.value) == f"BrewDoc {brewdoc.__version__} cannot send POST: run it without --allow-post", "the error is unclear"
+
+
+@pytest.mark.parametrize("jar, expected", [
+    pytest.param(None, None, id="version-without-a-jar"),
+    pytest.param(SimpleNamespace(_now=time.time), 1798320106.755, id="version-with-a-jar"),
+])
+def test_cookies_end_by_the_time_of_the_recording(tool, tmp_path, monkeypatch, jar, expected):
+    # GIVEN a version with or without the cookie module
+    monkeypatch.setitem(sys.modules, "brewdoc._urlcookie", jar)
+    # WHEN a page is replayed
+    prepare(tool, tmp_path, monkeypatch, without_post)()
+    # THEN a jar reads the time of the recording in seconds
+    assert getattr(jar, "_now", lambda: None)() == expected, "the clock of the jar is wrong"
 
 
 def test_answer_that_was_packed_twice_reaches_the_candidate_packed_twice(tool, tmp_path):
@@ -245,8 +297,9 @@ def stored(method, path, text, status=200):
                  ["INCOMPLETE {page}: 0 recorded, 2 impossible", "  POST {site}/api | not sent: it has a body or changes data",
                   "  DELETE {site}/api | not sent: it has a body or changes data"], 1, id="requests-that-change-data-are-listed"),
     pytest.param([("GET", "/new", b"", ("cookie", "hidden"))], True, [], [],
-                 ["INCOMPLETE {page}: 0 recorded, 1 impossible", "  GET {site}/new | not sent: it carries a cookie"], 1,
-                 id="a-request-with-a-cookie-is-never-recorded"),
+                 ["INCOMPLETE {page}: 0 recorded, 1 impossible",
+                  "  GET {site}/new | not sent: the page sets cookies, name both versions with --env"], 1,
+                 id="a-single-request-with-a-cookie-is-never-recorded"),
     pytest.param([("GET", "/new", b"")], False, [], [("GET", "/new", "ValueError: not a public address")],
                  ["INCOMPLETE {page}: 0 recorded, 1 impossible", "  GET {site}/new | ValueError: not a public address"], 1,
                  id="private-addresses-get-no-request"),
@@ -287,6 +340,64 @@ def test_record_adds_only_the_missing_answers(tool, tmp_path, monkeypatch, site,
                                for method, path, reason in refused]}] * 2,
         "files": {"pages/shop.json", "pages/twin.json", *(f"bodies/{name}" for name in bodies)}, "bodies": bodies,
     }, "the requests, the store or the summary is wrong"
+
+
+def visit(*requests, code=0):
+    """Stand in for a version that sends these requests and ends with this exit code."""
+    return lambda _url, _out, *, render_js, timeout: (code, *ask(render_js, timeout, *requests)[1:])
+
+
+PAGE = "GET", "/", None, {"Accept": "*/*"}
+DATA = "GET", "/data", None, {"Accept": "*/*"}
+KEYED = "GET", "/data", None, {"Accept": "*/*", "Cookie": "key=secret"}
+PAGE_SENT, DATA_SENT = (("GET", SITE + path, PLAIN) for path in ("/", "/data"))
+KEYED_SENT = "GET", SITE + "/data", PLAIN | {"cookie": "key=secret"}
+
+
+@pytest.mark.parametrize("after, sent, kept, line, code", [
+    pytest.param(visit(PAGE, KEYED, KEYED), [PAGE_SENT, DATA_SENT, KEYED_SENT, KEYED_SENT],
+                 [("POST", "/api", PLAIN, "old"), ("GET", "/", PLAIN, "1"), ("GET", "/data", PLAIN, "2"),
+                  ("GET", "/data", PLAIN | {"cookie": "hidden"}, "3"), ("GET", "/data", PLAIN | {"cookie": "hidden"}, "4")],
+                 "REPLAY AGAIN shop: recorded as a whole, 4 answers", 0, id="both-versions-share-the-new-recording"),
+    pytest.param(visit(PAGE, code=1), [PAGE_SENT, DATA_SENT], [("GET", "/", PLAIN, "old"), ("POST", "/api", PLAIN, "old")],
+                 "INCOMPLETE shop: old recording kept, after gave exit 1", 1, id="a-refused-page-keeps-the-old-recording"),
+])
+def test_page_that_sets_cookies_is_recorded_as_a_whole(tool, tmp_path, monkeypatch, after, sent, kept, line, code):
+    # GIVEN a page with a cookie from its server, one gap, and two versions of which only the second sends cookies
+    from brewdoc import htmlurl
+    prepare(tool, tmp_path, monkeypatch, None)
+    asked, versions = [], {"before": visit(PAGE, DATA), "after": after}
+
+    def fetch(method, url, headers, _timeout):
+        asked.append((method, url, headers))
+        return 200, [("Set-Cookie", "key=secret")], str(len(asked)).encode()
+
+    def run_page(python, store, page_id, folder, soft, timeout, *, live):
+        folder.mkdir()
+        monkeypatch.setattr(htmlurl, "_run_url", versions[python.parts[-3]])
+        tool.replay_page(store, page_id, folder, soft, timeout, live=live)
+
+    for name, stand_in in (("fetch", fetch), ("run_page", run_page), ("PAUSE", 0)):
+        monkeypatch.setattr(tool, name, stand_in)
+    old = [{**recorded(name, method, path), "status": 200, "headers": [["Set-Cookie", "key=old"]], "body_sha256": tool.digest(b"old")}
+           for name, method, path in (("page", "GET", "/"), ("post", "POST", "/api"))]
+    (tmp_path / "bodies" / tool.digest(b"old")).write_bytes(b"old")
+    page = json.dumps({"url": SITE, "recorded_ms": 0, "answers": old}).encode()
+    (tmp_path / "pages/shop.json").write_bytes(page)
+    (tmp_path / "manifest.json").write_text(json.dumps({"format": tool.FORMAT, "files": {"pages/shop.json": tool.digest(page)}}), encoding="utf-8")
+    run = {"pages": {"shop": {"missing": [gap("GET", SITE + "/data")]}}}
+    # WHEN the gaps are recorded
+    summary = tool.record(tmp_path, run, False, 10, (Path("before"), Path("after")))
+    # THEN each version asks the site only for what is new, and the store holds the whole page without a cookie sent
+    tool.verify_store(tmp_path)
+    names = {tool.digest(text.encode()): text for text in ("old", "1", "2", "3", "4")}
+    answers = json.loads((tmp_path / "pages/shop.json").read_text(encoding="utf-8"))["answers"]
+    actual = {"asked": asked, "summary": summary, "answers": [
+        (item["method"], item["url"].removeprefix(SITE), item["sent"], names[item["body_sha256"]]) for item in answers]}
+    assert actual == {"asked": sent, "summary": ([line], code), "answers": kept}, "the requests, the store or the summary is wrong"
+    # AND the same gap does not start another recording of that page
+    again = tool.record(tmp_path, run, False, 10, (Path("before"), Path("after")))
+    assert again[1] == 1, "a loop of run and record must end"
 
 
 def result(*hits, cause=None, missing=()):

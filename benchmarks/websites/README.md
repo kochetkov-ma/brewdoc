@@ -55,6 +55,13 @@ python3 benchmarks/websites/replay.py compare before.json after.json
   scripts, and the JSON file lists them. A loosened answer was found only after
   ignoring a clock value. An empty script is a recorded script of 0 bytes. The
   recorder may have lost it, so facts missing on that page need not be a defect.
+- `--delay MS` lets each answer wait 0 to MS milliseconds. A hash of its address
+  sets the wait, so requests that run at the same time are answered in another
+  order, but in the same one in every run. Without it answers come at once.
+- `overlapped` counts requests that started while an equal one was still waiting
+  for its answer. The JSON file lists them. Such requests get the recorded
+  answers in the order in which they were sent. Without `--delay` hardly any
+  request waits long enough to be counted.
 - `--page TEXT` selects pages. `--repeat 3` runs each page three times and exits
   with 1 if complete recordings give different Markdown.
 - `compare` lists every lost and won fact and exits with 1 if one was lost.
@@ -65,7 +72,7 @@ each. A POST first looks for its exact address and body. The store keeps only a
 hash of each body, so a missing answer names the address and that hash. Two
 different bodies never share an answer. Several answers of one address are given
 in recorded order, and the last one repeats. Pages see the date of their
-recording in UTC. The tool raises the two limits in real time (`--soft-window`,
+recording in UTC, and cookies end by the same clock in versions that keep them. The tool raises the two limits in real time (`--soft-window`,
 `--timeout`), so that a busy computer changes less. The processor limits of
 BrewDoc stay as they are.
 
@@ -89,10 +96,22 @@ while python3 benchmarks/websites/replay.py run --store "$store" --source . --js
 - It never replaces a recorded answer. New answers carry their time and headers.
 - The output lists each page with missing requests. `REPLAY AGAIN` means that new
   answers were added. `INCOMPLETE` lists what cannot be recorded, with the reason:
-  a request with a body, a cookie or another method, or a failed connection.
-- A request with a cookie is never recorded. All files and lines of the replay
-  show `hidden` instead of the value.
-- A failed request is not sent again. `--retry` sends it again.
+  a request with a body or another method, a page that sets cookies, or a failed
+  connection.
+- A page sets cookies if a recorded answer has `Set-Cookie` or a missed request
+  carried a cookie. Its answers belong to one visit, so `record` adds no single
+  answer to it. `--env BEFORE AFTER` names the environments of two versions and
+  records such a page again as a whole. Each version runs in a new process and so
+  starts without cookies. The second one gets the answers of the first where it
+  sends the same request, and the site answers the rest.
+- The new recording replaces the old one, except for its POST answers, which
+  `record` cannot fetch. If a version does not end with exit code 0, the old
+  recording stays. Each page is recorded as a whole only once, so the loop above
+  ends. The facts of the page can have changed since the first recording.
+- Requests are stored with `hidden` instead of the value of their cookie. Answers
+  keep their `Set-Cookie` header, so keep the store private.
+- A failed request is not sent again. `--retry` sends it again and records pages
+  that set cookies once more. Do not use it in the loop.
 
 ## How the sealed pages were chosen
 

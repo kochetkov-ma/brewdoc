@@ -1,6 +1,7 @@
 """Replay recorded live pages through one installed BrewDoc candidate without network, compare results, record gaps."""
 
 import argparse
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 import gzip
@@ -39,6 +40,7 @@ CLIENT = "Mozilla/5.0 (compatible; page-recorder/1)"
 SAFE = ("GET", "HEAD", "OPTIONS")
 PAUSE = 1.0  # Seconds between two requests to one host.
 LIMIT = 64 * 1048576
+LIVE_WINDOWS = 600, 1200  # Seconds for scripts and for a whole page while the pauses above count too.
 
 
 def digest(data: bytes) -> str:
@@ -59,13 +61,21 @@ def key(method: str, url: str, body: bytes) -> tuple[str, str, str]:
     return method, loose, digest(re.sub(rb"(?<!\d)1[78]\d{8}(?:\d{3})?(?!\d)", b"T", body)) if body else ""
 
 
-class Recording:
-    """Answer requests of one page from the store and note what was asked."""
+def hidden(sent: dict[str, str]) -> dict[str, str]:
+    """Return the headers without the value of a cookie."""
+    return {name: "hidden" if name == "cookie" else value for name, value in sent.items()}
 
-    def __init__(self, answers: list[dict], bodies: Path):
+
+class Recording:
+    """Answer requests of one page from the store and note what was asked. Threads may share it."""
+
+    hides_cookies = True
+
+    def __init__(self, answers: list[dict], bodies: Path, delay: int = 0):
         self.answers, self.bodies, self.asked = {}, bodies, {}
         self.missing, self.differences, self.unknown = [], [], 0
         self.loosened, self.empty_scripts, self.given = [], [], {}
+        self.delay, self.under_way, self.overlapped = delay, Counter(), []
         self.lock = threading.Lock()
         for answer in answers:
             name = key(answer["method"], answer["url"], b"")[:2] + (answer["request_body_sha256"],)
@@ -103,6 +113,17 @@ class Recording:
                 self.empty_scripts.append(url)
             return chosen
 
+    def travel(self, method: str, url: str, body: bytes) -> None:
+        """Wait as long as the address says, and list a request that starts while an equal one is under way."""
+        name = key(method, url, body)
+        with self.lock:
+            if self.under_way[name]:
+                self.overlapped.append({"method": method, "url": url, "request_body_sha256": digest(body) if body else ""})
+            self.under_way[name] += 1
+        time.sleep(int(digest(name[1].encode())[:8], 16) % (self.delay + 1) / 1000)
+        with self.lock:
+            self.under_way[name] -= 1
+
 
 def wire(answer: dict, method: str, bodies: Path) -> bytes:
     """Write one recorded answer as HTTP/1.1 with its decoded body and a matching length."""
@@ -114,6 +135,11 @@ def wire(answer: dict, method: str, bodies: Path) -> bytes:
     lines = [f"HTTP/1.1 {answer['status']} Recorded", *(f"{name}: {value}" for name, value in headers),
              f"Content-Length: {len(body)}", "", ""]
     return "\r\n".join(lines).encode("latin-1", "replace") + body
+
+
+def ordered(items: list[dict]) -> list[dict]:
+    """Sort noted requests, so that equal runs write equal files."""
+    return sorted(items, key=lambda item: json.dumps(item, sort_keys=True))
 
 
 class RecordedSocket:
@@ -138,10 +164,11 @@ class RecordedSocket:
         first, *lines = head.decode("latin-1").split("\r\n")
         method, target, _ = first.split(" ")
         sent = {name.lower(): value for name, _, value in (line.partition(": ") for line in lines)}
-        sent = {name: "hidden" if name == "cookie" else value for name, value in sent.items() if name not in FIXED}
-        answer = self.recording.answer(method, self.base + target, sent, body)
+        sent = {name: value for name, value in sent.items() if name not in FIXED}
+        answer = self.recording.answer(method, self.base + target, hidden(sent) if self.recording.hides_cookies else sent, body)
         if answer is None:
             raise self.refuse("URL transport failed", "connect")
+        self.recording.travel(method, self.base + target, body)
         if "failed" in answer:
             raise self.refuse(answer["failed"], answer["stage"], *answer["values"])
         return io.BufferedReader(io.BytesIO(wire(answer, method, self.recording.bodies)))  # Like a real socket.
@@ -158,20 +185,28 @@ class RecordedSocket:
             end.close()
 
 
-def replay_page(store: Path, page_id: str, out: Path, soft: float, timeout: float, post: bool = False) -> None:
-    """Convert one recorded page inside the candidate's interpreter and save Markdown, receipt and requests."""
+def replay_page(store: Path, page_id: str, out: Path, soft: float, timeout: float, post: bool = False, *,
+                delay: int = 0, live: float = 0) -> None:
+    """Convert one page inside the candidate's interpreter and save Markdown, receipt and requests.
+    `live` is the time limit of one request: then the site gives what the page file lacks, and the file keeps it."""
     import brewdoc
     from brewdoc import _urlpolicy, htmljs, htmlurl
 
+    try:
+        jar = importlib.import_module("brewdoc._urlcookie")
+    except ModuleNotFoundError:  # Up to 0.15.1.
+        jar = None
     for module, name in ((htmlurl, "_connect"), (htmlurl, "_dns_lookup"), (htmlurl, "_SOFT_WINDOW"),
-                         (htmljs, "child_command")):
+                         (htmljs, "child_command"), *[(jar, "_now")] * bool(jar)):
         if not hasattr(module, name):
             raise SystemExit(f"{module.__name__}.{name} is gone: adapt replay.py to this candidate")
     sends_post = "allow_post" in inspect.signature(htmlurl._run_url).parameters
     if post and not sends_post:
         raise SystemExit(f"BrewDoc {brewdoc.__version__} cannot send POST: run it without --allow-post")
-    page = json.loads((store / "pages" / f"{page_id}.json").read_text(encoding="utf-8"))
-    recording = Recording(page["answers"], store / "bodies")
+    path = store / "pages" / f"{page_id}.json"
+    page = json.loads(path.read_text(encoding="utf-8"))
+    recording = (LiveRecording(page["answers"], store / "bodies", live) if live
+                 else Recording(page["answers"], store / "bodies", delay))
 
     def refuse(message, stage, *values):
         kind = _urlpolicy.URLResourceError if "limit exceeded" in message else _urlpolicy.BrewdocError
@@ -195,14 +230,21 @@ def replay_page(store: Path, page_id: str, out: Path, soft: float, timeout: floa
 
     htmlurl._connect, htmlurl._dns_lookup = connect, lambda *_args: ("93.184.216.34",)
     htmlurl._SOFT_WINDOW, htmljs.child_command = soft, child
+    if jar:
+        jar._now = lambda: page["recorded_ms"] / 1000
     code, receipt, _ = htmlurl._run_url(page["url"], str(out / "page.md"), render_js="implicit", timeout=timeout,
                                         **{"allow_post": post} if sends_post else {})
-    ran = {"version": brewdoc.__version__, "folder": str(Path(brewdoc.__file__).parent), "exit": code,
-           "missing": sorted(recording.missing, key=lambda item: json.dumps(item, sort_keys=True)), "headers_unknown": recording.unknown,
-           "header_differences": sorted(recording.differences, key=lambda item: json.dumps(item, sort_keys=True))}
-    if post:
-        ran |= {"loosened": sorted(recording.loosened, key=lambda item: json.dumps(item, sort_keys=True)),
-                "empty_scripts": sorted(recording.empty_scripts)}
+    with recording.lock:  # A load that nobody waited for may still run.
+        ran = {"version": brewdoc.__version__, "folder": str(Path(brewdoc.__file__).parent), "exit": code,
+               "missing": ordered(recording.missing), "headers_unknown": recording.unknown,
+               "header_differences": ordered(recording.differences)}
+        if post:
+            ran |= {"loosened": ordered(recording.loosened), "empty_scripts": sorted(recording.empty_scripts)}
+        if recording.overlapped:
+            ran["overlapped"] = ordered(recording.overlapped)
+        if live:
+            answers = [item for known in recording.answers.values() for item in known]
+            path.write_text(json.dumps({**page, "answers": answers, "refused": recording.refused}), encoding="utf-8")
     (out / "receipt.json").write_text(json.dumps(receipt), encoding="utf-8")
     (out / "ran.json").write_text(json.dumps(ran), encoding="utf-8")
 
@@ -339,26 +381,122 @@ class Recorder:
         """Return the recorded answer and its body, or the reason why there is none."""
         name = json.dumps([gap["method"], gap["url"], gap["sent"]], sort_keys=True)
         if name not in self.done:
-            host = urlsplit(gap["url"]).netloc
-            time.sleep(max(0, self.last.get(host, -PAUSE) + PAUSE - time.monotonic()))
-            entry = {**gap, "recorded_at": now()}
-            try:
-                status, headers, body = fetch(gap["method"], gap["url"], gap["sent"], self.timeout)
-                self.done[name] = {**entry, "status": status, "headers": headers, "body_sha256": digest(body)}, body
-            except (OSError, ValueError, http.client.HTTPException, zlib.error) as exc:
-                self.done[name] = {**entry, "refused": f"{type(exc).__name__}: {exc}"}, None
-            self.last[host] = time.monotonic()
+            self.done[name] = self.ask(gap, gap["sent"])
         return self.done[name]
 
+    def ask(self, gap: dict, sent: dict[str, str]) -> tuple[dict, bytes | None]:
+        """Send one request with these headers after the pause for its host; `gap` describes it in the store."""
+        host = urlsplit(gap["url"]).netloc
+        time.sleep(max(0, self.last.get(host, -PAUSE) + PAUSE - time.monotonic()))
+        entry = {**gap, "recorded_at": now()}
+        try:
+            status, headers, body = fetch(gap["method"], gap["url"], sent, self.timeout)
+            return {**entry, "status": status, "headers": headers, "body_sha256": digest(body)}, body
+        except (OSError, ValueError, http.client.HTTPException, zlib.error) as exc:
+            return {**entry, "refused": f"{type(exc).__name__}: {exc}"}, None
+        finally:
+            self.last[host] = time.monotonic()
 
-def record(store: Path, result: dict, retry: bool, timeout: float) -> tuple[list[str], int]:
-    """Fetch the misses of one result into the store; return lines and 0 when a new replay can go further."""
+
+class LiveRecording(Recording):
+    """Repeat what the page file already holds; ask the site for the rest, with the cookies of the candidate."""
+
+    hides_cookies = False
+
+    def __init__(self, answers: list[dict], bodies: Path, timeout: float):
+        super().__init__(answers, bodies)
+        self.recorder, self.turns, self.refused = Recorder(timeout), Counter(), []
+
+    def answer(self, method: str, url: str, sent: dict[str, str], body: bytes) -> dict | None:
+        """Return the next answer to a request with these headers, and store a new one without the cookie."""
+        gap = {"method": method, "url": url, "sent": hidden(sent), "request_body_sha256": digest(body) if body else ""}
+        name = key(method, url, b"")
+        turn = json.dumps([name, gap["sent"]], sort_keys=True)
+        with self.lock:
+            if body or method not in SAFE:
+                self.missing.append(gap)
+                return None
+            known = self.answers.setdefault(name, [])
+            same = [item for item in known if item["sent"] == gap["sent"]]
+            self.turns[turn] += 1
+            if self.turns[turn] <= len(same):
+                return same[self.turns[turn] - 1]
+            entry, content = self.recorder.ask(gap, sent)
+            if content is None:
+                self.refused.append(entry)
+                return None
+            (self.bodies / entry["body_sha256"]).write_bytes(content)
+            known.append(entry)
+            return entry
+
+
+def run_page(python: Path, store: Path, page_id: str, folder: Path, soft: float, timeout: float, *flags: str, live: float = 0) -> None:
+    """Convert one page in a new process, which has no network unless `live` limits its requests."""
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir(parents=True)
+    command = [str(python), "-I", str(SCRIPT), "_page", str(store), page_id, str(folder), str(soft), str(timeout), *flags]
+    environment = {name: value for name, value in os.environ.items() if not name.startswith(("PYTHON", "BREWDOC"))}
+    with (folder / "stderr").open("wb") as errors:
+        subprocess.run([*command, f"live={live}"] if live else offline(command), env=environment | {"TZ": "UTC"},
+                       stdin=subprocess.DEVNULL, stdout=errors, stderr=errors, check=False)
+
+
+def sets_cookies(page: dict, gaps: list[dict]) -> bool:
+    """Tell whether an answer of the page sets a cookie or one of its requests carried one."""
+    names = {name.lower() for answer in page["answers"] for name, _ in answer.get("headers", [])}
+    return "set-cookie" in names or any("cookie" in gap["sent"] for gap in gaps)
+
+
+def record_whole(store: Path, page_id: str, page: dict, versions: tuple[Path, ...], timeout: float) -> tuple[dict | None, str]:
+    """Load a page anew with each version, which starts without cookies; return the page and what to report.
+    The second version gets the answers of the first where it asks the same, so that both share one session."""
+    with tempfile.TemporaryDirectory() as name:
+        draft = Path(name)
+        for part in ("pages", "bodies"):
+            (draft / part).mkdir()
+        path = draft / "pages" / f"{page_id}.json"
+        path.write_text(json.dumps({**page, "recorded_ms": time.time_ns() // 1_000_000, "answers": []}), encoding="utf-8")
+        for turn, version in enumerate(versions):
+            folder = draft / f"{turn}"
+            run_page((version / "bin/python").absolute(), draft, page_id, folder, *LIVE_WINDOWS, live=timeout)
+            ran = folder / "ran.json"
+            code = json.loads(ran.read_text(encoding="utf-8"))["exit"] if ran.exists() else None
+            if code != 0:
+                return None, f"old recording kept, {version} gave exit {code}"
+        fresh = json.loads(path.read_text(encoding="utf-8"))
+        for body in (draft / "bodies").iterdir():
+            shutil.copyfile(body, store / "bodies" / body.name)
+    kept = [item for item in page["answers"] if item["method"] not in SAFE]  # `record` never sends these.
+    return ({**fresh, "answers": kept + fresh["answers"], "whole": True},
+            f"recorded as a whole, {len(fresh['answers'])} answers")
+
+
+def save_page(store: Path, manifest: dict, page_id: str, page: dict) -> None:
+    """Write one page file and the manifest with its new hash."""
+    path = store / "pages" / f"{page_id}.json"
+    path.write_text(json.dumps(page, indent=1), encoding="utf-8")
+    manifest["files"][f"pages/{page_id}.json"] = digest(path.read_bytes())
+    (store / "manifest.json").write_text(json.dumps(manifest, indent=1), encoding="utf-8")
+
+
+def record(store: Path, result: dict, retry: bool, timeout: float, versions: tuple[Path, ...] = ()) -> tuple[list[str], int]:
+    """Fetch the misses of one result into the store; return lines and 0 when a new replay can go further.
+    A page that sets cookies is recorded again as a whole with both `versions`, once unless `retry` asks for more."""
     manifest, recorder, lines, added = verify_store(store), Recorder(timeout), [], 0
     for page_id, judged in result["pages"].items():
         if not judged["missing"]:
             continue
-        path = store / "pages" / f"{page_id}.json"
-        page = json.loads(path.read_text(encoding="utf-8"))
+        page = json.loads((store / "pages" / f"{page_id}.json").read_text(encoding="utf-8"))
+        cookies = sets_cookies(page, judged["missing"])
+        if cookies and versions and (retry or not page.get("whole")):
+            fresh_page, report = record_whole(store, page_id, page, versions, timeout)
+            if fresh_page:
+                for item in fresh_page["answers"]:
+                    manifest["files"][f"bodies/{item['body_sha256']}"] = item["body_sha256"]
+                save_page(store, manifest, page_id, fresh_page)
+                added += 1
+            lines.append(f"{'REPLAY AGAIN' if fresh_page else 'INCOMPLETE'} {page_id}: {report}")
+            continue
         known = {key(item["method"], item["url"], b"")[:2] + (item["request_body_sha256"],) for item in page["answers"]}
         refused = {} if retry else {(item["method"], item["url"]): item for item in page.get("refused", [])}
         reasons, fresh = [], 0
@@ -367,11 +505,12 @@ def record(store: Path, result: dict, retry: bool, timeout: float) -> tuple[list
             label = f"{gap['method']} {gap['url']}"
             if name in known:
                 continue
-            if "cookie" in gap["sent"]:
-                reasons.append(f"  {label} | not sent: it carries a cookie")
-                continue
             if gap["request_body_sha256"] or gap["method"] not in SAFE:
                 reasons.append(f"  {label} | not sent: it has a body or changes data")
+                continue
+            if cookies:
+                reasons.append(f"  {label} | not sent: the page sets cookies, " + (
+                    "it was already recorded as a whole" if page.get("whole") else "name both versions with --env"))
                 continue
             entry, body = (refused.get((gap["method"], gap["url"])), None)
             if entry is None:
@@ -386,9 +525,7 @@ def record(store: Path, result: dict, retry: bool, timeout: float) -> tuple[list
             (store / "bodies" / entry["body_sha256"]).write_bytes(body)
             manifest["files"][f"bodies/{entry['body_sha256']}"] = entry["body_sha256"]
         page["refused"] = list(refused.values())
-        path.write_text(json.dumps(page, indent=1), encoding="utf-8")
-        manifest["files"][f"pages/{page_id}.json"] = digest(path.read_bytes())
-        (store / "manifest.json").write_text(json.dumps(manifest, indent=1), encoding="utf-8")
+        save_page(store, manifest, page_id, page)
         added += fresh
         lines += [f"{'REPLAY AGAIN' if fresh else 'INCOMPLETE'} {page_id}: {fresh} recorded, {len(reasons)} impossible",
                   *dict.fromkeys(reasons)]
@@ -423,7 +560,7 @@ def judge(folder: Path, page: dict, facts) -> dict:
             "facts": hits, "missing": ran["missing"], "headers_unknown": ran["headers_unknown"],
             "header_differences": ran["header_differences"], "markdown_sha256": digest(markdown) if markdown else None,
             "version": ran["version"], "folder": ran["folder"],
-            **{name: ran[name] for name in ("loosened", "empty_scripts") if name in ran}}
+            **{name: ran[name] for name in ("loosened", "empty_scripts", "overlapped") if name in ran}}
 
 
 def totals(pages: dict[str, dict]) -> dict:
@@ -468,18 +605,12 @@ def replay(options) -> int:
     known = json.loads((COMPETITORS / "live-pages.json").read_text(encoding="utf-8"))
     listed = {page["id"]: page for page in known["pages"]}
     chosen = [name for name in manifest["pages"] if not options.page or any(part in name for part in options.page)]
-    environment = {name: value for name, value in os.environ.items() if not name.startswith(("PYTHON", "BREWDOC"))}
+    flags = ["allow-post"] * options.allow_post + [f"delay={options.delay}"] * bool(options.delay)
 
     def one(job):
         name, turn = job
         folder = options.work / f"{turn}" / name
-        shutil.rmtree(folder, ignore_errors=True)
-        folder.mkdir(parents=True)
-        with (folder / "stderr").open("wb") as errors:
-            subprocess.run(offline([str(python), "-I", str(SCRIPT), "_page", str(options.store), name, str(folder),
-                                    str(options.soft_window), str(options.timeout),
-                                    *["allow-post"] * options.allow_post]), env=environment | {"TZ": "UTC"},
-                           stdin=subprocess.DEVNULL, stdout=errors, stderr=errors, check=False)
+        run_page(python, options.store, name, folder, options.soft_window, options.timeout, *flags)
         return judge(folder, listed.get(name, {"class": "extra", "facts": []}), facts)
 
     jobs = [(name, turn) for turn in range(options.repeat) for name in chosen]
@@ -507,12 +638,16 @@ def replay(options) -> int:
               "stable": stable, "unstable": unstable, "totals": totals(pages), "pages": pages}
     if options.allow_post:
         result["allow_post"] = True
+    if options.delay:
+        result["delay_ms"] = options.delay
     options.json.write_text(json.dumps(result, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"BrewDoc {version}, source {ran}")
     for name, page in pages.items():
         verdict = f"recording incomplete ({len(page['missing'])})" if page["missing"] else "complete"
         if "loosened" in page:
             verdict += f", {len(page['loosened'])} loosened, {len(page['empty_scripts'])} empty scripts"
+        if "overlapped" in page:
+            verdict += f", {len(page['overlapped'])} overlapped"
         print(f"{page['found']}/{page['expected']} {page['class']} {name} exit={page['exit']} {page['state']} "
               f"{verdict} | {page['cause'] or '-'}")
     for kind, row in result["totals"].items():
@@ -539,12 +674,16 @@ def main() -> int:
     run.add_argument("--jobs", type=int, default=2)
     run.add_argument("--repeat", type=int, default=1)
     run.add_argument("--allow-post", action="store_true", help="let the candidate send POST requests of page scripts")
+    run.add_argument("--delay", type=int, default=0, metavar="MS", help="let each answer wait 0 to MS ms, by a hash of its address")
     run.add_argument("--soft-window", type=float, default=120)
     run.add_argument("--timeout", type=float, default=300)
     gaps = commands.add_parser("record", help="fetch requests that a run missed, exit 1 when nothing was added")
     gaps.add_argument("result", type=Path, help="JSON file of a run")
     gaps.add_argument("--store", type=Path, required=True)
-    gaps.add_argument("--retry", action="store_true", help="send requests again that failed in an earlier recording")
+    gaps.add_argument("--retry", action="store_true",
+                      help="send requests again that failed, and record pages with cookies as a whole once more")
+    gaps.add_argument("--env", type=Path, nargs=2, default=(), metavar=("BEFORE", "AFTER"),
+                      help="environments of two versions that record pages with cookies as a whole")
     gaps.add_argument("--timeout", type=float, default=60)
     difference = commands.add_parser("compare", help="list lost and won facts, exit 1 on a lost fact")
     difference.add_argument("before", type=Path)
@@ -556,7 +695,7 @@ def main() -> int:
         return code
     if options.command == "record":
         lines, code = record(options.store.resolve(), json.loads(options.result.read_text(encoding="utf-8")),
-                             options.retry, options.timeout)
+                             options.retry, options.timeout, tuple(options.env))
         print("\n".join(lines) or "no request is missing")
         return code
     options.store, options.work = options.store.resolve(), options.work.resolve()
@@ -565,8 +704,9 @@ def main() -> int:
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["_page"]:
+        chosen = dict(flag.partition("=")[::2] for flag in sys.argv[7:])
         replay_page(Path(sys.argv[2]), sys.argv[3], Path(sys.argv[4]), float(sys.argv[5]), float(sys.argv[6]),
-                    sys.argv[7:] == ["allow-post"])
+                    "allow-post" in chosen, delay=int(chosen.get("delay", 0)), live=float(chosen.get("live", 0)))
     elif sys.argv[1:2] == ["_worker"]:
         run_worker(*sys.argv[2:])
     else:
