@@ -3,7 +3,7 @@
 from brewdoc import _urlcookie
 from table_contract import outcomes
 
-NOW = 1_800_000_000
+NOW = 1_800_000_000.0  # A float, as `time.time` returns.
 HOME = "https://site.test/"
 WWW = "https://www.site.test/"
 DEEP = "https://site.test/a/b/c"
@@ -46,6 +46,8 @@ JAR = {
         (HOME, "include"), ("a=1", "a=1")),
     "101 cookies": (HOME, [answer(HOME, *("n%d=1" % number for number in range(101))), answer(HOME, "n1=2")],
                     (HOME, "include"), ("; ".join(["n1=2", *("n%d=1" % number for number in range(2, 101))]),) * 2),
+    "ended cookies make room": (HOME, [answer(HOME, "a=1", "b=1; Max-Age=1", *("n%d=1; Path=/x" % number for number in range(98))),
+                                       after(1), write("c=1")], (HOME, "include"), ("a=1; c=1", "a=1; c=1")),
     "letters beyond ASCII": (HOME, [write("a=à"), answer(HOME, "b=\xc3\xa9", "c=\xe9"), write("d=\ud800")],
                              (HOME, "include"), ("a=\xc3\xa0; b=\xc3\xa9; c=\xe9; d=?", "a=à; b=é; c=\ufffd; d=?")),
     # How long they live
@@ -63,14 +65,15 @@ JAR = {
     "unreadable end lasts for the call": (HOME, [answer(
         HOME, "a=1; Expires=Wed, 21 Oct %s 07:28:00 GMT" % ("9" * 20), "b=1; Expires=Wed, 21 Oct %s 07:28:00 GMT" % ("9" * 900),
         "c=1; Expires=0", "d=1; Expires=soon", "e=1; Max-Age=soon", "f=1; Max-Age=", "g=1; Max-Age=\xb2", "h=1; Expires",
-        "i=1; Max-Age=" + "9" * 900), after(10 ** 9)], (HOME, "include"), ("; ".join("%s=1" % name for name in "abcdefghi"),) * 2),
+        "i=1; Max-Age=" + "9" * 900, "j=1; Expires=Wed, 21 Oct 99999 07:28:00 GMT"),
+        after(10 ** 9)], (HOME, "include"), ("; ".join("%s=1" % name for name in "abcdefghij"),) * 2),
     # Which hosts they reach
     "no domain stays on its host": (HOME, [answer(HOME, "a=1"), answer("https://api.site.test/", "b=1")],
                                     ("https://api.site.test/", "include"), ("b=1", "a=1")),
     "domain reaches hosts below": (HOME, [answer(HOME, "a=1; Domain=.Site.Test", "b=1; Domain=site.test", "c=1; Domain=")],
                                    ("https://api.site.test/", "include"), ("a=1; b=1", "a=1; b=1; c=1")),
-    "www page and its site": (WWW, [answer(WWW, "a=1; Domain=site.test", "b=1"), answer(HOME, "c=1")],
-                              (HOME, "include"), ("a=1; c=1", "a=1; b=1")),
+    "www page and its site": (WWW, [answer(WWW, "a=1; Domain=site.test", "b=1"), answer(HOME, "b=2")],
+                              (HOME, "include"), ("a=1; b=2", "a=1; b=1")),
     "www page and a neighbour": (WWW, [answer(WWW, "a=1; Domain=site.test", "b=1; Domain=www.site.test")],
                                  ("https://cdn.site.test/", "include"), ("a=1", "a=1; b=1")),
     "domain elsewhere": (HOME, [answer(HOME, *("a=1; Domain=" + host for host in (
@@ -163,16 +166,19 @@ def test_document_of_a_chain_takes_none_of_the_cookies_of_earlier_sites():
     assert sent == ["a=1", ""], "a document sent a cookie to another site"
 
 
-def test_copies_share_nothing_until_changes_are_applied():
-    # GIVEN a jar with two cookies and a copy
+def test_copies_share_nothing_until_changes_are_applied(monkeypatch):
+    # GIVEN a jar with two cookies, one for ten seconds, and a copy
+    monkeypatch.setattr(_urlcookie, "_now", lambda: NOW)
     jar = _urlcookie.CookieJar(HOME)
-    jar.receive(HOME, (("Set-Cookie", "a=1"), ("Set-Cookie", "b=1")), "include")
+    jar.receive(HOME, (("Set-Cookie", "a=1"), ("Set-Cookie", "b=1; Max-Age=10")), "include")
     copy = jar.copy()
     # WHEN the copy takes an answer that deletes one cookie and adds another
     changes = copy.receive(HOME, (("Set-Cookie", "a=; Max-Age=0"), ("Set-Cookie", "c=1; Secure; HttpOnly")), "include")
     before = jar.header(HOME, "include"), copy.header(HOME, "include")
     jar.apply(changes)
-    # THEN the first jar changes only with `apply`, by the same records
-    assert (before, jar.header(HOME, "include"), jar.count(), changes) == (("a=1; b=1", "b=1; c=1"), "b=1; c=1", 2, (
+    applied = jar.header(HOME, "include"), jar.count()
+    monkeypatch.setattr(_urlcookie, "_now", lambda: NOW + 10)
+    # THEN the first jar changes only with `apply`, by the same records, and counts no ended cookie
+    assert (before, applied, jar.count(), changes) == (("a=1; b=1", "b=1; c=1"), ("b=1; c=1", 2), 1, (
         _urlcookie.Cookie("a", "", "site.test", False, "/", False, False, 0.0),
         _urlcookie.Cookie("c", "1", "site.test", False, "/", True, True, None))), "a copy and its jar are not separate"
