@@ -68,11 +68,12 @@ def test_dns_lookup_bounds_its_child_and_names_every_refusal(tmp_path, monkeypat
         def kill(self):
             calls.append("kill")
 
-    def lookup(platform, base, answer):
+    def lookup(platform, base, answer, code=0):
         """Resolve once and return the addresses or the named refusal."""
         monkeypatch.setattr(sys, "platform", platform)
         monkeypatch.setattr(sys, "_base_executable", base)
         monkeypatch.setattr(Child, "answer", answer, raising=False)
+        monkeypatch.setattr(Child, "returncode", code)
         monkeypatch.setattr(htmlurl.subprocess, "Popen", Child)
         try:
             return htmlurl._dns_lookup("localhost", 443, 100.5)
@@ -84,12 +85,14 @@ def test_dns_lookup_bounds_its_child_and_names_every_refusal(tmp_path, monkeypat
     bases = {"missing": None, "relative": "python.exe", "absent": str(tmp_path / "missing.exe"), "directory": str(tmp_path), "type": 17}
     # WHEN each runtime resolves a name
     actual = {"answer": lookup("linux", None, b'["127.0.0.1"]\n'), "limit": lookup("linux", None, None),
+              "failure": lookup("linux", None, b"", 1), "no thread": lookup("linux", None, b"", 75),
               **{name: lookup("win32", base, b'["127.0.0.1"]\n') for name, base in bases.items()}}
     # THEN the limit reaches the child, and a missing interpreter never falls back to another one
     failed = ("BrewdocError", "URL DNS worker failed", "dns")
     assert actual == {"answer": ("127.0.0.1",), "limit": ("URLTimeoutError", "URL DNS deadline exceeded", "dns"),
+                      "failure": ("BrewdocError", "URL DNS resolution failed", "dns"), "no thread": ("_NoRoom", "URL DNS worker failed", "dns"),
                       **dict.fromkeys(bases, failed)}, "every failure keeps its public name and stage"
-    assert calls == [{"stdout": subprocess.PIPE, "stderr": subprocess.PIPE}, 0.5, "kill", "wait"] * 2, "an invalid runtime starts no process"
+    assert calls == [{"stdout": subprocess.PIPE, "stderr": subprocess.PIPE}, 0.5, "kill", "wait"] * 4, "an invalid runtime starts no process"
 
 
 def test_entry_starts_only_exact_private_requests_and_forwards_the_rest(monkeypatch, capsys):
@@ -211,6 +214,17 @@ def test_windows_dns_refuses_every_owner_failure_before_resolution(monkeypatch, 
             actual[failure] = calls
     # THEN it closes the handle that it holds and exits without any DNS request
     assert (actual, capsys.readouterr()) == (expected, ("", "")), "a child without a living owner must not run"
+
+
+def test_dns_child_without_a_thread_says_so_and_asks_nobody(monkeypatch):
+    # GIVEN a system that starts the child, but not the thread that watches its owner
+    calls, _watchers = windows_dns(monkeypatch, "start")
+    monkeypatch.setattr(sys, "platform", "linux")
+    # WHEN it is to resolve a name
+    with pytest.raises((SystemExit, OSError)) as ended:
+        _standalone._dns_worker("localhost", 443, 43210)
+    # THEN it ends with the code that the caller takes for missing room
+    assert (ended.value.args, calls) == ((75,), [("start", True), ("exit", 75)]), "missing room must not look like an unknown host"
 
 
 @pytest.mark.parametrize("failure", [None, "wait", "close"])

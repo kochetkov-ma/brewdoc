@@ -89,7 +89,7 @@ def _dns_worker(host: str, port: int, parent_pid: int) -> None:
         threading.Thread(target=watch, daemon=True).start()
     except (OSError, RuntimeError):
         if owner_handle is None:
-            raise
+            os._exit(75)  # `htmlurl._dns_lookup` knows it: the system gives no thread, so nobody was asked.
         _exit_windows_dns(owner_handle)
     answers = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
     sys.stdout.write(json.dumps(list(dict.fromkeys(item[4][0] for item in answers))[:129]) + "\n")

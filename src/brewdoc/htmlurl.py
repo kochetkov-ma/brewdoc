@@ -232,6 +232,8 @@ def _dns_lookup(host: str, port: int, deadline: float,
     except OSError as exc:
         kind = _NoRoom if isinstance(exc, BlockingIOError) else BrewdocError
         raise _error("URL DNS worker failed", "dns", kind) from exc
+    if process.returncode == 75:
+        raise _error("URL DNS worker failed", "dns", _NoRoom)
     if process.returncode != 0 or len(output) > 16384:
         raise _error("URL DNS resolution failed", "dns")
     try:
