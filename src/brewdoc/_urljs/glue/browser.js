@@ -33,7 +33,7 @@
       try { target = new URL(wanted).origin; } catch { throw new PageException('invalid target origin', 'SyntaxError'); }
       if (target !== initialOrigin) return;
     }
-    later(() => tell(hostGlobal, 'message', { data, origin: initialOrigin, lastEventId: '', source: hostGlobal,
+    posted.push(() => tell(hostGlobal, 'message', { data, origin: initialOrigin, lastEventId: '', source: hostGlobal,
       ports: [...given.transfer ?? []] }));
   }
 

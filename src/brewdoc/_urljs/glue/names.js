@@ -151,8 +151,17 @@
   }
   function structuredClone(value) { return cloneValue(value); }
 
-  // Deliver messages as jobs, before promise callbacks that wait. As timers they would use up those of a page, and
-  // fakestoreapi.com then waits in an endless chain of promises and loses its text.
+  // Messages of ports and of the window wait in one list, and the worker runs each as a task of its own. As promise jobs
+  // an endless chain of them would hold the page, and as timers they would use up those of a page.
+  const posted = hostList();
+  let nextPosted = 0;
+  globalThis.__smallMessages = () => posted.length - nextPosted;
+  globalThis.__smallMessage = () => {
+    const deliver = posted[nextPosted];
+    posted[nextPosted++] = undefined;
+    if (nextPosted === posted.length) posted.length = nextPosted = 0;
+    try { deliver(); } catch (reason) { fail(reason); }
+  };
   class MessagePort extends DOMEventTarget {
     #peer = null; #waiting = []; #handler = null;
     static connect(one, two) { one.#peer = two; two.#peer = one; }
@@ -172,9 +181,7 @@
     }
     close() { if (this.#peer) this.#peer.#peer = null; this.#peer = null; }
     #deliver(event) {
-      promiseThen(promiseResolve(), () => {
-        try { this.dispatchEvent(event); this.#handler?.(event); } catch (reason) { fail(reason); }
-      });
+      posted.push(() => { this.dispatchEvent(event); this.#handler?.(event); });
     }
   }
   class MessageChannel {

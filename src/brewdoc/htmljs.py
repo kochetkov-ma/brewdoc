@@ -42,11 +42,13 @@ START_MS, REQUEST_MS, PASS_MS, FRAME_MS = 100, 100, 5, 16
 # Microseconds for one engine step, at most as long as a fast computer needs: at least 23.5 on an Apple M4 Max.
 STEP_US = 20
 # Host calls that run page code. Each is a task of its own, like each script and each drain of promise jobs.
-_TASKS = frozenset(('EndScript', 'ScriptDone', 'Styles', 'Ready', 'Loaded', 'Complete', 'RunTimer'))
+_TASKS = frozenset(('EndScript', 'ScriptDone', 'Styles', 'Ready', 'Loaded', 'Complete', 'RunTimer', 'Message'))
 # How far page time may jump in total: for a page without its main content, and for all others.
 WAITING_MS, IDLE_MS = 3000, 12000
 # Reading the text of a large page costs more than most callbacks: after this many, only every tenth is followed by it.
 ALWAYS_KEPT = 200
+# While messages follow each other, the page is looked at after 1, 2, 4 and so on rounds of them, at last after so many.
+MESSAGE_ROUNDS = 64
 # Formats of numbers and dates that the browser layer has no data for.
 _FORMATS = ('format_language_unsupported', 'format_time_zone_unsupported', 'format_option_unsupported')
 # What the browser layer may report by name; anything else counts as a failed callback.
@@ -938,7 +940,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
                  'RunTimer', 'Clock', 'Task', 'Waiting', 'Shown', 'Errors', 'Ready', 'Shadow',
                  'Loaded', 'StartScript', 'EndScript', 'AbortScript',
                  'Scripts', 'ScriptDone', 'Styles', 'Base', 'BoundBase', 'SetBase', 'Route', 'Pending', 'Policy', 'Violation',
-                 'Blame', 'Note', 'Refused', 'Cause', 'Lacks', 'OwnPromise', 'Left')
+                 'Blame', 'Note', 'Refused', 'Cause', 'Lacks', 'OwnPromise', 'Left', 'Message', 'Messages')
         names += ('RawRoot', 'RawKey')
         native.save(['__small' + name for name in names])
         def reached_limit():
@@ -951,7 +953,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
             """Use trusted native handles and enforce sticky host limits."""
             if (native.recovery_deadline is not None and name not in
                     ('AbortScript', 'Shown', 'Errors', 'Pending', 'Timers', 'Snapshot', 'Route', 'BoundBase', 'Cause',
-                     'Lacks', 'Left')):
+                     'Lacks', 'Left', 'Messages')):
                 raise BrewdocError('JS resource recovery callback refused')
             if name in _TASKS:
                 native.call('__smallTask')
@@ -980,7 +982,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
             modules = native.pending_modules
             return {'requests': int(call('Pending')) + unfetched, 'timers': len(timers),
                     'modules': modules if modules else None if unknown_modules else 0,
-                    'promises': native.pending_promises, 'jobs': bool(native.lib.JS_IsJobPending(native.runtime))}
+                    'promises': native.pending_promises, 'jobs': bool(native.lib.JS_IsJobPending(native.runtime) or int(call('Messages')))}
         def first_cause(stop, unfinished):
             """Return what stopped the page first; a stop of the whole capture is the last candidate."""
             native.blame_rejections()
@@ -1032,6 +1034,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
                 unanswered or asked_at is not None and measured <= asked_at or call('Waiting') == '1')
         def finish(pending, *, timed=False, stop=None):
             """Serialize once through protected controls and retain sanitized observations."""
+            counts['promise_jobs'] = native.job_count
             if native.recovery_deadline is None:
                 if unmeasured:
                     keep()
@@ -1089,10 +1092,18 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
         def drain():
             """Drain native jobs under the cumulative per-capture cap."""
             native.call('__smallTask')
-            try:
-                native.jobs()
-            finally:
-                counts['promise_jobs'] = native.job_count
+            native.jobs()
+        def messages():
+            """Run at most the messages that wait now, each as a task; what they send waits for the next round."""
+            waiting = int(call('Messages'))
+            for _ in range(waiting):
+                drain()
+                if time.monotonic() >= soft_end:
+                    return
+                native.count_job()
+                call('Message')
+            if waiting:
+                drain()
         def scripts(*, initial=False):
             """Execute each discovered accepted script once; no source fetch starts after the soft window."""
             nonlocal unfetched
@@ -1157,6 +1168,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
                         errors.append({'category': 'script_execution_failed', 'resource_url': None})
                         native.blame()
                 call('ScriptDone', script['index'], int(success))
+                messages()
                 keep()
             return len(found)
         def discover():
@@ -1170,6 +1182,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
         drain()
         keep()
         jump, spent, idle = START_MS, 0, 0
+        rounds, gap = 0, 1  # Rounds of messages since the last look at the page, and how many make the next one due.
         late = set()  # Timers that running frames alone must not reach.
         while True:
             if deadline is not None and time.monotonic() >= deadline:
@@ -1193,9 +1206,16 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
                     call('Refused', queued['id'], *_refused_option(queued))
                 call('Complete', json.dumps({**response, 'id': queued['id']}))
             drain()
-            if not unmeasured:
-                keep()
-            added = discover()
+            messages()
+            chained = not queue and int(call('Messages')) > 0
+            rounds = rounds + 1 if chained else gap
+            if rounds < gap:
+                unmeasured, added = True, 0
+            else:
+                if chained or not unmeasured:
+                    keep()
+                added = discover()
+                rounds, gap = 0, 1 if added or not chained else min(2 * gap, MESSAGE_ROUNDS)
             for timer in sorted(json.loads(call('Timers')), key=lambda item: (item['due'], item['id'])):
                 if timer['due'] > now:
                     continue
@@ -1216,7 +1236,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
                 unmeasured = counted and counts['timer_callbacks'] > ALWAYS_KEPT and counts['timer_callbacks'] % 10 > 0
                 if not unmeasured:
                     keep()
-            timers = json.loads(call('Timers', int(bool(targets) and not queue and not added)))
+            timers = json.loads(call('Timers', int(bool(targets) and not (queue or added or chained))))
             pending = inspect_pending(timers)
             if time.monotonic() >= soft_end:
                 # A page that still inserts scripts or styles is not finished, even with nothing pending.
@@ -1240,7 +1260,10 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
                 idle += jump
                 continue
             if not queue and not added:
-                time.sleep(0.005)
+                if pending['jobs']:
+                    jump = PASS_MS  # Only messages wait here, and without this no timer comes due beside a chain of them.
+                else:
+                    time.sleep(0.005)
     except (NativeError, URLTimeoutError) as exc:
         if isinstance(exc, NativeError) and not exc.timing:
             if booted and exc.fallback:

@@ -16,7 +16,7 @@ from . import (HEAP_LIMIT, PROCESS_LIMIT, QUICKJS_ENGINE, QUICKJS_PACKAGE, SCRIP
                WINDOWS_DLL_SHA256)
 from .importmap import resolve
 
-# Promise jobs of one page: a live page used 2,960. An endless loop also ends without it, by work or memory.
+# Promise jobs and messages of one page: a live page used 2,960. An endless loop also ends without it, by work or memory.
 JOB_LIMIT = 5000
 
 
@@ -774,17 +774,21 @@ class Context:
             parts += ['"%s"' % system] if public else ['SYSTEM', '"%s"' % system]
         return '<!DOCTYPE %s>' % ' '.join(parts)
 
+    def count_job(self):
+        """Count one promise job or message, up to `JOB_LIMIT` in the life of the page."""
+        if self.job_count >= JOB_LIMIT:
+            raise NativeError('native job count exceeded', resource=True, fallback='jobs')
+        self.job_count += 1
+
     def jobs(self):
-        """Drain jobs within the lifetime allowance of `JOB_LIMIT`."""
+        """Drain promise jobs and count each."""
         self._begin()
         count = 0
         while self.lib.JS_IsJobPending(self.runtime):
-            if self.job_count >= JOB_LIMIT:
-                raise NativeError('native job count exceeded', resource=True, fallback='jobs')
+            self.count_job()
             context = _PTR()
             state = self.lib.JS_ExecutePendingJob(self.runtime, ctypes.byref(context))
             self._check(_Value(_Union(integer=0), 6 if state < 0 else 3))
-            self.job_count += 1
             count += 1
         return count
 

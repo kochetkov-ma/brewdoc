@@ -272,6 +272,10 @@ DOM_REPAIRS = {
         ["eE\u00e9\u00c9fz", -1, 1, 0]),
     "many-messages": ("const c=new MessageChannel();let next=0,sorted=true;c.port1.onmessage=e=>{sorted&&=e.data===next++;if(next===400)out(sorted)};"
         "for(let n=0;n<400;n++)c.port2.postMessage(n)", True),
+    "messages-in-one-order": ("const c=new MessageChannel(),seen=[],see=e=>{seen.push(e.data);Promise.resolve().then(()=>seen.push('then '+e.data))};"
+        "addEventListener('message',see);c.port1.onmessage=see;setTimeout(()=>{removeEventListener('message',see);out(seen)},0);"
+        "postMessage(1,'*');c.port2.postMessage(2);postMessage(3,'*');Promise.resolve().then(()=>seen.push('promise'))",
+        ["promise", 1, "then 1", 2, "then 2", 3, "then 3"]),
     "history-steps": ("(async()=>{const seen=[],step=()=>new Promise(done=>setTimeout(done,20)),hash=url=>new URL(url).hash;onpopstate=e=>seen.push(['pop',e.state,"
         "location.search+location.hash]);addEventListener('hashchange',e=>seen.push(['hash',hash(e.oldURL),hash(e.newURL)]));"
         "history.pushState({n:1},'','?p=1');location.hash='x';seen.push(history.state,history.length);await step();history.back();seen.push('later');"

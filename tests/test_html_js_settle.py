@@ -103,7 +103,7 @@ def capture(page):
     try:
         result=htmljs._guarded_call(run,protect=True)
     except native.NativeError as stopped:
-        return {'stopped':stopped.fallback or str(stopped)}
+        return {'stopped':stopped.fallback or str(stopped),'fullest':getattr(stopped,'fullest',None)}
     return {'result':result,'asked':asked,'failed':failed,'sizes':sizes,'readings':readings[0]}
 print(json.dumps({name:capture(page) for name,page in json.load(sys.stdin).items()}))
 """
@@ -121,7 +121,7 @@ def capture_pages(pages, **shared):
     assert ran.returncode == 0, ran.stderr
     records = json.loads(ran.stdout)
     for record in records.values():
-        text = re.sub(r"<script.*?</script>|<[^>]+>", " ", record.get("result", {}).get("html", ""), flags=re.S)
+        text = re.sub(r"<script.*?</script>|<[^>]+>", " ", (record.get("result") or record.get("fullest") or {}).get("html", ""), flags=re.S)
         record["text"] = " ".join(html.unescape(text).split())
     return records
 
@@ -251,6 +251,29 @@ def test_page_limits_stop_a_page_under_their_own_name():
         'soft-window-inside-one-batch': ('3', 'partial', 3, {**IDLE, 'timers': 7}),
         'heap-while-parsing': 'heap', 'replaced-create-element': ('changed', 'settled', 0, IDLE), 'broken-tree': 'dom'}, 'a page limit must name itself'
     assert records['cancelled-before-they-ran']['readings'] == records['one-callback']['readings'], 'only a callback that ran may cost another look at the page'
+
+
+def test_messages_take_turns_with_scripts_and_timers():
+    # GIVEN chains of messages beside a second script and a timer: without an end but with a new script, ended, or on a slow host
+    add = 'const add=text=>document.body.append(document.createElement("p").textContent=" "+text+" ");'
+    chain = ('<p>article</p><script>' + add + 'let n=0;const c=new MessageChannel();c.port1.onmessage=()=>{n++;%s};c.port2.postMessage(0);</script>'
+             '<script>add("script");setTimeout(()=>{add("timer");%s},50)</script>')
+    again = 'c.port2.postMessage(0)'
+    pages = {
+        'without-end': chain % ('if(n===99){const s=document.createElement("script");s.textContent="add(\\"inserted\\")";document.body.append(s)}' + again, ''),
+        'ended-by-the-timer': chain % ('if(n<1e6)' + again, 'n=1e6;c.port1.onmessage=()=>add("last")'),
+        'message-that-waits': chain % ('if(n<300)%s;else add("end")' % again, ''),
+        'after-the-soft-window': {'body': chain % (again, ''), 'busy': 0.01, 'soft_window': 2},
+    }
+    # WHEN each is captured
+    records = capture_pages(pages)
+    # THEN no chain keeps the others from running, a waiting message keeps the page open, and the job limit keeps the fullest text
+    assert {name: record.get('stopped') and (record['stopped'], record['text']) or _state(record) for name, record in records.items()} == {
+        'without-end': ('jobs', 'article script timer inserted'),
+        'ended-by-the-timer': ('article script timer last', 'settled', 1, IDLE),
+        'message-that-waits': ('article script timer end', 'settled', 1, IDLE),
+        'after-the-soft-window': ('article script timer', 'partial', 1, {**IDLE, 'jobs': True})}, 'a message is a task of its own'
+    assert records['message-that-waits']['readings'] == 16, 'a chain of messages must not cost a look at the page after each one'
 
 
 def test_text_is_measured_after_every_tenth_late_callback_and_at_the_end():
