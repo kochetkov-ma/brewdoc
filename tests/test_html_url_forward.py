@@ -15,7 +15,7 @@ from inspection_contract import readable_markdown
 from table_contract import outcomes, refusal
 from test_html_js_content import native_supported
 from test_html_url import JS_SHELL, moved, ok, page_hop, pdf_bytes, played, scripted
-from test_html_url_connections import Server, answer
+from test_html_url_connections import Server, answer, together
 
 SITE = "https://site.test"
 START, NEXT = SITE + "/docs/", SITE + "/docs/next"
@@ -510,10 +510,10 @@ def sent_on(target, *headers):
     return answer(b"", "Location: " + target, *headers, status="302 Found")
 
 
-def printed(monkeypatch, capsys, start, answers, *flags):
+def printed(monkeypatch, capsys, start, answers, *flags, gates=None):
     """Return what one CLI call says about a local server, each request with its cookie, and where name or value show."""
     with monkeypatch.context() as patch:
-        server = Server(patch, answers)
+        server = Server(patch, answers, gates=gates)
         code = cli.main(["--url", start, *flags])
     out, err = capsys.readouterr()
     line, _, document = out.partition("\n")
@@ -656,13 +656,19 @@ def test_script_that_reloads_its_page_is_followed_only_after_a_new_cookie_of_the
     script = answer(b"window.ready=1").replace(b"text/plain", b"text/javascript")
     solved = page.replace("location.reload()", "fetch('/solved'%s).then(()=>location.reload())") % ("", "%s")
     asked = unread(first, code, (SITE + "/solved", COOKIE), cookie=ABSENT, stored=1, reason=EMPTY, hops=0)
+    adds = "const s=document.createElement('script');s.src='/solved';s.onload=s.onerror=()=>location.reload();document.body.append(s)"
+    names = "<base href=/docs/><link rel=preload as=script href=../app.js#top>" + page % ""
     table = {
         "server, after the script sent it an answer": (
             {START: markup(solved % "", SETS), SITE + "/solved": answer(b"ok"), again: story}, asked),
         "server, after the script posted it an answer": (
             {START: markup(solved % ",{method:'POST',body:'7'}", SETS), SITE + "/solved": answer(b"ok"), again: story},
             (*asked[:7], [*asked[7][:2], ("POST", *asked[7][2][1:])], [])),
+        "server, after the script loaded a file whose address is an answer": (
+            {START: markup(page.replace("location.reload()", adds) % "", SETS), SITE + "/solved": script, again: story}, asked),
         "server": ({START: markup(page % "", SETS), again: story}, read(first, code, again, cookie=ABSENT, stored=1, hops=1)),
+        "server, file named from the base of the page": (
+            {START: markup(names, SETS), again: story}, read(first, code, again, cookie=ABSENT, stored=1, hops=1)),
         "server, for ever": ({START: markup(page % "", SETS)}, unread(first, code, again, code, cookie=ABSENT, stored=1, reason=EMPTY, hops=1)),
         "script that leads on to an address that leads back": (
             {START: markup(page.replace("reload()", "replace('next')") % ""), NEXT: sent_on("/docs/", SETS), again: story},
@@ -688,6 +694,51 @@ def test_script_that_reloads_its_page_is_followed_only_after_a_new_cookie_of_the
     found, expected = outcomes(table, lambda answers: printed(monkeypatch, capsys, START, {APP: script} | answers))
     # THEN only another cookie of the server makes the same address a new page, once per page, without data asked for, and never one that led there
     assert found == expected, "a reload without a new cookie would only repeat the request"
+
+
+@native_supported
+def test_script_that_names_an_answer_in_a_link_does_not_get_its_page_again(monkeypatch, capsys):
+    # GIVEN a page that adds a link to an address of its own making before its file loads it again
+    page = ("<html><head><link rel=preload as=script href=/app.js><script src=/lib.js></script></head><body><script>const l=document.createElement('link');l.rel='preload';l.as='script';l.href='/solved?proof='+(3+4);"
+            "document.head.append(l);const s=document.createElement('script');s.src='/app.js';document.head.append(s)</script></body></html>")
+    code, ready = (answer(text).replace(b"text/plain", b"text/javascript") for text in (b"location.reload()", b"window.ready=1"))
+    solved, library = SITE + "/solved?proof=7", SITE + "/lib.js"
+    # WHEN plain URL conversion loads what the link names beside the file
+    found = printed(monkeypatch, capsys, START, {START: markup(page, SETS), library: ready, APP: code, (START, COOKIE): markup(STORY)},
+                    gates=together(APP, solved))
+    # THEN the server got the answer, so the page stays as it is
+    assert (*found[:3], sorted(url for _, url, _ in found[7])) == (1, EMPTY, "", [APP, START, library, solved]), \
+        "an answer in an address must not open the page behind a check"
+
+
+@native_supported
+def test_page_that_scripts_open_after_they_spent_a_limit_is_refused_with_their_cause(monkeypatch):
+    # GIVEN a shell whose script loads something and then opens a page, and small limits
+    shell = "<div id=root></div><script>Promise.allSettled([%s].map(u=>fetch(u))).then(()=>{location='/docs/next'})</script>"
+    large = markup("<p>The ferry leaves at 9.</p>" + " " * 3000)
+    scripts = "A script of the page caused this. Use --render-js never to read the page without its scripts."
+    size = "Web pages may have 8 MiB and documents 32 MiB. Download the file and convert it from disk."
+
+    def limited(name, limit, loads):
+        """Return reason, hint and first cause under one small limit."""
+        with monkeypatch.context() as patch:
+            patch.setattr(htmlurl, name, limit)
+            Server(patch, {START: markup(shell % loads), SITE + "/data": answer(b"x" * 2500), NEXT: large})
+            _code, receipt, _markdown = htmlurl._run_url(START, render_js="implicit")
+        return receipt["reason"], receipt["hint"], receipt["acquisition"]["first_cause"]
+
+    def spent(name):
+        """Return the first cause of one limit."""
+        return {"kind": "limit", "name": name, "script_host": None, "script_line": None}
+
+    table = {
+        "requests": ("_REQUEST_LIMIT", 3, "'/1','/2','/3'", ("URL request count limit exceeded: 3", scripts, spent("requests"))),
+        "bytes": ("_AGGREGATE_LIMIT", 5000, "'/data'", ("URL aggregate byte limit exceeded: 5000", scripts, spent("bytes"))),
+        "size of the page itself": ("_BODY_LIMIT", 2800, "'/data'", ("URL response byte limit exceeded: 2800", size, None))}
+    # WHEN plain URL conversion follows each
+    found, expected = outcomes(table, limited)
+    # THEN a limit of the whole call names its scripts, and a page that is too large names itself
+    assert found == expected, "the reader must learn what to change"
 
 
 def test_page_is_not_fetched_again_without_one_literal_cookie_and_a_reload(monkeypatch, capsys):

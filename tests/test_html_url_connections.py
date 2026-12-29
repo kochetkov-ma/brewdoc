@@ -1279,6 +1279,34 @@ def test_end_of_a_page_leaves_nothing_of_its_loads(monkeypatch, phase, sent, lef
         closed * (system is like_windows), [], left, 1, set(), {}, sent, sent, 0, True), "the end of a page must end its loads"
 
 
+@pytest.mark.parametrize("begin", [threading.Thread.start, lambda _thread: None], ids=["started", "not-started"])
+def test_ctrl_c_while_a_load_starts_leaves_nothing_of_it(monkeypatch, begin):
+    # GIVEN a load that would hang
+    budget, jar, made, start = htmlurl._new_budget(htmlurl._Connections()), CookieJar(A + "/"), [], threading.Thread.start
+    server, pair, _rest = held_up(monkeypatch, "read", threading.Event())
+
+    def stopped(thread):
+        """Stop the caller right after the thread of its load has begun, or just before."""
+        made.append(thread)
+        monkeypatch.setattr(threading.Thread, "start", start)
+        begin(thread)
+        raise KeyboardInterrupt
+
+    # WHEN Ctrl-C arrives while its thread starts
+    with contextlib.suppress(KeyboardInterrupt), ahead_of(budget) as ahead:
+        monkeypatch.setattr(threading.Thread, "start", stopped)
+        ahead.hint(A + "/1", jar, kind="api")
+    for thread in filter(lambda thread: thread.ident, made):
+        thread.join(3)
+    alive = [thread.is_alive() for thread in made]
+    budget["connections"].close()
+    server.gates[A + "/1"].set()
+    for stream in pair:
+        stream.close()
+    # THEN the end of the page has ended it
+    assert (alive, ahead.loads, server.finished()) == ([False], {}, True), "Ctrl-C must not leave a load behind"
+
+
 @pytest.mark.parametrize("phase,closed", [("connect", 1), ("handshake", 0), ("read", 1), ("read-tls", 0)])
 def test_late_question_ends_its_load_where_only_a_closed_handle_wakes_a_thread(monkeypatch, phase, closed):
     # GIVEN a load that hangs on Windows

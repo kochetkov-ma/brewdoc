@@ -1608,7 +1608,12 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                     """Return when the scripts must end. Waiting for a POST takes no time from them."""
                     return started + acquisition["soft_window_seconds"] + budget["post_seconds"]
 
-                unanswered = asked = False
+                unanswered = asked = False  # `asked`: whether the server got more than requests for files that its HTML names.
+                parser = htmltext.LexborHTMLParser(source)
+                base = _page_base(parser, final_url)
+                named = {_sheet_url(base, node.attributes.get("src") or node.attributes.get("href") or "")
+                         for node in parser.css("script[src], link[href]")}
+                del parser
                 answers = {}  # (kind, address without fragment) -> answer or failure, so several tags cost one request
 
                 def answered_here(request: dict) -> dict | BrewdocError | None:
@@ -1627,10 +1632,12 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
 
                 def hint(request: dict) -> None:
                     """Load what `fetch` would ask a server for."""
+                    nonlocal asked
                     address = request["url"].partition("#")[0]
                     known = (_post_key(request) in budget["posts"] if request.get("method") == "POST"
                              else (request["kind"], address) in answers)
                     if not known and answered_here(request) is None:
+                        asked |= request["kind"] == "api" or _request_key(address) not in named
                         ahead.hint(address, jar, **_fetch_options(request))
 
                 def fetch(request: dict) -> dict:
@@ -1650,7 +1657,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                             return {}
                     if isinstance(answer := answered_here(request), dict):
                         return answer
-                    asked |= kind == "api"
+                    asked |= kind == "api" or _request_key(address) not in named
                     if answer is not None:
                         raise _failed_again(answer)  # Else it keeps this frame, and the frame a body.
                     if post:
@@ -1918,8 +1925,11 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
         resource_url = getattr(exc, "resource_url", None) or (final_url if stage != "options" else None)
         acquisition["errors"] = [{"category": stage, "resource_url": resource_url and _display_url(resource_url)}]
         acquisition["error_count"] = 1
+        # Scripts that led to this page may have spent what the call has.
+        spent = spent_budget(exc) if scripts or _sent and stage == "resource" else None
+        scripts = scripts or spent is not None
         if scripts:
-            acquisition["first_cause"] = acquisition["first_cause"] or spent_budget(exc)
+            acquisition["first_cause"] = acquisition["first_cause"] or spent
         acquisition["challenge"] = getattr(exc, "challenge", None)
         refusal = acquisition_refusal(exc, stage, scripts=scripts)
         suffix = getattr(exc, "document_suffix", suffix)
