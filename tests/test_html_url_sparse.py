@@ -130,9 +130,12 @@ def test_page_with_little_text_runs_its_scripts(monkeypatch):
              "leads on and says little": (leads, True), "leads on beside a number": (leads.replace("Shop", "Shop 24"), False)}
 
     def run_page(body):
-        """Return whether Auto shows what the scripts added."""
-        played(monkeypatch, document(body.replace("</p>", "</p><p>Kettle 25 EUR</p>", 1)))
-        return "Kettle 25 EUR" in read(monkeypatch, body)[0][-1]
+        """Return whether Auto shows what the scripts added beside a call to a tracker."""
+        played(monkeypatch, document(body.replace("</p>", "</p><p>Kettle 25 EUR</p>", 1)),
+               ("api", "https://region1.google-analytics.com/g/collect"))
+        result, calls = read(monkeypatch, body)
+        assert calls == [], "a readable page must not call trackers"
+        return "Kettle 25 EUR" in result[-1]
 
     # WHEN Auto converts each
     found, expected = outcomes(table, run_page)
@@ -161,6 +164,7 @@ def test_page_with_little_text_never_gets_worse(monkeypatch):
                "crash": ended(BrewdocError("worker failed")), "refusal": ended(URLPolicyError("refused"))}
     kept = ("static", "static_html", ARTICLE_TEXT)
     noscript = ARTICLE.replace("</main>", "<noscript>Tickets at gate four</noscript></main>")
+    news, waits = "<p>%s</p>" % ("Old news of the town. " * 60), added("<nav><p>Loading...</p></nav>")
     table = {
         "nothing added": (ARTICLE, ARTICLE, kept), "sentence gone": (ARTICLE, ARTICLE.replace(" Entry is free.", ""), kept),
         "sentence gone beside new text": (ARTICLE, added("<p>Kettle 25 EUR</p>").replace(" Entry is free.", ""), kept),
@@ -179,6 +183,9 @@ def test_page_with_little_text_never_gets_worse(monkeypatch):
         "number changed": (ARTICLE, ARTICLE.replace("0100", "0199"), kept),
         "link gone": (ARTICLE.replace("The museum", "The <a href=/museum>museum</a>"), added("<p>Kettle 25 EUR</p>"), (
             *kept[:2], ARTICLE_TEXT.replace("museum", "[museum](https://site.test/museum)"))),
+        "cookie text beside a long page": (news + ARTICLE, news + added("<div><p>We use cookies here.</p></div>"), (
+            *kept[:2], "Old news of the town. " * 59 + "Old news of the town.\n\n" + ARTICLE_TEXT)),
+        "loading menu": (waits, waits, ("partial", "static_html", ARTICLE_TEXT + "\n\nLoading...")),
         "login": (ARTICLE, added("<form><p>Members only</p><input type=password></form>"), kept),
         "sign in": (ARTICLE, added("<p>Sign in to read on.</p>"), kept),
         "error": (ARTICLE, added("<p>Something went wrong. Try again later.</p>"), kept),
