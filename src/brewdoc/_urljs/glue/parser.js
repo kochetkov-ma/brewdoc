@@ -83,8 +83,20 @@
     if (!root && !always) return;
     const explicit = root?.localName === 'html';
     const first = root?.firstElementChild;
-    if (explicit && (first?.localName === 'body' ||
-        (first?.localName === 'head' && first.nextElementSibling?.localName === 'body'))) return;
+    const ended = first?.localName === 'head' ? first.nextElementSibling : first;
+    if (explicit && ended?.localName === 'body') {
+      // What follows the end of the body belongs to it, except comments before the first other markup.
+      for (const last of [ended, root]) {
+        let inBody = false;
+        for (let node = childAfter(last), next; node; node = next) {
+          next = childAfter(node);
+          if (node.nodeType === 8 && !inBody) continue;
+          inBody ||= node.nodeType !== 3 || trimText(node.data) !== '';
+          ended.appendChild(node);
+        }
+      }
+      return;
+    }
     const nodes = [...(explicit ? root : document).childNodes];
     const html = explicit ? root : document.appendChild(document.createElement('html'));
     const head = nodes.find(node => node.localName === 'head') || document.createElement('head');
