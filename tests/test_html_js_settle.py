@@ -743,7 +743,7 @@ SUMMARY = '<script type="application/ld+json">{"@type":"Product","description":"
 
 @pytest.mark.parametrize('body,expected', [
     pytest.param(SUMMARY + '<div id=root></div>', (0, 'partial', None, cause('limit', 'requests')), id='page-with-a-summary'),
-    pytest.param('<div id=root></div>', (1, 'refused', 'resource', None), id='empty-page'),
+    pytest.param('<div id=root></div>', (1, 'refused', 'resource', cause('limit', 'requests')), id='empty-page'),
 ])
 def test_page_address_beyond_the_request_limit_stays_refused(monkeypatch, body, expected):
     # GIVEN a page whose script leads to another one, and no request left for that
