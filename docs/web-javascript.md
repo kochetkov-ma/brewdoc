@@ -14,7 +14,7 @@ Scripts run in QuickJS-NG, LinkeDOM builds the page. Nothing is downloaded. No b
 | Standalone, npm and Homebrew | Yes |
 | Intel Mac, 32-bit or free-threaded Python | Not supported |
 
-Without the engine the default mode converts what the page holds, as `partial`. `--render-js auto` and `--render-js always` check the engine before the first request and refuse without it.
+Without the engine the default mode converts what the page holds, as `partial`, or `static` if it has [little text](#when-scripts-run). `--render-js auto` and `always` check the engine first and refuse without it.
 
 ## When scripts run
 
@@ -29,37 +29,37 @@ By default and with `--render-js auto` one of these signs is enough:
 - Short page: The main section has under 300 characters, an empty `div`, list, section or table with an `id` or `class`, and a script file that is no known tracker. Or it has under 1,000 characters and a loading text or a part marked `aria-busy="true"`. Or the page has under ten words, no number, and an inline script that opens an address.
 - Page with little text: The main section has under 400 characters, or under 1,500 and ten such empty places, and such a script file.
 
-Scripts can only add text to both. Known trackers are asked only on their own site.
+Scripts can only add text to both. `<noscript>` text counts unless it just asks for JavaScript. Known trackers are asked only on their own site. If a script's server is silent, both wait up to [12 seconds](#when-the-capture-ends), but not with `--no-render-js`.
 
 - A short page is kept as loaded if words, links, table cells or numbers disappear, unless it had under ten words, no number, and gets 20 times as many: `partial`. If nothing changes and nothing still loads, it is `static`.
-- A page with little text changes only if all words and numbers stay and new text comes, not just a button, login, error or cookie notice. Else, and without the engine, it is `static`. `errors` still names what failed.
+- A page with little text changes only if all words and numbers stay and new text comes, not just a button, login, error or cookie notice. Else it is `static`, also if a script leads away. `errors` names what failed.
 
 A captcha is refused before any script runs:
 
 - The address of a captcha service counts only if a script or frame loads it. Beside a box such as `.g-recaptcha` any such address counts.
 - A reCAPTCHA that only rates a visit (`render=<site key>`, no box) does not count if the page, before or after its scripts, has at least 200 characters and does not ask if you are a robot.
 
-Also refused is a page titled only `Login`, `Log in` or `Sign in` with a password field. Other login pages convert. An article about enabling JavaScript, or such a notice in a footer, does not make a page empty.
+Also refused is a page titled only `Login`, `Log in` or `Sign in` with a password field. Other login pages convert. An article or footer about enabling JavaScript does not make a page empty.
 
-A page can look complete but load more later. The receipt says `scripts_not_started` as [first cause](#the-first-cause), and `--render-js always` can help.
+A page can look complete but load more later. Then the [first cause](#the-first-cause) is `scripts_not_started`. Try `--render-js always`.
 
 ## Files loaded ahead
 
 While a page waits for a script file or data, BrewDoc loads in parallel what it will ask for next: script files found together, requests that scripts have made, and files that links name with `modulepreload` or `preload` for a script. Scripts still run in their order.
 
 - At most 12 load at once, 6 per scheme and host. Up to 32 may wait until a script asks for them, 16 of them named only by links. At 32 MiB of answers this pauses.
-- Those no script asks for do not count in the [300 requests](limits.md#web-addresses). They add at most as many again. Their POSTs count in `sent`.
+- Those no script asks for do not count in the [300 requests](limits.md#web-addresses), but add at most as many. Their POSTs count in `sent`.
 - As in browsers, they lack cookies that an earlier file or script of the batch sets.
 - Other module imports and style sheets load one after another.
 
 ## When the capture ends
 
-Scripts are done when no request is open, no script waits and no timer is due within 500 ms. It waits for a later timer in two cases:
+Scripts are done when no request is open, no script waits and no timer is due within 500 ms. Two cases wait longer:
 
-- It can see that the timer fills an empty or `Loading…` container. The limit is 12 seconds of page time.
-- The main section shows nothing but headings, buttons and a loading label, or an empty container with an `id` or `class`. The limit is 3 seconds of page time, or 100 timers.
+- A timer is known to fill an empty or `Loading…` container: up to 12 seconds of page time.
+- The main section shows nothing but headings, buttons and a loading label, or an empty container with an `id` or `class`: up to 3 seconds of page time, or 100 timers.
 
-Animation frames and intervals of up to 100 ms run for up to 3 seconds of page time or 100 timers, but not into a timer due in more than 500 ms.
+Animation frames and intervals of up to 100 ms run on for up to 3 seconds or 100 timers, but not into a timer due in more than 500 ms.
 
 After 200 timers, BrewDoc looks for a state with more text only every tenth timer and before requests, so it may miss brief text.
 
@@ -67,13 +67,13 @@ If nothing is left and nothing failed, the capture is `settled`, otherwise `part
 
 **Page time** is a clock of its own: 100 ms for the start, 100 ms for each request and a little for script work. When idle it jumps to the next timer, so a busy computer does not decide which timers run. `Date` starts at the real date in your time zone, so a page with the date changes daily.
 
-After 12 seconds of real time, or half of a shorter `--timeout`, plus up to a third of `--timeout` for POSTs, BrewDoc takes the page as it is, as `partial`.
+After 12 seconds of real time, or half of a shorter `--timeout`, plus up to a third of `--timeout` for POSTs, BrewDoc takes the page as it is, as `partial`, or `static` with little text and nothing new.
 
 ## Why a capture is partial
 
-`partial` warns of a possible loss, but proves none. Once scripts have run, each of these is enough, even with all text:
+`partial` warns, but proves no loss. Once scripts have run, each of these is enough, even with all text:
 
-- The page has a content security policy, in the header `Content-Security-Policy` or its HTML. BrewDoc does not apply it.
+- The page has a content security policy, in the header `Content-Security-Policy` or its HTML. BrewDoc ignores its rules.
 - A script uses `localStorage` or `sessionStorage`, or asks for computed styles.
 - A script waits for the answer of a worker or a database, or loads a font. A mere test does not count.
 - A module imports another file. BrewDoc cannot see its end. Then `pending.modules` is `null`.
@@ -82,7 +82,7 @@ After 12 seconds of real time, or half of a shorter `--timeout`, plus up to a th
 - On a short page a part of the main section is still marked `aria-busy="true"`.
 - Something is left: a timer due in over 500 ms (900 ms is enough), a repeating timer after its first tick, an animation frame or an open promise. `errors` can be empty, `pending` shows the rest.
 
-`errors` in the [receipt](receipt.md#web-addresses) names the kind of each problem as `category`:
+`errors` in the [receipt](receipt.md#web-addresses) names each problem as `category`:
 
 - `script_execution_failed`: A script stopped with an error
 - `javascript_callback_failed`: So did a timer or event function
@@ -112,7 +112,7 @@ Any other `category` is the step that refused, like `dns` or `resource`.
 
 ## The first cause
 
-`acquisition.first_cause` in the receipt names what went wrong first. Later errors are often its result.
+`acquisition.first_cause` in the receipt names what went wrong first.
 
 ```json
 {"kind": "browser_function", "name": "WebSocket", "script_host": "www.example.com", "script_line": 1}
@@ -155,7 +155,7 @@ Any other `category` is the step that refused, like `dns` or `resource`.
 
 A page that [scripts can only add to](#when-scripts-run), or with text for screen readers, is not refused for these reasons. It stays as loaded.
 
-A limit, or an error that the page does not catch, gives `partial` or a refusal. A caught error does not change the status.
+A caught error does not change the status.
 
 `acquisition.snapshot.kind` in the receipt names what was converted:
 

@@ -306,15 +306,15 @@ def _script_gain(static: str, scripted: str, final_url: str, route_url: str, bef
                  styles) -> tuple[bool | None, bool]:
     """Tell what scripts did to the readable page and whether it still loads: True kept every part, None changed
     nothing, False lost some. Style sheets may ask for scripts, so both views of the static page count."""
-    def parts(html: str, sheets, scripting: bool, route: str | None = None) -> tuple[list[str], bool]:
+    def parts(html: str, sheets, route: str | None = None) -> tuple[list[str], bool]:
         """Return the parts that conversion of this page would read."""
         return _page_parts(*_snapshot(_fallback_in_body(html), final_url, sheets=sheets and sheets.copy(),
-                                      scripting=scripting, route_url=route))
+                                      scripting=True, route_url=route))
     try:
-        after, loading = parts(scripted, styles, True, route_url)
+        after, loading = parts(scripted, styles, route_url)
     except BrewdocError:
         return False, False
-    if after == parts(static, before_styles, True)[0]:
+    if after == parts(static, before_styles)[0]:
         return None, loading
     page, base = _snapshot(_fallback_in_body(static), final_url, sheets=before_styles and before_styles.copy())
     rest = iter(after)
