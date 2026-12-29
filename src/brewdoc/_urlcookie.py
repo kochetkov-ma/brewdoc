@@ -9,8 +9,8 @@ from dataclasses import dataclass
 from email.utils import mktime_tz, parsedate_tz
 from urllib.parse import quote, urlsplit
 
-COOKIE_LIMIT = 100
-COOKIE_BYTES = 4096  # Name and value together, as in browsers.
+from brewdoc._urljs import COOKIE_BYTES, COOKIE_LIMIT
+
 # Credentials mode by kind of request, as in browsers. Data requests of scripts name their own.
 MODES = {"html": "include", "script": "include", "module": "same-origin", "css": "same-origin"}
 _ATTRIBUTE_BYTES = 1024  # Browsers ignore a longer attribute.

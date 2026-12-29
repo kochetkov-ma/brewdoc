@@ -356,7 +356,7 @@ SCRIPTED = {  # name: (what the page holds, answers, its text, requests after th
         "<script>set('a=1; path=/shop');set('b=1; path=/doc');set('c=1; path=/docs/');note();fetch('/shop/x').then(()=>note())</script>",
         {}, "gate=1; c=1 / c=1; gate=1", [("/shop/x", "a=1; " + BOTH)], 5),
     "hidden from scripts": (
-        "<script>note();set('sid=2; path=/');set('sid=; path=/; max-age=0');set('x=1; path=/; HttpOnly');fetch('/a').then(()=>note())</script>",
+        "<script>set('x=1; path=/; HttpOnly');note();set('sid=2; path=/');set('sid=; path=/; max-age=0');fetch('/a').then(()=>note())</script>",
         {OWN + "/a": typed(b"text/plain", "y=1; HttpOnly; Path=/", "z=1; Path=/")},
         "gate=1 / gate=1; z=1", [("/a", BOTH)], 4),
     "with the next file and data": (
@@ -376,6 +376,29 @@ SCRIPTED = {  # name: (what the page holds, answers, its text, requests after th
         "fetch('/a').then(()=>note())}))</script>",
         {OWN + "/b.js": code("s=1; Path=/")}, "gate=1; s=1; j=1 / gate=1; s=1; j=1",
         [("/b.js", BOTH), ("/a", BOTH + "; s=1; j=1")], 4),
+    "written by timers and answers": (
+        "<script>setTimeout(()=>{set('t=1; path=/');fetch('/a').then(()=>{set('t=2; path=/');"
+        "document.head.append(Object.assign(document.createElement('script'),{src:'/s.js'}))})})</script>",
+        {OWN + "/s.js": typed(b"text/javascript", body=b"note()")}, "gate=1; t=2",
+        [("/a", BOTH + "; t=1"), ("/s.js", BOTH + "; t=2")], 3),
+    "refused or taken back": (
+        "<script>set('sid=2; path=/');fetch('/a').then(()=>{note();set('a=1; path=/');return fetch('/b')})"
+        ".then(()=>fetch('/c')).then(()=>note())</script>",
+        {OWN + "/b": typed(b"text/plain", "a=; Path=/; Max-Age=0")}, "gate=1 / gate=1",
+        [("/a", BOTH), ("/b", BOTH + "; a=1"), ("/c", BOTH)], 2),
+    "in two scripts more than one message holds": (
+        "<script>for(let i=0;i<600;i++)set('a=1; path=/; m='+i)</script>"
+        "<script>for(let i=0;i<600;i++)set('a=2; path=/; m=x'+i);fetch('/a').then(()=>note())</script>",
+        {}, "gate=1; a=2", [("/a", BOTH + "; a=2")], 3),
+    "twice with one name": (
+        "<script>set('a=1; path=/');set('a=2');fetch('/a').then(()=>note())</script>",
+        {}, "a=2; a=1; gate=1", [("/a", BOTH + "; a=1")], 4),
+    "with an end that nobody can read": (
+        "<script>set('a=1; expires=0; path=/');set('b=1; expires=-1; path=/');set('c=1; expires=2001-01-01T00:00:00Z; path=/');note()</script>",
+        {}, "gate=1; a=1; b=1; c=1", [], 2),
+    "without a call of the page": (
+        "<script>let calls=0;for(const at of [-1,0])Object.defineProperty(String.prototype,at,{get(){calls++}});set('a=1');note(calls)</script>",
+        {}, "0", [], 2),
     "not to a page that the scripts open": (
         "<script>set('a=1; path=/');fetch('/a').then(()=>{location.href='/next'})</script>",
         {OWN + "/next": typed(b"text/html", body=STORY.encode())}, "The ferry leaves at 9.",

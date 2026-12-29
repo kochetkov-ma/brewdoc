@@ -14,8 +14,6 @@
   }
 
   // `document.cookie` until the next answer. The parent keeps the cookies and decides, so this view is only a preview.
-  // The first two limits are those of `_urlcookie.py`, the others those of `_fit_message` in `htmljs.py`.
-  const COOKIE_LIMIT = 100, COOKIE_BYTES = 4096, WRITE_LIMIT = 1000, WRITE_BYTES = 1048576;
   const keysOf = saved(Map.prototype.keys), nextOf = saved(prototypeOf(new Map().keys()).next);
   const firstKey = map => nextOf(keysOf(map)).value;
   let cookieView = new Map(), cookieWrites = new Map(), writeBytes = 0;
@@ -47,9 +45,11 @@
     }
     if (fields.httponly !== undefined) return;
     const { path = '', expires = '', 'max-age': age = '' } = fields;
-    const folder = path[path.length - 1] === '/' ? path : path + '/';
-    if (path[0] !== '/' || path === cookiePath || startsWith(cookiePath, folder)) {
-      if (matches(/^-?\d+$/, age) ? asNumber(age) <= 0 : asDate.parse(expires) <= born + clock) mapDelete(cookieView, name);
+    const folder = sliceText(path, -1) === '/' ? path : path + '/';
+    if (!startsWith(path, '/') || path === cookiePath || startsWith(cookiePath, folder)) {
+      // The parent reads only an end with the name of a month and a time. `Date.parse` takes `0`, too.
+      const dated = matches(/[a-z]{3}/i, expires) && matches(/\d:\d\d/, expires);
+      if (matches(/^-?\d+$/, age) ? asNumber(age) <= 0 : dated && asDate.parse(expires) <= born + clock) mapDelete(cookieView, name);
       else mapSet(cookieView, name, name + '=' + value);
       if (mapSize(cookieView) > COOKIE_LIMIT) mapDelete(cookieView, firstKey(cookieView));
     }
@@ -61,12 +61,12 @@
   };
   const writeCookie = given => {
     const text = wellFormed(`${given}`), size = utf8Bytes(text);
-    const key = size > WRITE_BYTES ? undefined : showCookie(text);
+    const key = size > COOKIE_WRITE_BYTES ? undefined : showCookie(text);
     if (key === undefined) return;
     if (mapHas(cookieWrites, key)) forgetWrite(key);  // Only the last value counts.
     mapSet(cookieWrites, key, text);
     writeBytes += size;
-    while (mapSize(cookieWrites) > WRITE_LIMIT || writeBytes > WRITE_BYTES) forgetWrite(firstKey(cookieWrites));
+    while (mapSize(cookieWrites) > COOKIE_WRITES || writeBytes > COOKIE_WRITE_BYTES) forgetWrite(firstKey(cookieWrites));
   };
   // Takes what the page may see after an answer, and gives the writes that the parent does not know yet.
   globalThis.__smallCookies = shown => {

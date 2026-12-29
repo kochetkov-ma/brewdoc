@@ -22,8 +22,8 @@ from urllib.parse import urlsplit
 from ._html_encoding import _decode_bytes
 from .common import BrewdocError, _joined_url
 from ._standalone import child_command
-from ._urljs import (GLUE_FILES, HEAP_LIMIT, LINKEDOM_VERSION, POST_BODY_LIMIT, PROCESS_LIMIT, QUICKJS_ENGINE, QUICKJS_PACKAGE,
-                     THREAD_STACK, TIMER_CALLBACK_LIMIT, glue_source)
+from ._urljs import (COOKIE_WRITE_BYTES, COOKIE_WRITES, GLUE_FILES, HEAP_LIMIT, LINKEDOM_VERSION, POST_BODY_LIMIT,
+                     PROCESS_LIMIT, QUICKJS_ENGINE, QUICKJS_PACKAGE, THREAD_STACK, TIMER_CALLBACK_LIMIT, glue_source)
 from ._urljs import importmap
 from ._urljs.causes import cause, member_at, refused_header, script_cause, valid_cause
 from ._urlpolicy import (_USER_AGENT, _WRITES, QUOTA_LABELS, URLPermissionError, URLPolicyError, URLQuotaError, URLResourceError,
@@ -58,8 +58,6 @@ _FORMATS = ('format_language_unsupported', 'format_time_zone_unsupported', 'form
 _REPORTED = tuple({'category': name} for name in (
     'inline_style_only', 'ephemeral_storage_only', 'request_options_unsupported', 'request_headers_unsupported',
     'page_redirect_not_followed', 'scroll_loading_limited', 'browser_function_unavailable', *_FORMATS))
-# `document.cookie` writes of the page in one message, as in `storage.js`.
-COOKIE_WRITES, COOKIE_WRITE_BYTES = 1000, 1048576
 _LISTED = 20  # The receipt lists so many errors and counts the others.
 _KEEP_BELOW = HEAP_LIMIT - 8 * 1048576  # Above this engine memory no copy of the page is saved.
 _SIGNAL_PREREQUISITE = False
