@@ -490,7 +490,14 @@ LITERAL = ('<html><body><script>document.cookie="gate=open7"+"; expires=Fri, 31 
 HELPER = ("<html><head><script>function remember(){var today = new Date();var moment = today.getTime();moment += 86400 * 1000;"
           "today.setTime(moment);document.cookie='gate=open7'+'; expires='+today.toGMTString()+'; path=/';}"
           "remember();location.reload();;</script></head><body></body></html>\n")
+RELOAD, FAR = "window.location.reload(true);", "expires=Fri, 31 Dec 2099 23:59:59 GMT"
+CHECK = LITERAL[LITERAL.index("document."):LITERAL.index("</script>")]
 ABSENT = "no such field"
+
+
+def whole(attributes, reload="location.reload();"):
+    """Return the check page whose cookie stands with its attributes in one text."""
+    return LITERAL.replace(CHECK, 'document.cookie="gate=open7%s";%s' % (attributes, reload))
 
 
 def markup(html, *headers):
@@ -543,7 +550,18 @@ def test_page_that_only_sets_a_cookie_and_reloads_is_fetched_once_more_with_it(m
     away, www, plain = "https://other.test/a", WWW + "/a", "http://site.test/docs/"
     noted = LITERAL.replace("<body>", "<!-- v1 --><body><!-- 12 ms -->")
     longest, hops = "gate=" + VALUE.ljust(4092, "x"), ["%s/%d" % (SITE, index) for index in range(10)]
+    forms = {
+        "empty noscript": LITERAL.replace("</body>", "<noscript></noscript></body>"),
+        "noscript of white space in the head": HELPER.replace("</head>", "<noscript> \n </noscript></head>"),
+        "one text": whole("; path=/"),
+        "one text with an age": whole("; path=/; max-age=86400"),
+        "one text with a date": whole(";%s;path=/" % FAR),
+        "one text with both": whole("; max-age=86400; path=/; " + FAR, RELOAD),
+        "address set to itself": LITERAL.replace(RELOAD, "location.href=location.href;"),
+        "location set to its address after a helper function": HELPER.replace("location.reload();;", "window.location = window.location.href"),
+        "one text, location set to its address": whole("; path=/", "location=location.href")}
     table = {
+        **{name: (START, {START: markup(page), again: story}, read(first, again)) for name, page in forms.items()},
         "helper function": (START, {START: markup(HELPER), again: story}, read(first, again)),
         "literal": (START, {START: markup(LITERAL), again: story}, read(first, again)),
         "comments, 16,384 characters in all": (START, {START: markup(noted.replace("12 ms", "12 ms".ljust(16389 - len(noted)))), again: story}, read(first, again)),
@@ -676,7 +694,6 @@ def test_page_is_not_fetched_again_without_one_literal_cookie_and_a_reload(monke
     # GIVEN check pages that differ in one point, pages without a check, and switched off scripts
     captcha = '<div class="g-recaptcha" data-sitekey="k"></div><script src="https://www.google.com/recaptcha/api.js"></script>'
     waits = unread((START, None), cookie=ABSENT)
-    check = LITERAL[LITERAL.index("document."):LITERAL.index("</script>")]
     table = {
         **{name: (LITERAL.replace(old, new), (), waits) for name, old, new in (
             ("computed value", '"gate=open7"', '"gate="+(3+4)'),
@@ -697,11 +714,20 @@ def test_page_is_not_fetched_again_without_one_literal_cookie_and_a_reload(monke
             ("value from the address", '"gate=open7"', '"gate=open7"+location.hash'),
             ("value from the date", '"gate=open7"', '"gate=open7"+Date.now()'),
             ("proof of a bot check beside the cookie", "document.", 'document.cookie="cf_clearance=1; path=/";document.'),
-            ("code in a text", check, "eval('%s')" % check),
-            ("reload in a timer after work", "window.location.reload(true);",
+            ("code in a text", CHECK, "eval('%s')" % CHECK),
+            ("reload in a timer after work", RELOAD,
              "for(var sum=0,i=0;i<9;i++)sum+=i;setTimeout(function(){window.location.reload(true)},sum);"),
-            ("cookie without a reload", "window.location.reload(true);", ""),
+            ("two texts, path alone", FAR + "; ", ""),
+            ("statement after the reload", RELOAD, RELOAD + "go();"),
+            ("noscript that leads on", "</body>", '<noscript><meta http-equiv=refresh content="0; url=/plain"></noscript></body>'),
+            ("noscript with a comment", "</body>", "<noscript><!-- 1 --></noscript></body>"),
+            ("cookie without a reload", RELOAD, ""),
             ("reload without a cookie", LITERAL[LITERAL.index("document."):LITERAL.index("window.")], ""))},
+        **{"one text, " + name: (whole(attributes), (), waits) for name, attributes in (
+            ("no path", ""), ("path of a part", "; path=/shop"), ("path twice", "; path=/; path=/"), ("domain", "; path=/; domain=site.test"),
+            ("age of 0", "; path=/; max-age=0"), ("negative age", "; path=/; max-age=-1"), ("date in the past", "; path=/; " + FAR.replace("2099", "1999")),
+            ("age beside a date in the past", "; path=/; max-age=9; " + FAR.replace("2099", "1999")), ("age from a variable", '; path=/; max-age="+age+"'),
+            ("computed value", '"+(3+4)+"; path=/'), ("second cookie", '; path=/";document.cookie="lane=left; path=/'))},
         "text for readers without scripts": (LITERAL.replace("</body>", "<noscript>%s</noscript></body>" % STORY), (), read((START, None), cookie=ABSENT)),
         "text beside the script": (LITERAL.replace("</body>", STORY + "</body>"), (), read((START, None), cookie=ABSENT)),
         "script that is only text": (LITERAL.replace("<script>", "<script type=text/plain>"), (), unread(

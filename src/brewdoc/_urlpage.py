@@ -101,22 +101,28 @@ _FORWARD_TEXT_LIMIT = 300
 _LEADS_ON = re.compile(r"\b(?:redirect|weiterleit|weitergeleitet|redirig|redirecion|redireccion|перенаправ)", re.I)
 _FORWARD = re.compile(r"""\s*0*[0-5](?:\.[\d.]*)?(?:\s*[;,]\s*|\s+)(?:url\s*=\s*)?(?:"([^"]*)|'([^']*)|(.*))""",
                       re.ASCII | re.IGNORECASE | re.DOTALL)
-# The two whole scripts that set one literal cookie for the whole site and load the page again. Longer pages do more.
+# The only whole scripts that set one literal cookie for the whole site and load the page again. Longer pages do more.
 _RELOAD_PAGE_LIMIT = 16384
 _COOKIE = r"""(?P<quote>["'])(?P<name>[\w!#-&*+.^`|~-]+)=(?P<value>[!#-&(-+\--:<-\[\]-~]+)(?P=quote)"""
-_RELOAD = r"(?:window\.)?location\.reload\((?:true)?\)[\s;]*"
+_RELOAD = r"(?:window\.)?location(?:\.reload\((?:true)?\)|(?:\.href)?\s*=\s*(?:window\.)?location\.href)[\s;]*"
 # A year that is over or near would delete the cookie, so the date must lie far ahead whatever the clock says.
+_FAR_DATE = r"expires=[A-Z][a-z]{2}, \d\d[ -][A-Z][a-z]{2}[ -](?:20[3-9]|2[1-9]\d)\d \d\d:\d\d:\d\d GMT"
 _COOKIE_LITERAL = re.compile(
-    r"\s*document\.cookie\s*=\s*" + _COOKIE + r"""\s*\+\s*(?P<rest>["']);\s*expires=[A-Z][a-z]{2}, \d\d[ -][A-Z][a-z]{2}[ -]"""
-    r"(?:20[3-9]|2[1-9]\d)\d \d\d:\d\d:\d\d GMT;\s*path=/(?P=rest)\s*;\s*" + _RELOAD, re.ASCII)
+    r"\s*document\.cookie\s*=\s*" + _COOKIE + r"""\s*\+\s*(?P<rest>["']);\s*""" + _FAR_DATE +
+    r";\s*path=/(?P=rest)\s*;\s*" + _RELOAD, re.ASCII)
+# The cookie and its attributes in one text: the path must stand there, and no attribute twice.
+_COOKIE_TEXT = re.compile(
+    r"\s*document\.cookie\s*=\s*" + _COOKIE.removesuffix("(?P=quote)") + r"""(?=;(?:[^"']*;)?\s*path=/)"""
+    r"""(?:;\s*(?:path=/(?![^"']*path=)|max-age=[1-9]\d*+(?![^"']*max-age=)|""" + _FAR_DATE +
+    r"""(?![^"']*expires=)))+(?P=quote)\s*;\s*""" + _RELOAD, re.ASCII)
 _COOKIE_HELPER = re.compile(
     r"\s*function\s+(?P<helper>[A-Za-z_]\w*)\(\)\s*\{\s*var\s+(?P<date>[A-Za-z_]\w*)\s*=\s*new Date\(\)\s*;"
     r"\s*var\s+(?P<time>[A-Za-z_]\w*)\s*=\s*(?P=date)\.getTime\(\)\s*;\s*(?P=time)\s*\+=\s*[1-9]\d*\s*\*\s*1000\s*;"
     r"\s*(?P=date)\.setTime\((?P=time)\)\s*;\s*document\.cookie\s*=\s*" + _COOKIE +
     r"""\s*\+\s*(?P<lead>["']);\s*expires=(?P=lead)\s*\+\s*(?P=date)\.to(?:GMT|UTC)String\(\)\s*\+"""
     r"""\s*(?P<rest>["']);\s*path=/(?P=rest)\s*;\s*\}\s*(?P=helper)\(\)\s*;\s*""" + _RELOAD, re.ASCII)
-# A `<noscript>` may hold the only text of the page, which a failed reload would lose.
-_BLANK_PAGE = frozenset(("html", "head", "body", "meta", "title", "script", "-comment"))
+# A `<noscript>` counts only without content: it may hold the only text of the page, which a failed reload would lose.
+_BLANK_PAGE = frozenset(("html", "head", "body", "meta", "title", "script", "noscript", "-comment"))
 _VOID_ELEMENTS = frozenset("area base br col embed hr img input link meta param source track wbr".split())
 _ATTRIBUTES = r"""(?:[^<>"'/]|"[^"]*"|'[^']*'|/(?!>))*+"""
 # What may stand in a head. The first anything else starts the body, and so many parts are read at most.
@@ -404,7 +410,7 @@ def _client_redirect(html: str, url: str, headers: tuple[tuple[str, str], ...]) 
 
 def _reload_cookie(html: str, url: str, headers: tuple[tuple[str, str], ...]) -> tuple[str, str] | None:
     """Return name and value of the one literal cookie that an empty page sets before it loads itself again."""
-    if (len(html) > _RELOAD_PAGE_LIMIT or "location.reload(" not in html
+    if (len(html) > _RELOAD_PAGE_LIMIT or "document.cookie" not in html
             or not htmltext._SUPPORTED_RUNTIME or htmltext.LexborHTMLParser is None):
         return None
     parser = htmltext.LexborHTMLParser(html)
@@ -413,12 +419,12 @@ def _reload_cookie(html: str, url: str, headers: tuple[tuple[str, str], ...]) ->
             scripts[0].attributes.get("type"), "nomodule" in scripts[0].attributes) != "script":
         return None
     code = scripts[0].text()
-    match = _COOKIE_LITERAL.fullmatch(code) or _COOKIE_HELPER.fullmatch(code)
+    match = _COOKIE_LITERAL.fullmatch(code) or _COOKIE_TEXT.fullmatch(code) or _COOKIE_HELPER.fullmatch(code)
     if match is None or len(match["name"]) + len(match["value"]) > COOKIE_BYTES:
         return None
     for node in parser.root.traverse(include_text=True):
-        if node.tag not in _BLANK_PAGE and (
-                node.tag != "-text" or node.parent.tag not in ("script", "title") and node.text().strip()):
+        if (node.parent.tag not in ("script", "title") and node.text().strip() if node.tag == "-text" else
+                node.tag not in _BLANK_PAGE or node.parent is not None and node.parent.tag == "noscript"):
             return None
     return (match["name"], match["value"]) if _page_check(html, url, headers).kind in (None, "shell") else None
 
