@@ -1,8 +1,10 @@
 """A page whose scripts showed only an error, a cookie notice, share links or navigation is refused by that name."""
 
+import time
+
 import pytest
 
-from brewdoc import htmlurl
+from brewdoc import _urlnotice, htmlurl
 from brewdoc._urljs.causes import cause
 from table_contract import outcomes
 from test_html import supported_html
@@ -120,10 +122,20 @@ def test_page_with_nothing_but_a_notice_after_its_scripts_is_refused_by_name(mon
     for name, (html, kind) in NOTICES.items():
         reason = because("URL page shows only %s after its scripts" % kind)["reason"]
         rows[name] = html, (1, "refused", None, ["no_readable_text"], reason)
+    spent = []
+
+    def convert(html):
+        """Convert one page with its scripts, and note the processor time of the check alone."""
+        started = time.thread_time()
+        _urlnotice.only_notice(html.encode(), URL)
+        spent.append(time.thread_time() - started)
+        return shown(monkeypatch, SHELL, html)
     # WHEN each is converted with its scripts
-    found, expected = outcomes(rows, lambda html: shown(monkeypatch, SHELL, html))
+    found, expected = outcomes(rows, convert)
     # THEN only the notices are refused, and the reason names what stands there
     assert found == expected, "a notice is no content, and a short honest page is no notice"
+    assert [name for name, seconds in zip(rows, spent) if seconds > 0.5] == [], \
+        "a page must not outlast its deadline in the check"
 
 
 @pytest.mark.parametrize("before,after,result", [

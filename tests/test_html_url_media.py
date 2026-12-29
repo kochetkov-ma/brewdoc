@@ -3,6 +3,7 @@
 import gzip
 import io
 import re
+import time
 import zipfile
 import zlib
 from pathlib import Path
@@ -152,11 +153,16 @@ def test_page_with_an_ordinary_wrong_label_converts_with_all_its_text(monkeypatc
         return (code, receipt["route"], receipt["acquisition"]["capture_status"], readable_markdown(markdown).splitlines()[-1:],
                 calls)
 
+    found, slow = {}, []
     # WHEN the default mode acquires each
-    found = {name: read(*row) for name, row in PAGES.items()}
+    for name, row in PAGES.items():
+        started = time.thread_time()
+        found[name] = read(*row)
+        slow += [name] * (time.thread_time() - started > 0.5)
     # THEN one request yields the complete text
     assert found == dict.fromkeys(PAGES, (0, "html", "static", [TEXT], [HOST + "/fares"])), \
         "a wrong label must not refuse a readable page or drop its text"
+    assert slow == [], "a page must not outlast its deadline while it is read"
 
 
 LABELS = {

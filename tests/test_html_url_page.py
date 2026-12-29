@@ -454,11 +454,15 @@ SCRIPTED = {
                          ids=["challenges", "ordinary", "shells", "startup", "head-noscript", "scripted"])
 def test_page_check_decides_each_page_by_its_evidence(cases):
     # GIVEN pages that differ in one piece of evidence, each with its decision
-    expected = {name: kind for name, (kind, _check) in cases.items()}
+    expected, found, slow = {name: kind for name, (kind, _check) in cases.items()}, {}, []
     # WHEN each is checked
-    found = {name: check() for name, (_kind, check) in cases.items()}
-    # THEN no page changes its class
+    for name, (_kind, check) in cases.items():
+        started = time.thread_time()
+        found[name] = check()
+        slow += [name] * (time.thread_time() - started > 0.5)
+    # THEN no page changes its class or takes seconds, which its near misses did
     assert found == expected, "a challenge or shell must refuse, and weak evidence must not cost a readable page"
+    assert slow == [], "a page must not outlast its deadline in the check"
 
 
 def own_script(page, source, *own):
@@ -812,10 +816,13 @@ FRAME = '<h1>One moment</h1><p>Confirm that you are human.</p><iframe src="%s"><
 ])
 def test_only_the_address_of_a_script_or_frame_names_a_captcha(decision, body):
     # GIVEN a short page with a captcha address in its settings, a link, a script or a frame
+    started = time.thread_time()
     # WHEN it is checked
     found = _page_check("<html><body>%s</body></html>" % body, PAGE, (), render_js="auto").kind
+    spent = time.thread_time() - started
     # THEN only an address that the page loads counts
     assert found == decision, "a captcha address in plain text must not refuse a readable page, and a loaded one must"
+    assert spent < 0.5, "a page must not outlast its deadline in the check"
 
 
 @pytest.mark.parametrize("starts,body", [
