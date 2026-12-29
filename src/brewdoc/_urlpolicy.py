@@ -23,7 +23,7 @@ _REPEATABLE = frozenset({"content-type", "content-length", "content-disposition"
 _DROPPED = re.compile(
     r"cookie2?|set-cookie|host|origin|referer|user-agent|proxy-.*|sec-.*|access-control-request-.*|via|date|dnt|te|trailer|"
     r"expect|upgrade|connection|keep-alive|content-length|transfer-encoding|accept-(?:charset|encoding)")
-# With them all headers that name a user, the sender, the connection or another method. A page never sets them.
+# Those, and all that name a user, the sender or another method: a page never sets them.
 _NEVER = re.compile(
     _DROPPED.pattern + r"|set-cookie2|authorization|access-control-.*|forwarded|x-forwarded-.*|x-real-ip|"
     r"x-http-method(?:-override)?|x-method-override")

@@ -126,7 +126,7 @@ SENT = {  # name: (requests of the page, answers, (text shown, what left, receip
     "other-site-text": ([post(B + "/d", "a=1")], {B + "/d": OPEN}, ("ok;", [sent(B + "/d", b"a=1")], tally(1, 0, OTHER_D))),
     "other-site-json": ([post(B + "/d", "{}", JSON)], {("OPTIONS", B + "/d"): allow("Content-Type"), B + "/d": OPEN},
                         ("ok;", [asked(B + "/d"), sent(B + "/d", b"{}", JSON)], tally(1, 0, OTHER_D))),
-    "other-site-own-header": ([post(B + "/d", "a=1", headers={"X-Client": "web"})], {
+    "other-site-own-header": ([post(B + "/d", "a=1", headers={"X-Client": "web", "Cookie": "a=1", "Host": "a"})], {
         ("OPTIONS", B + "/d"): allow("X-Client"), B + "/d": OPEN},
         ("ok;", [asked(B + "/d", "x-client"), sent(B + "/d", b"a=1", **{"x-client": "web"})], tally(1, 0, OTHER_D))),
     "other-site-refuses-json": ([post(B + "/d", "{}", JSON)], {("OPTIONS", B + "/d"): allow("X-Client"), B + "/d": OPEN},
@@ -244,7 +244,6 @@ FAILS_ALONE = {  # name: (requests before the other content, answers, (text show
     "answer-that-grows-in-utf-8": (
         [post("/d", "a=1")], {A + "/d": answer(b"\xe9" * (5 * MIB)).replace(b"text/plain", b"text/plain; charset=iso-8859-1", 1)},
         ("failed;", [sent(A + "/d", b"a=1")], tally(1, 0, OWN_D))),
-    "cookie-header": ([post("/d", "a=1", headers={"Cookie": "a=1"})], {A + "/d": OPEN}, ("ok;", [sent(A + "/d", b"a=1")], tally(1, 0, OWN_D))),
     "boundary-grown-by-a-part": ([post("/d", "a=1", "multipart/form-data; boundary=" + "0" * 99999)], {}, ("failed;", [], tally(0, 1))),
     "other-port": ([post(A + ":8443/d", "a=1"), post(A + ":8443/d#top", "a=1"), post(A + ":8443/e", "a=1")], {}, ("failed;" * 3, [], tally(0, 2))),
     "insecure-address": ([post("http://a.test/d", "a=1")], {}, ("failed;", [], tally(0, 1))),
