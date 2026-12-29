@@ -1176,10 +1176,10 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
             return scripts() + int(call('Styles'))
         scripts(initial=True)
         call('Ready')
-        messages()
+        messages(PASS_BATCHES)
         keep()
         call('Loaded')
-        messages()
+        messages(PASS_BATCHES)
         keep()
         jump, spent, idle = START_MS, 0, 0
         late = set()  # Timers that running frames alone must not reach.
@@ -1224,7 +1224,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
                 if not int(call('RunTimer', timer['id'])):
                     counts['timer_callbacks'] -= counted
                     continue
-                messages()
+                messages(PASS_BATCHES)
                 unmeasured = counted and counts['timer_callbacks'] > ALWAYS_KEPT and counts['timer_callbacks'] % 10 > 0
                 if not unmeasured:
                     keep()
