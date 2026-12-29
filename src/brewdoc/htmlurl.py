@@ -884,11 +884,9 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
     budget = budget if budget is not None else {"accepted_requests": 0, "decoded_bytes": 0}
     connections = budget.get("connections")
     redirects = [*earlier]
-    # Pages share a jar and what was sent to each address.
-    page_chain = kind == "html"
-    if cookies is None:
-        cookies = budget.setdefault("cookies", CookieJar()) if page_chain else CookieJar()
-    visits = budget.setdefault("visits", {}) if page_chain else {}
+    chain = budget if kind == "html" else {}  # Pages share a jar and what was sent to each address.
+    cookies = cookies or chain.setdefault("cookies", CookieJar())
+    visits = chain.setdefault("visits", {})
     mode, changes = MODES.get(kind, credentials), []
     response = site = None
     try:

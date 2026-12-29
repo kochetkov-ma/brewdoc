@@ -26,6 +26,7 @@ from ._urljs import (COOKIE_WRITE_BYTES, COOKIE_WRITES, GLUE_FILES, HEAP_LIMIT, 
                      PROCESS_LIMIT, QUICKJS_ENGINE, QUICKJS_PACKAGE, THREAD_STACK, TIMER_CALLBACK_LIMIT, glue_source)
 from ._urljs import importmap
 from ._urljs.causes import cause, member_at, refused_header, script_cause, valid_cause
+from ._urlcookie import CookieJar
 from ._urlpolicy import (_USER_AGENT, _WRITES, QUOTA_LABELS, URLPermissionError, URLPolicyError, URLQuotaError, URLResourceError,
                          URLSyntaxError, URLTimeoutError, _browser_headers, _header, _refused_header, _remaining, _script_kind,
                          _stored_writes, _validate_url)
@@ -580,7 +581,8 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
     parent_errors = []
     parent_error_count = 0
     recovery_deadline = deadline + 1
-    told = cookies.shown() if cookies is not None else ''
+    cookies = cookies or CookieJar(final_url)
+    told = cookies.shown()
     def terminate():
         """Cancel the still-owned child group; macOS EPERM means an exited, unreaped leader."""
         nonlocal cancelled
@@ -651,9 +653,8 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
                 writes = message.get('cookies', [])
                 if type(writes) is not list or any(type(text) is not str for text in writes) or not _fit_message(writes):
                     raise BrewdocError('JS resource cookie IPC invalid')
-                if cookies is not None:
-                    for text in writes:
-                        cookies.write(text)
+                for text in writes:
+                    cookies.write(text)
                 request_base = _request_base(request, final_url)
                 charged = post_seconds()
                 try:
@@ -685,7 +686,7 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
                                               _refused_url(request_base, str(request.get('url', '')))})
                 if waited := post_seconds() - charged:
                     response['waited'] = waited
-                if cookies is not None and ((shown := cookies.shown()) != told or writes):
+                if (shown := cookies.shown()) != told or writes:
                     response['cookies'] = told = shown
                 if timing_stop:
                     response = {'timing': True}
@@ -924,7 +925,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
         """Ask the authoritative parent for one bounded resource."""
         nonlocal requested, soft_end, told
         requested += 1
-        _send(channel, {'kind': 'request', 'request': record, **({'cookies': written} if written else {})})
+        _send(channel, {'kind': 'request', 'request': record, 'cookies': written})
         written.clear()
         response = _receive(channel)
         told = response.pop('cookies', told)  # The page sees it with its next task, as no import may call the engine.
