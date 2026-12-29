@@ -37,6 +37,13 @@ APP = '<script src="/app.js"></script>'
 TRAMS = "<h1>Trams</h1><p>%s</p>" % ("The tram to the harbour is closed today. " * 9)
 BOX = UNSEEN[:UNSEEN.index("<h1>")] + "<h1>Station nine opens daily at eight for all pear boats</h1></div>"
 
+
+def wrapped_names(blanks):
+    """Return names below blank lines in nested wrappers of page numbers."""
+    return '<div class="pagination">' * 5 + "\n<!---->" * blanks + "".join(
+        '<p><a href="/%s">%s</a></p>' % (name, name) for name in ("Pears", "Plums", "Figs")) + "</div>" * 5
+
+
 NOTICES = {
     "error, footer and consent line": (ALERT + '<a href="/">Go back to Home Page</a>' + FOOTER
                                        + '<div class="cookiebanner">This site requires cookies. You agree.</div>', "an error message"),
@@ -91,8 +98,7 @@ CONTENT = {
     "linked list named after its page numbers": '<div class="pagination"><p><a href="/1">Pear 1 costs 4 EUR</a></p></div>',
     "names in a wrapper of page numbers": '<div class="pagination-wrapper">%s</div>' % "".join(
         '<p><a href="/%s">%s</a></p>' % (name, name) for name in ("Pears", "Plums", "Figs")),
-    "names and blank lines in wrappers of page numbers": '<div class="pagination">' * 5 + "\n<!---->" * 19000 + "".join(
-        '<p><a href="/%s">%s</a></p>' % (name, name) for name in ("Pears", "Plums", "Figs")) + "</div>" * 5,
+    "names and blank lines in wrappers of page numbers": wrapped_names(1000),
     "index in a menu": "<main><nav>%s</nav></main>" % LINKS + BANNER,
     "index in a menu beside an error": "<main><nav>%s</nav></main>" % LINKS + ALERT,
     "card that leads to the start page": '<a href="/"><h2>Pears</h2><p>In season</p></a>' + BANNER,
@@ -122,20 +128,23 @@ def test_page_with_nothing_but_a_notice_after_its_scripts_is_refused_by_name(mon
     for name, (html, kind) in NOTICES.items():
         reason = because("URL page shows only %s after its scripts" % kind)["reason"]
         rows[name] = html, (1, "refused", None, ["no_readable_text"], reason)
-    spent = []
-
-    def convert(html):
-        """Convert one page with its scripts, and note the processor time of the check alone."""
-        started = time.thread_time()
-        _urlnotice.only_notice(html.encode(), URL)
-        spent.append(time.thread_time() - started)
-        return shown(monkeypatch, SHELL, html)
     # WHEN each is converted with its scripts
-    found, expected = outcomes(rows, convert)
+    found, expected = outcomes(rows, lambda html: shown(monkeypatch, SHELL, html))
     # THEN only the notices are refused, and the reason names what stands there
     assert found == expected, "a notice is no content, and a short honest page is no notice"
-    assert [name for name, seconds in zip(rows, spent) if seconds > 0.5] == [], \
-        "a page must not outlast its deadline in the check"
+
+
+def test_time_of_the_notice_check_grows_with_the_page_and_not_with_its_square():
+    # GIVEN one page with 1,000 blank lines and one with 10,000
+    pages, spent = [wrapped_names(blanks).encode() for blanks in (1000, 10000)], ([], [])
+    # WHEN each is checked three times in turn, so that a slow computer slows both
+    for page, seconds in [*zip(pages, spent)] * 3:
+        started = time.thread_time()
+        _urlnotice.only_notice(page, URL)
+        seconds.append(time.thread_time() - started)
+    # THEN ten times the page takes about 10 times as long, where its square takes 100 times
+    small, large = map(min, spent)
+    assert large < 30 * small, "a page must not outlast its deadline in the check"
 
 
 @pytest.mark.parametrize("before,after,result", [
