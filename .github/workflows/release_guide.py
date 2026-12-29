@@ -324,7 +324,7 @@ def check_document(name: str, text: str, version: str, policy: dict, *, maintain
 def check_finished(checkout: Path, version: str, policy: dict) -> None:
     """Refuse a release with open values, no final CHANGELOG.md entry or the notes of another version."""
     changes = checkout / "CHANGELOG.md"
-    for page in [checkout / "README.md", changes, *sorted((checkout / "docs").rglob("*.md"))]:
+    for page in [checkout / "README.md", changes, checkout / ".github/distribution.json", *sorted((checkout / "docs").rglob("*.md"))]:
         if marks := re.findall(r"TODO:[\w-]*" + (r"|\(draft.*" if page == changes else ""), page.read_text(encoding="utf-8")):
             raise ValueError(f"{page.relative_to(checkout).as_posix()} is not finished: {', '.join(marks)}")
     heading = f"## [{version}]({REPOSITORY}/releases/tag/v{version})"
