@@ -57,7 +57,7 @@ Scripts are done when no request is open, no script waits and no timer is due wi
 
 Animation frames and intervals of up to 100 ms run on for up to 3 seconds of page time or 100 timers, but not into a timer due in more than 500 ms.
 
-After 200 timers, BrewDoc looks for an earlier state with more text only every tenth timer and before requests, so text shown briefly can be missed.
+After 200 timers, BrewDoc looks for an earlier state with more text only every tenth timer and before requests, so it may miss brief text.
 
 If nothing is left and nothing failed, the capture is `settled`, otherwise `partial`.
 
@@ -69,7 +69,7 @@ After 12 seconds of real time, or half of a shorter `--timeout`, plus up to a th
 
 `partial` warns of a possible loss, but proves none. Once scripts have run, each of these is enough, even with all text:
 
-- The page has a content security policy, as the header `Content-Security-Policy` or in its HTML. BrewDoc does not apply its rules.
+- The page has a content security policy, in the header `Content-Security-Policy` or its HTML. BrewDoc does not apply its rules.
 - A script uses `localStorage` or `sessionStorage`, or asks for computed styles.
 - A script waits for the answer of a worker or a database, or loads a font. A mere test does not count.
 - A module imports another file. BrewDoc cannot see its end. Then `pending.modules` is `null`.
@@ -87,7 +87,7 @@ After 12 seconds of real time, or half of a shorter `--timeout`, plus up to a th
 - `script_resource_failed`: A script file did not load
 - `ancillary_transport_failed`: A request failed or its answer was refused
 - `cors_denied`: Another site forbids the request
-- `request_options_unsupported`: A request with a method, body or option that is [not allowed](web-script-reference.md#requests-of-scripts), such as POST with `--no-allow-post`
+- `request_options_unsupported`: A request with a method, body or option that is [not allowed](web-script-reference.md#requests-of-scripts), like POST with `--no-allow-post`
 - `request_headers_unsupported`: A request with a refused header
 - `resource_encoding_unsupported`: A loaded file is binary, or not UTF-8 without a header that names its encoding
 - `csp_policy_unsupported`: The page has a content security policy
@@ -97,18 +97,18 @@ After 12 seconds of real time, or half of a shorter `--timeout`, plus up to a th
 - `page_redirect_not_followed`: A script opened another address (`location.href = …`) and BrewDoc [stayed](web.md#redirects)
 - `scroll_loading_limited`: An endless list was stopped after five more parts
 - `format_language_unsupported`, `format_time_zone_unsupported`, `format_option_unsupported`: BrewDoc lacks [a format](web-script-reference.md#other-languages) that a script used
-- `content_not_confirmed`: On a short page the scripts failed or removed text, so it was converted as loaded, or a part is still marked `aria-busy`. Or the page has only text for screen readers. Or scripts of an empty page removed their text again: an earlier state was converted
+- `content_not_confirmed`: On a short page scripts failed or removed text, so it was converted as loaded, or a part is still `aria-busy`. Or the page has only text for screen readers. Or scripts of an empty page removed their text again: an earlier state was converted
 - `capture_timeout`: The time for scripts was over
 - `stylesheet_unavailable`: `--fetch-css` could not use the style sheets
 - `javascript_unavailable`: The engine is missing
 - `javascript_required`: Only the summary for search engines was found
 - `initial_html_…_fallback`: The original page was converted. The [names](#what-happens-when-something-fails) say why
 
-Any other `category` is the step that refused, such as `dns` or `resource`.
+Any other `category` is the step that refused, like `dns` or `resource`.
 
 ## The first cause
 
-`acquisition.first_cause` in the receipt names what went wrong first. Later errors are often only its result.
+`acquisition.first_cause` in the receipt names what went wrong first. Later errors are often its result.
 
 ```json
 {"kind": "browser_function", "name": "WebSocket", "script_host": "www.example.com", "script_line": 1}
@@ -120,16 +120,16 @@ Any other `category` is the step that refused, such as `dns` or `resource`.
 | `script_error` | A script failed for another reason, or its file did not load | `other` |
 | `request_header` | A [refused header](web-script-reference.md#requests-of-scripts) | The header |
 | `request_method` | A request with a method or option that BrewDoc does not send | The method |
-| `limit` | A [limit](limits.md#scripts) stopped the scripts, or a POST was repeated | `cpu_step`, `time`, `heap`, `timers`, `jobs`, `storage`, `script_size`, `requests`, `bytes`, `dom` or `repeated_post` |
-| `scripts_not_started` | The page has scripts, but looked complete without them. `null` if you switched scripts off | `other` |
-| `loading_text` | The page still shows a loading text, and nothing else failed | `other` |
+| `limit` | A [limit](limits.md#scripts) stopped the scripts or a request, or a POST was repeated | `cpu_step`, `time`, `heap`, `timers`, `jobs`, `storage`, `script_size`, `requests`, `bytes`, `dom` or `repeated_post` |
+| `scripts_not_started` | The page has scripts, but looked complete without them. `null` with scripts off | `other` |
+| `loading_text` | The page still shows loading text, nothing else failed | `other` |
 
-- A name that is not in BrewDoc's lists is `other`.
-- `script_line` counts from the start of the script. Host and line are `null` if unknown. An error thrown elsewhere counts from where it was made.
-- `requests` and `repeated_post` stop nothing: a repeated POST [gets the first answer again](web-script-reference.md#post-requests). They are named only without another cause.
+- A name outside BrewDoc's lists is `other`.
+- `script_line` counts from the start of the script. Host and line are `null` if unknown. An error counts from where it was made.
+- `requests` and `repeated_post` stop no script and are named only without another cause. A repeated POST [gets the first answer again](web-script-reference.md#post-requests). A script file or static import above 300 gives `script_error`, with `counts.requests` 300.
 - If a limit brings back the original page, it is the cause.
 - An error that the page catches and prints with `console.error` counts only if the capture is incomplete without another cause.
-- `null`: nothing of this kind was seen. The page can still be `partial`, such as by its security policy: see `errors` and `pending`.
+- `null`: none seen. The page can still be `partial`, as by its security policy: see `errors` and `pending`.
 
 ## What happens when something fails
 
