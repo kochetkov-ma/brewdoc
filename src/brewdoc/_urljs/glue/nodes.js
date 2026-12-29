@@ -788,10 +788,13 @@
     if (!this.htmlMode || matches(/^doctype/i, text)) return applyFunction(ondeclaration, this, [start, end]);
     comment(this, text, end);
   });
-  // LinkeDOM reads a document type through `RegExp.$1`, which the engine lacks. Browsers skip one after another or after an element.
+  // LinkeDOM reads a document type through `RegExp.$1`, which the engine lacks. Only the first counts, and only before an element.
+  const typedDocuments = new WeakSet();
   defineProperty(Document$1.prototype, 'doctype', { ...ownDescriptor(Document$1.prototype, 'doctype'), set(value) {
+    if (wasSeen(typedDocuments, this)) return;  // `documentElement` walks over all comments, so ask once.
+    markSeen(typedDocuments, this);
     const found = executePattern(/^(\S+)(?:\s+(?:public\s*(?:"([^"]*)"|'([^']*)')\s*|system\s*(?="|'))(?:"([^"]*)"|'([^']*)')?)?/i, value);
-    if (!found || this.doctype || this.documentElement) return;
+    if (!found || this.documentElement) return;
     const type = this[DOCTYPE] = new DocumentType$1(this, this[MIME].ignoreCase ? lowerCase(found[1]) : found[1],
       found[2] ?? found[3], found[4] ?? found[5]);
     knownSiblings(this, type, this[NEXT]);
