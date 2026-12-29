@@ -61,6 +61,7 @@ _REPORTED = tuple({'category': name} for name in (
     'page_redirect_not_followed', 'scroll_loading_limited', 'browser_function_unavailable', *_FORMATS))
 _LINK_HINTS = 16  # Files that only a link names take at most half of the places for hints: scripts may never ask for them.
 _LISTED = 20  # The receipt lists so many errors and counts the others.
+_COUNT_LIMIT = 2_000_000  # No count of errors or open work in the receipt goes higher.
 _KEEP_BELOW = HEAP_LIMIT - 8 * 1048576  # Above this engine memory no copy of the page is saved.
 _SIGNAL_PREREQUISITE = False
 _CHILD_ONLY = False
@@ -847,13 +848,13 @@ def _validate_capture(result, soft_window, document_url=None):
     valid = valid and all(isinstance(error, dict) and set(error) == {'category', 'resource_url'}
                           and type(error['category']) is str and error['category'] in categories
                           and error['resource_url'] is None for error in errors)
-    valid = valid and type(result['error_count']) is int and len(errors) <= result['error_count'] <= 2000000
+    valid = valid and type(result['error_count']) is int and len(errors) <= result['error_count'] <= _COUNT_LIMIT
     pending = result['pending']
     valid = valid and isinstance(pending, dict) and set(pending) == {'requests', 'timers', 'modules', 'promises', 'jobs'}
-    valid = valid and all(type(pending[name]) is int and 0 <= pending[name] <= 2000000
+    valid = valid and all(type(pending[name]) is int and 0 <= pending[name] <= _COUNT_LIMIT
                           for name in ('requests', 'timers')) and type(pending['jobs']) is bool
-    valid = valid and (pending['modules'] is None or type(pending['modules']) is int and 0 <= pending['modules'] <= 2000000)
-    valid = valid and type(pending['promises']) is int and 0 <= pending['promises'] <= 2000000
+    valid = valid and (pending['modules'] is None or type(pending['modules']) is int and 0 <= pending['modules'] <= _COUNT_LIMIT)
+    valid = valid and type(pending['promises']) is int and 0 <= pending['promises'] <= _COUNT_LIMIT
     counts = result['counts']
     valid = valid and isinstance(counts, dict) and set(counts) == {'promise_jobs', 'timer_callbacks'}
     valid = valid and type(counts['promise_jobs']) is int and 0 <= counts['promise_jobs'] <= JOB_LIMIT
@@ -1159,7 +1160,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
             return {**final, **({'left': left} if left else {}),
                     'capture_status': 'partial' if timed or recorded or first or any(pending.values()) or unknown_modules else 'settled',
                     'first_cause': first,
-                    'errors': _capture_errors(recorded, _LISTED), 'error_count': len(recorded) + uncounted, 'pending': pending, 'counts': counts,
+                    'errors': _capture_errors(recorded, _LISTED), 'error_count': min(len(recorded) + uncounted, _COUNT_LIMIT), 'pending': pending, 'counts': counts,
                     'engine': _ENGINE, 'dom_bundle': _DOM_BUNDLE,
                     'soft_window_seconds': soft_window, 'unsupported': list(OMISSIONS)}
         parsed = urlsplit(url)

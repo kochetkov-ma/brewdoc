@@ -20,7 +20,7 @@ SHELL = ('<html><head><title>Kettle</title><script type="application/ld+json">{"
          '</script></head><body><div id="root"></div>%%s</body></html>' % DESCRIPTION)
 SOURCE = '<script src="/a.js"></script>'
 LIMITS = {"storage": "try{localStorage.setItem('k','x'.repeat(1100000))}catch(e){}",
-          "jobs": "let p=Promise.resolve();for(let i=0;i<5001;i++)p=p.then(()=>{});"}
+          "jobs": "let p=Promise.resolve();for(let i=0;i<50001;i++)p=p.then(()=>{});"}
 # A relative base after a changed address: a hard violation that a module can commit too.
 HARD = "history.pushState(null,'','/a/b');document.head.innerHTML='<base href=c/>';try{document.baseURI}catch(e){}"
 HEAP = "try{new Uint8Array(%d)}catch(e){}" % htmljs.HEAP_LIMIT

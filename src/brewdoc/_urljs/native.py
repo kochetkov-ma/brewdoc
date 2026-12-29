@@ -17,7 +17,7 @@ from . import (HEAP_LIMIT, PROCESS_LIMIT, QUICKJS_ENGINE, QUICKJS_PACKAGE, SCRIP
 from .importmap import resolve
 
 # Promise jobs and messages of one page: a live page used 2,960. An endless loop also ends without it, by work or memory.
-JOB_LIMIT = 5000
+JOB_LIMIT = 50_000
 
 
 class NativeError(RuntimeError):

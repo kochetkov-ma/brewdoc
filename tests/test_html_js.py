@@ -167,7 +167,7 @@ htmljs._worker_fd(int(sys.argv[1]),os.getppid())
     ('for(const key of Object.getOwnPropertySymbols(document.body))if(key.description==="next")document.body[key]=new Proxy({},{})', 'dom'),
     ('try{new Uint8Array(%d)}catch(e){}' % HEAP_LIMIT, 'heap'),
     ('try{for(let i=0;i<401;i++)setTimeout(()=>{},10000)}catch(e){}', 'timer'),
-    ('for(let i=0;i<5001;i++)Promise.resolve().then(()=>{})', 'job'),
+    ('for(let i=0;i<50001;i++)Promise.resolve().then(()=>{})', 'job'),
     ('try{localStorage.setItem("","x".repeat(1048577))}catch(e){}localStorage.clear()', 'storage'),
     pytest.param('try{function f(){f.apply(null,Array(10000).fill(1))}f()}catch(e){}', 'heap', id='arguments-heap',
                  marks=pytest.mark.skipif(sys.platform == 'darwin', reason='Native fault probes run in Linux isolation.')),
@@ -556,14 +556,26 @@ def test_worker_ends_with_its_parent_even_if_its_channel_stays_open():
 
 def test_exact_promise_job_limit_and_outstanding_timer_limit_are_allowed():
     # GIVEN exactly the inclusive job and outstanding timer budgets.
-    script = 'for(let i=0;i<5000;i++)Promise.resolve().then(()=>{});for(let i=0;i<400;i++)setTimeout(()=>{},10000)'
+    script = 'for(let i=0;i<50000;i++)Promise.resolve().then(()=>{});for(let i=0;i<400;i++)setTimeout(()=>{},10000)'
     source = '<html><body><p>article</p><script>' + script + '</script></body></html>'
     # WHEN capture drains every accepted job and stops before the later timers.
     captured = render(source, 'https://fixture.test/', lambda request: None, time.monotonic() + 10, soft_window=0.05)
     # THEN exact inclusive limits are accepted with truthful pending state.
     assert (captured['html'], captured['capture_status'], captured['errors'], captured['pending'], captured['counts']) == (
-        source, 'partial', [], {**IDLE, 'timers': 400}, {'promise_jobs': 5000, 'timer_callbacks': 0},
-    ), 'Exactly 5000 jobs and 400 later timers must stay accepted, with the timers preventing settled status.'
+        source, 'partial', [], {**IDLE, 'timers': 400}, {'promise_jobs': 50000, 'timer_callbacks': 0},
+    ), 'Exactly 50,000 jobs and 400 later timers must stay accepted, with the timers preventing settled status.'
+
+
+def test_more_rejections_than_the_counter_holds_keep_the_page(monkeypatch):
+    # GIVEN a counter that ends at 30 in worker and parent, and a page that rejects 31 promises
+    _replace_worker(monkeypatch, 'import os,sys;from brewdoc import htmljs;htmljs._COUNT_LIMIT=30;htmljs._worker_fd(int(sys.argv[1]),os.getppid())')
+    monkeypatch.setattr(htmljs, '_COUNT_LIMIT', 30)
+    source = '<html><body><p>article</p><script>for(let i=0;i<31;i++)Promise.reject()</script></body></html>'
+    # WHEN the page is captured
+    captured = render(source, 'https://fixture.test/', lambda request: None, time.monotonic() + 10, soft_window=1)
+    # THEN counting stops at the end of the counter, and the page is partial instead of refused
+    assert (captured['html'], captured['capture_status'], captured['errors'], captured['error_count']) == (
+        source, 'partial', [{'category': 'unhandled_promise_rejection', 'resource_url': None}] * 20, 30), 'a full counter must not lose the page'
 
 
 def test_parent_accepts_only_exact_capture_metadata():
@@ -589,8 +601,8 @@ def test_parent_accepts_only_exact_capture_metadata():
         'unknown-category': ({'errors': [{'category': 'ephemeral_storage_only_forged', 'resource_url': None}], 'error_count': 1}, refused),
         'category-is-a-list': ({'errors': [{'category': [], 'resource_url': None}], 'error_count': 1}, refused),
         'pending-is-a-list': ({'pending': []}, refused),
-        'jobs-at-the-limit': ({'counts': {'promise_jobs': 5000, 'timer_callbacks': 0}}, None),
-        'jobs-above-the-limit': ({'counts': {'promise_jobs': 5001, 'timer_callbacks': 0}}, refused),
+        'jobs-at-the-limit': ({'counts': {'promise_jobs': 50000, 'timer_callbacks': 0}}, None),
+        'jobs-above-the-limit': ({'counts': {'promise_jobs': 50001, 'timer_callbacks': 0}}, refused),
         'callbacks-at-the-limit': ({'counts': {'promise_jobs': 0, 'timer_callbacks': 600}}, None),
         'callbacks-above-the-limit': ({'counts': {'promise_jobs': 0, 'timer_callbacks': 601}}, refused),
         'settled-with-an-error': ({'capture_status': 'settled', 'error_count': 1}, refused),
