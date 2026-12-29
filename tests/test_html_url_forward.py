@@ -563,6 +563,8 @@ def test_page_that_only_sets_a_cookie_and_reloads_is_fetched_once_more_with_it(m
                                    read(first, again, (www, None), (NEXT, COOKIE))),
         "set by the server too": (START, {START: markup(LITERAL, SETS), again: story}, read(first, again)),
         "proof of a bot check": (START, {START: markup(LITERAL.replace("gate=", "cf_clearance="))}, unread(first, cookie=ABSENT)),
+        "proof beside a cookie of the server": (START, {START: markup(LITERAL.replace("gate=", "cf_clearance="), SETS), again: story},
+                                                unread(first, cookie=ABSENT, stored=1)),
         "name and value of 4,096 bytes": (START, {START: markup(LITERAL.replace(COOKIE, longest)), (START, longest): story},
                                           read(first, (START, longest))),
         "after ten redirects": (hops[0], dict(zip(hops, map(sent_on, [*hops[1:], START]))) | {START: markup(LITERAL), again: story},

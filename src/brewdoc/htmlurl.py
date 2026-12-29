@@ -960,7 +960,8 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
                 if (page and budget.get("reload") and len(redirects) < _REDIRECT_LIMIT
                         and (cookie := _reload_cookie(page, current, response["headers"]))):
                     cookies.apply((Cookie(*cookie, urlsplit(current).hostname, False, "/", False, False, None),))
-                    if cookies.header(current, mode) not in visits[_request_key(current)]:
+                    carried = cookies.header(current, mode)  # Without a proof of a bot check, which the jar refuses.
+                    if "=".join(cookie) in carried.split("; ") and carried not in visits[_request_key(current)]:
                         budget.update(reload=False, reload_cookie=cookie[0])
                         redirects.append(current)
                         continue
