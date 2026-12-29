@@ -1,7 +1,10 @@
 """Check which scripts of a page run, what they see of a browser, and how often each file is requested."""
 
+import time
+
 from brewdoc import htmlurl
 from brewdoc._urlpage import _page_check
+from brewdoc.htmljs import render
 from inspection_contract import readable_markdown
 from test_html_js_content import native_supported
 from test_html_js_settle import capture_pages
@@ -134,3 +137,16 @@ def test_script_file_is_requested_once_per_kind_and_runs_for_every_tag(monkeypat
             acquisition["unused_requests"]) == (
         0, sorted([SITE + "/", *files, SITE + "/b.js", *[SITE + "/data"] * 4]), "Seats 8object 8object 8object 8undefined\n", 9, 1), \
         "one address must cost one request for each kind"
+
+
+def test_script_fills_the_table_body_that_the_source_leaves_out():
+    # GIVEN a page whose table has rows but no `tbody`, beside the marks that React and Vue look for
+    marks = "<!--$--><div><!--[--><b>Porto</b><!--]--><!--v-if--></div><!--/$--><template id=\"B:0\"></template>"
+    script = "<script>document.querySelector('tbody').insertAdjacentHTML('beforeend','<tr><td>Braga 42')</script>"
+    source = "<html><head></head><body><table><tr><td>Lisbon 41</table>" + marks + script + "</body></html>"
+    # WHEN its script looks for the table body and adds a row
+    captured = render(source, SITE + "/", lambda request: None, time.monotonic() + 10, soft_window=5)
+    # THEN the row joins the others as in a browser, and every mark stands where it was
+    assert (captured["html"], captured["errors"]) == (
+        "<html><head></head><body><table><tbody><tr><td>Lisbon 41</td></tr><tr><td>Braga 42</td></tr></tbody></table>"
+        + marks + script + "</body></html>", []), "a table body that only browsers add must not stop the script"

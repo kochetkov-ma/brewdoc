@@ -659,7 +659,10 @@
   };
   members(Element$1, {
     insertAdjacentElement(position, element) { return insertBeside(this, position, element); },
-    insertAdjacentHTML(position, html) { insertBeside(this, position, htmlToFragment(this.ownerDocument, asString(html))); },
+    insertAdjacentHTML(position, html) {
+      const parent = matches(/^(?:afterbegin|beforeend)$/i, asString(position)) ? this : this.parentNode;
+      insertBeside(this, position, parsedInside(parent, () => htmlToFragment(this.ownerDocument, asString(html))));
+    },
     insertAdjacentText(position, text) { insertBeside(this, position, new Text$1(this.ownerDocument, text)); }
   });
   for (const { prototype } of [Element$1, DocumentFragment$1, ShadowRoot$1])
@@ -669,6 +672,12 @@
   defineProperty(Element$1.prototype, 'outerHTML', { configurable: true, enumerable: true, get() { writeContents(this); return asString(this); }, set(html) {
     if (this.parentNode) replaceNode(this.parentNode, htmlToFragment(this.ownerDocument, html === null ? '' : asString(html)), this);
   } });
+  let around = '';  // The element whose content the parser reads: rows alone know nothing of their table.
+  const parsedInside = (parent, work) => {
+    const before = around;
+    around = parent?.localName || around;
+    try { return work(); } finally { around = before; }
+  };
   const built = work => { building++; try { return work(); } finally { building--; } };
   // Copies and markup are made from the links of a template, so changes of its content go there first.
   const writeContents = root => {
@@ -709,7 +718,7 @@
       const { ownerDocument } = this, nodes = hostList(), made = new ownerDocument.constructor();
       made[CUSTOM_ELEMENTS] = ownerDocument[CUSTOM_ELEMENTS];
       const text = value === null ? '' : asString(value);
-      if (text) built(() => parseFromString(made, ignoreCase(this), text));
+      if (text) parsedInside(this, () => built(() => parseFromString(made, ignoreCase(this), text)));
       for (let node = made[NEXT]; node; node = node[NEXT]) node.ownerDocument = ownerDocument;
       for (let node = firstOf(made); node; node = childAfter(node)) nodes.push(node);
       if (this[CONTENT]) { refill(this[CONTENT], []); opened.delete(this); }  // The next look takes the new content.
@@ -763,7 +772,7 @@
       };
     joined.ontext = text => { words += text; };
   };
-  const { onprocessinginstruction, ondeclaration, endOpenTag, oncdata, onattribname } = Parser$1.prototype;
+  const { onprocessinginstruction, ondeclaration, emitOpenTag, endOpenTag, oncdata, onattribname } = Parser$1.prototype;
   for (const name of ['ontext', 'ontextentity']) {
     const act = Parser$1.prototype[name];
     setMethod(Parser$1.prototype, name, function (from, end) {
@@ -822,6 +831,18 @@
   setMethod(Parser$1.prototype, 'endOpenTag', function (implied) {
     if (this.htmlMode && this.foreignContext.length > 1) this.tagname = svgNames[this.tagname] ?? this.tagname;
     applyFunction(endOpenTag, this, [implied]);
+  });
+  // Browsers put the rows of a table without `tbody` into one, and end it before a head, a caption or columns.
+  setMethod(Parser$1.prototype, 'emitOpenTag', function (name) {
+    const open = this.stack[0] ?? around;
+    if (this.htmlMode && name === 'tr' && open === 'table') {
+      applyFunction(emitOpenTag, this, ['tbody']);
+      this.endOpenTag(true);
+    } else if (this.htmlMode && this.stack[0] === 'tbody' && matches(/^(?:thead|caption|colgroup|col)$/, name)) {
+      this.stack.shift();
+      this.cbs.onclosetag('tbody', true);
+    }
+    applyFunction(emitOpenTag, this, [name]);
   });
   for (const name of ['tagName', 'nodeName'])
     defineProperty(SVGElement$1.prototype, name, { configurable: true, enumerable: true, get() { return this.localName; } });

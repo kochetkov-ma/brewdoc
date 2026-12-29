@@ -505,6 +505,17 @@ DOM_REPAIRS = {
         "d.innerHTML='<table><tr><tr><tr></table><form><input name=q><p><input></form>';const rows=d.querySelector('table').rows,fields=d.querySelector('form').elements;"
         "while(rows.length>1)d.querySelector('table').deleteRow(1);seen.push(rows.length,fields.q===fields[0]);while(fields.length)fields[0].remove();out([...seen,fields.q===undefined])",
         [[3, 2], [3, 3], [4, 3], [4, 0], [2, 0], [0, 0], "", 1, True, True]),
+    # Expected values are the trees that lexbor builds. A template keeps its rows alone, as libraries expect.
+    "rows-get-a-table-body": ("const p=new DOMParser(),d=document.createElement('div'),t=document.createElement('table'),m=document.createElement('template'),"
+        "show=x=>x.innerHTML.replace(/<(\\/?)(table|thead|tbody|tfoot|caption|tr|td|!--)>?/g,(_,end,name)=>end+({table:'T',thead:'H',tbody:'B',tfoot:'F',caption:'C',tr:'r',td:'d'}[name]||'!'));"
+        "const seen=['<tr><td>1<tr><td>2','<TR><TD>1</TR><THEAD><TR><TD>2','<thead><tr><td>1</thead><tr><td>2</tr><tfoot><tr><td>3','<tr><td>1</tr><tbody><tr><td>2',"
+        "'<caption>c</caption><!--$--><tr><td><table><tr><td>1</table><td>2','<tr><td>1</tr><caption>c</caption>','<tbody><tr><td>1','']"
+        ".map(x=>show(p.parseFromString('<table>'+x+'</table>','text/html').body));"
+        "t.innerHTML='<tr><td>1';seen.push(show(t));t.insertAdjacentHTML('beforeend','<tr><td>2');seen.push(show(t));t.rows[0].insertAdjacentHTML('afterend','<tr><td>3');seen.push(show(t));"
+        "m.innerHTML='<tr><td>1';d.append(m.content);seen.push(show(d));out(seen)",
+        ["TBrd1/d/rrd2/d/r/B/T", "TBrd1/d/r/BHrd2/d/r/H/T", "THrd1/d/r/HBrd2/d/r/BFrd3/d/r/F/T", "TBrd1/d/r/BBrd2/d/r/B/T",
+         "TCc/C!$-->BrdTBrd1/d/r/B/T/dd2/d/r/B/T", "TBrd1/d/r/BCc/C/T", "TBrd1/d/r/B/T", "T/T",
+         "Brd1/d/r/B", "Brd1/d/r/BBrd2/d/r/B", "Brd1/d/rrd3/d/r/BBrd2/d/r/B", "rd1/d/r"]),
     "lists-read-inside-an-attribute-callback": ("document.body.insertAdjacentHTML('beforeend','<div id=d><x-tab id=t class=tab></x-tab><b class=ready name=n></b></div>');"
         "const d=document.getElementById('d'),t=document.getElementById('t'),seen=[],k=document.getElementsByClassName('ready'),n=document.getElementsByName('n'),l=document.links,h=document.anchors,"
         "count=()=>{const now=[k.length,n.length,l.length,h.length,k[0]?.localName];if(now.join()!==seen.at(-1)?.join())seen.push(now)};customElements.define('x-tab',class extends HTMLElement{static observedAttributes=['class','name'];"
