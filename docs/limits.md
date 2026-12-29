@@ -138,11 +138,11 @@ A POST above a limit fails alone. After 32 MiB the next GET refuses the page. Wh
 | Stored keys | 200 |
 | Stored text | 1 MiB |
 
-Each message is a step of its own, so an endless chain ends only with the time for scripts.
+Each message is a step of its own, and an endless chain ends at 5,000, or earlier with the time for scripts.
 
-One huge built-in operation, such as sorting a giant list, outlasts the limit of its step. The total wait ends it with the page as loaded, or the 45 s of the engine process with a refusal.
+One huge built-in operation, such as sorting a giant list, outlasts the limit of its step. The total wait ends it with the page as loaded, or the 45 s of the engine with a refusal.
 
-If a container with less memory kills the engine process, BrewDoc refuses the page.
+If a container with less memory kills the engine, BrewDoc refuses the page.
 
 Only the last 1,000 cookie writes between two requests count, at most 1 MiB.
 

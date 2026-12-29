@@ -112,13 +112,13 @@ They go only to the site of the page: its host without `www.`, and hosts below i
 
 - `document.cookie` reads and writes them, except `HttpOnly` ones. The next request carries what a script wrote.
 - A page that a script opens does not get what scripts wrote or files set.
-- BrewDoc refuses bot checks that it knows, keeps no proof of a passed one, such as `cf_clearance`, and never returns to a page that led on by itself. An unknown check can pass unnoticed.
+- BrewDoc refuses bot checks that it knows, keeps no proof of a passed one, such as `cf_clearance`, and never returns to a page that led on by itself, or to one before it. An unknown check can pass unnoticed.
 - Cookies of Google's tags, such as `_ga`, are dropped: they change links in every run.
 - The [receipt](receipt.md#web-addresses) counts them. Only `reload_cookie` holds a name, none a value.
 
 ## A page that only sets a cookie
 
-Some servers first send an empty page whose only script sets a cookie and loads the page again. BrewDoc knows two forms of this script, with the cookie as fixed text. It runs neither, but loads the address again with that cookie.
+Some servers first send an empty page whose only script sets a cookie and reloads. BrewDoc knows two forms of this script, with the cookie as fixed text. It runs neither, but loads the address again with it.
 
 - This happens at most once per run and counts as a redirect. `--no-render-js` switches it off.
 - The cookie goes only to the same host, also for its scripts and data.
