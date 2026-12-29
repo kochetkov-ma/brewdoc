@@ -899,7 +899,7 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
                 if origin != key[0]:
                     raise _error("URL stylesheet origin refused", "url", URLPolicyError)
                 cache = budget.setdefault("css_cache", {})
-                if key in cache:
+                if key in cache and key not in map(_request_key, redirects):  # `_next_hop` has allowed a repeated one.
                     if cache[key] is None:
                         raise _error("URL stylesheet request repeated", "redirect", URLPolicyError)
                     for alias in redirects:
@@ -1234,7 +1234,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                                             method=request.get("method", "GET"), page_headers=request.get("headers"),
                                             credentials=credentials, cookies=jar.copy(),
                                             **({"body": request["body"]} if post else {}))
-                            # Once, because a remembered answer or failure sets nothing again.
+                            # Only here, so a remembered answer or failure sets nothing again.
                             jar.apply(answer.pop("cookies", ()))
                             aliases = (address, *answer["redirects"])
                         except BrewdocError as exc:

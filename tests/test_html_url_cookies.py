@@ -264,6 +264,14 @@ PAGES = {  # name: (what the page holds, answers, requests after the page as (me
         [("GET", OWN + "/a", "gate=1"), ("GET", OWN + "/b", "gate=1; a=1"), ("GET", OWN + "/probe", "gate=1; a=2")], 2),
     "missing style": (tags(STYLE, "/a") + asks(PROBE), {OWN + "/a": typed(b"text/css", "a=1", status="404 Not Found")},
                       [("GET", OWN + "/a", "gate=1"), ("GET", OWN + "/probe", "gate=1; a=1")], 2),
+    "style that redirects to itself with a cookie": (
+        tags(STYLE, "/a"), {OWN + "/a": away("/a", "a=1"), (OWN + "/a", "gate=1; a=1"): typed(b"text/css")},
+        [("GET", OWN + "/a", "gate=1"), ("GET", OWN + "/a", "gate=1; a=1")], 2),
+    "style that redirects to itself for ever": (
+        tags(STYLE, "/a"), {OWN + "/a": away("/a", "a=1")}, [("GET", OWN + "/a", "gate=1"), ("GET", OWN + "/a", "gate=1; a=1")], 2),
+    "style of another site behind a redirect": (
+        tags(STYLE, "/a") + asks(PROBE), {OWN + "/a": away(OTHER + "/b", "a=1")},
+        [("GET", OWN + "/a", "gate=1"), ("GET", OWN + "/probe", "gate=1; a=1")], 2),
     "question before a request": (
         asks((OWN + "/a", MIXED), (BELOW + "/a", MIXED), PROBE),
         {("OPTIONS", BELOW + "/a"): typed(b"text/plain", "asked=1; Domain=site.test", headers=(*NAMED, "Access-Control-Allow-Headers: x-client")),
