@@ -365,7 +365,7 @@ SCRIPTED = {  # name: (what the page holds, answers, its text, requests after th
         "gate=1; cart=1; s=1 / gate=1; cart=1; s=1; b=1 / gate=1; cart=2; s=1; b=1",
         [("/s.js", BOTH + "; cart=1"), ("/a", BOTH + "; cart=2; s=1; b=1")], 5),
     "with imports": (
-        "<script>set('a=1; path=/')</script><script type=module>import '/m.js';note()</script>"
+        "<script>Promise.resolve().then(()=>set('a=1; path=/'))</script><script type=module>import '/m.js';note()</script>"
         "<script type=module>set('b=1; path=/');import('/b.js').then(()=>fetch('/a')).then(()=>note())</script>",
         {OWN + "/m.js": typed(b"text/javascript", "m=1; Path=/", body=b"import '/n.js'"), OWN + "/n.js": code(), OWN + "/b.js": code()},
         "gate=1; a=1 / gate=1; a=1; m=1; b=1",
@@ -413,7 +413,8 @@ SCRIPTED = {  # name: (what the page holds, answers, its text, requests after th
         "fetch('/a').then(()=>note(document.cookie.split('; ').length))</script>",
         {}, "100 / 100", [("/a", LAST)], 100),
     "more than one message holds": (
-        "<script>for(let i=0;i<900;i++)set('a='+'x'.repeat(3000)+i+'; path=/; mark='+i);note(document.cookie.length);"
+        "<script>for(let i=0;i<900;i++)set('a='+'x'.repeat(3000)+i+'; path=/; mark='+i);set('b=1; path=/; mark='+'x'.repeat(1048576));"
+        "note(document.cookie.length);"
         "fetch('/a').then(()=>note(document.cookie.length))</script>",
         {}, "3013 / 3013", [("/a", BOTH + "; a=" + "x" * 3000 + "899")], 3)}
 
