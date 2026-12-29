@@ -35,7 +35,7 @@
     const end = indexOfText(text + ';', ';'), equals = indexOfText(text, '=');
     if (equals < 0 || equals > end || matches(/[\0-\x1f\x7f]/, text)) return;
     const name = trimSpaces(sliceText(text, 0, equals)), value = trimSpaces(sliceText(text, equals + 1, end));
-    if (!name || utf8Bytes(name + value) > COOKIE_BYTES) return;
+    if (!name || matches(TRACKER_COOKIES, name) || utf8Bytes(name + value) > COOKIE_BYTES) return;
     const fields = create(null);
     for (let from = end + 1, to; from < text.length; from = to + 1) {
       to = indexOfText(text, ';', from);

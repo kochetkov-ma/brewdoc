@@ -19,6 +19,8 @@ COOKIE_LIMIT = 100
 COOKIE_BYTES = 4096  # Name and value together, as in browsers.
 # Writes to `document.cookie` in one message to the parent.
 COOKIE_WRITES, COOKIE_WRITE_BYTES = 1000, 1048576
+# Names that Google's tags put into the links of a page, with a new number in each run. The jar and the page drop them.
+TRACKER_COOKIES = "_ga(?:_.+)?|_gid|_gac_.+|_gcl_.+|FPLC"
 # Timer callbacks that may run, and timers that may wait at the same time.
 TIMER_CALLBACK_LIMIT, WAITING_TIMER_LIMIT = 600, 400
 
@@ -53,5 +55,6 @@ def glue_source() -> str:
     names = ("STORAGE_LIMIT", "WAITING_TIMER_LIMIT", "POST_BODY_LIMIT",
              "COOKIE_LIMIT", "COOKIE_BYTES", "COOKIE_WRITES", "COOKIE_WRITE_BYTES")
     limits = "  const " + ", ".join("%s = %d" % (name, globals()[name]) for name in names) + ";\n"
-    return "(function () {\n" + limits + "\n".join(
+    trackers = "  const TRACKER_COOKIES = /^(?:%s)$/;\n" % TRACKER_COOKIES
+    return "(function () {\n" + limits + trackers + "\n".join(
         path.read_text(encoding="utf-8") for path in GLUE_FILES) + "})();\n"

@@ -355,6 +355,12 @@ SCRIPTED = {  # name: (what the page holds, answers, its text, requests after th
         "<script>set('x=1; path=/; HttpOnly');note();set('sid=2; path=/');set('sid=; path=/; max-age=0');fetch('/a').then(()=>note())</script>",
         {OWN + "/a": typed(b"text/plain", "y=1; HttpOnly; Path=/", "z=1; Path=/")},
         "gate=1 / gate=1; z=1", [("/a", BOTH)], 4),
+    "of Google Analytics and Ads": (
+        "<script>for(const name of ['_ga','_ga_X1','_gid','_gac_UA-1','_gcl_au','_gat','_gaming'])set(name+'=1; path=/');note();"
+        "fetch('/a').then(()=>note())</script>",
+        {OWN + "/a": typed(b"text/plain", "FPLC=1; Path=/", "_ga=2; Path=/")},
+        " / ".join([r"gate=1; \_gat=1; \_gaming=1"] * 2),
+        [("/a", BOTH + "; _gat=1; _gaming=1")], 4),
     "with the next file and data": (
         "<script>set('cart=1; path=/')</script><script src=/s.js></script><script>note();set('cart=2; path=/');fetch('/a').then(()=>note())</script>",
         {OWN + "/s.js": typed(b"text/javascript", "s=1; Path=/", body=b"note();set('b=1; path=/')")},

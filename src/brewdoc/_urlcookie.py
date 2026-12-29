@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from email.utils import mktime_tz, parsedate_tz
 from urllib.parse import quote, urlsplit
 
-from brewdoc._urljs import COOKIE_BYTES, COOKIE_LIMIT
+from brewdoc._urljs import COOKIE_BYTES, COOKIE_LIMIT, TRACKER_COOKIES
 
 # Credentials mode by kind of request, as in browsers. Data requests of scripts name their own.
 MODES = {"html": "include", "script": "include", "module": "same-origin", "css": "same-origin"}
@@ -17,6 +17,7 @@ _ATTRIBUTE_BYTES = 1024  # Browsers ignore a longer attribute.
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 # Cookies that prove a passed bot check: Cloudflare, AWS, DataDome, Fastly, Anubis, Akamai, Kasada, HUMAN (PerimeterX), Imperva.
 _PROOF = re.compile(r"cf_clearance|aws-waf-token|datadome|_fs_ch_.*|techaro\.lol-anubis-.*|_abck|KP_UIDz.*|_px.*|reese84")
+_TRACKER = re.compile(TRACKER_COOKIES)
 _now = time.time  # A replay replaces this name, so call it only as `_now()`.
 
 
@@ -74,7 +75,7 @@ class CookieJar:
         """Store, replace or delete cookies in order. Nothing else changes the jar."""
         self._cookies = self._live()
         for cookie in cookies:
-            if _PROOF.fullmatch(cookie.name):
+            if _PROOF.fullmatch(cookie.name) or _TRACKER.fullmatch(cookie.name):
                 continue
             if _ended(cookie):
                 self._cookies.pop(_key(cookie), None)
