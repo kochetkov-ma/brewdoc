@@ -1,6 +1,7 @@
-"""With --allow-post page scripts may send POST: each one once, only as its body and headers say, and named in the receipt."""
+"""Page scripts may send POST: each one once, only as its body and headers say, and named in the receipt."""
 
 import base64
+import contextlib
 import gc
 import json
 import pickle
@@ -11,6 +12,7 @@ import weakref
 import pytest
 
 from brewdoc import htmljs, htmlurl
+from brewdoc.common import BrewdocError
 from inspection_contract import readable_markdown
 from test_html_js_content import native_supported
 from test_html_timeout import _replace_worker
@@ -70,10 +72,10 @@ def post(url, body=None, kind=None, **options):
             **({"headers": {"Content-Type": kind}} if kind else {}), **options}
 
 
-def capture(monkeypatch, answers, url=A + "/", allowed=True, **options):
-    """Render one page, by default with POST allowed; return the server, exit code, receipt and the text or the refusal."""
+def capture(monkeypatch, answers, url=A + "/", **options):
+    """Render one page and return the server, exit code, receipt and the text or the refusal."""
     server = Server(monkeypatch, answers)
-    code, receipt, markdown = htmlurl._run_url(url, **{"render_js": "always", "body_only": True} | ({"allow_post": True} if allowed else {}) | options)
+    code, receipt, markdown = htmlurl._run_url(url, **{"render_js": "always", "body_only": True} | options)
     assert server.finished(), "every connection must end with the capture"
     return server, code, receipt, readable_markdown(markdown).strip() or receipt["reason"]
 
@@ -119,7 +121,7 @@ NAMED = answer(b"ok", GRANT, SIGNED, "Set-Cookie: session=1; Secure")
 INCLUDE = {"credentials": "include"}
 MARK = {"x-requested-with": "XMLHttpRequest"}
 SENT = {  # name: (requests of the page, answers, (text shown, what left, receipt))
-    "nothing": ([{"url": "/d"}], {}, ("ok;", [("GET", A + "/d", ANY, b"")], tally(0, 0))),
+    "nothing": ([{"url": "/d"}], {}, ("ok;", [("GET", A + "/d", ANY, b"")], None)),
     "own-site-json": ([post("/d", "{}", JSON)], {}, ("ok;", [sent(A + "/d", b"{}", JSON)], tally(1, 0, OWN_D))),
     "other-site-text": ([post(B + "/d", "a=1")], {B + "/d": OPEN}, ("ok;", [sent(B + "/d", b"a=1")], tally(1, 0, OTHER_D))),
     "other-site-json": ([post(B + "/d", "{}", JSON)], {("OPTIONS", B + "/d"): allow("Content-Type"), B + "/d": OPEN},
@@ -165,9 +167,11 @@ SENT = {  # name: (requests of the page, answers, (text shown, what left, receip
         ("ok;ok;", [sent(A + "/d%7C?%7C", b"a=1", **{"x-client": "web"})], tally(1, 0, ("a.test", "/d%7C")))),
     "long-place": ([post("/" + "d" * 300, "a=1"), post("/" + "d" * 301, "a=1")], {}, (
         "ok;ok;", [sent(A + "/" + "d" * 300, b"a=1"), sent(A + "/" + "d" * 301, b"a=1")], tally(2, 0, ("a.test", "/" + "d" * 199)))),
-    "last-request-of-a-call": (
-        [*[{"url": "/%d" % index} for index in range(148)], post("/d", "a=1"), post("/e", "a=1")], {},
-        ("ok;" * 149 + "failed;", [*[("GET", "%s/%d" % (A, index), ANY, b"") for index in range(148)], sent(A + "/d", b"a=1")], tally(1, 1, OWN_D))),
+    "beside-all-150-other-requests": (  # The page itself is the first of the 150.
+        [post(B + "/d", "{}", JSON), post("/d", "a=1"), *[{"url": "/%d" % index} for index in range(149)]],
+        {("OPTIONS", B + "/d"): allow("Content-Type"), B + "/d": OPEN},
+        ("ok;" * 151, [asked(B + "/d"), sent(B + "/d", b"{}", JSON), sent(A + "/d", b"a=1"),
+                       *[("GET", "%s/%d" % (A, index), ANY, b"") for index in range(149)]], tally(2, 0, OTHER_D, OWN_D))),
     "several-places": (
         [post(B + "/z", "a=1"), post("/d?key=1", "a=1"), post("/d?key=2", "a=1"), post(C + "/d", "{}", JSON), post(B + "/z", "a=2")],
         {B + "/z": OPEN}, ("ok;ok;ok;failed;ok;", [
@@ -183,6 +187,47 @@ def test_allowed_post_leaves_once_with_exactly_its_own_bytes(monkeypatch, reques
     text, left, counted, total = outcome(monkeypatch, requests, answers)
     # THEN each different POST leaves once, after a question only where a browser asks one, and the receipt counts it
     assert (text, left, counted, total) == (*expected, 1 + len(expected[1])), "a server must see what a browser sends, and never twice"
+
+
+HN, FORM_TYPE = "https://hn.algolia.com", "application/x-www-form-urlencoded"
+FOUND = "uj5wyc0l7x-dsn.algolia.net", "/1/indexes/Item_dev/query"
+SEARCH, QUERY = "https://%s%s" % FOUND, '{"query":"Olá"}'
+
+
+def asking(url, body, kind, login="false"):
+    """Return the raw answer with a page that asks by XMLHttpRequest, as the search of Hacker News does."""
+    return html("""<html><body><div id=root></div><script>const show=text=>{document.querySelector('#root').textContent=text+';'},x=new XMLHttpRequest();
+x.onload=()=>show(x.responseText);x.onerror=()=>show('failed');x.open('POST',%s);x.withCredentials=%s;x.setRequestHeader('content-type',%s);
+try{x.send(%s)}catch{show('failed')}</script></body></html>""" % (json.dumps(url), login, json.dumps(kind), json.dumps(body)))
+
+
+BY_DEFAULT = {  # name: (site, page, other answers, what leaves by default, its place, line of the script that asks)
+    "own-site": (A, page(post("/d", "{}", JSON)), {}, [sent(A + "/d", b"{}", JSON)], OWN_D, 5),
+    "other-site": (A, page(post(B + "/d", "{}", JSON)), {("OPTIONS", B + "/d"): allow("Content-Type"), B + "/d": OPEN},
+                   [asked(B + "/d"), sent(B + "/d", b"{}", JSON)], OTHER_D, 5),
+    "other-site-with-a-login": (A, asking(B + "/d", "a=1", FORM_TYPE, "true"), {B + "/d": NAMED}, [sent(B + "/d", b"a=1", FORM_TYPE)], OTHER_D, 3),
+    "search-of-hacker-news": (HN, asking(SEARCH, QUERY, FORM_TYPE), {SEARCH: answer(b"ok", "Access-Control-Allow-Origin: *")},
+                              [sent(SEARCH, QUERY.encode(), FORM_TYPE, origin=HN)], FOUND, 3),
+}
+
+
+@pytest.mark.parametrize("site,source,answers,left,place,line", [pytest.param(*row, id=name) for name, row in BY_DEFAULT.items()])
+def test_page_gets_its_content_by_post_unless_the_user_forbids_it(monkeypatch, site, source, answers, left, place, line):
+    # GIVEN a page that shows only what it gets by POST
+    found = {}
+    # WHEN it is rendered without a choice and with POST forbidden
+    for name, choice in (("default", {}), ("forbidden", {"allow_post": False})):
+        with monkeypatch.context() as patch:
+            server, code, receipt, text = capture(patch, {site + "/": source, **answers}, site + "/", render_js="implicit", **choice)
+        entry = receipt["acquisition"]
+        found[name] = (code, text, requested(server), entry.get("post"), entry["capture_status"], entry["first_cause"], entry["errors"])
+    # THEN the POST leaves by default, and otherwise nothing leaves and the receipt names POST as the cause
+    assert found == {
+        "default": (0, "ok;", left, tally(1, 0, place), "settled", None, []),
+        "forbidden": (0, "failed;", [], None, "partial",
+                      {"kind": "request_method", "name": "POST", "script_host": site.partition("//")[2], "script_line": line},
+                      [{"category": "request_options_unsupported", "resource_url": None}])}, \
+        "a page must send its POST by default, and no site may do so against the choice of the user"
 
 
 SCRIPT = answer(b"window.ready=1").replace(b"text/plain", b"text/javascript")
@@ -211,7 +256,10 @@ FAILS_ALONE = {  # name: (requests before the other content, answers, (text show
         ("ok;" * 38 + "failed;" * 2, [sent(A + "/0", b"a"), sent(A + "/1", b"a"), *[line for index in range(36) for line in (
             asked("%s/%d" % (B, index)), sent("%s/%d" % (B, index), b"{}", JSON))], asked(B + "/36")],
          tally(38, 2, ("a.test", "/0"), ("a.test", "/1"), *[("b.test", "/%d" % index) for index in range(36)]))),
-    "other-method": ([post("/d", "a=1", method="PUT")], {}, ("failed;", [], tally(0, 0))),
+    "answers-of-32-mib": (  # Each is one byte too large, and together they leave no room for the last one.
+        [post("/%d" % index, "a") for index in range(5)], {"%s/%d" % (A, index): answer(b"a" * (8 * MIB + 1), length=False) for index in range(5)},
+        ("failed;" * 5, [sent("%s/%d" % (A, index), b"a") for index in range(4)], tally(4, 1, *[("a.test", "/%d" % index) for index in range(4)]))),
+    "other-method": ([post("/d", "a=1", method="PUT")], {}, ("failed;", [], None)),
 }
 
 
@@ -228,21 +276,101 @@ def test_post_that_fails_costs_the_page_nothing_else(monkeypatch, requests, answ
 SPARSE = "<main><h1>Contact</h1><p>Rua Augusta 12, Lisbon.</p><div class=list></div></main><script src=/app.js></script>"
 
 
-@pytest.mark.parametrize("text,render_js,expected", [
-    (FARES, "always", (1, PRIVATE, "refused")),
-    (SPARSE, "implicit",
-     (0, "# Contact\n\nRua Augusta 12, Lisbon.", "partial"))], ids=["complete-page", "sparse-page"])
-def test_post_to_a_private_address_ends_as_a_get_does(monkeypatch, text, render_js, expected):
-    # GIVEN a page that asks for data at a private address, by GET and by POST
-    found = {}
-    # WHEN each is rendered with POST allowed
-    for method in ("GET", "POST"):
+PLAIN_CONTACT = "# Contact\n\nRua Augusta 12, Lisbon."
+PLAIN_FARES = "# Fares\n\n" + "Lisbon to Porto costs 25 EUR. " * 39 + "Lisbon to Porto costs 25 EUR."
+INSIDE = "https://inside.test/d"  # A public name whose DNS answer is a private address.
+TO_PRIVATE = {"get": {"url": "https://10.0.0.1/d"}, "get-by-name": {"url": INSIDE}, "post": post("https://10.0.0.1/d", "a=1"),
+              "post-by-name": post(INSIDE, "a=1"), "post-with-a-question": post(INSIDE, "{}", JSON),
+              "post-to-a-name-of-the-own-network": post("https://printer.local/d", "{}", JSON)}
+
+
+@pytest.mark.parametrize("text,render_js,by_get,by_post", [
+    (FARES, "always", (1, PRIVATE, "refused"), (0, PLAIN_FARES + "\n\nfailed;ok;", "partial")),
+    (SPARSE, "implicit", (0, PLAIN_CONTACT, "partial"), (0, PLAIN_CONTACT + "\n\nfailed;ok;", "partial"))], ids=["complete-page", "sparse-page"])
+def test_post_to_a_private_address_fails_alone_and_never_connects(monkeypatch, text, render_js, by_get, by_post):
+    # GIVEN a page that asks a private address, by number or by name, and then loads its other content
+    found, reached = {}, []
+    # WHEN each way is rendered with POST allowed
+    for name, request in TO_PRIVATE.items():
         with monkeypatch.context() as patch:
-            asking = page({"url": "https://10.0.0.1/d", "method": method}, text=text)
-            server, code, receipt, shown = capture(patch, {A + "/": asking, A + "/app.js": SCRIPT}, render_js=render_js)
-            found[method] = (code, shown, receipt["acquisition"]["capture_status"]), [url for _, url, _ in server.sent if A not in url]
-    # THEN both end the same way, and nothing goes there
-    assert found == dict.fromkeys(("GET", "POST"), (expected, [])), "a body must not open or change the way to a private address"
+            server = Server(patch, {A + "/": page(request, AFTER, text=text), A + "/app.js": SCRIPT}, {"inside.test": ("10.0.0.5",)})
+            connect = htmlurl._connect
+            patch.setattr(htmlurl, "_connect", lambda url, *rest: reached.append(url) or connect(url, *rest))
+            code, receipt, markdown = htmlurl._run_url(A + "/", render_js=render_js, body_only=True)
+            assert server.finished(), "every connection must end with the capture"
+        reached += [host for host in server.lookups if host.endswith(".local")]
+        acquisition = receipt["acquisition"]
+        found[name] = (code, readable_markdown(markdown).strip() or receipt["reason"], acquisition["capture_status"]), acquisition.get("post")
+    # THEN a GET ends as before, a POST costs only itself, no connection goes there and no name of the own network is looked up
+    assert (found, [url for url in reached if not url.startswith(A + "/")]) == (
+        {name: (by_post, tally(0, 1)) if name.startswith("post") else (by_get, None) for name in TO_PRIVATE}, []), \
+        "a body must not open the way to a private address, nor cost the page its text"
+
+
+SILENT = b"HTTP/1.1 100 Continue\r\nContent-Length: 0\r\n\r\n"  # The real answer never follows.
+
+
+@pytest.mark.parametrize("text,render_js,shown", [("", "implicit", ""), (FARES, "always", PLAIN_FARES + "\n\n")], ids=["empty-shell", "complete-page"])
+def test_post_without_an_answer_fails_alone(monkeypatch, text, render_js, shown):
+    # GIVEN servers that never answer a POST or the question before it, and a page that repeats one and then loads its other content
+    monkeypatch.setattr(htmlurl, "_POST_SECONDS", 0.2)
+    requests = [post("/d", "a=1"), post(B + "/d", "{}", JSON), post(C + "/d", "a=1"), post("/d", "a=1"), AFTER]
+    # WHEN it is rendered
+    server, code, receipt, found = capture(monkeypatch, {
+        A + "/": page(*requests, text=text), A + "/d": SILENT, ("OPTIONS", B + "/d"): SILENT, C + "/d": SILENT}, render_js=render_js)
+    # THEN each fails once and by itself, and the page still gets its other content
+    entry = receipt["acquisition"]
+    assert (code, found, requested(server), entry["capture_status"], entry["post"], entry["errors"]) == (
+        0, shown + "failed;" * 4 + "ok;", [sent(A + "/d", b"a=1"), asked(B + "/d"), sent(C + "/d", b"a=1"), GOT], "partial",
+        tally(2, 1, OWN_D, ("c.test", "/d")), [{"category": "ancillary_transport_failed", "resource_url": url} for url in (
+            A + "/d", B + "/d", C + "/d", A + "/d")]), "a silent server must not cost the page its text"
+
+
+NEVER = 1000.0
+WAITS = {  # name: (--timeout, seconds that each answer needs, (seconds that each POST may wait, seconds from the start that a GET may last))
+    "silent": (30, [NEVER] * 4, ([5.0, 5.0], 22.0)),
+    "slow-with-an-answer": (30, [4.0] * 4, ([5.0, 5.0, 2.0], 22.0)),
+    "many": (30, [0.6] * 20, ([5.0] * 9 + [4.6, 4.0, 3.4, 2.8, 2.2, 1.6, 1.0, 0.4], 22.0)),
+    "short-call": (10, [NEVER] * 3, ([1.667, 1.667], 8.333)),
+    "long-call": (60, [NEVER] * 5, ([5.0] * 4, 32.0)),
+}
+
+
+def test_posts_take_no_time_from_other_scripts_and_a_third_of_the_call_at_most(monkeypatch):
+    # GIVEN a page with few words that sends some POSTs and then a GET, and a clock that only the answers move
+    clock, found, body = [100.0], {}, ("<html><body>%s</body></html>" % SPARSE).encode()
+    monkeypatch.setattr(htmlurl.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(htmljs, "_check_runtime", lambda **_options: None)
+
+    def request(url, deadline, *_rest, method="GET", **_options):
+        """Answer the page at once, a GET with the time that it had, and each POST after the seconds that it needs."""
+        if method == "GET":
+            waits.append(round(deadline - 100.0, 3))
+        else:
+            waits.append(round(deadline - clock[0], 3))
+            need = needs[len(waits) - 2]
+            clock[0] = min(deadline, clock[0] + need)
+            if clock[0] == deadline:
+                raise htmlurl.URLTimeoutError("URL deadline exceeded")
+        return {"status": 200, "headers": (("Content-Type", "text/html"),), "entity": body, "body": body}
+
+    def render(source, _url, fetch, _deadline, **_options):
+        """Send the requests of the page."""
+        for index in range(len(needs)):
+            with contextlib.suppress(BrewdocError):
+                fetch({"url": A + "/d", "kind": "api", "origin": A, "method": "POST", "body": b"%d" % index, "credentials": False})
+        fetch({"url": A + "/after", "kind": "api", "origin": A})
+        return htmljs._initial_capture(source, 0.0)
+
+    monkeypatch.setattr(htmlurl, "_request", request)
+    monkeypatch.setattr(htmljs, "render", render)
+    # WHEN it is rendered
+    for name, (timeout, needs, _expected) in WAITS.items():
+        clock[0], waits = 100.0, []
+        htmlurl._run_url(A + "/", render_js="implicit", timeout=timeout)
+        found[name] = waits[1:-1], waits[-1]
+    # THEN the POSTs together get a third of the call, and the time of the other scripts moves on by what they took
+    assert found == {name: expected for name, (*_, expected) in WAITS.items()}, "a slow POST must not cost the page its text"
 
 
 def test_tracker_of_a_sparse_page_is_answered_here(monkeypatch):
@@ -285,7 +413,7 @@ def test_every_way_out_reports_what_was_sent(monkeypatch, tmp_path):
     ready, wrong = page(post("/d", "a=1"), text=FARES), tmp_path / "folder.md"
     wrong.mkdir()
     pdf = answer(pdf_bytes(tmp_path)).replace(b"text/plain", b"application/pdf")
-    none, one, always, plain = tally(0, 0), tally(1, 0, OWN_D), {"render_js": "always"}, {"render_js": "implicit"}
+    none, one, always, plain = None, tally(1, 0, OWN_D), {"render_js": "always"}, {"render_js": "implicit"}
     ways = {  # name: (answers, options, (exit code, how the page was read, receipt entry))
         "document": ({A + "/": pdf}, always, (0, "not_applied", none)),
         "missing-page": ({A + "/": answer(b"no", status="404 Not Found")}, always, (1, "refused", none)),
@@ -301,32 +429,32 @@ def test_every_way_out_reports_what_was_sent(monkeypatch, tmp_path):
             _replace_worker(patch, STAND_IN)
             _, code, receipt, _ = capture(patch, answers, **options)
         found[name] = code, receipt["acquisition"]["capture_status"], receipt["acquisition"].get("post")
-    # THEN every receipt has the entry, and the option alone starts no scripts
+    # THEN the receipt has the entry exactly where scripts asked for a POST, and the permission alone starts no scripts
     assert found == {name: expected for name, (_answers, _options, expected) in ways.items()}, "a reader must always learn what was sent"
 
 
 OPTION = {"kind": "request_method", "name": "other", "script_host": "a.test", "script_line": 1}
-NEVER_LEAVES = {  # name: (script of the page that calls `show`, text shown, first cause)
-    "beacon": ("show(navigator.sendBeacon('/d','a=1'))", "true;", None),
-    "unreadable-to-the-page": ("fetch('%s/d',{method:'POST',body:'a=1',mode:'no-cors'}).then(reply=>show(reply.type))" % B, "opaque;", None),
-    "stream": ("fetch('/d',{method:'POST',duplex:'half',body:new Blob(['a=1']).stream()}).catch(error=>show(error.name))", "TypeError;", OPTION),
-    "malformed-options": ("fetch('/d',{method:'POST',body:'a=1',redirect:'error'}).catch(error=>show(error.name))", "TypeError;", OPTION),
+NEVER_LEAVES = {  # name: (script of the page that calls `show`, text shown, first cause, receipt)
+    "beacon": ("show(navigator.sendBeacon('/d','a=1'))", "true;", None, None),
+    "unreadable-to-the-page": ("fetch('%s/d',{method:'POST',body:'a=1',mode:'no-cors'}).then(reply=>show(reply.type))" % B, "opaque;", None, None),
+    "stream": ("fetch('/d',{method:'POST',duplex:'half',body:new Blob(['a=1']).stream()}).catch(error=>show(error.name))", "TypeError;", OPTION, None),
+    "malformed-options": ("fetch('/d',{method:'POST',body:'a=1',redirect:'error'}).catch(error=>show(error.name))", "TypeError;", OPTION, tally(0, 1)),
     "request-rebuilt-from-a-large-form": ("const f=new FormData();f.append('a','a'.repeat(1048576));new Request('/d',{method:'POST',body:f}).blob()"
-                                          ".then(body=>fetch('/d',{method:'POST',body})).catch(error=>show(error.name))", "TypeError;", OPTION),
+                                          ".then(body=>fetch('/d',{method:'POST',body})).catch(error=>show(error.name))", "TypeError;", OPTION, None),
 }
 
 
-@pytest.mark.parametrize("script,shown,cause", [pytest.param(*row, id=name) for name, row in NEVER_LEAVES.items()])
-def test_other_ways_to_send_data_stay_closed(monkeypatch, script, shown, cause):
-    # GIVEN a page that sends data in a way that the option does not open, and then loads its other content
+@pytest.mark.parametrize("script,shown,cause,entry", [pytest.param(*row, id=name) for name, row in NEVER_LEAVES.items()])
+def test_other_ways_to_send_data_stay_closed(monkeypatch, script, shown, cause, entry):
+    # GIVEN a page that sends data in a way that stays closed, and then loads its other content
     source = ("<html><body><p></p><script>const show=text=>{document.querySelector('p').textContent+=text+';'};%s"
               ";setTimeout(()=>fetch('/after').then(()=>show('after')))</script></body></html>" % script)
     # WHEN it is rendered with POST allowed
     server, _, receipt, text = capture(monkeypatch, {A + "/": html(source)})
     # THEN only the other content is loaded, and the cause never blames POST itself
-    assert (text, requested(server), receipt["acquisition"]["post"]["sent"], receipt["acquisition"]["first_cause"]) == \
-        (shown + "after;", [GOT], 0, cause), \
-        "the option is about POST that the page can read, and nothing else"
+    assert (text, requested(server), receipt["acquisition"].get("post"), receipt["acquisition"]["first_cause"]) == \
+        (shown + "after;", [GOT], entry, cause), \
+        "the permission is about POST that the page can read, and nothing else"
 
 
 FORM = """(()=>{const form=new FormData();form.append('na"me\\n','Olá\\nmundo');
@@ -475,14 +603,14 @@ RAW = {"no-base64": {"body": "YT0x%"}, "number": {"body": 5}, "body-that-is-deni
        "no-interface-request": {"kind": "script"}, "header-that-is-no-text": {"headers": {"content-type": 5}}}
 
 
-@pytest.mark.parametrize("record,allowed", [
-    *[pytest.param(record, True, id=name) for name, record in RAW.items()], pytest.param({}, False, id="without-the-option")])
-def test_host_sends_no_post_that_only_its_worker_allows(monkeypatch, record, allowed):
+@pytest.mark.parametrize("record,choice", [
+    *[pytest.param(record, {}, id=name) for name, record in RAW.items()], pytest.param({}, {"allow_post": False}, id="forbidden")])
+def test_host_sends_no_post_that_only_its_worker_allows(monkeypatch, record, choice):
     # GIVEN a worker that was taken over and writes, after a GET, a record that the page layer never makes
     answers = {A + "/": page(AFTER, post("/d", "a=1", record=record), text=FARES)}
     _replace_worker(monkeypatch, STAND_IN)
     # WHEN the page is rendered
-    server, *_ = capture(monkeypatch, answers, allowed=allowed)
+    server, *_ = capture(monkeypatch, answers, **choice)
     # THEN the parent checks the record itself, and only the GET leaves
     assert requested(server) == [GOT], "the parent must trust only its own option and its own limit"
 
@@ -513,20 +641,6 @@ def test_receipt_and_diagnostics_never_hold_what_was_sent(monkeypatch, capsys):
     assert (text, receipt["acquisition"]["post"]["destinations"], re.findall(r"secret-\d", json.dumps(receipt)), capsys.readouterr()) == (
         "ok;" + "failed;" * 5, tally(0, 0, OWN_D, ("a.test", "/broken"), ("a.test", "/moved"))["destinations"], [], ("", "")), \
         "a receipt is shared more freely than a form"
-
-
-def test_search_page_sends_any_post_like_other_pages(monkeypatch):
-    # GIVEN the one page that may search without the option, with a body that is no search and above the limit of one
-    site, service = "https://hn.algolia.com", "https://uj5wyc0l7x-dsn.algolia.net/1/indexes/Item_dev/query"
-    body = b'{"query":"%s"}' % (b"a" * 20000)
-    answers = {site + "/": page(post(service, body.decode(), "application/x-www-form-urlencoded")),
-               service: answer(b"ok", "Access-Control-Allow-Origin: *")}
-    # WHEN it is rendered with POST allowed
-    server, _, receipt, text = capture(monkeypatch, answers, site + "/")
-    # THEN the body leaves as it is
-    assert (text, requested(server), receipt["acquisition"]["post"]) == (
-        "ok;", [sent(service, body, "application/x-www-form-urlencoded", origin=site)],
-        tally(1, 0, ("uj5wyc0l7x-dsn.algolia.net", "/1/indexes/Item_dev/query"))), "the option replaces the search rules"
 
 
 class Body(bytearray):
@@ -561,7 +675,7 @@ def test_kept_failure_holds_no_body(monkeypatch, markup):
         broken if bodies or server.sent[-1][1] != A + "/" else server_reads)(response, *args, **options))
     server = Server(monkeypatch, {A + "/": html("<html><body>%s%s</body></html>" % (FARES, markup))})
     # WHEN it is rendered with POST allowed
-    code, *_ = htmlurl._run_url(A + "/", render_js="always", allow_post=True)
+    code, *_ = htmlurl._run_url(A + "/", render_js="always")
     # THEN no failure keeps its body for the rest of the call
     assert (code, alive) == (0, [[None, None]]), "75 failures of 8 MiB each would fill the memory"
 
@@ -606,15 +720,16 @@ POLL = "const ask=async left=>{const reply=await fetch('/d',%s);show(await reply
 VOTE = "{method:'POST',body:'a=1'}"
 MANY = ("const body='a'.repeat(1048576),send=index=>fetch('/d',{method:'POST',body}).then(()=>{show('ok');%s});"
         "for(let index=0;index<6;index++)send(index)")
-REPEATS = {  # name: (scripts of the page and of the page it leads to, (text shown, capture status, first cause, POSTs sent))
-    "poll": ([POLL % VOTE], ("ok;ok;ok;", "partial", REPEATED, 1)),
-    "poll-by-get": ([POLL % "{}"], ("ok;ok;ok;", "settled", None, 0)),
-    "at-the-same-time": (["for(const name of ['','#b'])fetch('/d'+name,%s).then(()=>show('ok'))" % VOTE], ("ok;ok;", "settled", None, 1)),
+ONE = tally(1, 0, OWN_D)
+REPEATS = {  # name: (scripts of the page and of the page it leads to, (text shown, capture status, first cause, receipt))
+    "poll": ([POLL % VOTE], ("ok;ok;ok;", "partial", REPEATED, ONE)),
+    "poll-by-get": ([POLL % "{}"], ("ok;ok;ok;", "settled", None, None)),
+    "at-the-same-time": (["for(const name of ['','#b'])fetch('/d'+name,%s).then(()=>show('ok'))" % VOTE], ("ok;ok;", "settled", None, ONE)),
     # One pass of the worker brings three of these bodies, so the rest and the repeat come with the next one.
-    "many-large-at-the-same-time": ([MANY % ""], ("ok;" * 6, "settled", None, 1)),
-    "many-large-and-a-repeat": ([MANY % "if(index===0)send()"], ("ok;" * 7, "partial", REPEATED, 1)),
+    "many-large-at-the-same-time": ([MANY % ""], ("ok;" * 6, "settled", None, ONE)),
+    "many-large-and-a-repeat": ([MANY % "if(index===0)send()"], ("ok;" * 7, "partial", REPEATED, ONE)),
     "after-the-page-was-left": (["fetch('/d',%s).then(()=>{location.href='/next'})" % VOTE, "fetch('/d',%s).then(()=>show('ok'))" % VOTE],
-                                ("ok;", "partial", REPEATED, 1)),
+                                ("ok;", "partial", REPEATED, ONE)),
 }
 
 
@@ -628,7 +743,7 @@ def test_repeat_of_an_answered_post_makes_the_capture_partial(monkeypatch, scrip
     server, _, receipt, text = capture(monkeypatch, pages)
     # THEN the first answer comes back, and the receipt says so if the page could have waited for another one
     entry = receipt["acquisition"]
-    assert (text.rpartition("\n")[2], entry["capture_status"], entry["first_cause"], entry["post"]["sent"]) == expected, \
+    assert (text.rpartition("\n")[2], entry["capture_status"], entry["first_cause"], entry.get("post")) == expected, \
         "nobody can know whether a repeat would have brought something new"
 
 
@@ -701,12 +816,12 @@ def test_sparse_page_says_when_its_post_brought_no_answer(monkeypatch, script, r
 
 
 def test_post_after_the_time_of_the_page_is_counted(monkeypatch):
-    # GIVEN a page whose first POST gets no answer in time, and a second one that comes after it
-    answers = {A + "/": page(post("/d", "a=1"), post("/e", "a=1"), post("/e#top", "a=1"), text=FARES), A + "/d": LATE}
+    # GIVEN a page whose time ends with a GET, and a POST that comes after it
+    answers = {A + "/": page({"url": "/d"}, post("/e", "a=1"), post("/e#top", "a=1"), text=FARES), A + "/d": LATE}
     end_the_time_at_the_late_answer(monkeypatch)
     _replace_worker(monkeypatch, STAND_IN)
     # WHEN it is rendered with POST allowed
     server, _, receipt, _ = capture(monkeypatch, answers)
-    # THEN the second one never leaves and the receipt says so
+    # THEN the POST never leaves and the receipt says so
     assert (requested(server), receipt["acquisition"]["post"]) == (
-        [sent(A + "/d", b"a=1")], tally(1, 1, OWN_D)), "a reader must learn of every POST that was not sent"
+        [("GET", A + "/d", ANY, b"")], tally(0, 1)), "a reader must learn of every POST that was not sent"

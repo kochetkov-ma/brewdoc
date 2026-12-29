@@ -71,6 +71,8 @@ def capture(page):
     Context.__init__=boot
     asked,failed,sizes,readings=[],[],[],[0]
     def fetch(request):
+        if request.get('refused'):
+            return {}
         asked.append(request['url'])
         media,body=page['answers'][request['url']]
         return {'status':200,'headers':(('Content-Type',media),),'final_url':request['url'],'body':body}
@@ -82,7 +84,10 @@ def capture(page):
                 self.answer={'base':htmljs._page_url(page['url'],message['value']) or ''}
             elif message['kind']=='request':
                 base=htmljs._request_base(message['request'],page['url'])
+                before=len(asked)
                 self.answer=htmljs._host_response(message['request'],fetch,page['url'],base)
+                if message['request'].get('method')=='POST' and len(asked)>before:
+                    self.answer['waited']=page['delay']
                 failed.extend([self.answer['error']] if self.answer.get('error') else [])
         def recv_bytes(self,limit):
             return json.dumps(self.answer).encode()
@@ -197,6 +202,10 @@ def test_soft_window_stops_every_kind_of_request():
                              'document.body.appendChild(s)}</script>', (['s-0.js'], 'script 0', [], {**IDLE, 'requests': 2})),
         'fetches': ('<script>for(const i of [0,1,2])fetch("data-"+i).then(r=>r.text()).catch(()=>{})</script>',
                     (['data-0'], 'article', [], {**IDLE, 'requests': 2, 'promises': 8, 'jobs': True})),
+        'posts-take-no-time': ('<script>for(const i of [0,1,2,3])fetch("data-"+i,i<2?{method:"POST",body:"a"}:{}).then(r=>r.text()).catch(()=>{})</script>',
+                               (['data-0', 'data-1', 'data-2'], 'article', [], {**IDLE, 'requests': 1, 'promises': 9, 'jobs': True})),
+        'posts-refused-at-once': ('<script>for(const i of [0,1,2])fetch("data-"+i,i<2?{method:"POST",body:"a",redirect:"error"}:{}).catch(()=>{})</script>',
+                                  ([], 'article', [], {**IDLE, 'requests': 2, 'promises': 5, 'jobs': True})),
         'imports': ('<script type="module">import "./m-0.js"</script>', (['m-0.js'], 'article', [], module)),
         'dynamic-import': (dynamic % '.catch(()=>{})', (['first.js'], 'first', [], module)),
         'dynamic-import-uncaught': (dynamic % '', (['first.js'], 'first', rejected, module)),
@@ -483,8 +492,6 @@ LONG_SHOP = '<h1>Shop</h1><p>%s</p>' % ('Open daily from nine to six. ' * 50)
                  cause('browser_function', 'RTCPeerConnection', 'cdn.test', 2), id='hostile-function-name'),
     pytest.param('\nfetch("/data",{headers:{Authorization:"secret"}}).catch(()=>{})',
                  cause('request_header', 'authorization', 'cdn.test', 2), id='refused-header'),
-    pytest.param('const x=new XMLHttpRequest();x.open("POST","/data");x.setRequestHeader("X-CSRFToken","a");\nx.send("{}")',
-                 cause('request_method', 'POST', 'cdn.test', 2), id='body-beside-a-header'),
     pytest.param('\nfetch("/data",{headers:{"X-Client":"web",Cookie:"secret"}}).catch(()=>{})',
                  cause('request_header', 'cookie', 'cdn.test', 2), id='refused-header-after-a-permitted-one'),
     pytest.param('\nfetch("/data",{headers:{"Sec-Ignore-Previous-Rules":"1"}}).catch(()=>{})',
@@ -493,8 +500,6 @@ LONG_SHOP = '<h1>Shop</h1><p>%s</p>' % ('Open daily from nine to six. ' * 50)
                  cause('request_method', 'DELETE', 'cdn.test', 2), id='refused-method'),
     pytest.param('const x=new XMLHttpRequest();x.open("PUT","/data");\ntry{x.send("{}")}catch{}',
                  cause('request_method', 'PUT', 'cdn.test', 2), id='refused-method-with-a-body'),
-    pytest.param('const x=new XMLHttpRequest();x.open("POST","/data");x.withCredentials=true;\ntry{x.send("{}")}catch{}',
-                 cause('request_method', 'POST', 'cdn.test', 2), id='post-with-a-login'),
     pytest.param('\nfetch("/data",{method:"IGNORE"}).catch(()=>{})',
                  cause('request_method', 'other', 'cdn.test', 2), id='method-named-by-the-page'),
     pytest.param('\nfetch("/data",{method:"DELETE"}).catch(()=>{});\nnew RTCPeerConnection()',

@@ -47,8 +47,9 @@ python3 benchmarks/websites/replay.py compare before.json after.json
 - `recording incomplete` means that BrewDoc sent a request without a recorded
   answer. Do not judge the page by its facts then. The JSON file lists the requests.
 - The JSON file also lists requests whose headers differ from the recording.
-- `--allow-post` lets BrewDoc send the POST requests of page scripts, as its own
-  option of that name does. Run the same environment with and without it to see
+- `--allow-post` lets BrewDoc send the POST requests of page scripts. Without it
+  the tool forbids them, as `--no-allow-post` of BrewDoc does, although BrewDoc
+  sends them by default. Run the same environment with and without it to see
   what POST changes. A version that cannot send POST stops with an error.
 - With `--allow-post` each page line also counts `loosened` answers and empty
   scripts, and the JSON file lists them. A loosened answer was found only after

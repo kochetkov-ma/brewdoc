@@ -2,12 +2,10 @@
 
 from __future__ import annotations
 
-import hashlib
 import ipaddress
-import json
 import re
 import time
-from urllib.parse import parse_qsl, quote, urlsplit, urlunsplit
+from urllib.parse import quote, urlsplit, urlunsplit
 
 from brewdoc import __version__
 from brewdoc.common import BrewdocError
@@ -16,8 +14,6 @@ from brewdoc.common import BrewdocError
 _USER_AGENT = "Mozilla/5.0 (compatible; BrewDoc/%s)" % __version__.rpartition(".")[0]
 _BODY_LIMIT = 8 * 1048576
 _HEADER_LIMIT = 16 * 1024
-_SEARCH_KEY_SHA256 = "3f95312b20bf7c1216841a364f20f791c979bf845e00ccb7ba516d45d616ad47"
-_SEARCH_CONTENT_TYPE = "application/x-www-form-urlencoded"
 # The only script stops that keep the acquired HTML, with the snapshot kind and error category of each.
 QUOTA_LABELS = {"storage": "initial_html_storage_fallback", "timers": "initial_html_timer_fallback",
                 "jobs": "initial_html_job_fallback", "script_size": "initial_html_script_size_fallback"}
@@ -224,88 +220,6 @@ def _permits(status: int, headers: tuple[tuple[str, str], ...], origin: str, nam
     listed = {item.strip().lower() for key, value in headers if key.lower() == "access-control-allow-headers"
               for item in value.split(",")}
     return 200 <= status < 300 and allowed in ("*", origin) and ("*" in listed and not credentials or listed.issuperset(names))
-
-
-def _search_body(url: str, origin: str | None, body: str, content_type: str) -> bytes | None:
-    """Validate the public search profile without rewriting its original body."""
-    parts = urlsplit(url)
-    if (origin != "https://hn.algolia.com" or parts.scheme != "https"
-            or parts.hostname != "uj5wyc0l7x-dsn.algolia.net" or parts.port not in (None, 443)
-            or parts.path != "/1/indexes/Item_dev/query" or parts.fragment
-            or parts.username is not None or parts.password is not None
-            or content_type != _SEARCH_CONTENT_TYPE):
-        return None
-    try:
-        pairs = parse_qsl(parts.query, keep_blank_values=True, strict_parsing=True, errors="strict")
-    except (ValueError, UnicodeError):
-        return None
-    parameters = dict(pairs)
-    if (len(pairs) != 3 or set(parameters) != {
-            "x-algolia-agent", "x-algolia-application-id", "x-algolia-api-key"}
-            or parameters["x-algolia-application-id"] != "UJ5WYC0L7X"
-            or hashlib.sha256(parameters["x-algolia-api-key"].encode("utf-8")).hexdigest() != _SEARCH_KEY_SHA256):
-        return None
-    agent = parameters["x-algolia-agent"]
-    if not agent or len(agent) > 512 or any(not 32 <= ord(character) <= 126 for character in agent):
-        return None
-    try:
-        encoded = body.encode("utf-8", "strict")
-    except UnicodeError:
-        return None
-    if len(encoded) > 16384:
-        raise _error("URL search body byte limit exceeded", "resource", URLResourceError)
-
-    def unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
-        """Reject duplicate JSON keys before schema validation."""
-        value = dict(pairs)
-        if len(value) != len(pairs):
-            raise ValueError("duplicate search field")
-        return value
-
-    try:
-        fields = json.loads(body, object_pairs_hook=unique_object)
-    except RecursionError as exc:
-        raise _error("URL search body depth limit exceeded", "resource", URLResourceError) from exc
-    except ValueError:
-        return None
-    entries = 0
-    pending = [(fields, 0)]
-    while pending:
-        value, depth = pending.pop()
-        if depth > 4:
-            raise _error("URL search body depth limit exceeded", "resource", URLResourceError)
-        if isinstance(value, list):
-            entries += len(value)
-            if entries > 256:
-                raise _error("URL search array entry limit exceeded", "resource", URLResourceError)
-            pending.extend((child, depth + 1) for child in value)
-        elif isinstance(value, dict):
-            pending.extend((child, depth + 1) for child in value.values())
-    integers = ("page", "hitsPerPage", "minWordSizefor1Typo", "minWordSizefor2Typos", "minProximity")
-    booleans = ("advancedSyntax", "ignorePlurals", "clickAnalytics", "getRankingInfo")
-    arrays = ("analyticsTags", "numericFilters", "tagFilters", "restrictSearchableAttributes")
-    if (type(fields) is not dict
-            or set(fields) != {*integers, *booleans, *arrays, "query", "queryType", "typoTolerance"}
-            or type(fields["query"]) is not str
-            or any(type(fields[name]) is not int or fields[name] < 0 for name in integers)
-            or fields["hitsPerPage"] == 0
-            or any(type(fields[name]) is not bool for name in booleans)
-            or fields["queryType"] not in ("prefixLast", "prefixNone")
-            or not (type(fields["typoTolerance"]) is bool or fields["typoTolerance"] in ("min", "strict"))):
-        return None
-    for name in arrays:
-        if type(fields[name]) is not list:
-            return None
-        pending = list(fields[name])
-        while pending:
-            value = pending.pop()
-            if type(value) is str:
-                continue
-            if type(value) is list and name in ("numericFilters", "tagFilters"):
-                pending.extend(value)
-            else:
-                return None
-    return encoded
 
 
 def _request_target(parts) -> str:

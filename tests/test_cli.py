@@ -131,6 +131,8 @@ WRONG_OPTIONS = {
     "same-side": (["a.txt", "--nolinks"], "unrecognized arguments: --nolinks\nhint: Did you mean --no-links?\n"),
     "cut-allow-post": (["--url", "https://example.com/", "--allow-pos"],
         "unrecognized arguments: --allow-pos\nhint: Did you mean --allow-post?\n"),
+    "cut-no-allow-post": (["--url", "https://example.com/", "--no-allow-pos"],
+        "unrecognized arguments: --no-allow-pos\nhint: Did you mean --no-allow-post?\n"),
     "short-user-agent": (["--url", "https://example.com/", "--us=Ferry"], "unrecognized arguments: --us=Ferry" + SEE_HELP),
     "two-user-agents": (["--url", "https://example.com/", "--user-agent", "A", "--user-agent", "B"],
         "--user-agent was given 2 times\nhint: One name per run.\n"),

@@ -27,7 +27,8 @@ _WEAK_CHALLENGES = {"ddos-guard": ("/.well-known/ddos-guard/",), "aws-waf": ("to
                                 "проверка вашего браузера", "please enable cookies", "вы не робот",
                                 "are you a robot")}
 # These count in the scripts and addresses of a page, never in its text.
-_CHALLENGE_CODE = ("/.well-known/ddos-guard/", "gokuprops", "_cf_chl_opt", "__cf_chl_f_tk", "/cdn-cgi/challenge-platform/")
+_CHALLENGE_CODE = ("/.well-known/ddos-guard/", "gokuprops", "_cf_chl_opt", "__cf_chl_f_tk", "/cdn-cgi/challenge-platform/",
+                   "/_fs-ch-")
 # Captcha services: they count only in the address of a script or frame, and lose to shell evidence.
 _CAPTCHA_HOSTS = frozenset({"token.awswaf.com", "hcaptcha.com", "/recaptcha/",
                             "challenges.cloudflare.com/turnstile"})
@@ -915,6 +916,8 @@ def _decide_page(html: str, url: str, headers: tuple[tuple[str, str], ...], *, b
             any(value in title for value in ("just a moment", "attention required"))
             and ("/cdn-cgi/challenge-platform/" in code or "_cf_chl_opt" in code)):
         return PageCheck("cloudflare")
+    if title.strip() == "client challenge" and "/_fs-ch-" in code:
+        return PageCheck("fastly")
     if urlsplit(route_url or url).path == "/showcaptcha" or parser.css('form[action*="/checkcaptcha"]'):
         return PageCheck("yandex-smartcaptcha")
     if blocked and ("captcha-delivery.com" in lowered() or any(key == "x-datadome" for key, _ in fields)):

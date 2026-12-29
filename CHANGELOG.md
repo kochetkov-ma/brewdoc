@@ -1,6 +1,26 @@
 # Changes
 
-What changed for users, newest version first. Numbers from 0.9.1 on link to release notes and downloads.
+Changes for users, newest first. Versions from 0.9.1 on link to notes and downloads.
+
+## [0.15.1](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.15.1) (2026-12-29)
+
+Page scripts may now send data by default, as in a browser.
+
+**First: what BrewDoc sends has changed**
+
+- With `--url`, page scripts that run may send POST requests, which some pages need for content. 0.15.0 did this only with `--allow-post`. **The scripts can change something on a server, such as an order or a vote, and send data to any public site, trackers included.** Your logins and cookies are not sent. Two runs send it twice. [Details](docs/web-script-reference.md#post-requests)
+- `--no-allow-post` switches this off. Then no POST is sent at all, also not the search of Hacker News, which 0.15.0 allowed with `--render-js auto` and `always`.
+- `--allow-post` is the default and stays for older commands.
+
+On six live pages chosen for their POSTs, 0.15.0 found 18 of 31 facts with `--allow-post`, 5 without: no general rate. [Results](benchmarks/results/0.15.0/README.md)
+
+**Other changes**
+
+- A POST without an answer fails alone after at most 5 seconds, or a sixth of `--timeout` if that is less. All together wait at most a third of `--timeout` and cost the scripts no time. In 0.15.0 one could use up their time.
+- A POST to a private address is still never sent, but now fails alone. In 0.15.0 it could refuse the page.
+- 75 POSTs with their CORS questions count beside the 150 other requests, in 0.15.0 among them.
+- `acquisition.post` is in the receipt only if a script tried a POST, in 0.15.0 always with `--allow-post`.
+- Fastly's check page is refused before its scripts run, in 0.15.0 after them and for another reason.
 
 ## [0.15.0](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.15.0) (2026-12-29)
 
@@ -8,7 +28,7 @@ What changed for users, newest version first. Numbers from 0.9.1 on link to rele
 
 **New options for `--url`**
 
-- `--allow-post` lets page scripts send POST requests, which some pages need for their content. Off by default. **The scripts can then change something on a server, such as an order or a vote, and send data to any public site.** BrewDoc does not check what a POST does. Two runs send it twice. No login or cookie is added. [Read this first](docs/web-script-reference.md#post-requests)
+- `--allow-post` lets page scripts send POST requests. Off by default. **The scripts can then change something on a server, such as an order or a vote, and send data to any public site.** BrewDoc does not check what a POST does. Two runs send it twice. No login or cookie is added. [Details](docs/web-script-reference.md#post-requests)
 - Each POST goes out once per run. A page that repeats one after its answer gets the first answer again and is `partial`. The receipt says in `acquisition.post` how many were sent and to which hosts and paths, never what they held.
 - `--user-agent TEXT` sets the [name that servers and page scripts see](docs/web.md#the-name-that-sites-see).
 
@@ -34,7 +54,7 @@ What changed for users, newest version first. Numbers from 0.9.1 on link to rele
 
 Fixes for web pages that need scripts, and `--article` loses less text.
 
-**The gain is not proved.** On 60 new pages that need scripts, drawn by lot and hidden from the developer, a candidate of 0.14.0 finds 128 of 300 facts, 0.13.0 finds 113. 3 pages are better, none is worse, but all 3 run one program that we knew, and our rule asks for 6. On the 60 known pages of our live comparison both find the same: 109 of 109 facts on static, 104 of 112 on mixed and 67 of 112 on script pages. [Results](docs/benchmarks.md#which-tool-finds-the-facts-on-live-web-pages)
+**The gain is not proved.** On 60 new pages that need scripts, drawn by lot, unseen by the developer, a candidate of 0.14.0 finds 128 of 300 facts, 0.13.0 113. 3 pages are better, none worse, but all 3 run one program that we knew, and our rule asks for 6. On the 60 known pages of our live comparison both find 109 of 109 facts on static, 104 of 112 on mixed and 67 of 112 on script pages. [Results](docs/benchmarks.md#which-tool-finds-the-facts-on-live-web-pages)
 
 Then we fixed more defects. On recordings of these pages, with extra time, 0.14.0 finds 155 facts, 0.13.0 finds 121. 15 of the 155 need start pages we added later. Expect less on others.
 
@@ -128,34 +148,25 @@ Web pages that need scripts: on 20 that we know BrewDoc finds 67 of 112 facts, b
 - PDF text: headings and lists are Markdown, lines of a paragraph are joined, and tables have other rows and headers.
 - `pip install brewdoc` no longer installs pdfplumber, Pillow and pypdfium2. If your code needs one, install it yourself.
 - A PDF with a page that unpacks to more than 64 MiB is refused.
-- 16 of 68 PDF files need 7 to 68% more processor work than in 0.11.1, mostly for a more complete inspection report. 48 need 3 to 60% less. [Measured](docs/speed.md#pdf-files)
 - A web page that reaches a limit for scripts gives its original content as a partial result, no refusal.
 - A web page opened by `https` no longer loads scripts and data by `http`.
 
 **More complete**
 
-- Word: heading levels, automatic numbers, lists, links, notes, emphasis, formulas, text boxes as paragraphs of their own and descriptions of pictures.
-- PowerPoint and OpenDocument: lists, tables with merged cells, links, notes, formulas and descriptions of pictures.
-- HTML and EPUB: formulas, powers, deleted text, inline code, code languages, task lists and lists in table cells.
-- HTML files may have up to 32 MiB, before 8. They may end in `.htm`.
-- EPUB: larger books and fixed page layouts.
-- PDF: columns, side boxes and pages set sideways print in reading order. Headers and footers on three or more pages print once. Recognized page numbers are left out, Roman ones stay.
-- PDF: the values of filled form fields print beside their labels, ticked boxes as `☒` and empty ones as `☐`.
-- PDF: more complete tables. Missing edges are added, and labels of several lines stay with their row. [Known problems](docs/formats/pdf.md#known-problems)
-- PDF: raised and lowered text keeps its position, as in `10⁶` and `H₂O`. Fractions print as `1/2`, Arabic and Hebrew in reading order.
-- PDF: files with other bytes before the start or a damaged page list convert. An unnamed letter prints as `[font-glyph:FONT:CODE]`.
-- PDF: the report names a picture that is too large and goes on.
-- Workbooks: raised and lowered text in a cell keeps its position. The report lists the comments of `.xlsb` files.
+- Word, PowerPoint and OpenDocument: lists, merged cells, links, notes, formulas and descriptions of pictures. Word also heading levels, numbers and emphasis.
+- HTML and EPUB: formulas, powers, code and task lists. HTML files may have up to 32 MiB, before 8, and end in `.htm`.
+- PDF: columns, side boxes and pages set sideways print in reading order, repeated headers and footers once. Form values, raised and lowered text and more complete tables. [Known problems](docs/formats/pdf.md#known-problems)
 - Mail: damaged, mislabelled and multi-part messages convert, and the receipt names what could not be read.
-- Websites: the type of a document comes from its content, page redirects are followed, those by scripts reported, and refusals name a cause. Scripts also run on nearly empty pages, but most that need them still fail. The load of your computer no longer decides which timers run.
+- Websites: the type of a document comes from its content, page redirects are followed, and refusals name a cause.
 
 **Faster, smaller and easier to use**
 
-- A saved web page takes about 30% less processor work than in 0.11.1, each of 50 real pages at least 23%. Longer scripts can take more, small files less.
-- A Python install needs about 36 instead of 57 MB on an Apple silicon Mac. BrewDoc contains the parts of [pdfplumber](https://github.com/jsvine/pdfplumber) (MIT) that it uses. The package grew from 0.87 to 1.05 MB.
-- Standalone downloads are about half as large. On Linux they need glibc 2.28 or newer.
-- Command line: `--version`, `-o`, `--output`, `python -m brewdoc`, help with examples and hints.
+- A saved web page takes about 30% less processor work than in 0.11.1. PDF files take from 60% less to 68% more. Longer scripts can take more, small files less.
+- A Python install needs about 36 instead of 57 MB on an Apple silicon Mac. Standalone downloads are about half as large.
+- Command line: `--version`, `-o`, `--output`, `python -m brewdoc` and hints.
 - npm works with Node.js 24.21 to 26, HTML and web pages with Python 3.15.
+
+[Full list of 0.12.0](https://github.com/kochetkov-ma/brewdoc/blob/v0.15.0/CHANGELOG.md#0120-2026-12-22)
 
 ## [0.11.1](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.11.1) (2026-12-22)
 
@@ -198,12 +209,6 @@ Web pages that need scripts: on 20 that we know BrewDoc finds 67 of 112 facts, b
 - 0.7.0 (2026-10-19): `--render-js auto` runs scripts only where they are needed. Captcha, login and empty script pages are refused by name. `--no-links` drops link addresses. Mislabelled character sets are repaired.
 - 0.6.0 (2026-10-18): Cleaner Markdown with few escapes, and `--body-only`. `--url` also reads PDF, Office and other documents. `--article` keeps the whole page when it finds no article.
 - 0.5.0 (2026-10-14): New formats: ODT, ODP, EML, Markdown and text.
-- 0.4.1 (2026-10-13): limits for Office packages.
-- 0.4.0 (2026-10-13): `--article`.
-- 0.3.3 (2026-10-13): package description only.
-- 0.3.2 (2026-10-12): npm packages, installation guide.
-- 0.3.1 (2026-10-11): downloads for Windows, macOS and Linux.
-- 0.3.0 (2026-10-11): EPUB and `--url`.
-- 0.2.0 (2026-10-11): PDF, Word, PowerPoint, workbooks and HTML.
+- 0.2.0 to 0.4.1 (2026-10-11 to 2026-10-13): PDF, Word, PowerPoint, workbooks, HTML, then EPUB, `--url`, downloads, npm packages and `--article`.
 
 Up: [BrewDoc](README.md) · Next: [Installation](INSTALL.md)

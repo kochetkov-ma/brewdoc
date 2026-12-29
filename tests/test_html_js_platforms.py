@@ -114,11 +114,11 @@ def test_native_worker_renders_a_delayed_price_after_routing(
 
 
 @pytest.mark.parametrize("flags,bodies,cause,entry,expected", [
-    ([], [], {"kind": "request_method", "name": "POST", "script_host": "fixture.test", "script_line": 1}, None, "Loading...\n"),
-    (["--allow-post"], [SEAT, LARGEST], None,
+    ([], [SEAT, LARGEST], None,
      {"sent": 2, "not_sent": 0, "destinations": [{"host": "fixture.test", "path": "/items/price"}]}, "Seat 30 EUR, 1048576 bytes\n"),
-], ids=["default", "allow-post"])
-def test_native_worker_sends_the_post_of_a_page_only_when_allowed(monkeypatch, capsys, flags, bodies, cause, entry, expected):
+    (["--no-allow-post"], [], {"kind": "request_method", "name": "POST", "script_host": "fixture.test", "script_line": 1}, None, "Loading...\n"),
+], ids=["default", "no-allow-post"])
+def test_native_worker_sends_the_post_of_a_page_unless_forbidden(monkeypatch, capsys, flags, bodies, cause, entry, expected):
     # GIVEN a page that gets its text by a JSON POST and then sends a body of the largest allowed size
     script = """const post=body=>fetch("/items/price",{method:"POST",headers:{"Content-Type":"application/json"},body}).then(r=>r.text());
         const largest=Array.from({length:131072},(_,part)=>String(part).padStart(8,"0")).join("");
@@ -137,7 +137,7 @@ def test_native_worker_sends_the_post_of_a_page_only_when_allowed(monkeypatch, c
     monkeypatch.setattr(htmlurl, "_dns_lookup", lambda *_: ("93.184.216.34",))
     monkeypatch.setattr(htmlurl, "_connect", connect)
     assert streams == [], "The transport starts unused."
-    # WHEN the CLI converts the page with or without the permission
+    # WHEN the CLI converts the page without a choice or with POST forbidden
     code = cli.main(["--url", PAGE, "--body-only", *flags])
     line, _, body = capsys.readouterr().out.partition("\n")
     acquisition = json.loads(line)["acquisition"]
@@ -147,7 +147,7 @@ def test_native_worker_sends_the_post_of_a_page_only_when_allowed(monkeypatch, c
             acquisition["first_cause"], acquisition.get("post"), readable_projection(body)) == (
         0, [(b"GET /catalog HTTP/1.1", hashlib.sha256(b"").hexdigest()),
             *((b"POST /items/price HTTP/1.1", hashlib.sha256(left).hexdigest()) for left in bodies)], cause, entry, expected,
-    ), "Only the permission may let the installed worker hand over a POST, with every byte of its body."
+    ), "The installed worker must hand over a POST with every byte of its body, and none against the choice of the user."
 
 
 @pytest.mark.parametrize("fault,expected", [

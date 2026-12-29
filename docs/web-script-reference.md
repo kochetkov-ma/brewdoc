@@ -12,7 +12,7 @@ What page scripts find in BrewDoc. When they run and which page you get: [Script
 | Built-ins | Scripts may change built-in functions, as polyfills do. BrewDoc's own reading, reports and requests stay as they are. `window` is the global object |
 | Visibility | `IntersectionObserver` reports every shown element as visible, and again when its list grew above it, at most five times on a page |
 | Time | Promises, `setTimeout`, `setInterval`, `requestAnimationFrame`, `requestIdleCallback` |
-| Network | `fetch` and `XMLHttpRequest` with GET and HEAD, and with POST if you [allow it](#post-requests). Answers as text, JSON, bytes, `Blob` or document. See [Requests of scripts](#requests-of-scripts) |
+| Network | `fetch` and `XMLHttpRequest` with GET, HEAD and [POST](#post-requests). Answers as text, JSON, bytes, `Blob` or document. See [Requests of scripts](#requests-of-scripts) |
 | Address | `location.hash`, `history.pushState`, `history.replaceState`, steps back and forward inside the page, `URL` as in browsers, `<base>` |
 | Data | `TextEncoder`, `TextDecoder` for UTF-8, `structuredClone`, `MessageChannel` and `postMessage` (a message arrives in turn with promise callbacks, so earlier than in a browser), `Blob`, `File`, `FileReader`, `FormData`, streams, also of an answer, SHA-1, SHA-256, SHA-384 and SHA-512 in `crypto.subtle`. `Math.random`, `crypto.getRandomValues` and `randomUUID` with a fixed sequence |
 | Language | `Intl` and `toLocaleString` for English and UTC, with short numbers such as `1.2K`, money, percent, units, ranges, plurals, lists, `2 days ago` and common names of countries and languages. [Other languages](#other-languages) get neutral forms. `Intl.Locale` splits valid names as browsers do, but `maximize` knows the region only for English. Without a time zone `toLocaleString` prints dates in that of your computer |
@@ -55,17 +55,15 @@ For these, and for a range of numbers in another language, the capture is `parti
 
 ## Requests of scripts
 
-Without `--allow-post` scripts may only read. Redirects and CORS questions, which ask another site for permission, count as requests.
+Redirects and CORS questions, which ask another site for permission, count as requests.
 
 | Request | Sent |
 |---|---|
 | GET or HEAD to the page's own scheme and host | With the headers of the script |
 | GET or HEAD to another site | With `Accept`, `Accept-Language`, `Content-Language` and the `Content-Type` of a form or plain text (`application/x-www-form-urlencoded`, `multipart/form-data`, `text/plain`). As browsers do, BrewDoc first asks by OPTIONS for all others, such as `application/json` |
 | A redirect to another site | Without the headers of the script |
-| POST | Only with [`--allow-post`](#post-requests), with one exception |
+| [POST](#post-requests) | With the same rules for headers. Never with `--no-allow-post` |
 | PUT, PATCH, DELETE and other methods | Never |
-
-The exception: on `hn.algolia.com`, with `--render-js auto` or `always`, the page may send its own search by POST, without user data.
 
 A request from an `https` page to `http`, or to a port except 80 and 443, fails alone, and the capture is `partial`. An address with a user name fails too, but is `partial` only for a script or module. A redirect to any of these refuses the page.
 
@@ -80,26 +78,26 @@ These headers stop a request:
 
 ## POST requests
 
-Some pages ask for their content by POST, for example with GraphQL. `--allow-post` lets their scripts do so. It is off by default.
+Some pages ask for their content by POST, for example with GraphQL. Scripts that run may send it, in every mode. This stops it:
 
 ```sh
-brewdoc --url https://example.com/ --allow-post --out page.md
+brewdoc --url https://example.com/ --no-allow-post --out page.md
 ```
 
-**Before you use it:**
+**What you should know:**
 
 - A POST can change something on a server, such as place an order or cast a vote. BrewDoc does not check what a POST does.
-- Scripts may send data to any public site, trackers included. Only on [some short pages](web-javascript.md#when-scripts-run) known trackers get nothing.
+- Scripts may send data to any public site, trackers included, as in a browser. Only on [some short pages](web-javascript.md#when-scripts-run) known trackers get nothing.
 - Two runs send everything twice.
-- BrewDoc adds no login and no cookie. A POST with a login in the header `Authorization` is not sent. Keys that the page itself puts into the data or other headers are.
+- Your logins and cookies are not sent. A POST with a login in the header `Authorization` is not sent. Keys that the page itself puts into the data or other headers are.
 
 **How it works:**
 
-- The option starts no scripts by itself. If they do not run, add `--render-js always`. With `--no-render-js` it is a wrong command.
+- With `--no-allow-post` no POST leaves. Content can then be missing, and the [first cause](web-javascript.md#the-first-cause) can name `POST`. `--allow-post` means the default and stays for older commands.
 - Each POST goes out once per run. If a page sends the same one again after its answer, for example to ask whether a job is done, it gets the first answer again. The capture is then `partial`, and the [first cause](web-javascript.md#the-first-cause) is `repeated_post` if there is no other. Two POSTs are the same if address, body, headers and the site of the page are equal.
 - To another site, BrewDoc first asks by OPTIONS where browsers do, for example for JSON.
-- A POST above a [limit](limits.md#web-addresses), with a refused header, to a refused port or without permission fails alone. So does one that the server redirects: BrewDoc does not follow with the data. Once their answers have used up the 32 MiB of a run, the next GET refuses the page.
-- A POST to a private address is never sent. It [refuses the page](web-javascript.md#what-happens-when-something-fails), as with GET.
+- A POST fails alone, and the page goes on, if it is above a [limit](limits.md#web-addresses), has a refused header, goes to a refused port, a private address or a `.local` name, or gets no permission or no answer. So does one that the server redirects: BrewDoc does not follow with the data. Answers to POST have 32 MiB of their own.
+- BrewDoc waits for a POST and its CORS question at most 5 seconds, or a sixth of `--timeout` if that is less, and a third for all POSTs together. Scripts lose no time by it.
 - `navigator.sendBeacon`, `no-cors` requests to other sites and streams as a body send nothing.
 - The [receipt](receipt.md#web-addresses) counts the POSTs and names where they went, but not what they held.
 

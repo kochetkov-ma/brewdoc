@@ -26,7 +26,7 @@ macOS and Linux, in a folder of its own:
 
 ```sh
 python3.12 -m venv brewdoc-env
-brewdoc-env/bin/python -m pip install "brewdoc==0.15.0"
+brewdoc-env/bin/python -m pip install "brewdoc==0.15.1"
 brewdoc-env/bin/brewdoc report.pdf --out report.md
 ```
 
@@ -34,13 +34,13 @@ Windows PowerShell:
 
 ```powershell
 py -3.12 -m venv brewdoc-env
-.\brewdoc-env\Scripts\python.exe -m pip install "brewdoc==0.15.0"
+.\brewdoc-env\Scripts\python.exe -m pip install "brewdoc==0.15.1"
 .\brewdoc-env\Scripts\brewdoc.exe report.pdf --out report.md
 ```
 
 - **Update:** the same install command with `"brewdoc==X.Y.Z"`.
 - **Remove:** delete the folder `brewdoc-env`.
-- **Container:** `RUN pip install brewdoc==0.15.0` in an image with Python 3.12.
+- **Container:** `RUN pip install brewdoc==0.15.1` in an image with Python 3.12.
 - `python -m brewdoc` works like `brewdoc`. Old commands with `brewdoc[render-js]` still work, the addition changes nothing.
 
 ## uv
@@ -50,13 +50,13 @@ Needs [uv](https://docs.astral.sh/uv/getting-started/installation/), which also 
 Run it once without installing:
 
 ```sh
-uvx --python 3.12 --from "brewdoc==0.15.0" brewdoc report.pdf --out report.md
+uvx --python 3.12 --from "brewdoc==0.15.1" brewdoc report.pdf --out report.md
 ```
 
 Install it as a command:
 
 ```sh
-uv tool install --python 3.12 "brewdoc==0.15.0"
+uv tool install --python 3.12 "brewdoc==0.15.1"
 uv tool update-shell
 ```
 
@@ -71,7 +71,7 @@ Open a new terminal, so that it finds the command.
 Needs [pipx](https://pipx.pypa.io/stable/how-to/install-pipx.html) and Python 3.12.
 
 ```sh
-pipx install --python 3.12 "brewdoc==0.15.0"
+pipx install --python 3.12 "brewdoc==0.15.1"
 pipx ensurepath
 ```
 
@@ -85,13 +85,13 @@ Open a new terminal, so that it finds the command.
 Needs Node.js 24.21 to 26. The package brings its own Python. Keep optional packages switched on, because the program is in one of them.
 
 ```sh
-npm install --global brewdoc@0.15.0
+npm install --global brewdoc@0.15.1
 ```
 
 Run it once without installing:
 
 ```sh
-npx --yes --package brewdoc@0.15.0 brewdoc report.pdf --out report.md
+npx --yes --package brewdoc@0.15.1 brewdoc report.pdf --out report.md
 ```
 
 - **Update:** `npm install --global brewdoc@X.Y.Z`
@@ -114,20 +114,20 @@ Download the archive for your system, check it and unpack it. Keep the whole fol
 macOS with Apple Silicon:
 
 ```sh
-curl -fLO "https://github.com/kochetkov-ma/brewdoc/releases/download/v0.15.0/brewdoc-0.15.0-macos-arm64.tar.gz"
-curl -fLO "https://github.com/kochetkov-ma/brewdoc/releases/download/v0.15.0/SHA256SUMS"
+curl -fLO "https://github.com/kochetkov-ma/brewdoc/releases/download/v0.15.1/brewdoc-0.15.1-macos-arm64.tar.gz"
+curl -fLO "https://github.com/kochetkov-ma/brewdoc/releases/download/v0.15.1/SHA256SUMS"
 shasum -a 256 --ignore-missing -c SHA256SUMS
-tar -xzf brewdoc-0.15.0-macos-arm64.tar.gz
+tar -xzf brewdoc-0.15.1-macos-arm64.tar.gz
 ./brewdoc/brewdoc report.pdf --out report.md
 ```
 
 Linux x64:
 
 ```sh
-curl -fLO "https://github.com/kochetkov-ma/brewdoc/releases/download/v0.15.0/brewdoc-0.15.0-linux-x64.tar.gz"
-curl -fLO "https://github.com/kochetkov-ma/brewdoc/releases/download/v0.15.0/SHA256SUMS"
+curl -fLO "https://github.com/kochetkov-ma/brewdoc/releases/download/v0.15.1/brewdoc-0.15.1-linux-x64.tar.gz"
+curl -fLO "https://github.com/kochetkov-ma/brewdoc/releases/download/v0.15.1/SHA256SUMS"
 sha256sum --ignore-missing -c SHA256SUMS
-tar -xzf brewdoc-0.15.0-linux-x64.tar.gz
+tar -xzf brewdoc-0.15.1-linux-x64.tar.gz
 ./brewdoc/brewdoc report.pdf --out report.md
 ```
 
@@ -136,8 +136,8 @@ Go on only if the check prints `OK` behind the archive name.
 Windows PowerShell:
 
 ```powershell
-$base = "https://github.com/kochetkov-ma/brewdoc/releases/download/v0.15.0"
-Invoke-WebRequest "$base/brewdoc-0.15.0-windows-x64.zip" -OutFile brewdoc.zip
+$base = "https://github.com/kochetkov-ma/brewdoc/releases/download/v0.15.1"
+Invoke-WebRequest "$base/brewdoc-0.15.1-windows-x64.zip" -OutFile brewdoc.zip
 Invoke-WebRequest "$base/SHA256SUMS" -OutFile SHA256SUMS
 (Get-FileHash brewdoc.zip).Hash.ToLower()
 Select-String "windows-x64.zip" SHA256SUMS
@@ -154,7 +154,7 @@ Go on only if the two long values are equal.
 
 ## Containers
 
-Every release from 0.13.0 on has the file `install.sh`. It downloads the standalone program for the system, checks its SHA-256, runs its self-check and installs it. Copy the line for your image and replace `X.Y.Z`, for example with `0.15.0`:
+Every release from 0.13.0 on has the file `install.sh`. It downloads the standalone program for the system, checks its SHA-256, runs its self-check and installs it. Copy the line for your image and replace `X.Y.Z`, for example with `0.15.1`:
 
 ```dockerfile
 # Debian and Ubuntu

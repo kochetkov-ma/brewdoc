@@ -167,7 +167,8 @@ def replay_page(store: Path, page_id: str, out: Path, soft: float, timeout: floa
                          (htmljs, "child_command")):
         if not hasattr(module, name):
             raise SystemExit(f"{module.__name__}.{name} is gone: adapt replay.py to this candidate")
-    if post and "allow_post" not in inspect.signature(htmlurl._run_url).parameters:
+    sends_post = "allow_post" in inspect.signature(htmlurl._run_url).parameters
+    if post and not sends_post:
         raise SystemExit(f"BrewDoc {brewdoc.__version__} cannot send POST: run it without --allow-post")
     page = json.loads((store / "pages" / f"{page_id}.json").read_text(encoding="utf-8"))
     recording = Recording(page["answers"], store / "bodies")
@@ -195,7 +196,7 @@ def replay_page(store: Path, page_id: str, out: Path, soft: float, timeout: floa
     htmlurl._connect, htmlurl._dns_lookup = connect, lambda *_args: ("93.184.216.34",)
     htmlurl._SOFT_WINDOW, htmljs.child_command = soft, child
     code, receipt, _ = htmlurl._run_url(page["url"], str(out / "page.md"), render_js="implicit", timeout=timeout,
-                                        **{"allow_post": True} if post else {})
+                                        **{"allow_post": post} if sends_post else {})
     ran = {"version": brewdoc.__version__, "folder": str(Path(brewdoc.__file__).parent), "exit": code,
            "missing": sorted(recording.missing, key=lambda item: json.dumps(item, sort_keys=True)), "headers_unknown": recording.unknown,
            "header_differences": sorted(recording.differences, key=lambda item: json.dumps(item, sort_keys=True))}
