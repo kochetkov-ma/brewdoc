@@ -1574,12 +1574,11 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                 raise _page_refusal(check.kind, acquisition["http_status"])
             static = source
             route_url = final_url
-            # A sparse page is readable. Its scripts run only to be sure, so nothing they do may cost its text.
-            run_scripts = render_js == "always" or (
-                render_js == "auto" and (check.kind == "shell" or check.sparse or check.thin))
-            # Text that no browser shows may start scripts too, but stays when they bring nothing better.
+            # Text that no browser shows may start scripts, but stays when they bring nothing better.
             unseen = check.unseen
+            # A sparse or thin page is readable. Its scripts run only to be sure, so nothing they do may cost its text.
             kept = check.sparse or check.thin or unseen
+            run_scripts = render_js == "always" or render_js == "auto" and (check.kind == "shell" or kept)
             stands = False  # A thin page to which its scripts added nothing.
             snapshot_kind = "static_html"
             acquisition["capture_status"] = "static"
@@ -1624,7 +1623,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                     """Return what a request gets that never leaves, else None."""
                     address = request["url"].partition("#")[0]
                     host = urlsplit(address).hostname
-                    if (check.sparse or check.thin or check.empty) and not _own_host(host, own) and _TRACKERS.search(host):
+                    if (kept or check.empty) and not _own_host(host, own) and _TRACKERS.search(host):
                         return {"status": 204, "headers": (("Access-Control-Allow-Origin", "*"),), "body": b"",
                                 "final_url": address}
                     if final_url.startswith("https:") and address.startswith("http:"):  # Like a browser: only it fails.
@@ -1828,7 +1827,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                         _record_partial(acquisition, "content_not_confirmed", acquisition["final_url"])
                     elif not gain:
                         acquisition.update(capture_status="static", errors=[], error_count=0, first_cause=None)
-                if before.thin and (check.kind or not enriched(static, source, final_url, route_url, styles, rendered_styles)):
+                elif before.thin and (check.kind or not enriched(static, source, final_url, route_url, styles, rendered_styles)):
                     if check.kind != "shell":
                         acquisition["challenge"] = check.kind
                     source, check, snapshot_kind, stands = static, PageCheck(), "static_html", True
