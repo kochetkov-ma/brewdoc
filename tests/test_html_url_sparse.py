@@ -173,7 +173,12 @@ def test_page_with_little_text_never_gets_worse(monkeypatch):
         "cookie text without a name": (ARTICLE, added("<div><p>We use cookies here.</p><p>Accept or reject them.</p></div>"), kept),
         "long consent dialog": (ARTICLE, added("<div role=dialog><p>We use cookies. Accept or reject them.</p>%s</div>" % (
             "<p>Necessary storage of the partner network</p>" * 60)), kept),
-        "contextual button": (ARTICLE, added("<ul><li><button>Tickets</button></li><li><button>Plan</button></li></ul>"), kept),
+        "list of buttons": (ARTICLE, added("".join("<li><button>%s</button></li>" % name for name in (
+            "Tickets", "Plan", "Shop", "Tours"))), kept),
+        "number gone": (ARTICLE, added("<p>Kettle at home</p>").replace("Call 555 0100", "Call"), kept),
+        "number changed": (ARTICLE, ARTICLE.replace("0100", "0199"), kept),
+        "link gone": (ARTICLE.replace("The museum", "The <a href=/museum>museum</a>"), added("<p>Kettle 25 EUR</p>"), (
+            *kept[:2], ARTICLE_TEXT.replace("museum", "[museum](https://site.test/museum)"))),
         "login": (ARTICLE, added("<form><p>Members only</p><input type=password></form>"), kept),
         "sign in": (ARTICLE, added("<p>Sign in to read on.</p>"), kept),
         "error": (ARTICLE, added("<p>Something went wrong. Try again later.</p>"), kept),

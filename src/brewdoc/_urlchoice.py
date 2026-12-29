@@ -238,8 +238,7 @@ def enriched(static: str, scripted: str, final_url: str, route_url: str, before_
     unscripted = [text for node in htmltext.LexborHTMLParser(old).css("noscript")
                   if "javascript" not in (text := node.text(separator=" ").lower())]
     held, shown = {*readable_words(old), *_PARTS.findall(" ".join(unscripted))}, set(readable_words(page))
-    # A number may change, but no word may give way to another.
-    if any(_LETTER.search(word) for word in held - shown) or shows_barrier(page, route_url):
+    if any(map(str.isalnum, held - shown)) or shows_barrier(page, route_url):
         return False
     _notice, rest, errors = _read_notice(page, route_url)
     if rest is not None:

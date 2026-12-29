@@ -32,7 +32,7 @@ By default and with `--render-js auto` one of these signs is enough:
 Scripts can only add text to both. Known trackers are asked only on their own site.
 
 - A short page is kept as loaded if words, links, table cells or numbers disappear, unless it had under ten words, no number, and gets 20 times as many: `partial`. If nothing changes and nothing still loads, it is `static`.
-- A page with little text changes only if every word stays and new text comes, not just a button, login, error or cookie notice. Else, and without the engine, it is `static`. `errors` still names what failed.
+- A page with little text changes only if all words and numbers stay and new text comes, not just a button, login, error or cookie notice. Else, and without the engine, it is `static`. `errors` still names what failed.
 
 A captcha is refused before any script runs:
 
@@ -41,7 +41,7 @@ A captcha is refused before any script runs:
 
 Also refused is a page titled only `Login`, `Log in` or `Sign in` with a password field. Other login pages convert. An article about enabling JavaScript, or such a notice in a footer, does not make a page empty.
 
-A page can look complete but load more later. Then the receipt says `scripts_not_started` as [first cause](#the-first-cause), and `--render-js always` can help.
+A page can look complete but load more later. The receipt says `scripts_not_started` as [first cause](#the-first-cause), and `--render-js always` can help.
 
 ## Files loaded ahead
 
@@ -101,7 +101,7 @@ After 12 seconds of real time, or half of a shorter `--timeout`, plus up to a th
 - `page_redirect_not_followed`: A script opened an address (`location.href = …`) and BrewDoc [stayed](web.md#redirects)
 - `scroll_loading_limited`: An endless list was stopped after five more parts
 - `format_language_unsupported`, `format_time_zone_unsupported`, `format_option_unsupported`: BrewDoc lacks [a format](web-script-reference.md#other-languages) that a script used
-- `content_not_confirmed`: On a short page scripts failed or removed text, so it stays as loaded, or a part is still `aria-busy`. Or the page has only text for screen readers. Or scripts of an empty page removed their text again: an earlier state counts
+- `content_not_confirmed`: On a short page scripts failed or removed text, so it stays as loaded, or a part is `aria-busy`. Or the page has only text for screen readers. Or scripts of an empty page removed their text again: an earlier state counts
 - `capture_timeout`: The time for scripts was over
 - `stylesheet_unavailable`: `--fetch-css` could not use the style sheets
 - `javascript_unavailable`: The engine is missing
