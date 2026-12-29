@@ -266,6 +266,27 @@ def test_wait_for_the_lookup_of_another_thread_ends_with_the_time_and_holds_up_n
             "a slow name server must not take the time of other requests"
 
 
+def test_time_limit_of_a_request_is_over_before_its_connection_is_free(monkeypatch):
+    # GIVEN a capture that shows which time limits still run when a connection becomes free
+    server, connections, running, limits = Server(monkeypatch, {}), htmlurl._Connections(), [], []
+    timer, put = threading.Timer, connections.put
+
+    def start(*args):
+        """Record each time limit."""
+        limits.append(timer(*args))
+        return limits[-1]
+
+    monkeypatch.setattr(htmlurl.threading, "Timer", start)
+    monkeypatch.setattr(connections, "put", lambda *args: (running.append([limit.is_alive() for limit in limits]), put(*args)))
+    # WHEN two requests use the same connection
+    for index in range(2):
+        htmlurl._request("%s/%d" % (A, index), htmlurl.time.monotonic() + 10, "*/*", connections=connections)
+    connections.close()
+    # THEN no earlier limit can cut the request of the thread that takes it next
+    assert (running, [number for number, *_ in server.seen], server.finished()) == ([[False], [False, False]], [1, 1], True), \
+        "a free connection must have no time limit of its last request"
+
+
 def test_idle_connections_of_a_host_are_used_newest_first_and_all_end_with_the_capture():
     # GIVEN eight connections to one host
     connections, origin, ends = htmlurl._Connections(), ("https", "a.test"), []

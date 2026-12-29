@@ -527,6 +527,8 @@ def _request(url: str, deadline: float, accept: str, origin: str | None = None,
         entity, content = _read_response(response, deadline, _AGGREGATE_LIMIT if document else limit, text=accept != _ACCEPT["html"])
         _remaining(deadline)
         if kept and response.status >= 200 and not response.will_close:  # After 1xx the real answer still follows.
+            watchdog.cancel()  # Another thread may use the connection from here on.
+            watchdog.join()
             kept.put((parts.scheme, parts.hostname), connection)
             connection = None
         return {"status": response.status, "headers": headers, "entity": entity, "body": content}
