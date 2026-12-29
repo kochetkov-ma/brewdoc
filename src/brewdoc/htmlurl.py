@@ -80,6 +80,7 @@ _IDLE_LIMIT = 6  # Free connections kept per scheme and host.
 # Requests that a page is known to need, loaded before it asks: at once, and at once per scheme and host.
 _LOAD_LIMIT, _HOST_LOAD_LIMIT = 12, 6
 _WAIT_SLICE = 0.25  # Windows ends no longer wait for a lock on Ctrl-C.
+_ROOM_SLICE = 0.05  # Between two tries to get a thread or process.
 _END_SECONDS = 1.0  # For loads that were cut.
 _V4_DENY = tuple(ipaddress.ip_network(value) for value in (
     "0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16",
@@ -209,6 +210,10 @@ def _public_address(address: str) -> bool:
     return parsed in _V6_ALLOW and not any(parsed in network for network in _V6_DENY)
 
 
+class _NoRoom(BrewdocError):
+    """The system gives no thread or process. Nothing has been sent."""
+
+
 def _dns_lookup(host: str, port: int, deadline: float,
                 hold: Callable[[subprocess.Popen], object] | None = None) -> tuple[str, ...]:
     """Resolve in a terminable child so libc DNS cannot outlive the deadline. `hold` gets the child, and may kill it."""
@@ -225,7 +230,8 @@ def _dns_lookup(host: str, port: int, deadline: float,
     except subprocess.TimeoutExpired as exc:
         raise _error("URL DNS deadline exceeded", "dns", URLTimeoutError) from exc
     except OSError as exc:
-        raise _error("URL DNS worker failed", "dns") from exc
+        kind = _NoRoom if isinstance(exc, BlockingIOError) else BrewdocError
+        raise _error("URL DNS worker failed", "dns", kind) from exc
     if process.returncode != 0 or len(output) > 16384:
         raise _error("URL DNS resolution failed", "dns")
     try:
@@ -263,6 +269,17 @@ def _interrupt_socket(stream: socket.socket, close: bool = False) -> None:
             socket.close(stream.detach())  # `stream.close()` would wait for its reader.
 
 
+def _limited(stream: socket.socket, deadline: float) -> threading.Timer:
+    """Start the timer that cuts a request of the calling thread. A load needs none, because all its waits are bounded."""
+    watchdog = threading.Timer(max(0, deadline - time.monotonic()), lambda: _interrupt_socket(stream))
+    watchdog.daemon = True
+    try:
+        watchdog.start()
+    except RuntimeError as exc:
+        raise _error("URL transport failed", "connect", _NoRoom) from exc
+    return watchdog
+
+
 def _in_slices(stream: socket.socket, deadline: float, load: _Load, step: Callable, *args):
     """Do one blocking step of a load in short waits, because on Windows nothing safe wakes a thread that waits in TLS."""
     while True:
@@ -271,6 +288,13 @@ def _in_slices(stream: socket.socket, deadline: float, load: _Load, step: Callab
             return step(*args)
         except TimeoutError:
             load.check()
+
+
+def _send(stream: socket.socket, deadline: float, load: _Load, data: bytes) -> None:
+    """Send for a load in short waits. `sendall` allows TLS the whole time again for each record."""
+    rest = memoryview(data)
+    while rest:
+        rest = rest[_in_slices(stream, deadline, load, stream.send, rest):]
 
 
 class _Lines(io.BufferedReader):
@@ -327,12 +351,12 @@ def _connect(url: str, address: str, deadline: float, connect_deadline: float | 
     except OSError as exc:
         raise _connect_failed(deadline) from exc
 
-    watchdog = threading.Timer(max(0, deadline - time.monotonic()), lambda: _interrupt_socket(stream))
-    watchdog.daemon = True
-    watchdog.start()
+    watchdog = None
     try:
         if load:
             load.hold(stream)
+        else:
+            watchdog = _limited(stream, deadline)
         budget = (connect_deadline or deadline) - time.monotonic()
         if budget <= 0:
             raise _connect_failed(deadline)
@@ -366,8 +390,9 @@ def _connect(url: str, address: str, deadline: float, connect_deadline: float | 
         connection.close()
         raise
     finally:
-        watchdog.cancel()
-        watchdog.join()
+        if watchdog is not None:
+            watchdog.cancel()
+            watchdog.join()
 
 
 class _Connections:
@@ -376,6 +401,12 @@ class _Connections:
     def __init__(self):
         self.user_agent, self.addresses, self.idle = _USER_AGENT, {}, {}
         self.lock, self.lookups, self.closed = threading.Lock(), {}, False
+        self.scarce = False  # The system gave no thread or process, so from then on nothing is loaded ahead.
+
+    def wait_for_room(self) -> bool:
+        """Load nothing ahead any more, so that room comes, and tell the calling thread to try again."""
+        self.scarce = True
+        return True
 
     def lookup(self, host: str, port: int, deadline: float, *hold: Callable) -> tuple[str, ...]:
         """Ask for a host once. Other threads wait for that answer, and only after a failure does the next one ask.
@@ -434,22 +465,23 @@ def _decoded(entity: bytes, encoding: str, deadline: float, limit: int, load: _L
     # RFC 9110 deflate has a zlib header, but some servers send the bare stream.
     wrapped = len(entity) > 1 and entity[0] & 15 == 8 and int.from_bytes(entity[:2]) % 31 == 0
     window = 16 + zlib.MAX_WBITS if encoding == "gzip" else zlib.MAX_WBITS if wrapped else -zlib.MAX_WBITS
-    inflater = zlib.decompressobj(window)
-    body = bytearray()
-    position = 0
+    inflater, source = zlib.decompressobj(window), memoryview(entity)
+    body, size = io.BytesIO(), 0  # Unlike a bytearray it gives its bytes without a copy.
+    position, more = 0, False
     try:
-        while position < len(entity):
+        while position < len(entity) or more:
             _remaining(deadline)
             if load:
                 load.grant()
-            chunk = entity[position:position + 65536]
-            grown = inflater.decompress(chunk, limit + 1 - len(body))
-            body.extend(grown)
+            chunk, room = source[position:position + 65536], min(65536, limit + 1 - size)
+            grown = inflater.decompress(chunk, room)
+            size += body.write(grown)
             if load:
                 load.received += len(grown)
-            if len(body) > limit:
+            if size > limit:
                 raise _too_large(limit)
-            position += len(chunk) - len(inflater.unused_data)
+            position += len(chunk) - len(inflater.unused_data) - len(inflater.unconsumed_tail)
+            more = len(grown) == room and not inflater.eof  # Some output may wait although all input is read.
             if inflater.eof and position < len(entity):
                 if encoding == "gzip" and entity[position] == 0x1f:
                     inflater = zlib.decompressobj(window)
@@ -461,7 +493,7 @@ def _decoded(entity: bytes, encoding: str, deadline: float, limit: int, load: _L
         raise _error("URL content encoding damaged", "encoding") from exc
     if not inflater.eof:
         raise _error("URL content encoding damaged", "encoding")
-    return bytes(body)
+    return body.getvalue()
 
 
 def _read_response(response, deadline: float, limit: int | None = None, *, text: bool = False,
@@ -486,36 +518,37 @@ def _read_response(response, deadline: float, limit: int | None = None, *, text:
         return b"", b""
     if length is not None and int(length) > limit:
         raise _too_large(limit)
-    entity = bytearray()
+    received, size = io.BytesIO(), 0
     try:
         while True:
             _remaining(deadline)
             if load:
                 load.grant()
             # `read` takes a negative chunk size as "all there is" and loses what came before a break.
-            chunk = response.read1(min(65536, limit + 1 - len(entity)))
+            chunk = response.read1(min(65536, limit + 1 - size))
             if not chunk:
                 break
-            entity.extend(chunk)
+            size += received.write(chunk)
             if load:
                 load.received += len(chunk)
-            if len(entity) > limit:
+            if size > limit:
                 raise _too_large(limit)
         if load:
             load.check()  # And so does a body without a length.
-        if length is not None and int(length) != len(entity):
+        if length is not None and int(length) != size:
             _remaining(deadline)  # A stream that the time limit cut also ends early.
             raise _error("URL response length mismatch", "bytes")
-        entity = bytes(entity)
+        entity = received.getvalue()
         coding = _CODINGS[encoding]
         body = _decoded(entity, coding, deadline, limit, load) if coding and entity else entity
         # Some servers pack a stored gzip answer once more and name one coding. No text starts with these bytes.
         if text and coding == "gzip" and body.startswith(b"\x1f\x8b\x08"):
             entity = max(entity, body, key=len)  # The larger size counts, because a body can also unpack to less.
+            size = len(entity)
             body = _decoded(body, coding, deadline, limit, load)
         return entity, body
     except (BrewdocError, OSError, http.client.HTTPException) as exc:
-        exc.received_bytes = len(entity)  # A page goes on after a failed request, but these bytes still count.
+        exc.received_bytes = size  # A page goes on after a failed request, but these bytes still count.
         raise
 
 
@@ -527,10 +560,23 @@ def _candidates(addresses: tuple[str, ...]) -> list[str]:
     return [value for pair in itertools.zip_longest(same, other) for value in pair if value][:_CONNECT_ATTEMPTS]
 
 
-def _request(url: str, deadline: float, accept: str, origin: str | None = None,
-             requested_with: bool = False, connections: _Connections | _Load | None = None, *,
-             body: bytes | None = None, limit: int | None = None, method: str = "GET",
-             page_headers: dict[str, str] | None = None, places: list | None = None) -> dict:
+def _request(url: str, deadline: float, accept: str, origin: str | None = None, requested_with: bool = False,
+             connections: _Connections | _Load | None = None, **options) -> dict:
+    """Do `_request_once`. If the system gives no thread or process, wait for the end of loads, which hold some."""
+    until = min(deadline, time.monotonic() + _CONNECT_LIMIT)
+    while True:
+        try:
+            return _request_once(url, deadline, accept, origin, requested_with, connections, **options)
+        except _NoRoom:
+            if connections is None or not connections.wait_for_room() or time.monotonic() >= until:
+                raise
+            time.sleep(_ROOM_SLICE)
+
+
+def _request_once(url: str, deadline: float, accept: str, origin: str | None = None,
+                  requested_with: bool = False, connections: _Connections | _Load | None = None, *,
+                  body: bytes | None = None, limit: int | None = None, method: str = "GET",
+                  page_headers: dict[str, str] | None = None, places: list | None = None) -> dict:
     """Perform one pinned request with bounded response buffers and owned cleanup. `places` collects where a page's POST went.
     It never sends bytes twice, so a request on a kept connection that ends early fails."""
     parts = urlsplit(url)
@@ -558,10 +604,10 @@ def _request(url: str, deadline: float, accept: str, origin: str | None = None,
                     raise
         stream = connection.sock
         connection.response_class = functools.partial(_Response, load=load)
-
-        watchdog = threading.Timer(max(0, deadline - time.monotonic()), lambda: _interrupt_socket(stream))
-        watchdog.daemon = True
-        watchdog.start()
+        if load:
+            connection.send = functools.partial(_send, stream, deadline, load)
+        else:
+            watchdog = _limited(stream, deadline)
         target = _request_target(parts)
         headers = {"Host": parts.netloc, "User-Agent": connections.user_agent if connections else _USER_AGENT, "Accept": accept,
                    "Accept-Encoding": "gzip", "Connection": "keep-alive" if kept else "close"}
@@ -587,8 +633,9 @@ def _request(url: str, deadline: float, accept: str, origin: str | None = None,
                                          text=accept != _ACCEPT["html"], load=load)
         _remaining(deadline)
         if kept and response.status >= 200 and not response.will_close:  # After 1xx the real answer still follows.
-            watchdog.cancel()  # Another thread may use the connection from here on.
-            watchdog.join()
+            if watchdog is not None:
+                watchdog.cancel()  # Another thread may use the connection from here on.
+                watchdog.join()
             kept.put((parts.scheme, parts.hostname), connection)
             connection = None
         return {"status": response.status, "headers": headers, "entity": entity, "body": content}
@@ -1141,6 +1188,10 @@ class _Load:
         """Ask the page's connections for a host."""
         return self.ahead.connections.lookup(host, port, deadline, self.hold)
 
+    def wait_for_room(self) -> bool:
+        """Load nothing more ahead. A load that has sent something tries again, any other one leaves its request to the script."""
+        return self.ahead.connections.wait_for_room() and self.begun > 0
+
     def take(self, origin: tuple[str, str]) -> http.client.HTTPConnection | None:
         """Begin one more request, a redirect or question too, once the page may send it. A POST has its places since its hint."""
         with self.ahead.changed:
@@ -1152,6 +1203,7 @@ class _Load:
         """Give a free connection back. From here on no cut may touch it."""
         self.hold()
         connection.response_class = _Response  # Else the idle connection would keep this load and its page.
+        vars(connection).pop("send", None)
         self.ahead.connections.put(origin, connection)
 
     def grant(self) -> None:
@@ -1251,20 +1303,19 @@ class _Ahead:
         The request may take so many `seconds` from its own start."""
         with self.changed:
             load = self.loads.get(key := _load_key(url, options))
-            started = load is not None and load.began is not None
-            deadline = min(deadline, (load.began if started else time.monotonic()) + seconds)
-            if started:
+            late = False
+            if load and load.began is not None:
                 load.wanted = True
                 self.changed.notify_all()
-                late = not self._wait(load, deadline)
-                if late:
+                if late := not self._wait(load, min(deadline, load.began + seconds)):
                     load.end()
                     self._wait(load, time.monotonic() + _END_SECONDS)
             if load:
                 del self.loads[key]
                 self._release(load)
-        if not started:
-            return _fetch(url, deadline=deadline, budget=self.budget, cookies=load.cookies if load else cookies.copy(), **options)
+        if not load or load.began is None:
+            return _fetch(url, deadline=min(deadline, time.monotonic() + seconds), budget=self.budget,
+                          cookies=load.cookies if load else cookies.copy(), **options)
         result, load.result = load.result, None
         if late and not isinstance(result, dict):
             result = load.cut_short(result)
@@ -1319,7 +1370,7 @@ class _Ahead:
     def _start(self) -> None:
         """Start each waiting load that has room, in the order of their hints."""
         for load in self.loads.values():
-            if (self.closed or not load.queued or len(self.running) >= _LOAD_LIMIT
+            if (self.closed or self.connections.scarce or not load.queued or len(self.running) >= _LOAD_LIMIT
                     or sum(other.origin == load.origin for other in self.running) >= _HOST_LOAD_LIMIT):
                 continue
             thread = threading.Thread(target=self._run, args=(load,), daemon=True)
@@ -1329,7 +1380,7 @@ class _Ahead:
                 thread.start()
             except RuntimeError:  # The system gives no more threads, so its script will run it.
                 self.running.remove(load)
-                load.began = None
+                load.began, self.connections.scarce = None, True
                 return
             self.threads.append(thread)
 
@@ -1338,11 +1389,15 @@ class _Ahead:
         load.budget["connections"] = load
         try:
             result = _fetch(load.url, deadline=self.deadline, budget=load.budget, cookies=load.cookies, **load.options)
+        except _NoRoom as exc:
+            result = _failed_again(exc) if load.begun else None  # None: its script runs it, as if it had never started.
         except BaseException as exc:  # Whatever it is, the script that asks gets it.
             exc.__traceback__ = exc.__cause__ = exc.__context__ = None  # They hold frames with bodies.
             result = exc
         with self.changed:
             load.result, load.held = result, None
+            if result is None:
+                load.began = None
             load.budget["connections"] = None  # Else this circle keeps the body until Python collects circles.
             self.running.remove(load)
             self._start()

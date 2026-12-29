@@ -976,8 +976,8 @@ def test_packed_files_that_nobody_asks_for_stay_within_the_memory_bound(monkeypa
             ahead.hint(url, jar, kind="api")
         full = reached(ahead, lambda: ahead.running and ahead.running <= waiting and ahead.full(False))
     budget["connections"].close()
-    # THEN they stop at 32 MiB and the one body that each thread is unpacking
-    assert (full, 32 <= budget["unused_bytes"] / 1048576 < 128, server.finished()) == (True, True, True), \
+    # THEN they stop at 32 MiB and one step of 64 KiB for each thread
+    assert (full, 0 <= budget["unused_bytes"] - 32 * 1048576 <= 12 * 65536, server.finished()) == (True, True, True), \
         "files that nobody needs must not fill the memory: %d" % budget["unused_bytes"]
 
 
@@ -1037,27 +1037,52 @@ def test_asked_load_ends_with_the_time_of_its_question(monkeypatch, method, kind
         kind, "URL deadline exceeded", A + "/1", 1, 0, 1, size, 0, method == "POST", True), "a load must not take more time than a request"
 
 
-def test_request_runs_at_its_question_if_the_system_gives_no_thread(monkeypatch):
-    # GIVEN a system that has no more threads for loads
-    start = threading.Thread.start
+SCARCE = {  # name: (threads that the system still gives, whether a load gets a process for its lookup, requests before the question)
+    "no load": (0, True, 0),
+    "one load": (1, True, 1),
+    "no process": (2, False, 0),
+}
 
-    def refuse(thread):
-        """Start only threads of the server."""
-        if thread.name.endswith("(_run)"):
-            raise RuntimeError("can't start new thread")
+
+@pytest.mark.parametrize("left,process,early", SCARCE.values(), ids=SCARCE)
+def test_page_gets_its_files_however_few_threads_the_system_gives(monkeypatch, left, process, early):
+    # GIVEN a system that gives few threads at once, and no process as long as a load runs
+    start, given, caller = threading.Thread.start, [], threading.current_thread()
+    server, gate = Server(monkeypatch, {}), threading.Event()
+    server.gates[A + "/0"], lookup = gate, server.lookup
+
+    def scarce(thread):
+        """Count the threads of the package, and refuse one too many."""
+        timer = isinstance(thread, threading.Timer)
+        if timer or thread.name.endswith("(_run)"):
+            given[:] = [other for other in given if other.is_alive()]
+            if len(given) >= max(left, timer):  # Without any load the calling thread always gets its timer.
+                gate.set()
+                raise RuntimeError("can't start new thread")
+            given.append(thread)
         start(thread)
 
-    monkeypatch.setattr(threading.Thread, "start", refuse)
-    server, budget, jar = Server(monkeypatch, {}), htmlurl._new_budget(htmlurl._Connections()), CookieJar(A + "/")
+    def ask(*args):
+        """Refuse a load its process."""
+        if threading.current_thread() is not caller and not process:
+            raise htmlurl._error("URL DNS worker failed", "dns", htmlurl._NoRoom)
+        return lookup(*args)
+
+    monkeypatch.setattr(threading.Thread, "start", scarce)
+    monkeypatch.setattr(htmlurl, "_dns_lookup", ask)
+    budget, jar, urls = htmlurl._new_budget(htmlurl._Connections()), CookieJar(A + "/"), [A + "/%d" % index for index in range(4)]
     with ahead_of(budget) as ahead:
-        # WHEN a file is hinted and asked for
-        ahead.hint(A + "/1", jar, kind="api")
-        before = len(server.seen), len(ahead.running), len(ahead.threads)
-        body = ahead.fetch(A + "/1", jar, deadline=soon(), kind="api")["body"]
+        # WHEN four files are hinted and asked for from the last to the first
+        for url in urls:
+            ahead.hint(url, jar, kind="api")
+        arrivals(server, early)
+        assert process or reached(ahead, lambda: not ahead.running), "a load without a process must end"
+        before = len(server.seen)
+        bodies = [ahead.fetch(url, jar, deadline=soon(), kind="api")["body"] for url in reversed(urls)]
     budget["connections"].close()
-    # THEN the calling thread sends it once
-    assert (before, body, len(server.seen), budget["accepted_requests"], budget["unused_requests"], server.finished()) == (
-        (0, 0, 0), b"ok", 1, 1, 0, True), "a page must not lose a file for want of a thread"
+    # THEN the calling thread waits for a thread and loads what no load has begun, each file once
+    assert (before, bodies, sorted(url for _, _, url, *_ in server.seen), budget["accepted_requests"], budget["unused_requests"],
+            server.finished()) == (early, [b"ok"] * 4, urls, 4, 0, True), "a page must not lose a file for want of a thread"
 
 
 def test_cookie_of_one_load_reaches_no_other(monkeypatch):
