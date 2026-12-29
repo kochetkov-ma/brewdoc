@@ -22,7 +22,7 @@ from urllib.parse import urlsplit
 from ._html_encoding import _decode_bytes
 from .common import BrewdocError, _joined_url
 from ._standalone import child_command
-from ._urljs import (COOKIE_WRITE_BYTES, COOKIE_WRITES, GLUE_FILES, HEAP_LIMIT, LINKEDOM_VERSION, POST_BODY_LIMIT,
+from ._urljs import (COOKIE_WRITE_BYTES, COOKIE_WRITES, GLUE_FILES, HEAP_LIMIT, HINT_LIMIT, LINKEDOM_VERSION, POST_BODY_LIMIT,
                      PROCESS_LIMIT, QUICKJS_ENGINE, QUICKJS_PACKAGE, THREAD_STACK, TIMER_CALLBACK_LIMIT, glue_source)
 from ._urljs import importmap
 from ._urljs.causes import cause, member_at, refused_header, script_cause, valid_cause
@@ -438,18 +438,11 @@ def _fit_message(writes: list[str]) -> bool:
     return len(writes) <= COOKIE_WRITES and sum(len(text.encode('utf-8', 'replace')) for text in writes) <= COOKIE_WRITE_BYTES
 
 
-def _host_response(request, fetch, document_url, base_url, allow_post=True):
-    """Validate finite request permissions and enforce document-origin CORS. With `allow_post` a POST takes the way of a GET."""
+def _admitted(request, document_url, base_url, allow_post):
+    """Return the one record of this request that may reach the transport, or the category of its refusal. It asks for nothing."""
     method = request.get('method', 'GET')
     post = method == 'POST' and allow_post
     body = _post_body(request) if post else None
-    def refuse(category):
-        """Fail this request alone; the caller also counts a POST that never leaves."""
-        if post:
-            written = str(request.get('url', ''))
-            fetch({'url': _refused_url(base_url, written) or written, 'kind': 'api', 'origin': _origin(document_url),
-                   'method': 'POST', 'headers': request.get('headers'), 'body': body, 'refused': True})
-        return {'error': category}
     try:
         url = _page_url(base_url, str(request.get('url', '')))
     except URLPolicyError:
@@ -458,23 +451,23 @@ def _host_response(request, fetch, document_url, base_url, allow_post=True):
     if kind not in ('script', 'module', 'api'):
         raise URLPolicyError('JS unknown host request kind refused')
     if url is None or body is False:
-        return refuse('ancillary_transport_failed')
+        return 'ancillary_transport_failed'
     if not post and (method not in ('GET', 'HEAD') or request.get('body_present')):
-        return refuse('request_options_unsupported')
+        return 'request_options_unsupported'
     if request.get('credentials', 'omit') not in ('same-origin', 'omit', 'include'):
-        return refuse('request_options_unsupported')
+        return 'request_options_unsupported'
     if request.get('mode', 'cors') not in ('cors', 'same-origin') or request.get('redirect', 'follow') != 'follow':
-        return refuse('request_options_unsupported')
+        return 'request_options_unsupported'
     headers = request.get('headers', {})
     if not isinstance(headers, dict) or any(not isinstance(key, str) for key in headers):
-        return refuse('request_headers_unsupported')
+        return 'request_headers_unsupported'
     headers = _browser_headers(headers)
     cross = _origin(url) != _origin(document_url)
     normalized = {key.lower(): value for key, value in headers.items()}
     if len(normalized) != len(headers) or headers and kind != 'api' or _refused_header(normalized) is not None:
-        return refuse('request_headers_unsupported')
+        return 'request_headers_unsupported'
     if cross and request.get('mode') == 'same-origin':
-        return refuse('cors_denied')
+        return 'cors_denied'
     # The host sends the usual type itself, and the usual marker to the site of the page.
     marked = not cross and normalized.get('x-requested-with') == 'XMLHttpRequest'
     own = {name: value for name, value in normalized.items()
@@ -487,6 +480,20 @@ def _host_response(request, fetch, document_url, base_url, allow_post=True):
     if post:
         waited = request.get('round')
         admitted.update(method='POST', body=body, round=waited if type(waited) is int else None)
+    return admitted
+
+
+def _host_response(request, fetch, document_url, base_url, allow_post=True):
+    """Validate finite request permissions and enforce document-origin CORS. With `allow_post` a POST takes the way of a GET."""
+    post = request.get('method') == 'POST' and allow_post
+    admitted = _admitted(request, document_url, base_url, allow_post)
+    if isinstance(admitted, str):  # Only this request fails; the caller also counts a POST that never leaves.
+        if post:
+            written = str(request.get('url', ''))
+            fetch({'url': _refused_url(base_url, written) or written, 'kind': 'api', 'origin': _origin(document_url),
+                   'method': 'POST', 'headers': request.get('headers'), 'body': _post_body(request), 'refused': True})
+        return {'error': admitted}
+    url, kind = admitted['url'], admitted['kind']
     try:
         response = fetch(admitted)
     except URLPermissionError:
@@ -554,9 +561,9 @@ def _start_worker():
 
 
 def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(), user_agent=_USER_AGENT, allow_post=True,
-           post_seconds=lambda: 0.0, cookies=None):
+           post_seconds=lambda: 0.0, cookies=None, ahead=None):
     """Acquire child-requested resources and return a bounded frozen DOM. `post_seconds` tells how long POSTs waited so far.
-    `cookies` is the jar of the page: scripts read and write it, and `fetch` sends and changes it."""
+    `cookies` is the jar of the page. `ahead` gets each request that the worker will make later, checked like that request."""
     _check_runtime(deadline=deadline)
     if len(source.encode('utf-8')) > BYTE_LIMIT:
         raise BrewdocError('JS resource main source byte limit exceeded')
@@ -648,8 +655,9 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
                     return _initial_capture(source, soft_window, parent_errors, parent_error_count)
                 raise
             if message.get('kind') == 'request':
-                request = message.get('request')
-                if not isinstance(request, dict):
+                request, hints = message.get('request'), message.get('ahead', [])
+                if (type(hints) is not list or len(hints) > HINT_LIMIT
+                        or any(not isinstance(record, dict) for record in (request, *hints))):
                     raise BrewdocError('JS resource request invalid')
                 writes = message.get('cookies', [])
                 if type(writes) is not list or any(type(text) is not str for text in writes) or not _fit_message(writes):
@@ -657,6 +665,12 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
                 for text in writes:
                     cookies.write(text)
                 request_base = _request_base(request, final_url)
+                if ahead and not timing_stop:
+                    for hint in hints:
+                        with contextlib.suppress(BrewdocError):  # The page is refused only if a script asks for it.
+                            record = _admitted(hint, final_url, _request_base(hint, final_url), allow_post)
+                            if isinstance(record, dict):
+                                ahead(record)
                 charged = post_seconds()
                 try:
                     def acquire(record):

@@ -19,6 +19,7 @@ COOKIE_LIMIT = 100
 COOKIE_BYTES = 4096  # Name and value together, as in browsers.
 # Writes to `document.cookie` in one message to the parent.
 COOKIE_WRITES, COOKIE_WRITE_BYTES = 1000, 1048576
+HINT_LIMIT = 32  # Requests that the parent is told of before the page makes them.
 # Names that Google's tags put into the links of a page, with a new number in each run. The jar and the page drop them.
 TRACKER_COOKIES = "_ga(?:_.+)?|_gid|_gac_.+|_gcl_.+|FPLC"
 # Timer callbacks that may run, and timers that may wait at the same time.

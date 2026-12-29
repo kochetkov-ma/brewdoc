@@ -46,6 +46,7 @@ from brewdoc._urlpage import (_RECEIPT_ERROR_LIMIT, _TRACKERS, PageCheck, _acqui
 from brewdoc._urlchoice import (_converts, _scripts_lost_text, _shell_content, _stands_for, may_replace, outgrown,
                                 readable_words)
 from brewdoc._urlnotice import holds_content, only_notice
+from brewdoc._urljs import HINT_LIMIT
 from brewdoc._urljs.causes import cause, spent_budget
 from brewdoc._urlpolicy import (_BODY_LIMIT, _SCRIPT_TYPES, _USER_AGENT, QUOTA_LABELS, URLPolicyError,
                                 URLPermissionError, URLQuotaError, URLResourceError, URLTimeoutError, _browser_headers,
@@ -76,8 +77,8 @@ _CONNECT_ATTEMPTS = 3
 _CONNECT_SLICE = 3.0
 _CONNECT_LIMIT = 10.0  # Seconds for all TCP attempts of one request.
 _IDLE_LIMIT = 6  # Free connections kept per scheme and host.
-# Requests that a page is known to need, loaded before it asks: at once, at once per scheme and host, and not asked for yet.
-_LOAD_LIMIT, _HOST_LOAD_LIMIT, _HINT_LIMIT = 12, 6, 32
+# Requests that a page is known to need, loaded before it asks: at once, and at once per scheme and host.
+_LOAD_LIMIT, _HOST_LOAD_LIMIT = 12, 6
 _WAIT_SLICE = 0.25  # Windows ends no longer wait for a lock on Ctrl-C.
 _END_SECONDS = 1.0  # For loads that were cut.
 _V4_DENY = tuple(ipaddress.ip_network(value) for value in (
@@ -1197,7 +1198,7 @@ class _Ahead:
         """Load what `fetch` will be asked for with the same address and options, and with the cookies of now."""
         key = _load_key(url, options)
         with self.changed:
-            if self.closed or key in self.loads or len(self.loads) >= _HINT_LIMIT:
+            if self.closed or key in self.loads or len(self.loads) >= HINT_LIMIT:
                 return
             load = self.loads[key] = _Load(self, url, cookies.copy(), options)
             # Without room it waits for its script, but keeps its cookies: they must not depend on timing.
@@ -1500,6 +1501,34 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                 unanswered = asked = False
                 answers = {}  # (kind, address without fragment) -> answer or failure, so several tags cost one request
 
+                def answered_here(request: dict) -> dict | BrewdocError | None:
+                    """Return what a request gets that never leaves, else None."""
+                    address = request["url"].partition("#")[0]
+                    host = urlsplit(address).hostname
+                    if (check.sparse or check.empty) and not _own_host(host, own) and _TRACKERS.search(host):
+                        return {"status": 204, "headers": (("Access-Control-Allow-Origin", "*"),), "body": b"",
+                                "final_url": address}
+                    if final_url.startswith("https:") and address.startswith("http:"):  # Like a browser: only it fails.
+                        return _error("URL HTTPS downgrade refused", "url")
+                    if request.get("method") == "POST" and host.endswith(".local"):
+                        # The time of a lookup would tell the names of the user's network.
+                        return _error("URL private or special-use destination refused", "url")
+                    return None
+
+                def options(request: dict) -> dict:
+                    """Return what `_fetch` gets of a request, the same ahead of its question as at it."""
+                    return {"kind": request["kind"], "origin": request.get("origin"),
+                            "requested_with": request.get("requested_with", False), "method": request.get("method", "GET"),
+                            "page_headers": request.get("headers"), "credentials": request.get("credentials", "omit"),
+                            **({"body": request["body"]} if request.get("method") == "POST" else {})}
+
+                def hint(request: dict) -> None:
+                    """Load what `fetch` would ask a server for."""
+                    address = request["url"].partition("#")[0]
+                    if (request.get("method") != "POST" and (request["kind"], address) not in answers
+                            and answered_here(request) is None):
+                        ahead.hint(address, jar, **options(request))
+
                 def fetch(request: dict) -> dict:
                     """Revalidate the finite parent request before guarded acquisition."""
                     nonlocal unanswered, repeated, asked
@@ -1515,15 +1544,11 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                         record = budget["posts"].setdefault(_post_key(request), {})
                         if request.get("refused"):
                             return {}
-                    host = urlsplit(address).hostname
-                    if (check.sparse or check.empty) and not _own_host(host, own) and _TRACKERS.search(host):
-                        return {"status": 204, "headers": (("Access-Control-Allow-Origin", "*"),), "body": b"",
-                                "final_url": address}
+                    if isinstance(answer := answered_here(request), dict):
+                        return answer
                     asked |= kind == "api"
-                    if final_url.startswith("https:") and address.startswith("http:"):  # Like a browser: only it fails.
-                        raise _error("URL HTTPS downgrade refused", "url")
-                    if post and host.endswith(".local"):  # The time of a lookup would tell the names of the user's network.
-                        raise _error("URL private or special-use destination refused", "url")
+                    if answer is not None:
+                        raise _failed_again(answer)  # Else it keeps this frame, and the frame a body.
                     if post:
                         left_in, places = (len(redirects), request.get("round")), len(budget["post_places"])
                         repeated |= record.get("left_in", left_in) != left_in
@@ -1540,12 +1565,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                                 raise _error("URL deadline exceeded", "timeout")
                             stop = min(deadline, asked_at + min(_POST_SECONDS, total / 6, left))
                         try:
-                            answer = _fetch(address, deadline=stop, kind=kind, budget=budget,
-                                            origin=request.get("origin"),
-                                            requested_with=request.get("requested_with", False),
-                                            method=request.get("method", "GET"), page_headers=request.get("headers"),
-                                            credentials=credentials, cookies=jar.copy(),
-                                            **({"body": request["body"]} if post else {}))
+                            answer = ahead.fetch(address, jar, deadline=stop, **options(request))
                             # Only here, so a remembered answer or failure sets nothing again.
                             _store_cookies(jar, answer.pop("hops", ()))
                             answer["credentials"] = credentials
@@ -1577,10 +1597,11 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                 soft_window = max(0.0, window_end() - time.monotonic())
                 if capture is None:
                     try:
-                        capture = htmljs.render(source, final_url, fetch, deadline, soft_window=soft_window, allow_post=allow_post,
-                                                post_seconds=lambda: budget["post_seconds"], cookies=jar,
-                                                **({"content_targets": check.targets} if check.targets else {}),
-                                                **({} if user_agent is None else {"user_agent": user_agent}))
+                        with _Ahead(budget, deadline) as ahead:
+                            capture = htmljs.render(source, final_url, fetch, deadline, soft_window=soft_window, allow_post=allow_post,
+                                                    post_seconds=lambda: budget["post_seconds"], cookies=jar, ahead=hint,
+                                                    **({"content_targets": check.targets} if check.targets else {}),
+                                                    **({} if user_agent is None else {"user_agent": user_agent}))
                         _bounded(capture["html"])
                     except URLTimeoutError:
                         capture = htmljs._initial_capture(source, soft_window)
@@ -1806,6 +1827,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
     cookies = {"stored": jar.count(), "sent": budget["cookie_requests"]}
     if any(cookies.values()):
         acquisition["cookies"] = cookies  # Counts alone
+    if budget["unused_requests"]:
+        acquisition["unused_requests"] = budget["unused_requests"]
     if budget["posts"]:
         acquisition["post"] = _post_entry(budget)
     receipt.update({"source": _display_url(requested), "receipt_schema": "brewdoc.receipt/2",

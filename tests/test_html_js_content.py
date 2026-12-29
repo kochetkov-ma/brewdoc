@@ -2,8 +2,10 @@
 
 import hashlib
 import importlib.util
+import json
 import platform
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -18,6 +20,41 @@ native_supported = pytest.mark.skipif(
     reason='Optional native capture requires a proved platform ABI.',
 )
 IDLE = {'requests': 0, 'timers': 0, 'modules': 0, 'promises': 0, 'jobs': False}
+
+
+class Told:
+    """Stand in for the worker in this process: send each request message, then every answer as the text of the page."""
+
+    def __init__(self, monkeypatch, messages):
+        self.messages, self.shown, self.window = [{'kind': 'request', **message} for message in messages], [], None
+        self.source = ''
+        process = SimpleNamespace(pid=0, returncode=0, poll=lambda: 0, wait=lambda timeout: 0)
+        monkeypatch.setattr(htmljs, '_check_runtime', lambda **options: None)
+        monkeypatch.setattr(htmljs, '_start_worker', lambda: (process, self, None))
+
+    def send_bytes(self, data):
+        """Take the page or one answer."""
+        record = json.loads(data)
+        self.window, self.source = record.get('soft_window', self.window), record.get('source', self.source)
+        self.shown += [record.get('body') or record.get('error') or 'stopped'] * ('source' not in record)
+        if 'quota' in record:
+            self.messages = [{'kind': 'error', 'cause': record['quota']}]
+        elif not self.messages:
+            self.messages = [{'kind': 'result', 'result': {
+                'html': '%s<p>%s</p>' % (self.source, ' '.join(self.shown)), 'capture_status': 'settled', 'first_cause': None, 'errors': [],
+                'error_count': 0, 'pending': IDLE, 'counts': {'promise_jobs': 0, 'timer_callbacks': 0}, 'engine': htmljs._ENGINE,
+                'dom_bundle': htmljs._DOM_BUNDLE, 'soft_window_seconds': self.window, 'unsupported': list(htmljs.OMISSIONS)}}]
+
+    def poll(self, timeout):
+        """Say whether a message is left."""
+        return bool(self.messages)
+
+    def recv_bytes(self, limit):
+        """Give the next message."""
+        return json.dumps(self.messages.pop(0)).encode()
+
+    def close(self):
+        """Hold nothing."""
 
 
 ANSWERED = {'body': 'content', 'status': 200, 'headers': {}, 'redirected': False}
@@ -99,6 +136,57 @@ def test_answer_to_a_request_with_cookies_is_read_only_by_name():
     assert (found, sent) == (expected, [{'url': cases[row][1], 'kind': 'api', 'origin': origin, 'requested_with': False,
                                          'credentials': cases[row][0]}
                                         for row in list(cases)[:-1]]), 'asking for cookies must never weaken a check'
+
+
+def hinted(monkeypatch, *messages):
+    """Return the page or the refusal after these messages, all requests that were asked for, and all hints that were passed on."""
+    asked, ahead = [], []
+    Told(monkeypatch, messages)
+    try:
+        shown = htmljs.render('<p>0</p>', 'https://fixture.test/', lambda record: asked.append(record) or {'body': record['url'].encode()},
+                              time.monotonic() + 10, soft_window=10, ahead=ahead.append)['html']
+    except BrewdocError as refused:
+        shown = str(refused)
+    return shown, asked, ahead
+
+
+def test_malformed_list_of_hints_ends_the_page_before_any_request(monkeypatch):
+    # GIVEN a request with hints that are no list, too many or no records
+    asked = {'url': '/a', 'kind': 'api'}
+    forged = {'none': None, 'text': 'x', 'object': {'0': asked}, 'too many': [asked] * 33, 'text in it': [asked, '/b'], 'none in it': [None]}
+    # WHEN the worker sends each of them
+    found = {name: hinted(monkeypatch, {'request': asked, 'ahead': hints}) for name, hints in forged.items()}
+    # THEN the message is refused as a whole, and the longest permitted list is not
+    assert found == dict.fromkeys(forged, ('JS resource request invalid', [], [])), 'the parent must not trust the shape of a message'
+    assert len(hinted(monkeypatch, {'request': asked, 'ahead': [asked] * 32})[2]) == 32, 'the limit itself is allowed'
+
+
+BAD_HINTS = {
+    'unknown-kind': {'kind': 'image'}, 'list-as-kind': {'kind': ['api']}, 'port': {'url': 'https://fixture.test:8443/x'},
+    'no-web-address': {'url': 'file:///x'}, 'number-as-address': {'url': 5, 'base_href': 'https://%'}, 'route-of-another-site': {'route_url': 'https://b.test/'},
+    'number-as-route': {'route_url': 5}, 'two-bases': {'route_url': 'https://fixture.test/', 'base_href': '/x/'}, 'long-base': {'base_href': 'a' * 8193},
+    'half-character': {'url': '/\ud800'}, 'half-character-in-base': {'base_href': '/\ud800'}, 'other-method': {'method': 'PUT'}, 'list-as-method': {'method': ['GET']},
+    'body': {'body_present': True}, 'no-cors': {'mode': 'no-cors'}, 'manual': {'redirect': 'manual'}, 'credentials': {'credentials': {}},
+    'refused-header': {'headers': {'Authorization': 'Bearer x'}}, 'number-as-header': {'headers': {'x-a': 1}}, 'list-of-headers': {'headers': ['x-a']},
+    'file-with-headers': {'kind': 'script', 'headers': {'x-a': '1'}}, 'no-base64': {'method': 'POST', 'body_present': True, 'body': '%'},
+    'own-site-only': {'url': 'https://b.test/x', 'mode': 'same-origin'},
+}
+
+
+def test_hint_that_cannot_be_sent_is_skipped_and_refused_only_when_it_is_asked_for(monkeypatch):
+    # GIVEN records that the parent refuses, each between two good hints
+    good = [{'url': '/%s' % name, 'kind': 'script'} for name in 'abc']
+    passed = [{'url': 'https://fixture.test/%s' % name, 'kind': 'script', 'origin': None, 'requested_with': False} for name in 'bc']
+    records = {name: {'url': '/x', 'kind': 'api'} | change for name, change in BAD_HINTS.items()}
+    # WHEN a script asks for each of them after a good file, without and with these hints
+    plain = {name: hinted(monkeypatch, {'request': good[0]}, {'request': record}) for name, record in records.items()}
+    told = {name: hinted(monkeypatch, {'request': good[0], 'ahead': [good[1], record, good[2]]}, {'request': record})
+            for name, record in records.items()}
+    late = hinted(monkeypatch, {'kind': 'timing', 'recovery_deadline': time.monotonic() + 9}, {'request': good[0], 'ahead': good[1:]})
+    # THEN nothing but the good hints differs, and a refused POST counts only once
+    assert told == {name: (*seen[:2], passed) for name, seen in plain.items()}, 'a bad hint must change nothing'
+    assert {name: len(seen[1]) for name, seen in plain.items() if len(seen[1]) != 1} == {'no-base64': 2}, 'none of them may be sent'
+    assert late == ('<p>0</p><p>stopped</p>', [], []), 'after the time is over nothing is loaded'
 
 
 def test_controlled_xhr_marker_is_stripped_on_every_cross_origin_redirect(monkeypatch):

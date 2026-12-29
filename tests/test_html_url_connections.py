@@ -23,7 +23,7 @@ from brewdoc._urlcookie import CookieJar
 from brewdoc._urlpolicy import _needs_permission
 from brewdoc.common import BrewdocError
 from inspection_contract import readable_markdown
-from test_html_js_content import native_supported
+from test_html_js_content import Told, native_supported
 from test_html_url import Socket
 
 A, B = "https://a.test", "https://b.test"
@@ -1368,3 +1368,70 @@ def test_cut_of_a_load_spares_a_connection_that_it_gave_back():
     # THEN another request can use the connection
     with ours, theirs:
         assert connections.take(("https", "a.test")) is connection, "a cut must not reach the request of another thread"
+
+
+# Few words, so that its trackers are answered here.
+FARE = "<main><h1>Contact</h1><p>Rua Augusta 12, Lisbon.</p><div class=list></div></main><script src=/a.js></script>"
+SPENT_COUNT, LARGE = "URL request count limit exceeded: 3", answer(b"x" * 1000)
+TRACKER = "https://www.google-analytics.com/collect"
+HINTED = {  # name: (requests, more hints, answers, limits, what the page or its refusal shows, addresses that may leave)
+    "in-order": (["/1", "/2", "/3"], [], {A + "/%d" % index: answer(b"%d" % index) for index in (1, 2, 3)}, {}, "1 2 3", {"/1", "/2", "/3"}),
+    "private": (["/1", "https://inside.test/x"], [], {}, {}, PRIVATE, {"/1"}),
+    "sent-to-a-private-host": (["/1", "/2"], [], {A + "/2": hop("https://inside.test/x")}, {}, PRIVATE, {"/1", "/2"}),
+    "count": (["/1", "/2", "/3"], [], {}, {"_REQUEST_LIMIT": 3}, SPENT_COUNT, {"/1", "/2", "/3"}),
+    "bytes": (["/1", "/2", "/3"], [], dict.fromkeys([A + "/1", A + "/2"], LARGE), {"_AGGREGATE_LIMIT": 2000},
+              "URL aggregate byte limit exceeded: 2000", {"/1", "/2", "/3"}),
+    "tracker": (["/1", TRACKER], [{"url": TRACKER + "?2"}], {}, {}, "ok stopped", {"/1"}),
+    "downgrade": (["/1", "http://a.test/2"], [{"url": "http://a.test/3"}], {}, {}, "ok ancillary_transport_failed", {"/1"}),
+    "never-asked": (["/1"], [{"url": "/post", "method": "POST", "body_present": False}, *({"url": url} for url in (
+                        "https://inside.test/x", "https://127.0.0.1/", "/broken", "/large", "/moved", "/none"))],
+                    {A + "/broken": None, A + "/large": answer(bytes(40 * 1048576)), A + "/moved": hop("https://inside.test/x"),
+                     A + "/none": answer(b"no", status="404 Not Found")}, {}, "ok", {"/1", "/broken", "/large", "/moved", "/none"}),
+    "failed": (["/1", "/broken", "/large"], [], {A + "/broken": None, A + "/large": answer(bytes(40 * 1048576))}, {},
+               "ok ancillary_transport_failed ancillary_transport_failed", {"/1", "/broken", "/large"}),
+}
+
+
+def told_page(monkeypatch, messages, answers, mode="always", **options):
+    """Run a page whose worker sends these messages, and return its server, code, receipt, last paragraph or refusal, and unused requests."""
+    Told(monkeypatch, messages)
+    server = Server(monkeypatch, {A + "/": answer(FARE.encode()).replace(b"text/plain", b"text/html", 1)} | answers,
+                    {"inside.test": ("192.168.0.7",)}, **options)
+    code, receipt, markdown = htmlurl._run_url(A + "/", render_js=mode, body_only=True)
+    assert server.finished(), "every connection must end with the capture"
+    unused = receipt["acquisition"].pop("unused_requests", 0)
+    return server, code, receipt, readable_markdown(markdown).strip().rpartition("\n\n")[2] or receipt["reason"], unused
+
+
+@pytest.mark.parametrize("row,mode", [pytest.param(row, "implicit" if name == "tracker" else "always", id=name) for name, row in HINTED.items()])
+def test_hints_change_neither_the_page_nor_its_receipt(monkeypatch, row, mode):
+    # GIVEN a page whose scripts ask for data one after the other
+    urls, more, answers, limits, expected, allowed = row
+    records = [{"url": url, "kind": "api"} for url in urls]
+    hints = records[1:] + [{"kind": "api"} | hint for hint in more]
+    for name, value in limits.items():
+        monkeypatch.setattr(htmlurl, name, value)
+    # WHEN it runs without hints, and with all of them in its first message
+    _, *plain, _ = told_page(monkeypatch, [{"request": record} for record in records], answers, mode)
+    server, *told, _ = told_page(monkeypatch, [{"request": records[0], "ahead": hints}, *({"request": record} for record in records[1:])], answers, mode)
+    # THEN text or refusal and the whole receipt are the same, each request leaves at most once and none to a forbidden place
+    sent = [url.removeprefix(A) for _, _, url, *_ in server.seen]
+    assert (told, plain[2], len(sent) - len(set(sent)), set(sent) - {"/"} <= allowed) == (plain, expected, 0, True), \
+        "a hint may only save time"
+
+
+@pytest.mark.parametrize("asked_for,unused", [(["/1", "/2"], 0), (["/1"], 1)], ids=["asked", "unused"])
+def test_hinted_file_is_loaded_beside_the_first_and_told_if_no_script_wants_it(monkeypatch, asked_for, unused):
+    # GIVEN two files that the server gives only once it has both requests, and a cookie with the first
+    both = threading.Barrier(2)
+    gates = {A + "/1": both, A + "/2": both}
+    messages = [{"request": {"url": url, "kind": "script"}} for url in asked_for]
+    messages[0]["ahead"] = [{"url": "/2", "kind": "script"}]
+    script = answer(b"file", "Set-Cookie: one=1").replace(b"text/plain", b"text/javascript", 1)
+    # WHEN the page asks for the first one and then hints an answered file again
+    repeated = {"request": {"url": "/3", "kind": "api", "credentials": "same-origin"}, "ahead": [{"url": "/1#again", "kind": "script"}]}
+    server, code, _receipt, text, left = told_page(monkeypatch, [*messages, repeated], {A + "/1": script, A + "/2": script}, gates=gates)
+    # THEN both were under way together, the second without the cookie of the first, and no answered file is loaded again
+    cookies = sorted((url.removeprefix(A), headers.get("cookie")) for _, url, headers in server.sent[1:])
+    assert (code, text, left, cookies) == (0, " ".join(["file"] * len(asked_for) + ["ok"]), unused, [("/1", None), ("/2", None), ("/3", "one=1")]), \
+        "requests of one message leave with the cookies of that moment"
