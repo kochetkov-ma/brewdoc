@@ -534,11 +534,50 @@ LINKS_AND_IMAGES = {
         '[TV](/tv) [Search](/s) now', 1, 0),
 }
 
+DOT = '<span aria-hidden="true">•</span>'
+LEFT_OUT_TEXT = {
+    "a shown sign between numbers and words": (
+        '<h2>Week 2%s10</h2><p>Week 2%s<span>10 hours</span> Yes%sNo 53 Courses%s10,139 Step 3.%s5 minutes 10%%%s$7</p>'
+        '<ul><li>1%s7 hours</li></ul>' % ((DOT,) * 7),
+        '#### Week 2 10\n\nWeek 2 10 hours Yes No 53 Courses 10,139 Step 3. 5 minutes 10% $7\n\n- 1 7 hours', 3, 0),
+    "links and emphasis": (
+        '<p><a href="/a">Week 2%s</a><a href="/b">10 hours</a> <b>5%s</b><i>7</i></p>' % (DOT, DOT),
+        '[Week 2](/a) [10 hours](/b) **5** *7*', 1, 0),
+    "cells, captions and code": (
+        '<table><caption>Weeks 1%s2</caption><tr><th>Part</th><th>Length</th></tr><tr><td>5%s7</td><td><code>1%s2</code></td>'
+        '</tr></table><pre>3%s4</pre>' % ((DOT,) * 4),
+        'Caption: Weeks 1 2\n\n| Part | Length |\n| --- | --- |\n| 5 7 | `1 2` |\n\n```\n3 4\n```', 2, 1),
+    "button labels": ('<main><p>Start <button>Week 2%s10 hours</button></p></main>' % DOT, 'Start Week 2 10 hours', 1, 0),
+    "text that no browser shows parts only numbers": (
+        '<p>Price 5<span hidden>/</span>7 or 5<span style="display:none">/</span>7, room 4<span hidden>x</span>B,'
+        ' soft<span hidden>x</span>ware, me<span style="visibility:hidden">null</span>@home, 1,<span hidden>x</span>234</p>',
+        'Price 5 7 or 5 7, room 4 B, software, me@home, 1,234', 1, 0),
+    "text behind an open dialog": (
+        '<p>2<span data-aria-hidden="true" aria-hidden="true">/</span>7 2<span aria-hidden="true" data-aria-hidden="true">/</span>7 '
+        'soft<span data-aria-hidden="true" aria-hidden="true" style="visibility:hidden">x y</span>ware</p>', '2/7 2 7 software', 1, 0),
+    "nothing left out": (
+        '<p>4<i aria-hidden="true"></i>8 4<i aria-hidden="true"><style>a{}</style><script>b</script></i>8'
+        ' super<i aria-hidden="true">&shy;</i>market 5<input type="hidden" value="3">7</p>', '48 48 supermarket 57', 1, 0),
+    "inside a word and before punctuation": (
+        '<p>soft<span aria-hidden="true">x</span>ware, yes%s, no%s. (%s5%s) 7 %s 8 9%s 10</p>' % ((DOT,) * 6),
+        'software, yes, no. (5) 7 8 9 10', 1, 0),
+    "powers and formulas": (
+        '<p>10<span hidden>^</span><sup>6</sup>, 10<sup><span aria-hidden="true">^</span>6</sup>, 10<span hidden>^</span>6, the '
+        '<span><math><mi>n</mi></math><span aria-hidden="true">n</span></span>th</p>', '10⁶, 10⁶, 10 6, the nth', 1, 0),
+    "blanks, lines and blocks": (
+        '<div>1<span aria-hidden="true"> </span>2 3<br aria-hidden="true">4 5<span aria-hidden="true"><div></div></span>6</div>',
+        '1 2 3 4 5 6', 1, 0),
+    "fields, silent buttons and page chrome": (
+        '<div>5<select><option>1</option></select>7 Yes<input>No 1<button>Copy</button>2 3<nav>Menu</nav>4</div>',
+        '5 7 Yes No 1 2 3 4', 1, 0),
+}
+
 
 @pytest.mark.parametrize("rows", [
     pytest.param(PAGE_PARTS, id="page-parts"), pytest.param(CONTROLS, id="controls"), pytest.param(LISTS, id="lists"),
     pytest.param(QUOTES_HEADINGS_AND_CODE, id="quotes-headings-and-code"), pytest.param(TABLES, id="tables"),
     pytest.param(INLINE_TEXT, id="inline-text"), pytest.param(LINKS_AND_IMAGES, id="links-and-images"),
+    pytest.param(LEFT_OUT_TEXT, id="left-out-text"),
 ])
 def test_html_keeps_its_meaning_in_markdown(tmp_path, rows):
     # GIVEN pages whose meaning depends on their markup
@@ -557,6 +596,9 @@ ARTICLES = {
     "two-titles-are-ambiguous": ('<h1>Site</h1><h1>Title</h1><article><p>The story</p></article>', 'The story'),
     "title-alone-is-no-article": ('<h1>Title</h1><main></main><p>Text</p>', '### Title\n\nText'),
     "title-after-the-article": ('<article><p>The story</p></article><h1>Related</h1>', 'The story'),
+    "left-out-sign-between-numbers": (
+        '<p>Out</p><h1>Title</h1><article><p>Week 2<i aria-hidden="true">•</i>10 hours</p></article>',
+        '### Title\n\nWeek 2 10 hours'),
     "menu-without-links": ('<article><nav><p>Part 2</p></nav><p>Text</p></article>', 'Part 2\n\nText'),
     "menu-of-an-article-without-readable-content": (
         '<main><nav><a href="/a">Menu</a></nav><math><semantics><annotation>x</annotation></semantics></math></main>',
