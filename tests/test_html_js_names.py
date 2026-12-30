@@ -394,6 +394,9 @@ DOM_REPAIRS = {
         "s.src='';l.href='';see();history.pushState(0,'','/p/q');h.append(b);b.href='f/';s.src='a.js';seen.push(s.src);b.remove();see();history.replaceState(0,'','/');out(seen)",
         ["/a.js", "/a.js", "/a/a.js", "/c/a.js", "/a.js", "/n/a.js", "/a.js", "/n/a.js", "/n/a.js", "/b/a.js", "/n/a.js", "/d/a.js", "/n/a.js", "/d/a.js", "/e/a.js", "/e/a.js", "/a.js", "/n/a.js",
          "/a.js", "/", "a.js", ["https://site.test/p/a.js", "https://site.test/p/q"]]),
+    "base-in-a-template": ("const h=document.head,l=document.createElement('a'),d=document.createElement('div'),seen=[],see=()=>seen.push(l.href.slice(17));l.setAttribute('href','x');d.innerHTML='<template><p><base href=/t/></p></template>';"
+        "h.append(d);see();const b=document.createElement('base');b.href='/r/';h.append(b);see();b.remove();see();const kept=d.firstChild.content.querySelector('base');h.append(kept);see();kept.remove();d.remove();out(seen)",
+        ["/x", "/r/x", "/x", "/t/x"]),
     "script-for-old-browsers": ("const made=()=>document.createElement('script'),[a,b,c]=[made(),made(),made()];a.noModule=true;b.setAttribute('noModule','');"
         "out(['noModule' in HTMLScriptElement.prototype,a.hasAttribute('nomodule'),b.getAttributeNames(),b.noModule,c.noModule])",
         [True, True, ["nomodule"], True, False]),
