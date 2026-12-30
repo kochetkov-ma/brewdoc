@@ -118,6 +118,8 @@ OBJECT = '<draw:frame draw:name="%s"><draw:object xlink:href="./%s"/><draw:image
 NOTE = ('<text:note text:note-class="footnote"><text:note-citation>7</text:note-citation>'
         '<text:note-body>%s</text:note-body></text:note>')
 
+PHOTO = '<draw:frame text:anchor-type="as-char"><draw:image/></draw:frame>'
+
 INLINE = [
     pytest.param('Table <text:sequence text:name="T">1</text:sequence>: Results', "Table 1: Results", id="sequence"),
     pytest.param('See <text:bookmark-ref text:ref-name="a">Table 1</text:bookmark-ref> on '
@@ -203,6 +205,14 @@ DRAWINGS = [
     pytest.param("<draw:g%s>%s<draw:rect>%s</draw:rect></draw:g>" % (NAMED, alt("Chart", ""), p("Q1"))
                  + p("host<dr3d:scene>%s<dr3d:cube/></dr3d:scene>" % alt("", "Cube")),
                  'Shape: name="N"; alt="Chart"\n\nQ1\n\nhost\n\nShape: alt="Cube"\n', [], id="groups-and-scenes"),
+    # Only what is anchored as a character stands in the line.
+    pytest.param(p("Week 2" + PHOTO + "10 hours, 3" + PHOTO + ",5, 4" + PHOTO.replace("frame", "control") + "5, 5<draw:a>" + PHOTO + "</draw:a>6, "
+                   + PHOTO + "mc" + PHOTO + "<text:span>2</text:span>, 7" + PHOTO.replace("as-char", "char") + "8 w" + PHOTO.replace("as-char", "paragraph") + "ords")
+                 + h("Total 2" + PHOTO + "10", 2) + p('<text:a xlink:href="https://e.org/">2' + PHOTO + "10</text:a>" + NOTE % p("3" + PHOTO + "4"))
+                 + grid(cell(p("2" + PHOTO + "10")) + cell(p(PHOTO))),
+                 "Week 2 10 hours, 3 ,5, 4 5, 5 6, mc 2, 78 words\n\n### Total 2 10\n\n[2 10](https://e.org/)[^1]\n\n"
+                 "| 2 10 |  |\n| --- | --- |\n\n[^1]: 3 4\n",
+                 ["pictures without alternative text: 13", "form controls: 1"], id="objects-in-the-line"),
     pytest.param("<draw:frame%s><draw:image/>%s</draw:frame>" % (NAMED, alt("Plan", "")) + "<draw:frame%s><draw:image/></draw:frame>" % NAMED,
                  'Image: alt="Plan"\n', ["pictures without alternative text: 1"], id="pictures"),
 ]

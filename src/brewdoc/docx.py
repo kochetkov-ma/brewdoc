@@ -43,6 +43,7 @@ COLUMNS = 63                                  # Word's own maximum of grid colum
 PLAIN = (False, False, False, "")             # bold, italic, strike and position of a run
 LINK_FIELD_RE = re.compile(r'\s*HYPERLINK\s+(?:"([^"]*)"|([^\s"\\]\S*))(?:.*?\\l\s+"([^"]*)")?', re.I | re.S)
 CONTENTS_FIELD_RE = re.compile(r"\s*TOC\b", re.I)
+FLOATING_RE = re.compile(r"(?:^|;)\s*position\s*:\s*absolute\b", re.I)      # in the style of a VML shape
 
 
 def _link(target: str, bookmark: str | None) -> str:
@@ -102,6 +103,13 @@ def _field_results(root: Element) -> dict[Element, str | bool | None]:
             found.update((element, None) for element in control.iter()
                          if TAGS.get(element.tag) in LEAVES or TAGS.get(element.tag) == "sdt")
     return found
+
+
+def _in_line(drawing: Element) -> bool:
+    """Tell whether a drawing stands between the words of its line; an anchored one floats, one of a group has no place."""
+    if TAGS[drawing.tag] == "shape":
+        return not FLOATING_RE.search(drawing.get("style", ""))
+    return any(_local_name(child.tag) == "inline" for child in drawing)
 
 
 def _columns(properties: Element | None, name: str, default: int) -> int:
@@ -329,6 +337,9 @@ class _Document:
             elif tag in ("altChunk", "subDoc"):
                 self._count("embedded documents")
             elif tag in ("drawing", "pic", "shape"):
+                if runs and not runs[-1].text[-1:].isspace() and _in_line(node):
+                    # Without a space `2`, a picture and `10` would read 210.
+                    runs[-1] = replace(runs[-1], text=runs[-1].text + " ")
                 line = self._record(node)
                 if line:
                     beside.append((len(runs), ("text", [line])))

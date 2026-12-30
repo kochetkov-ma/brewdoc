@@ -304,6 +304,9 @@ class _Reader:
                 text = self._formula(element)
                 if text is None:
                     (after if started else before).append(element)
+                    # Without a space `2`, a picture and `10` would read 210; other anchors float beside the text.
+                    held = element if element.tag != DRAW + "a" else next(iter(element), element)
+                    text = " " if held.get(TEXT + "anchor-type") == "as-char" else None
             elif element is node or (tag.startswith((TEXT, LOEXT)) and tag not in UNREAD_INLINE
                                      and element.get(TEXT + "display") != "none"
                                      and element.get(TEXT + "is-hidden") != "true"):

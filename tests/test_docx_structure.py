@@ -105,6 +105,10 @@ def drawing(kind: str, attributes: str, content="") -> str:
             % (attributes, kind, content))
 
 
+def floating(kind: str, attributes: str, content="") -> str:
+    return drawing(kind, attributes, content).replace("wp:inline>", "wp:anchor>")
+
+
 def picture(attributes: str) -> str:
     return '<pic:pic><pic:nvPicPr><pic:cNvPr id="2" %s/></pic:nvPicPr></pic:pic>' % attributes
 
@@ -146,6 +150,10 @@ CHOICES = '<w:ffData><w:ddList>%s<w:listEntry w:val="Red"/><w:listEntry w:val="B
 SYMBOL = '<w:rFonts w:ascii="Symbol" w:hAnsi="Symbol"/>'
 WORDART = '<v:textpath string="BIG * SALE"/>'
 CHANGE = 'w:id="1" w:author="A"'
+
+
+PHOTO = drawing("picture", "")
+RAISED = '<w:vertAlign w:val="superscript"/>'
 
 
 def sym(font: str, character: str) -> str:
@@ -356,6 +364,25 @@ CASES = {
          "| BIG \\* SALE |\n| --- |"],
         ["shapes without text or alternative text: 1", "pictures without alternative text: 1",
          "alternative text of shapes with text: 1"]),
+    # What stands in the line keeps the text around it apart; what floats beside the line does not split a word.
+    "objects-in-the-line": (
+        par(run("Week 2") + PHOTO + run("10 hours, 3") + PHOTO + run(",5 or 4") + PHOTO + run("%, ") + PHOTO + run("mc")
+            + PHOTO + run("2", RAISED) + run(" to 10") + PHOTO + run("6", RAISED))
+        + par(run("Area 1") + drawing("chart", "") + run("2") + drawing("wordprocessingShape", "") + run("3")
+              + vml("<v:imagedata/>", 'style="width:9pt"') + run("4") + box(par("Boxed"), 'style="mso-position-horizontal:absolute"')
+              + run("5") + "<w:r><w:object><v:shapetype/><v:shape><v:imagedata/></v:shape></w:object></w:r>" + run("6"))
+        + par(run("Week 2") + floating("picture", "") + run("10 wo") + floating("wordprocessingShape", "")
+              + vml("<v:imagedata/>", 'style="margin-left:1pt; position: absolute"') + run("rds")
+              + "<w:del %s>%s</w:del>" % (CHANGE, PHOTO) + run("!"))
+        + par(run("Total 2") + PHOTO + run("10"), '<w:pStyle w:val="Heading1"/>')
+        + par(field('HYPERLINK "https://example.org/"', run("Unit 2") + PHOTO + run("10")) + run(" and ")
+              + run("7", "<w:b/>") + PHOTO + run("8", "<w:b/>") + cite("footnote", 1))
+        + table(row(cell(par(run("2") + PHOTO + run("10"))), cell(par(PHOTO + run("A") + PHOTO)), cell(par(PHOTO)))),
+        {"styles": HEADINGS, "footnotes": note("footnote", 1, par(run("Note 2") + PHOTO + run("10")))},
+        # A space before a comma looks odd, but `3,5` would be a value that the document does not show.
+        ["Week 2 10 hours, 3 ,5 or 4 %, mc ² to 10 ⁶", "Area 1 2 3 4 5 6", "Chart", "Boxed", "Week 210 words!", "## Total 2 10",
+         "[Unit 2 10](https://example.org/) and **7 8**[^1]", "| 2 10 | A |  |\n| --- | --- | --- |", "[^1]: Note 2 10"],
+        ["pictures without alternative text: 18", "shapes without text or alternative text: 2"]),
     # A damaged file can hold several bodies; lists, fields, chapters and notes run on through them.
     "several-bodies": (
         listed("One", 1) + "<w:sectPr/></w:body><w:body>" + listed("Two", 1) + par(run("Same") + cite("footnote", 1))
