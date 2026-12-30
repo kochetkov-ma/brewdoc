@@ -1116,11 +1116,12 @@ def _decide_page(html: str, url: str, headers: tuple[tuple[str, str], ...], *, b
     body = parser.body
     shown = body is not None and not htmltext._hidden(body) and not htmltext._hidden(parser.root)
     # Keep fallback notices for shell detection without counting them as rendered content.
-    fallback = ""
+    fallback, pictured = "", False
     if "<noscript" in lowered():
         if shown:
             inner = {node.mem_id for node in body.css("noscript noscript")}  # The outer element holds their text.
             fallback = " ".join(node.text(separator=" ") for node in body.css("noscript") if node.mem_id not in inner)
+            pictured = any((image.attributes.get("alt") or "").strip() for image in body.css("noscript img"))
             if compared and "javascript must be enabled" in fallback.lower():
                 linked_view = _linked_alternative(parser)
         parser.strip_tags(["noscript"])
@@ -1203,7 +1204,7 @@ def _decide_page(html: str, url: str, headers: tuple[tuple[str, str], ...], *, b
     short, thin = _little_text(_main_area(body) or body, busy) if filler else (False, False)
     few = opens and visible < _SHELL_TEXT_LIMIT and bool(
         _says_little(_page_parts(*_snapshot(html, url, sheets=sheets and sheets.copy()))[0])
-        or leaves and _ONLY_LEADS_ON.fullmatch(text) and not fallback.strip() and body.css_first("img") is None
+        or leaves and _ONLY_LEADS_ON.fullmatch(text) and not (fallback.strip() or pictured) and body.css_first("img") is None
         and (note := tuple(_WORDS.findall(text))))
     sparse = short or bare and (filler or leaves) or few and leaves
     thin = (thin or few) and not sparse and visible < _THIN_PAGE_LIMIT and html.count("<") < _THIN_TAG_LIMIT

@@ -614,6 +614,10 @@ def test_page_that_is_only_a_note_that_it_leads_on_gives_way_only_to_content(mon
                                   ((*stays[0], NOTE + "![Opening hours](%s/a.png)" % SITE), *stays[1:])),
         "note beside text for readers without scripts": (sends, note + "<noscript><p>Museum closed until spring</p></noscript>", long,
                                                          ((*stays[0], NOTE + "\n\nMuseum closed until spring"), *stays[1:])),
+        "note beside a picture for readers without scripts": (
+            sends, note + "<noscript><img src=/a.png alt='Museum closed until spring'></noscript>", long,
+            ((*stays[0], NOTE + "![Museum closed until spring](%s/a.png)" % SITE), *stays[1:])),
+        "note beside a counter for readers without scripts": (sends, note + "<noscript><img src=/a.png></noscript>", long, left),
         "links": (sends, "<h1>Redirects</h1>" + "".join("<p><a href=/%d>%s</a></p>" % row for row in enumerate(guides)), long,
                   ((*stays[0], "\n\n".join(("# Redirects", *guides))), *stays[1:])),
         **{name: (sends, "<p>%s</p>" % text, long, ((*stays[0], text), *stays[1:])) for name, text in own.items()}}
