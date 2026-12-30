@@ -505,11 +505,8 @@ def _client_redirect(html: str, url: str, headers: tuple[tuple[str, str], ...]) 
                 if (node.attributes["http-equiv"] or "").strip().lower() == "refresh"
                 and not any(parent.tag == "noscript" for parent in htmltext._ancestors(node)))
     target = _browser_target(next((next(filter(None, match.groups()), "") for match in forwards if match), ""))
-    if not target or _sheet_url(base := _page_base(parser, url), target) == _request_key(url):
-        return None
-    if not _only_forwards(parser):
-        return None
-    if not _may_lead(html, url, headers):
+    if (not target or _sheet_url(base := _page_base(parser, url), target) == _request_key(url)
+            or not _only_forwards(parser) or not _may_lead(html, url, headers)):
         return None
     try:
         return _joined_url(base, target)
@@ -1004,22 +1001,10 @@ def _notice_mount(body, *, filled: bool) -> tuple[str, str | None] | None:
 
 
 def _primary_target(node, membership: dict[int, bool]) -> bool:
-    """Resolve shared ancestors once per primary, including excluded menus and widgets."""
-    path = []
-    included = False
-    while node is not None:
-        key = node.mem_id
-        if key in membership:
-            included = membership[key]
-            break
-        path.append(key)
-        if node.tag in ("nav", "aside", "footer", "button") or htmltext._role(node) in (
-                "button", "navigation", "complementary", "contentinfo"):
-            break
-        node = node.parent
-    for key in path:
-        membership[key] = included
-    return included
+    """Tell whether an element stands in the primary section, which `membership` holds, outside its menus and widgets."""
+    return _from_root(node, membership, lambda element, outer: bool(outer) and not (
+        element.tag in ("nav", "aside", "footer", "button") or htmltext._role(element) in (
+            "button", "navigation", "complementary", "contentinfo")))
 
 
 def _javascript_guide(body, notices: str) -> bool:
@@ -1211,6 +1196,11 @@ def _decide_page(html: str, url: str, headers: tuple[tuple[str, str], ...], *, b
     sparse = empty = old_browser = unseen = thin = few = False
     note = ()
 
+    @functools.cache
+    def printed() -> tuple[bytes, str]:
+        """Return the snapshot of this page without its scripts."""
+        return _snapshot(html, url, sheets=sheets and sheets.copy())
+
     def decided(kind: str | None) -> PageCheck:
         """Return this decision with the evidence collected so far."""
         return PageCheck(kind, tuple(targets), shell_text, primary_empty, linked_view, sparse, empty, old_browser, unseen,
@@ -1319,22 +1309,21 @@ def _decide_page(html: str, url: str, headers: tuple[tuple[str, str], ...], *, b
         return decided("shell")
     if external and primary is not None and len(primary_text) < _SHELL_TEXT_LIMIT and _loading_section(primary, primary_text):
         return decided("shell")
-    if auto and own_scripts and not visible and _lacks_text(
-                _snapshot(html, url, sheets=sheets and sheets.copy())[0]):
+    if auto and own_scripts and not visible and _lacks_text(printed()[0]):
         empty = True  # Whatever its scripts do, without them there is nothing to print.
         return decided("shell")
     kinds = _text_kinds(body, auto) if starter or leaves or not auto else {"text"}
     bare = "text" not in kinds
     # A page that shows only a loading label beside its menus has no text either.
     empty = bare and ("label" in kinds or bool(kinds) and not _names_something(body)
-                      or _lacks_text(_snapshot(html, url, sheets=sheets and sheets.copy())[0]))
+                      or _lacks_text(printed()[0]))
     # A mere redirect may lead nowhere, so a label that was printed before stays as well.
     unseen = empty and ("unseen" in kinds or leaves and bool(kinds))
     if empty:
         return decided("shell")
     short, thin = _little_text(_main_area(body) or body, busy) if filler else (False, False)
     few = opens and visible < _SHELL_TEXT_LIMIT and bool(
-        _says_little(_page_parts(*_snapshot(html, url, sheets=sheets and sheets.copy()))[0])
+        _says_little(_page_parts(*printed())[0])
         or leaves and _ONLY_LEADS_ON.fullmatch(text) and not (fallback.strip() or pictured) and body.css_first("img") is None
         and (note := tuple(_WORDS.findall(text))))
     sparse = short or bare and (filler or leaves) or few and leaves

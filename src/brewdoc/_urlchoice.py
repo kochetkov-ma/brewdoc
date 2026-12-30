@@ -200,9 +200,9 @@ def _shows_anything(state: State) -> bool:
 
 
 def printable_states(states: list[State]) -> Iterator[tuple[State, str | bytes, str, str, bool]]:
-    """Yield what can be printed, best first: the state, its page or else its embedded data, base, snapshot kind, and whether only labels are left.
-    More words win, but no notice, login, check or demand for scripts over other text, and a page that led on comes last.
-    Where scripts ended with a page that shows anything, an older one stands for it only if nothing of it can be printed."""
+    """Yield what can be printed, best first: state, page or else embedded data, base, snapshot kind, and whether only labels are left.
+    More words win, but no notice, login, check or demand for scripts over other text, and a page that led on comes last."""
+    # Where scripts ended with a page that shows anything, an older one stands for it only if nothing of it can be printed.
     groups = []
     for step in (False, True):
         same = [state for state in states if state.step == step]
