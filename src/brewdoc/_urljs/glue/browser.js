@@ -440,7 +440,7 @@
     if (!(data instanceof ArrayBuffer) && !ArrayBuffer.isView(data)) throw new NativeTypeError('buffer required');
     return bytesOf(data);
   };
-  const cipherName = kind => asString(kind?.name ?? kind).toUpperCase();
+  const algorithmName = kind => asString(kind?.name ?? kind).toUpperCase();
   let keysFor;  // The round keys, if the key may be used this way.
   class CryptoKey {
     #keys; #allowed; #extractable; #algorithm; #usages;
@@ -465,7 +465,7 @@
   }
   const crypt = (use, kind, key, data) => settled(() => {
     const keys = keysFor(key, use), bytes = bufferBytes(data);
-    if (cipherName(kind) !== 'AES-CBC') refused('InvalidAccessError', 'key not made for this');
+    if (algorithmName(kind) !== 'AES-CBC') refused('InvalidAccessError', 'key not made for this');
     const start = bufferBytes(kind.iv);
     if (start.length !== 16) refused('OperationError', 'iv must have 16 bytes');
     const first = new DataView(start.buffer, start.byteOffset, 16);
@@ -473,7 +473,7 @@
   });
   const subtle = {
     importKey: (format, data, kind, extractable, usages) => settled(() => {
-      if (format !== 'raw' || cipherName(kind) !== 'AES-CBC') refused('NotSupportedError');
+      if (format !== 'raw' || algorithmName(kind) !== 'AES-CBC') refused('NotSupportedError');
       const bytes = bufferBytes(data), wanted = [...usages];
       if (!wanted.length || !wanted.every(use => keyUses.includes(use))) refused('SyntaxError', 'wrong key usages');
       if (bytes.length === 24) refused('NotSupportedError');
@@ -483,8 +483,7 @@
     encrypt: (kind, key, data) => crypt('encrypt', kind, key, data),
     decrypt: (kind, key, data) => crypt('decrypt', kind, key, data),
     digest: (kind, data) => settled(() => {
-      const work = digests[asString(kind?.name ?? kind).toUpperCase()];
-      if (!work) throw new PageException('digest not supported', 'NotSupportedError');
+      const work = digests[algorithmName(kind)] ?? refused('NotSupportedError', 'digest not supported');
       return work(ArrayBuffer.isView(data) ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength) : new Uint8Array(data));
     })
   };

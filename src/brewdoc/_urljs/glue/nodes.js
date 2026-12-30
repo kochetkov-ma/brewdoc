@@ -243,6 +243,15 @@
   // Counts attributes and texts too, so a walk over a page that did not change since the last one can be skipped.
   let valueChanges = 0;
   const pageVersion = () => treeChanges + valueChanges;
+  // An unchanged page keeps the last answer of a walk. While the parser builds, changes are not counted.
+  const oncePerChange = walk => {
+    let version = -1, answer;
+    return () => {
+      const now = pageVersion();
+      if (building || version !== now) { answer = walk(); version = building ? -1 : now; }
+      return answer;
+    };
+  };
   const inside = (root, node, limit) => {
     for (node = node.parentNode; node && limit-- > 0; node = node.parentNode) {
       if (node === root) return true;
@@ -891,16 +900,15 @@
   });
   // Browsers put the rows of a table without `tbody` into one, and end it before a head, a caption or columns. A lone `col` gets a `colgroup`.
   setMethod(Parser$1.prototype, 'emitOpenTag', function (name) {
-    const close = tag => { this.stack.shift(); this.cbs.onclosetag(tag, true); };
-    if (this.htmlMode && this.stack[0] === 'colgroup' && !matches(/^(?:col|template)$/, name)) close('colgroup');
-    const open = this.stack[0] ?? around;
-    if (this.htmlMode && name === 'tr' && open === 'table') {
-      applyFunction(emitOpenTag, this, ['tbody']);
-      this.endOpenTag(true);
-    } else if (this.htmlMode && this.stack[0] === 'tbody' && matches(/^(?:thead|caption|colgroup|col)$/, name)) close('tbody');
-    if (this.htmlMode && name === 'col' && (this.stack[0] ?? around) === 'table') {
-      applyFunction(emitOpenTag, this, ['colgroup']);
-      this.endOpenTag(true);
+    if (this.htmlMode) {
+      const close = tag => { this.stack.shift(); this.cbs.onclosetag(tag, true); };
+      if (this.stack[0] === 'colgroup' && !matches(/^(?:col|template)$/, name)) close('colgroup');
+      if (this.stack[0] === 'tbody' && matches(/^(?:thead|caption|colgroup|col)$/, name)) close('tbody');
+      const missing = name === 'tr' ? 'tbody' : name === 'col' ? 'colgroup' : '';
+      if (missing && (this.stack[0] ?? around) === 'table') {
+        applyFunction(emitOpenTag, this, [missing]);
+        this.endOpenTag(true);
+      }
     }
     applyFunction(emitOpenTag, this, [name]);
   });

@@ -8,15 +8,6 @@
   globalThis.__smallRoute = () => route.href;
   globalThis.__smallPending = () => pending.size;
   globalThis.__smallViolation = () => violation ? 'hard' : pageLimit;
-  // These walks run after every task, so an unchanged page keeps the last answer.
-  const oncePerChange = walk => {
-    let version = -1, answer;
-    return () => {
-      const now = pageVersion();
-      if (version !== now) { answer = walk(); version = now; }
-      return answer;
-    };
-  };
   const walked = create(null);
   // Following the links costs a third of a selector search. On an unchanged page every element was seen.
   const newElements = (name, wanted) => {

@@ -33,7 +33,7 @@
     ...childrenNamed(table, /^tfoot$/).flatMap(part => childrenNamed(part, /^tr$/))];
   const insertAt = (list, index, name, parent) => {
     if (index < -1 || index > list.length) throw new DOMException('position is not in the table', 'IndexSizeError');
-    const made = parent.ownerDocument.createElement(name), next = index === -1 ? undefined : list[index];
+    const made = parent.ownerDocument.createElement(name), next = list[index];
     if (next) next.parentNode.insertBefore(made, next); else (list.at(-1)?.parentNode ?? parent).appendChild(made);
     return made;
   };
@@ -223,10 +223,9 @@
     return false;
   };
   // The answer for each parent is kept until the page changes, so a search does not walk up from every field.
-  let shutParents, shutVersion = -1;
+  const knownParents = oncePerChange(() => new WeakMap());
   const isShut = node => {
-    const now = pageVersion(), way = hostList();
-    if (building || shutVersion !== now) { shutParents = new WeakMap(); shutVersion = building ? -1 : now; }
+    const shutParents = knownParents(), way = hostList();
     let shut = false;
     for (let parent = node.parentNode; parent; node = parent, parent = node.parentNode) {
       const known = weakGet(shutParents, parent);
