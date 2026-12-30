@@ -341,7 +341,9 @@ STARTUP = {
     **{"inline script that leaves: " + code: auto("shell", "<script>%s</script>" % code) for code in (
         "s='/en/';location=s", "window.location.href = '/en/'", "document.location='/en/'", "self.location.assign('/en/')",
         "top.location.replace(`${home}/en/`)", "if(a==b)window.top.location.href='/en/'")},
-    **{"inline script that stays: " + code: auto(None, "<script>%s</script>" % code) for code in (
+    "inline script beside nothing to print": auto("shell", "<div id=a></div><script>var h='<p>25</p>';document.getElementById('a').innerHTML=h</script>"),
+    "reloading script beside nothing to print": auto(None, "<script>document.cookie='a=1';location.reload()</script>"),
+    **{"inline script that stays: " + code: auto(None, "<p>Lisbon.</p><script>%s</script>" % code) for code in (
         "if(location=='/en/')go()", "if(location.href === '/en/')go()", "$location.replace('/en/')", "map.location='/en/'",
         "location.hash='a'", "const relocation='/en/'", "f=location=>1")},
     "leaving script beside a label": auto("shell", "<p>Loading\u2026</p>" + LEAVE),

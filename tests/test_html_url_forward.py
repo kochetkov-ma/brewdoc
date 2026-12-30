@@ -281,7 +281,7 @@ EMPTY, WAITING = "URL page has no readable text", "URL page has no readable text
 
 @pytest.mark.parametrize("hop,mode,reason", [
     (page_hop("<html><head></head><body></body></html>"), "implicit", EMPTY),
-    (page_hop("<div></div><script>1</script>"), "implicit", WAITING),
+    (page_hop("<div></div><script>1</script>"), "implicit", EMPTY),
     (ok((("Content-Type", "text/markdown"),), b"\xef\xbb\xbf\r\n"), "implicit", EMPTY),
 ], ids=["empty-body", "scripts-in-auto", "byte-order-mark-and-blanks"])
 def test_page_without_text_refuses_and_keeps_the_output(monkeypatch, tmp_path, hop, mode, reason):
@@ -1116,13 +1116,13 @@ def test_page_is_not_fetched_again_without_one_literal_cookie_and_a_reload(monke
             ("script inside a noscript of the head", "<body><script>%s</script>" % CHECK,
              "<head><noscript><script>%s</script></noscript></head><body>" % CHECK),
             ("noscript with a comment", "</body>", "<noscript><!-- 1 --></noscript></body>"),
-            ("cookie without a reload", RELOAD, ""),
             ("reload without a cookie", LITERAL[LITERAL.index("document."):LITERAL.index("window.")], ""))},
         **{"one text, " + name: (whole(attributes), (), waits) for name, attributes in (
             ("no path", "; max-age=86400"), ("path of a part", "; path=/shop"), ("domain", "; path=/; domain=site.test"),
             ("age of 0", "; path=/; max-age=0"), ("negative age", "; path=/; max-age=-1"), ("date that is near", "; path=/; " + FAR.replace("2099", "2029")),
             ("age beside a date in the past", "; path=/; max-age=9; " + FAR.replace("2099", "1999")), ("age from a variable", '; path=/; max-age="+age+"'),
             ("computed value", '"+(3+4)+"; path=/'), ("second cookie", '; path=/";document.cookie="lane=left; path=/'))},
+        "cookie without a reload": (LITERAL.replace(RELOAD, ""), (), unread((START, None), cookie=ABSENT, reason=EMPTY)),
         "title inside a noscript of the head": (LITERAL.replace("<body>", "<head><noscript><title>Plain view</title></noscript></head><body>"), (), unread(
             (START, None), cookie=ABSENT, reason=CONVERTED + PARTIAL, code=0, text="Plain view\n")),
         "frame beside the script": (LITERAL.replace("</body>", "<iframe src=/a></iframe></body>"), (), unread(

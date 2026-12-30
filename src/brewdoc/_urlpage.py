@@ -1324,6 +1324,10 @@ def _decide_page(html: str, url: str, headers: tuple[tuple[str, str], ...], *, b
         return decided("shell")
     if loading and primary is not None and _loading_section(primary, primary_text):
         return decided("shell")
+    if auto and own_scripts and not visible and not any("reload" in script.text() for script in own_scripts) and _lacks_text(
+                _snapshot(html, url, sheets=sheets and sheets.copy())[0]):  # Reloads have rules of their own.
+        empty = True  # Whatever its scripts do, without them there is nothing to print.
+        return decided("shell")
     kinds = _text_kinds(body, auto) if starter or leaves or not auto else {"text"}
     bare = "text" not in kinds
     # A page that shows only a loading label beside its menus has no text either.
