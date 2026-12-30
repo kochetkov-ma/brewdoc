@@ -187,8 +187,8 @@ def build_parser() -> _Parser:
                      help="name that servers and page scripts see, any printable ASCII text; default is the name "
                           "and version of BrewDoc")
     web.add_argument("--insecure", action="store_true",
-                     help="accept any certificate, also an expired or false one; others on the way can then read "
-                          "and change everything; only for a site you know; -k means the same")
+                     help="accept any certificate; others on the way can then read and change everything; only for a "
+                          "site you know; -k means the same")
     other = parser.add_argument_group("other")
     other.add_argument("--self-check", action="store_true",
                        help="test this installation offline; exit code 0 means it works")
