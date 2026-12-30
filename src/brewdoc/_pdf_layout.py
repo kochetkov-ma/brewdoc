@@ -179,6 +179,7 @@ def _is_record(rows) -> bool:
 
 
 def _caption_table(page, band, start: int, end: int, tally: dict, *, preserve_unicode: bool) -> list[list] | None:
+    """Read a captioned table by its text columns; an empty list means that they left out a glyph."""
     rows = band[start:end]
     crop = _line_crop(page, rows)
     if crop is None:
@@ -191,6 +192,9 @@ def _caption_table(page, band, start: int, end: int, tally: dict, *, preserve_un
             for row, texts in zip(tables[0].rows, tables[0].extract(), strict=True) if any(cell and cell.strip() for cell in texts)]
     if len(grid) < MIN_TABULAR_LINES or max((len(row) for row in grid), default=0) < 2:
         return None
+    # A column with too few values gets no edge of its own, and its glyphs would be left out.
+    if _ink_of([[cell or "" for cell in row] for row in grid]) != _ink_of([[word["text"] for word in crop.extract_words()]]):
+        return []
     return _clean_rows(grid, tally, preserve_unicode=preserve_unicode)
 
 
@@ -230,7 +234,8 @@ def _band_blocks(page, band, flags: list[bool], tally: dict, margins: list,
         blocks += [("text", head), ("table", grid), ("text", tail)]
         tally["tables"] += 1
     elif end - start >= MIN_TABULAR_LINES:
-        ruled = _rule_table(page, band, columns) if columns else None
+        # A caption table that left out a glyph becomes a block: the rule grid would cut its headers.
+        ruled = _rule_table(page, band, columns) if columns and grid is None else None
         if ruled:
             first, last, cells = ruled
             blocks += [("text", lines(band[:first])),

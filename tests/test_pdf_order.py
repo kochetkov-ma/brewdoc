@@ -71,6 +71,7 @@ LANES = rows([[line] for line in LEFT] + [["Lane", "control", "", "total"], [], 
 LANES += selfcheck._text_op(236.8, 613.1, "0.25ng", 7) + selfcheck._text_op(430, 613.1, "2ug", 7) + placed(((230, 605), "+"), ((270, 605), "-"))
 
 PORTS = [["Harbour", "2023", "2024", "2025"], ["Alder", "11", "12", "13"], ["", "", "", "2022"], ["Birch", "21", "22", "23"], ["Cedar", "31", "32", "33"]]
+SINGLE = [["", "2023", "2024", "2025"], ["", "11", "12", "13"], ["Birch", "21", "22", "23"], ["", "31", "32", "33"]]
 
 
 def under_rules(lines):
@@ -86,6 +87,7 @@ TWO_SIZES += selfcheck._text_op(421.8, 655, "each", 12)
 
 CAPTION_ABOVE = [["Table 3: Landings in tonnes"]]
 FULL = [["Country", "2019", "2020", "2021"], ["Austria", "10.1", "11.2", "12.4"], ["Estonia", "6.2", "6.4", "6.6"]]
+SPARSE = [["Harbour", "2023", "2024", "2025"], ["Alder", "11", "12", ""], ["Birch", "21", "22", ""], ["Cedar", "31", "32", "33"]]
 
 
 def below_prose(lines, places=(60, 230, 330, 430)):
@@ -96,6 +98,14 @@ def below_prose(lines, places=(60, 230, 330, 430)):
 LEVEL = {
     "caption above a value with a note mark": (below_prose(CAPTION_ABOVE + [FULL[0], ["Austria", "", *FULL[1][2:]], FULL[2]]) + marked(230, 580, "10.1", "1", 19.5), [
         *JOINED_LEFT, *CAPTION_ABOVE[0], *table("Country/2019/2020/2021", "Austria/10.1\u00b9/11.2/12.4", "Estonia/6.2/6.4/6.6")]),
+    **{name: (below_prose(CAPTION_ABOVE + SPARSE) + rule, [
+        *JOINED_LEFT, "```", *CAPTION_ABOVE[0], "Harbour                 2023         2024          2025", "Alder                   11           12",
+        "Birch                   21           22", "Cedar                   31           32            33", "```"])
+       for name, rule in (("caption above a column with few values", ""), ("caption above few values and a rule", "".join(
+           "%d 591 m %d 591 l S\n" % ends for ends in ((60, 223), (225, 323), (325, 423), (425, 520)))))},
+    "caption above a single label": (below_prose(CAPTION_ABOVE + SINGLE), [
+        *JOINED_LEFT, "```", *CAPTION_ABOVE[0], "                        2023         2024          2025", "                        11           12            13",
+        "Birch                   21           22            23", "                        31           32            33", "```"]),
     "chart above its caption": (placed(*DRAWN, ((60, 606), CAPTION)), [
         "```", "40", "       Alder", "30", "             Birch", "20", "10", "    2019  2020 2021", "```", CAPTION]),
     "chart over a long row of years": (placed(*DRAWN[:-3], ((90, 622), " ".join(map(str, range(2010, 2019))))), [
