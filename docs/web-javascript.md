@@ -109,7 +109,7 @@ After 12 seconds of real time from the start of the call, or half of `--timeout`
 - `javascript_unavailable`, `engine_stopped`: The engine is missing or failed
 - `login_page`, `notice_only`, `captcha`, `labels_only`: All that the page shows
 - `redirect_stopped`: The next page failed
-- `http_status_error`: The server sent the page with an error status. Its scripts run only at 404
+- `http_status_error`: Error status
 - `javascript_required`: Only the summary for search engines was found
 - `initial_html_…_fallback`: The original page was converted. [Names](#what-happens-when-something-fails) say why
 
@@ -155,9 +155,8 @@ Any other is the refusing step, like `dns`.
 | Scripts show less on an empty page than its summary for search engines | [One of the two](#pages-that-start-empty). The summary is `partial` |
 | The page leads on after 300 requests | Refused. `--render-js never` reads the page without its scripts |
 | A script asks for a private address | Only this request fails. `partial` |
-| A script breaks a safety rule | Refused |
 | The page grows above 8 MiB | `page_cut`. If still larger, the last saved state or the original, `partial` with `heap` |
-| The engine crashes or cannot be stopped | Refused |
+| A script breaks a safety rule, or the engine fails | The loaded page, `partial` |
 
 A page that [scripts can only add to](#when-scripts-run) or with text for screen readers stays as loaded.
 
@@ -205,7 +204,7 @@ With neither you get what the scripts show. Otherwise:
 
 Some pages hold only text for screen readers. The longer of it and the summary stays if the scripts show a login, error, cookie notice or demand for another browser of up to 400 words, or under 300 characters and not all of its words. Chinese and Japanese signs count double.
 
-If scripts show only the following, you get the summary, else a refusal:
+If scripts show only this, the summary wins:
 
 - an error message, also beside a menu or footer
 - a cookie notice of up to 200 words: a dialog, or its `class` or `id` has a word that starts with `cookie`, `consent`, `gdpr` or `onetrust`. It says that the site uses cookies, asks to accept or reject them, and has a button or field for each title. Without these it has no title or other text. A longer one is a policy: content

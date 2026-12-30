@@ -74,7 +74,7 @@ A page with little text needs the last, or the second and an inline script openi
 
 ## When a page is refused
 
-BrewDoc prints every page that shows something. A login, error status, notice or stopped script gives exit code 0, `partial` and the cause in `errors`.
+BrewDoc prints every page that shows something. A login, error status, notice or stopped script gives exit code 0, `partial` and the cause in `errors`. On a page with an error status, scripts run only at 404.
 
 | `reason` starts with | Cause | What to do |
 |---|---|---|
