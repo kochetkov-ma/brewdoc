@@ -8,7 +8,7 @@ The values themselves are allowed. MiB means 1,048,576 bytes, KiB 1,024.
 ## Every file
 
 - A document above a limit is refused, and the reason names the limit. Nothing is cut in silence.
-- The output names exceptions: a web page may end as [`partial`](web.md#did-i-get-everything), and the [inspection report](receipt.md#inspection-report) lists what it could not read.
+- The output names exceptions: a web page is cut or loses its layout, [`partial`](web.md#did-i-get-everything), and the [inspection report](receipt.md#inspection-report) lists what it could not read.
 - PDF, Markdown and text files may have any size, but [what a PDF unpacks](#pdf) is limited.
 - These limits do not cap memory: a file below them can need several hundred MiB.
 
@@ -108,7 +108,7 @@ Tables in `.odt` and `.odp`:
 |-|-:|
 | One web page (cut there: `page_cut`) or data answer | 8 MiB |
 | One script or module | 24 MiB |
-| One document | 32 MiB |
+| One document or text, else an error | 32 MiB |
 | All answers, also broken ones. As much again for answers to POST | 32 MiB |
 | Headers and chunk sizes of one answer | 256 KiB |
 | Headers of one request of a script | 16 KiB |
@@ -142,9 +142,9 @@ Tables in `.odt` and `.odp`:
 | Stored keys | 200 |
 | Stored text | 1 MiB |
 
-The 2 s cannot stop one huge built-in call, such as a giant sort. It runs until the total wait or the 45 s are over, then you get the page as loaded. On Windows the page is refused after the 45 s.
+The 2 s cannot stop one huge built-in call, such as a giant sort. It runs until the total wait or the 45 s are over, then you get the page as loaded.
 
-If a container has too little memory, the system can kill the engine. The page is then refused.
+If a container has too little memory, the system can kill the engine: you get the page as loaded, too.
 
 Of the cookies that scripts write between two requests, the last 1,000 count, up to 1 MiB.
 

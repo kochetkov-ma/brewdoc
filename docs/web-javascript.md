@@ -15,7 +15,7 @@ Scripts run in QuickJS-NG, LinkeDOM builds the page. No download, browser, layou
 | Standalone, npm and Homebrew | Yes |
 | Intel Mac, 32-bit or free-threaded Python | Not supported |
 
-Without the engine the default mode converts what the page holds, as `partial`, or `static` if it has [little text](#when-scripts-run). `--render-js auto` and `always` check the engine first and refuse without it.
+Without the engine the default mode converts what the page holds, as `partial`, or `static` if it has [little text](#when-scripts-run). `--render-js auto` and `always` give an error without it.
 
 ## When scripts run
 
@@ -153,14 +153,14 @@ Any other is the failed step, like `dns`.
 | A script clears the content it should fill, or answers pass 32 MiB | The original page. `partial` |
 | Scripts fill an empty page, but it ends with less than a third of that text and only `Loading…`, a [notice](#pages-that-start-empty) or nothing. Or they stop at a limit | The earlier state with the most text. `partial` with `content_not_confirmed` |
 | Scripts show less on an empty page than its summary for search engines | [One of the two](#pages-that-start-empty). The summary is `partial` |
-| The page leads on after 300 requests | Refused. `--render-js never` reads the page without its scripts |
+| The page leads on after 300 requests | The loaded page, `partial` |
 | A script asks for a private address | Only this request fails. `partial` |
 | The page grows above 8 MiB | `page_cut`. If still larger, the last saved state or the original, `partial` with `heap` |
 | A script breaks a safety rule, or the engine fails | The loaded page, `partial` |
 
 A page that [scripts can only add to](#when-scripts-run) or with text for screen readers stays as loaded.
 
-A caught error does not change the status.
+A page without text is an [error](web.md#what-is-still-an-error). A caught error changes no status.
 
 `acquisition.snapshot.kind` names what was converted:
 
