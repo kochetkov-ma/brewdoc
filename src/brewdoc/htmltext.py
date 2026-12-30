@@ -14,7 +14,7 @@ from brewdoc._html_runtime import LexborHTMLParser, _PARSER_ERROR, _SUPPORTED_RU
 from brewdoc._htmltree import (_BLOCK_DISPLAYS, _BLOCKS, _BREAKS, _CONTROLS, _EXCLUDED, _HEADINGS, _LANDMARK_ROLES,
                                _PREFORMATTED, _SPACE, _Neighbours, _ancestors, _aria_hidden, _children,
                                _code_language, _code_script, _declared_state, _display_state, _dropped, _hidden, _holds,
-                               _page_landmark, _role, _roomless, _visibility)
+                               _page_break, _page_landmark, _role, _roomless, _visibility)
 from brewdoc.common import (BrewdocError, Rendered, Route, _ascii_integer, _assemble, _close_list_item,
                             _emphasis, _escape_markdown_text, _joined_url, _last_character, _link_target as _target,
                             _link_tokens, _merge_list, _ordered_marker, _script_text, _source_lines, _url_target,
@@ -1203,7 +1203,8 @@ def _separate_neighbours(body, landmarks: dict) -> None:
             near.leave_room(node.insert_before, bool(node.text().strip()))
             pending.append((None, near, False))
             near = _Neighbours()
-        pending.extend((child, None, True) for child in reversed(_children(node)))
+        seen = seen and not _page_break(node.attributes, node.attributes.get("epub:type"))
+        pending.extend((child, None, seen) for child in reversed(_children(node)))
 
 
 def _repeated(size: int, text: str) -> int:

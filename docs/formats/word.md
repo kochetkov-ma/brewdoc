@@ -42,7 +42,7 @@ Text in a text box follows the paragraph that holds the box.
 
 ## What is lost
 
-- Pictures, charts, diagrams and embedded objects. Only the name and the alternative text stay.
+- Pictures, charts, diagrams and embedded objects. Only the name and the alternative text stay. Where one stood in the line, numbers and words stay apart: `2`, a picture and `10` print `2 10`. Punctuation and raised or lowered text stay attached, as in `4%` and `10⁶`. A floating object leaves nothing.
 - Deleted text, comments, page headers and page footers.
 - Fonts, colors, underlines and the look of tables.
 - Tables of contents, because they repeat the headings.

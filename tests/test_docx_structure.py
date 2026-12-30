@@ -377,12 +377,18 @@ CASES = {
         + par(run("Total 2") + PHOTO + run("10"), '<w:pStyle w:val="Heading1"/>')
         + par(field('HYPERLINK "https://example.org/"', run("Unit 2") + PHOTO + run("10")) + run(" and ")
               + run("7", "<w:b/>") + PHOTO + run("8", "<w:b/>") + cite("footnote", 1))
+        + par(run("e") + PHOTO + run("") + run("-x", RAISED) + run(" Great") + PHOTO + run("! See 3") + PHOTO + run(",") + run("5, a") + PHOTO
+              + run(",5 or 4") + PHOTO + run(", Yes") + PHOTO + run("No 2\u200b") + PHOTO + run("\u200b10 ")
+              + field('HYPERLINK "https://example.org/"', run("site")) + PHOTO + run(", x"))
+        + par(run("wo") + vml("<v:shape><v:imagedata/></v:shape>", 'style="position:absolute"', "group") + run("rds 2")
+              + vml("<v:shape><v:imagedata/></v:shape>", "", "group") + run("10"))
         + table(row(cell(par(run("2") + PHOTO + run("10"))), cell(par(PHOTO + run("A") + PHOTO)), cell(par(PHOTO)))),
         {"styles": HEADINGS, "footnotes": note("footnote", 1, par(run("Note 2") + PHOTO + run("10")))},
         # A space before a comma looks odd, but `3,5` would be a value that the document does not show.
-        ["Week 2 10 hours, 3 ,5 or 4 %, mc ² to 10 ⁶", "Area 1 2 3 4 5 6", "Chart", "Boxed", "Week 210 words!", "## Total 2 10",
-         "[Unit 2 10](https://example.org/) and **7 8**[^1]", "| 2 10 | A |  |\n| --- | --- | --- |", "[^1]: Note 2 10"],
-        ["pictures without alternative text: 18", "shapes without text or alternative text: 2"]),
+        ["Week 2 10 hours, 3 ,5 or 4%, mc² to 10⁶", "Area 1 2 3 4 5 6", "Chart", "Boxed", "Week 210 words!", "## Total 2 10",
+         "[Unit 2 10](https://example.org/) and **7 8**[^1]",
+         "e^(-x) Great! See 3 ,5, a,5 or 4, Yes No 2 10 [site](https://example.org/), x", "words 2 10", "| 2 10 | A |  |\n| --- | --- | --- |", "[^1]: Note 2 10"],
+        ["pictures without alternative text: 28", "shapes without text or alternative text: 2"]),
     # A damaged file can hold several bodies; lists, fields, chapters and notes run on through them.
     "several-bodies": (
         listed("One", 1) + "<w:sectPr/></w:body><w:body>" + listed("Two", 1) + par(run("Same") + cite("footnote", 1))

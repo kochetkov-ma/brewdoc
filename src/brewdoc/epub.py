@@ -17,7 +17,7 @@ from urllib.parse import unquote, unquote_to_bytes, urlsplit
 from xml.parsers import expat
 
 from brewdoc._formula import formula_tex, linear_formula
-from brewdoc._htmltree import _Neighbours, _code_language, _code_script, _roomless
+from brewdoc._htmltree import _Neighbours, _code_language, _code_script, _page_break, _roomless
 from brewdoc.common import (BrewdocError, Rendered, Route, _ascii_integer, _assemble,
                             _close_list_item, _emphasis, _escape_markdown_text, _join_escaped, _joined_url,
                             _last_character, _link_target, _local_name, _merge_list, _ordered_marker,
@@ -568,6 +568,7 @@ def _separate_neighbours(body: ET.Element) -> None:
             pending.append((None, None, False, False))
         elif drawing or name == "img" and not alt:
             near.leave_room(node, False)
+        seen = seen and not _page_break(node.attrib, node.get(EPUB + "type"))
         node, raised = _content(node), name in SCRIPTS
         parts = [alt or node.text or ""]
         for child in node:

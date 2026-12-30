@@ -1019,6 +1019,37 @@ class TextRun:
     literal: bool = False
 
 
+_UNSEEN = "\xad\u200b\u200c\u200d\u2060\ufeff"          # characters that take no room between two others
+_AFTER_PART = ".,:;!?%\xb0\u2026)]}\xbb\u201d"            # behind one of these a number or a word starts anew
+_STARTS_PART = re.compile(r"[^\W_]|[$\xa2-\xa5\u20a0-\u20cf]|[-+.\u2212][0-9]")
+
+
+def _fuses(before: str, text: str, words: bool) -> bool:
+    """Tell whether `text` right behind `before` would read as one word or number, although something stood between.
+    Without `words` only numbers count."""
+    start = _STARTS_PART.match(text)
+    return start is not None and (before.isalnum() or before in _AFTER_PART) and (
+        words or before.isdigit() or start[0][-1].isdigit())
+
+
+def _part_at_objects(runs: list[TextRun], places: list[int]) -> list[TextRun]:
+    """Put a space at each in-line object, given as the number of runs before it, if the text around it would join.
+    A raised or lowered text stays attached, as in `x`, a picture and a raised `n`."""
+    if not places:
+        return runs
+    places, after, raised, waiting = set(places), "", "", False
+    for index in range(len(runs) - 1, -1, -1):
+        waiting = waiting or index + 1 in places
+        text = runs[index].text.strip(_UNSEEN)
+        if not text:
+            continue
+        value = text[-1].isdigit() and after[:1] in (",", ":") and after[1:2].isdigit()
+        if waiting and not raised and (value or _fuses(text[-1], after, True)):
+            runs[index] = replace(runs[index], text=runs[index].text + " ")
+        after, raised, waiting = (text + after)[:2], runs[index].position, False
+    return runs
+
+
 def _resolved_runs(runs: Iterable[TextRun]) -> Iterator[TextRun]:
     """Join neighbours of one format and write their scripts; a script takes bold or italic only as a whole."""
     base = ""

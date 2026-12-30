@@ -208,11 +208,13 @@ DRAWINGS = [
     # Only what is anchored as a character stands in the line.
     pytest.param(p("Week 2" + PHOTO + "10 hours, 3" + PHOTO + ",5, 4" + PHOTO.replace("frame", "control") + "5, 5<draw:a>" + PHOTO + "</draw:a>6, "
                    + PHOTO + "mc" + PHOTO + "<text:span>2</text:span>, 7" + PHOTO.replace("as-char", "char") + "8 w" + PHOTO.replace("as-char", "paragraph") + "ords")
+                 + p("e" + PHOTO + span("-x", "Sup") + " Great" + PHOTO + "! See 3" + PHOTO + ",<text:span>5</text:span>, a" + PHOTO + ",5 or 4"
+                     + PHOTO + ", Yes" + PHOTO + "No <text:a xlink:href=\"https://e.org/\">site</text:a>" + PHOTO + ", x")
                  + h("Total 2" + PHOTO + "10", 2) + p('<text:a xlink:href="https://e.org/">2' + PHOTO + "10</text:a>" + NOTE % p("3" + PHOTO + "4"))
                  + grid(cell(p("2" + PHOTO + "10")) + cell(p(PHOTO))),
-                 "Week 2 10 hours, 3 ,5, 4 5, 5 6, mc 2, 78 words\n\n### Total 2 10\n\n[2 10](https://e.org/)[^1]\n\n"
+                 "Week 2 10 hours, 3 ,5, 4 5, 5 6, mc 2, 78 words\n\ne^(-x) Great! See 3 ,5, a,5 or 4, Yes No [site](https://e.org/), x\n\n### Total 2 10\n\n[2 10](https://e.org/)[^1]\n\n"
                  "| 2 10 |  |\n| --- | --- |\n\n[^1]: 3 4\n",
-                 ["pictures without alternative text: 13", "form controls: 1"], id="objects-in-the-line"),
+                 ["pictures without alternative text: 20", "form controls: 1"], id="objects-in-the-line"),
     pytest.param("<draw:frame%s><draw:image/>%s</draw:frame>" % (NAMED, alt("Plan", "")) + "<draw:frame%s><draw:image/></draw:frame>" % NAMED,
                  'Image: alt="Plan"\n', ["pictures without alternative text: 1"], id="pictures"),
 ]
@@ -221,7 +223,7 @@ DRAWINGS = [
 def test_odt_shapes_and_drawings_show_their_text_or_else_their_alternative_text(tmp_path):
     # GIVEN text outside the paragraphs of the body, and drawings with a name, a caption or alternative text
     # WHEN each document converts
-    results = each_converted(tmp_path, SHAPES + DRAWINGS, lambda path, row: source(path, row[0]))
+    results = each_converted(tmp_path, SHAPES + DRAWINGS, lambda path, row: source(path, row[0], RUN_STYLES))
 
     # THEN boxes follow their host, alternative text stands in for missing text, and what is not written is counted
     assert results == {row.id: (BODY + row.values[1], row.values[2]) for row in SHAPES + DRAWINGS}, (

@@ -20,7 +20,7 @@ Headings, automatic numbers, lists, emphasis, links, notes, formulas, check boxe
 
 ## What is lost
 
-- Pictures, charts, diagrams and embedded objects. Only the name and the alternative text stay.
+- Pictures, charts, diagrams and embedded objects. Only the name and the alternative text stay. Numbers and words around one in the line stay apart as on the [Word page](word.md#what-is-lost).
 - Deleted text, comments, macros, and links that belong to a whole picture or shape.
 - Page headers and page footers.
 - Fonts, colors and underlines.

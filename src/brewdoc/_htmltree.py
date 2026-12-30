@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable
 
-from brewdoc.common import _SCRIPT_INTEGER, _script_text
+from brewdoc.common import _SCRIPT_INTEGER, _UNSEEN, _fuses, _script_text
 
 _EXCLUDED = frozenset({"head", "script", "style", "template", "object", "embed", "iframe",
                        "audio", "video", "applet"})
@@ -25,9 +25,6 @@ _SPACE = re.compile(r"[ \t\r\n\f]+")
 # Left out elements that take no room in the text around them, and those that browsers show as a box of their own.
 _ROOMLESS = frozenset({"head", "script", "style", "template", "rt", "rp", "rtc"})
 _BOXES = _CONTROLS - {"button"} | {"object", "embed", "iframe", "audio", "video", "applet", "canvas"}
-_UNSEEN = "\xad\u200b\u200c\u200d\u2060\ufeff"          # characters that take no room between two others
-_AFTER_PART = ".,:;!?%\xb0\u2026)]}\xbb\u201d"            # behind one of these a number or a word starts anew
-_STARTS_PART = re.compile(r"[^\W_]|[$\xa2-\xa5\u20a0-\u20cf]|[-+.\u2212][0-9]")
 _LANDMARKS = frozenset({"nav", "header", "footer", "aside"})
 _LANDMARK_ROLES = frozenset({"navigation", "banner", "contentinfo", "complementary"})
 # Concrete WAI-ARIA 1.2 roles; abstract roles are invalid in `role` and are skipped like unknown tokens.
@@ -89,12 +86,9 @@ def _roomless(name: str, attributes) -> bool:
             or name == "input" and (attributes.get("type") or "").strip().lower() == "hidden")
 
 
-def _joins(before: str, text: str, words: bool) -> bool:
-    """Tell whether `text` right behind `before` would read as one word or number, although something stood between.
-    Without `words` only numbers count."""
-    start = _STARTS_PART.match(text)
-    return start is not None and (before.isalnum() or before in _AFTER_PART) and (
-        words or before.isdigit() or start[0][-1].isdigit())
+def _page_break(attributes, kind: str | None) -> bool:
+    """Tell whether an element marks a printed page, by its role or `epub:type`; it may stand inside a word."""
+    return (attributes.get("role") or "").strip().lower() == "doc-pagebreak" or "pagebreak" in (kind or "").split()
 
 
 class _Neighbours:
@@ -107,7 +101,7 @@ class _Neighbours:
         self.before, self.place, self.shown, self.left, self.sign = "", None, False, "", " "
 
     def leave_out(self, place, text: str, seen: bool) -> None:
-        """Note left out text at `place`; `seen` if browsers show it. A blank stands for a control."""
+        """Note left out text at `place`; `seen` if browsers show it. U+FFFC stands for a box without text."""
         text = text.strip(_UNSEEN)
         if text:
             # One letter may be a part of the word around it. Two characters tell a single sign from more.
@@ -119,15 +113,14 @@ class _Neighbours:
     def leave_room(self, place, words: bool) -> None:
         """Note something without text at `place`; without `words` it parts only numbers, as an icon inside a word."""
         if words:
-            self.leave_out(place, " ", True)
+            self.leave_out(place, "\ufffc", True)
         else:
             self.place = place
 
     def leave_element(self, place, name: str, attributes, kind: str | None, empty: bool) -> bool:
         """Note the room of a left out element that browsers show; tell whether its text parts words, too.
-        `kind` is its `epub:type`: a page number may stand inside a word. An `empty` one may be an icon."""
-        role = (attributes.get("role") or "").strip().lower()
-        if role == "doc-pagebreak" or "pagebreak" in (kind or "").split():
+        `kind` is its `epub:type`. An `empty` one may be an icon."""
+        if _page_break(attributes, kind):
             return False
         if empty or name in _BOXES:
             self.leave_room(place, name in _BOXES)
@@ -138,8 +131,8 @@ class _Neighbours:
         text = text.strip(_UNSEEN)
         if not text:
             return None
-        power = raised and (not self.left or self.left.rstrip() in ("^", "_"))     # an icon says nothing against a power
-        apart = self.place is not None and self.before and not power and _joins(self.before, text, self.shown)
+        power = raised and self.left.strip() in ("", "^", "_")      # an icon or a blank says nothing against a power
+        apart = self.place is not None and self.before and not power and _fuses(self.before, text, self.shown)
         place = self.place if apart else None
         number = self.shown and self.left in (".", ",", ":") and self.before.isdigit() and text[0].isdigit()
         self.sign = self.left if number else " "

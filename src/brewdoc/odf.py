@@ -19,8 +19,8 @@ from brewdoc.common import (CONTENTS, LAYOUT_OMISSION, LIGATURES, OBJECT_OMISSIO
                             UNDESCRIBED, UNNAMED, UNPRINTED, BrewdocError, Rendered, Route, TextRun,
                             _ascii_integer, _assemble, _check_zip_members, _escape_markdown_text, _flat_list,
                             _link_tokens, _list_marker, _local_name, _note_blocks, _object_line,
-                            _optional_xml_part, _plain_line, _run_label, _run_text, _source_lines, _xml_part,
-                            _zip_member_bytes, _ZipBudget, new_tally, reading)
+                            _optional_xml_part, _part_at_objects, _plain_line, _run_label, _run_text, _source_lines,
+                            _xml_part, _zip_member_bytes, _ZipBudget, new_tally, reading)
 
 TABLE = "{urn:oasis:names:tc:opendocument:xmlns:table:1.0}"
 DRAW = "{urn:oasis:names:tc:opendocument:xmlns:drawing:1.0}"
@@ -277,7 +277,7 @@ class _Reader:
 
     def _inline(self, node: Element) -> tuple[list[TextRun], list[Element], list[Element]]:
         """Read one paragraph as runs, and its drawings before and after its first own text."""
-        pieces, before, after, started = [], [], [], False
+        pieces, places, before, after, started = [], [], [], [], False
         form, font = self.styles.formatted(TextRun(""), None, "paragraph", node.get(TEXT + "style-name"))
         stack = [(iter((("node", node),)), form, font)]
         while stack:
@@ -304,9 +304,9 @@ class _Reader:
                 text = self._formula(element)
                 if text is None:
                     (after if started else before).append(element)
-                    # Without a space `2`, a picture and `10` would read 210; other anchors float beside the text.
                     held = element if element.tag != DRAW + "a" else next(iter(element), element)
-                    text = " " if held.get(TEXT + "anchor-type") == "as-char" else None
+                    if held.get(TEXT + "anchor-type") == "as-char":      # other anchors float beside the text
+                        places.append(len(pieces))
             elif element is node or (tag.startswith((TEXT, LOEXT)) and tag not in UNREAD_INLINE
                                      and element.get(TEXT + "display") != "none"
                                      and element.get(TEXT + "is-hidden") != "true"):
@@ -321,11 +321,12 @@ class _Reader:
             if text:
                 started = started or bool(text.strip())
                 text = symbol_text(self._charge(text), font)
-                if pieces and pieces[-1][0] is form:
+                if pieces and pieces[-1][0] is form and places[-1:] != [len(pieces)]:
                     pieces[-1][1].append(text)
                 else:
                     pieces.append((form, [text]))
-        return [replace(form, text="".join(texts)) for form, texts in pieces], before, after
+        runs = [replace(form, text="".join(texts)) for form, texts in pieces]
+        return _part_at_objects(runs, places), before, after
 
     def _record(self, shape: Element) -> str:
         """Describe an object, a picture, or a drawing without text of its own; count what stays unprinted."""

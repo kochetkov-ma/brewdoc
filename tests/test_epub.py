@@ -612,8 +612,9 @@ STATIC_ROWS = [
                  '</i>phen soft<dialog>x y</dialog>ware 3<br aria-hidden="true"/>4 <ruby>東<rt aria-hidden="true">a</rt>京<rt aria-hidden="true">b</rt>'
                  '</ruby> <svg xmlns="http://www.w3.org/2000/svg"><text>2<tspan aria-hidden="true">•</tspan>10</text></svg></p>'
                  '<p>2%s<epub:switch xmlns:epub="http://www.idpf.org/2007/ops"><epub:case>(</epub:case><epub:default>10</epub:default>'
-                 '</epub:switch></p>' % (DOT, DOT),
-                 '5 7 5 ![7](i.png) 8 hyphenation hyphen software 3 4 東京 SVG text: "2 10"\n\n2 10\n', 2, 0, id="left-out-parts-of-books"),
+                 '</epub:switch></p><p>hyphen<span role="doc-pagebreak"><b><i aria-hidden="true">12</i></b></span>ation 2'
+                 '<span role="doc-pagebreak"><i aria-hidden="true">12</i></span>10</p>' % (DOT, DOT),
+                 '5 7 5 ![7](i.png) 8 hyphenation hyphen software 3 4 東京 SVG text: "2 10"\n\n2 10\n\nhyphenation 2 10\n', 3, 0, id="left-out-parts-of-books"),
     pytest.param('', '', 0, 0, id="empty-body"),
     pytest.param('<p id="t">secret</p>', '', 0, 0, id="hidden-body"),
     pytest.param('<p>secret</p>', '', 0, 0, id="aria-hidden-body"),

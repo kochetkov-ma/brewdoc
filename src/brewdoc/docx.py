@@ -17,8 +17,8 @@ from brewdoc._symbols import symbol_text
 from brewdoc.common import (CONTENTS, OBJECT_KINDS, OBJECT_OMISSION, STYLE_OMISSION, UNDESCRIBED, UNNAMED, UNPRINTED,
                             BrewdocError, Rendered, Route, TextRun, _alternate_branches, _assemble,
                             _check_zip_members, _flat_list, _link_tokens, _list_marker, _local_name,
-                            _note_blocks, _object_line, _opc_main_part, _optional_xml_part, _plain_line,
-                            _relationship_part, _resolve_ooxml_part, _run_label, _run_text,
+                            _note_blocks, _object_line, _opc_main_part, _optional_xml_part, _part_at_objects,
+                            _plain_line, _relationship_part, _resolve_ooxml_part, _run_label, _run_text,
                             _source_lines, _xml_part, _ZipBudget, new_tally, reading)
 
 DOC_BODY = "Body"                     # the chapter of a document that declares no headings
@@ -106,7 +106,7 @@ def _field_results(root: Element) -> dict[Element, str | bool | None]:
 
 
 def _in_line(drawing: Element) -> bool:
-    """Tell whether a drawing stands between the words of its line; an anchored one floats, one of a group has no place."""
+    """Tell whether a drawing stands between the words of its line: an anchored one floats, as may a VML shape."""
     if TAGS[drawing.tag] == "shape":
         return not FLOATING_RE.search(drawing.get("style", ""))
     return any(_local_name(child.tag) == "inline" for child in drawing)
@@ -272,7 +272,7 @@ class _Document:
 
     def _inline(self, paragraphs: list[Element]) -> tuple[list[TextRun], list[tuple[int, object]]]:
         """Read one paragraph as runs, and boxes, WordArt or records with the number of runs before each."""
-        runs, beside = [], []
+        runs, beside, places, floating = [], [], [], set()
         # Each frame holds nodes, then bold, italic, strike, position and link of a run, then its font.
         nodes = chain.from_iterable([item] if TAGS[item.tag] == "oMathPara" else item for item in paragraphs)
         stack = [(nodes, (*PLAIN, None), None)]
@@ -337,9 +337,11 @@ class _Document:
             elif tag in ("altChunk", "subDoc"):
                 self._count("embedded documents")
             elif tag in ("drawing", "pic", "shape"):
-                if runs and not runs[-1].text[-1:].isspace() and _in_line(node):
-                    # Without a space `2`, a picture and `10` would read 210.
-                    runs[-1] = replace(runs[-1], text=runs[-1].text + " ")
+                if node not in floating:
+                    if _in_line(node):
+                        places.append(len(runs))
+                    elif tag == "shape":          # what a floating group holds floats with it
+                        floating.update(node.iter())
                 line = self._record(node)
                 if line:
                     beside.append((len(runs), ("text", [line])))
@@ -351,7 +353,7 @@ class _Document:
                 inner = self.branches[node]
             if inner is not None:
                 stack.append((iter(inner), form, font))
-        return runs, beside
+        return _part_at_objects(runs, places), beside
 
     def _paragraph(self, group: list[Element], story: Element, in_cell: bool = False) -> Iterator[object]:
         """Yield one paragraph as a block, then its boxes and records; a heading follows those before its text."""
