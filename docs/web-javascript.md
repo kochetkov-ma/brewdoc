@@ -31,7 +31,7 @@ By default and with `--render-js auto` one of these is enough:
 
 On a short page and a page with little text, scripts can only add text. New text of a short page replaces its `<noscript>` text, a page with little text keeps it, unless it only asks for JavaScript. Known trackers get no request from these pages, except on their own site. If a script's server does not answer, both kinds wait up to [12 seconds](#when-the-capture-ends), plus the time for POSTs. `--no-render-js` avoids this.
 
-- A short page is kept as loaded if words, links, table cells or numbers disappear, unless it had under ten words, no number, and gets 20 times as many: `partial`. If nothing changes and nothing still loads, it is `static`.
+- A short page is kept as loaded if words, links, table cells or numbers disappear, unless it had under ten words, no number, and gets 20 times as many: `partial`. If nothing changes or still loads, it is `static`.
 - A page with little text changes only if all words stay, each number in its paragraph or row, and new text comes, not just a button, login, error or cookie notice. Else it is `static`, also if a script leads away, except from a list of links. `errors` or `first_cause` names what failed.
 
 A captcha is refused before any script runs:
@@ -45,12 +45,13 @@ If a page looks complete but loads more later, the [first cause](#the-first-caus
 
 ## Files loaded ahead
 
-While a page waits for a script file or data, BrewDoc loads in parallel what it needs next: script files found together, requests that scripts have made, and files that links name with `modulepreload` or `preload` for a script. Scripts still run in order.
+While a page waits for a script file or data, BrewDoc loads in parallel: script files found together, requests of scripts, and script files that links name with `modulepreload` or `preload`. Scripts still run in order.
 
-- At most 12 load ahead at once, 6 per scheme and host, beside the one that a script waits for. Up to 32 may wait until a script asks for them, 16 named only by links. At 32 MiB of answers this pauses.
+- At most 12 load ahead at once, 6 per scheme and host, plus the one a script waits for. Up to 32 may wait until a script asks for them, 16 named only by links. At 32 MiB of answers this pauses.
 - Up to 300 files that no script asks for come on top of the [300 requests](limits.md#web-addresses). A POST sent ahead counts in `sent` of the [receipt](receipt.md#web-addresses).
-- As in browsers, a request sent ahead lacks cookies that an earlier file or script sets only after that.
-- Other module imports and style sheets load one after another.
+- As in browsers, a request sent ahead lacks cookies that an earlier file or script sets later.
+- Names ending in `.local` are looked up only when a script asks for them, never while loading ahead.
+- Other module imports and style sheets load one by one.
 
 ## When the capture ends
 
@@ -61,9 +62,9 @@ Scripts are done when no request is open, no script waits and no timer is due wi
 
 Animation frames and intervals of up to 100 ms run for up to 3 seconds of page time or 100 timers, but stop before a timer that is due in more than 500 ms.
 
-After 200 timers, BrewDoc looks for a state with more text only every tenth timer and before requests, so it may miss brief text.
+After 200 timers, BrewDoc looks for more text only every tenth timer and before requests, so it may miss brief text.
 
-If nothing is left or failed, the capture is `settled`, otherwise `partial`.
+If nothing is left or failed, the capture is `settled`, else `partial`.
 
 **Page time** is a clock of its own: 100 ms for the start and each request, a little for script work. When idle it jumps to the next timer, so a busy computer does not decide which timers run. `Date` starts at the real date in your time zone.
 
@@ -198,7 +199,7 @@ With neither you get what the scripts show. Otherwise:
 - Less, but new text beside an error message: the scripted page wins. Titles, code and lines about the problem or cookies do not count.
 - Less, and no error message: the scripted page wins if it is `settled` or shows a new number. A mere `Loading…` or up to three buttons never win.
 
-Some pages hold only text for screen readers. This text or the summary, whichever is longer, stays if the scripts show a login, error, cookie notice or demand for another browser of up to 400 words. It also stays if they show under 300 characters and not all of its words. A Chinese or Japanese sign counts as two characters.
+Some pages hold only text for screen readers. The longer of this text and the summary stays if the scripts show a login, error, cookie notice or demand for another browser of up to 400 words. It also stays if they show under 300 characters and not all of its words. A Chinese or Japanese sign counts as two characters.
 
 If scripts show only the following, you get the summary, else a refusal:
 
