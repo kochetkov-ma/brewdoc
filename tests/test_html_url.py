@@ -1204,26 +1204,32 @@ def test_connect_slice_bounds_only_tcp_connect_while_tls_keeps_the_remaining_dea
         "the connect slice must not shorten the TLS handshake"
 
 
-def test_main_document_request_offers_browser_accept_and_gzip_then_decodes_the_body(htmlurl, monkeypatch):
-    # GIVEN a gzip-compressed HTML response behind one public address
-    body = b"<p>public</p>"
+SCRIPT_ACCEPT = "text/javascript, application/javascript, */*;q=0.1"
+
+
+@pytest.mark.parametrize("kind,media,body,accept", [
+    ("html", HTML_TYPE, b"<p>public</p>", "text/html,application/xhtml+xml,*/*;q=0.8"),
+    ("script", ("Content-Type", "text/javascript"), b"say('public')", SCRIPT_ACCEPT),
+    ("module", ("Content-Type", "text/javascript"), b"say('public')", SCRIPT_ACCEPT)], ids=["html", "script", "module"])
+def test_request_offers_browser_accept_and_gzip_then_decodes_the_body(htmlurl, monkeypatch, kind, media, body, accept):
+    # GIVEN a gzip-compressed response behind one public address
     entity = gzip.compress(body, mtime=0)
-    connection = served(entity, (HTML_TYPE, ("Content-Encoding", "gzip"), ("Content-Length", str(len(entity)))))
+    connection = served(entity, (media, ("Content-Encoding", "gzip"), ("Content-Length", str(len(entity)))))
     monkeypatch.setattr(htmlurl, "_dns_lookup", lambda *args: ("93.184.216.34",))
     monkeypatch.setattr(htmlurl, "_connect", lambda *args: connection)
     assert len(entity) == 33, "the synthetic gzip entity must stay fixed"
-    # WHEN static acquisition fetches the main document
-    captured = htmlurl._fetch("https://example.com/page")
+    # WHEN acquisition fetches it as a page, script or module
+    captured = htmlurl._fetch("https://example.com/page", kind=kind)
     # THEN the GET offers a browser-like Accept and gzip, and the body is decoded
     assert (connection.requests, captured) == (
         [("GET", "/page", {"Host": "example.com", "User-Agent": htmlurl._USER_AGENT,
-                           "Accept": "text/html,application/xhtml+xml,*/*;q=0.8",
+                           "Accept": accept,
                            "Accept-Encoding": "gzip", "Connection": "close"})],
-        {"status": 200, "headers": (HTML_TYPE, ("Content-Length", "13")), "entity": entity, "body": body,
+        {"status": 200, "headers": (media, ("Content-Length", "13")), "entity": entity, "body": body,
          "requested_url": "https://example.com/page", "final_url": "https://example.com/page",
          "entity_sha256": sha256(entity), "body_sha256": sha256(body), "redirects": (),
          "hops": (htmlurl._Hop("https://example.com/page", False, size=33),)},
-    ), "the main request must negotiate documents and gzip like a browser"
+    ), "each request must negotiate types and gzip like a browser"
 
 
 def test_url_receipt_names_the_decoding_charset_and_its_source(htmlurl, monkeypatch, tmp_path):

@@ -215,7 +215,7 @@ POST_ROW = loose("/api", b"id=1798320106755", "/api", b"id=T")
 POST_HEADERS = {"request": f"POST {SITE}/api", "recorded": PLAIN, "sent": {"cookie": "hidden"}}
 REAL_HEADERS = [{**POST_HEADERS, "sent": PLAIN | {"origin": SITE, "content-type": "text/plain;charset=UTF-8"}},
                 {"request": f"GET {SITE}/app.js", "recorded": {"accept": "text/javascript"},
-                 "sent": {"accept": "text/javascript, application/javascript"}}]
+                 "sent": {"accept": "text/javascript, application/javascript, */*;q=0.1"}}]
 REPORTS = {"loosened": [POST_ROW], "empty_scripts": [SITE + "/app.js"]}
 
 

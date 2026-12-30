@@ -70,8 +70,8 @@ _DEFAULT_TIMEOUT = 30.0
 _MAX_TIMEOUT = min(threading.TIMEOUT_MAX, (2**31 - 1) / 1000)
 _SOFT_WINDOW = 12.0
 _ACCEPT = {"html": "text/html,application/xhtml+xml,*/*;q=0.8", "css": "text/css",
-           "script": "text/javascript, application/javascript",
-           "module": "text/javascript, application/javascript", "api": "*/*"}
+           "script": "text/javascript, application/javascript, */*;q=0.1",
+           "module": "text/javascript, application/javascript, */*;q=0.1", "api": "*/*"}
 _PARAMETER = re.compile(r'(?:^|;)\s*([^\s=;"]*)(?:\s*=\s*(?:"((?:[^"\\]|\\.)*+)"|([^;]*)))?', re.S | re.ASCII)
 _NAME_KEY = re.compile(r"filename(?P<star>\*(?:(?P<part>\d+)\*?)?)?", re.ASCII)
 _REDIRECTS = frozenset({301, 302, 303, 307, 308})

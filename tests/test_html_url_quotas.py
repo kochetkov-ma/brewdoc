@@ -85,6 +85,7 @@ SUB_REQUESTS = {
     "redirect-to-private": (SCRIPT, "script", {SCRIPT: moved("https://10.0.0.1/a.js")}, {}, "dns",
                             "URL private or special-use destination refused"),
     "downgrade": (SCRIPT, "module", {SCRIPT: moved("http://site.test/a.js")}, {}, "redirect", "URL HTTPS downgrade refused"),
+    "module-answered-as-html": (SCRIPT, "module", {SCRIPT: ok((HTML_TYPE,), b"x=1")}, {}, "media", "URL module content type refused"),
     "total-bytes": (SCRIPT, "script", {SCRIPT: script(b"x" * 900)}, {"_AGGREGATE_LIMIT": 1000}, "resource",
                     "URL aggregate byte limit exceeded: 1000"),
     "api-size": (SCRIPT, "api", {SCRIPT: ok((HTML_TYPE,), b"x" * 900)}, {"_BODY_LIMIT": 800}, "bytes",
