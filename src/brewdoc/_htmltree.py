@@ -22,6 +22,9 @@ _BLOCK_DISPLAYS = frozenset({"block", "flex", "grid", "list-item", "table", "tab
 _HEADINGS = frozenset({"h1", "h2", "h3", "h4", "h5", "h6"})
 _BREAKS = _BLOCKS | _HEADINGS | {"ul", "ol", "li", "blockquote"}
 _SPACE = re.compile(r"[ \t\r\n\f]+")
+# Left out elements that take no room in the text around them, and those that browsers show as a box of their own.
+_ROOMLESS = frozenset({"head", "script", "style", "template", "rt", "rp", "rtc"})
+_BOXES = _CONTROLS - {"button"} | {"object", "embed", "iframe", "audio", "video", "applet", "canvas"}
 _UNSEEN = "\xad\u200b\u200c\u200d\u2060\ufeff"          # characters that take no room between two others
 _AFTER_PART = ".,:;!?%\xb0\u2026)]}\xbb\u201d"            # behind one of these a number or a word starts anew
 _STARTS_PART = re.compile(r"[^\W_]|[$\xa2-\xa5\u20a0-\u20cf]|[-+.\u2212][0-9]")
@@ -94,33 +97,59 @@ class _Neighbours:
     __slots__ = ("before", "place", "shown", "left")
 
     def __init__(self):
-        self.before, self.place, self.shown, self.left = "", None, False, ""
+        self.before, self.place, self.shown, self.left = "", None, False, "^"   # an icon says nothing against a power
 
     def leave_out(self, place, text: str, seen: bool) -> None:
-        """Note left out text at the element `place`; `seen` if browsers show it. A blank stands for a control."""
+        """Note left out text at `place`; `seen` if browsers show it. A blank stands for a control."""
         text = text.strip(_UNSEEN)
-        if text and (seen or text.strip()):
+        if text:
             # One letter may be a part of the word around it.
             self.left = text.strip()
             self.shown = self.shown or seen and not (len(self.left) == 1 and self.left.isalpha())
-            self.place = place if self.place is None else self.place
+            self.place = place
+
+    def leave_room(self, place, words: bool) -> None:
+        """Note something without text at `place`; without `words` it parts only numbers, as an icon inside a word."""
+        if words:
+            self.leave_out(place, " ", True)
+        else:
+            self.place = place
+
+    def leave_element(self, place, name: str, attributes, kind: str | None) -> bool:
+        """Note the room of a left out element that browsers show; tell whether its text parts words, too.
+        `kind` is its `epub:type`: a page number may stand inside a word."""
+        role = (attributes.get("role") or "").strip().lower()
+        if (role == "doc-pagebreak" or "pagebreak" in (kind or "").split()
+                or name == "input" and (attributes.get("type") or "").strip().lower() == "hidden"):
+            return False
+        if (name in ("svg", "button") or name == "img" and not (attributes.get("alt") or "").strip()
+                or name == "audio" and "controls" not in attributes):
+            self.leave_room(place, False)
+        elif name in _BOXES:
+            self.leave_room(place, True)
+        return True
 
     def read(self, text: str, raised: bool):
-        """Go on with kept text; return the left out element that needs a space, if the text would join."""
+        """Go on with kept text; return the noted place that needs a space, if the text would join."""
         text = text.strip(_UNSEEN)
         if not text:
             return None
         power = raised and self.left in ("^", "_")
         apart = self.place is not None and self.before and not power and _joins(self.before, text, self.shown)
         place = self.place if apart else None
-        self.before, self.place, self.shown = text[-1], None, False
+        self.before, self.place, self.shown, self.left = text[-1], None, False, "^"
         return place
 
 
 def _display_state(node) -> tuple[str, str]:
     """Resolve visibility and inline display together so table positions and label boundaries agree."""
+    return ("removed", "") if node.tag in _EXCLUDED else _declared_state(node)
+
+
+def _declared_state(node) -> tuple[str, str]:
+    """Read what attributes and inline styles say, also of an element that BrewDoc always leaves out."""
     attributes, tag = node.attributes, node.tag
-    if tag in _EXCLUDED or "hidden" in attributes:
+    if "hidden" in attributes:
         return "removed", ""
     if "style" not in attributes and "aria-hidden" not in attributes and tag != "dialog":
         return "visible", ""

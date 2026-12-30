@@ -200,6 +200,20 @@ SHARED_BODIES = [
                  '<code>1%s2</code></p><table><tr><th>5%s7</th></tr></table><pre>3%s4</pre>' % ((DOT,) * 8),
                  '# Week 2 10\n\nWeek 2 **10 hours** Yes No 10% $7 5 7 software 5 7 57 10⁶\n\n[Week 2 10](https://x.test/) '
                  '`1 2`\n\n| 5 7 |\n| --- |\n\n```\n3 4\n```\n', id="left-out-text-keeps-its-neighbours-apart"),
+    pytest.param('<p><ruby>東<rt aria-hidden="true">とう</rt>京</ruby> hyphen<b role="doc-pagebreak" aria-hidden="true">12</b>ation '
+                 '19<b role="doc-pagebreak" aria-hidden="true">12</b>84 Yes<b aria-hidden="true">12</b>No log'
+                 + MATHML % ("", "<mn>10</mn>") + '<b aria-hidden="true">10</b>x 100%s<img src="x.png"/><sup>2</sup></p>' % DOT,
+                 '東京 hyphenation 19 84 Yes No log10x 100 ²\n', id="left-out-readings-page-numbers-and-formulas"),
+    pytest.param('<p>5<video>x</video>7 Yes<iframe></iframe>No 5<object>x</object>7 5<embed src="x"/>7 5<canvas></canvas>7 '
+                 'Yes<audio controls="">x</audio>No 5<audio></audio>7 soft<audio></audio>ware 5<video hidden="hidden"></video>7 '
+                 'Yes<b aria-hidden="true"><iframe></iframe></b>No 5<button></button>7</p>',
+                 '5 7 Yes No 5 7 5 7 5 7 Yes No 5 7 software 57 Yes No 5 7\n', id="left-out-media-takes-room"),
+    pytest.param('<h2>2<a href="#x">#</a>10 soft<a href="#x">#</a>ware</h2><p>2<img src="x.png" alt=" "/>10 soft<img src="x.png"/>ware '
+                 '2<svg xmlns="http://www.w3.org/2000/svg"><path/></svg>10 soft<svg xmlns="http://www.w3.org/2000/svg"></svg>ware '
+                 '2<b aria-hidden="true"><img alt=" "/></b>10 2<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg"></svg>10 '
+                 'Yes<img alt="star" aria-hidden="true"/>No 2<img hidden="hidden"/>10 10<img src="x.png"/><sup>6</sup></p>',
+                 '# 2 10 software\n\n2 10 software 2 10 software 2 10 2 10 Yes No 210 10⁶\n',
+                 id="left-out-pictures-drawings-and-signs-part-numbers"),
     pytest.param('<img alt="S" srcset="a.png 1x, b.png 2x"/><img alt="Chart"/>',
                  '![S](a.png)\n\nChart\n', id="image-sources"),
 ]
@@ -590,11 +604,12 @@ STATIC_ROWS = [
     pytest.param('<p><a href="br-in-body.xhtml">a</a></p>', '[a](#brewdoc-chapter-br-in-body)\n', 1, 0,
                  id="base-with-an-unsafe-scheme"),
     pytest.param('<p>5<video>a</video>7 5%s<img alt="7" src="i.png"/> 8 hyphen<span role="doc-pagebreak" aria-hidden="true">12'
-                 '</span>ation soft<dialog>x y</dialog>ware 3<br aria-hidden="true"/>4 <ruby>東<rt aria-hidden="true">a</rt>京<rt aria-hidden="true">b</rt>'
+                 '</span>ation hy<i xmlns:epub="http://www.idpf.org/2007/ops" epub:type="pagebreak" aria-hidden="true">12'
+                 '</i>phen soft<dialog>x y</dialog>ware 3<br aria-hidden="true"/>4 <ruby>東<rt aria-hidden="true">a</rt>京<rt aria-hidden="true">b</rt>'
                  '</ruby> <svg xmlns="http://www.w3.org/2000/svg"><text>2<tspan aria-hidden="true">•</tspan>10</text></svg></p>'
                  '<p>2%s<epub:switch xmlns:epub="http://www.idpf.org/2007/ops"><epub:case>(</epub:case><epub:default>10</epub:default>'
                  '</epub:switch></p>' % (DOT, DOT),
-                 '5 7 5 ![7](i.png) 8 hyphenation software 3 4 東京 SVG text: "2 10"\n\n2 10\n', 2, 0, id="left-out-parts-of-books"),
+                 '5 7 5 ![7](i.png) 8 hyphenation hyphen software 3 4 東京 SVG text: "2 10"\n\n2 10\n', 2, 0, id="left-out-parts-of-books"),
     pytest.param('', '', 0, 0, id="empty-body"),
     pytest.param('<p id="t">secret</p>', '', 0, 0, id="hidden-body"),
     pytest.param('<p>secret</p>', '', 0, 0, id="aria-hidden-body"),

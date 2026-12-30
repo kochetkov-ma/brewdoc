@@ -550,7 +550,7 @@ LEFT_OUT_TEXT = {
     "button labels": ('<main><p>Start <button>Week 2%s10 hours</button></p></main>' % DOT, 'Start Week 2 10 hours', 1, 0),
     "text that no browser shows parts only numbers": (
         '<p>Price 5<span hidden>/</span>7 or 5<span style="display:none">/</span>7, room 4<span hidden>x</span>B,'
-        ' soft<span hidden>x</span>ware, me<span style="visibility:hidden">null</span>@home, 1,<span hidden>x</span>234</p>',
+        ' soft<span hidden><b>no go</b></span>ware, me<span style="visibility:hidden">null</span>@home, 1,<span hidden>x</span>234</p>',
         'Price 5 7 or 5 7, room 4 B, software, me@home, 1,234', 1, 0),
     "text behind an open dialog": (
         '<p>2<span data-aria-hidden="true" aria-hidden="true">/</span>7 2<span aria-hidden="true" data-aria-hidden="true">/</span>7 '
@@ -561,6 +561,8 @@ LEFT_OUT_TEXT = {
     "inside a word and before punctuation": (
         '<p>soft<span aria-hidden="true">x</span>ware, yes%s, no%s. (%s5%s) 7 %s 8 9%s 10</p>' % ((DOT,) * 6),
         'software, yes, no. (5) 7 8 9 10', 1, 0),
+    "signs, decimal points and characters without width": (
+        '<p>5\xb0%s-7\xb0 3%s.5 2%s\u200b10 2\u200b%s10</p>' % ((DOT,) * 4), '5\xb0 -7\xb0 3 .5 2 \u200b10 2\u200b 10', 1, 0),
     "powers and formulas": (
         '<p>10<span hidden>^</span><sup>6</sup>, 10<sup><span aria-hidden="true">^</span>6</sup>, 10<span hidden>^</span>6, the '
         '<span><math><mi>n</mi></math><span aria-hidden="true">n</span></span>th</p>', '10⁶, 10⁶, 10 6, the nth', 1, 0),
@@ -568,8 +570,14 @@ LEFT_OUT_TEXT = {
         '<div>1<span aria-hidden="true"> </span>2 3<br aria-hidden="true">4 5<span aria-hidden="true"><div></div></span>6</div>',
         '1 2 3 4 5 6', 1, 0),
     "fields, silent buttons and page chrome": (
-        '<div>5<select><option>1</option></select>7 Yes<input>No 1<button>Copy</button>2 3<nav>Menu</nav>4</div>',
-        '5 7 Yes No 1 2 3 4', 1, 0),
+        '<div>5<select><option>1</option></select>7 Yes<input>No 1<button>Copy</button>2 Yes<button>Copy</button>No 3<nav>Menu</nav>4</div>',
+        '5 7 Yes No 1 2 Yes No 3 4', 1, 0),
+    "a page number by its EPUB type": ('<p>hy<i epub:type="pagebreak" aria-hidden="true">12</i>phen</p>', 'hyphen', 1, 0),
+    "kept text of a canvas and of a drawing": (
+        '<p>5<canvas>x</canvas>7 Yes<canvas>or</canvas>No 2<svg><text>7</text></svg>10</p>', '5 x 7 Yes or No 2 7 10', 1, 0),
+    "a picture on a line of its own": ('<p>Yes<img style="display:block">No</p>', 'Yes No', 1, 0),
+    "permalinks of an icon or without a sign": (
+        '<h2>2<a href="#x"><svg></svg></a>10 2<a href="#x"></a>10</h2>', '#### 2 10 210', 1, 0),
 }
 
 

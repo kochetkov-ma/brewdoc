@@ -76,7 +76,7 @@ body content outside the selected article or main subtree and navigation inside 
 - Form fields and their values. Labels, useful button texts and the checkboxes of task lists stay.
 - Drawings (SVG) apart from their text, canvas, audio, video and embedded pages.
 - Pictures without a description.
-- Content that the page itself hides, for example with `hidden` or `aria-hidden="true"`. The slides of a `slick` slide show are printed, each once, although all but the current one have `aria-hidden="true"`. So is what an open dialog covers, if the dialog marked it with `data-aria-hidden="true"`. What was hidden before the dialog opened stays out.
+- Content that the page itself hides, for example with `hidden` or `aria-hidden="true"`. Where it stood between two numbers or words that would join, a space remains. The slides of a `slick` slide show are printed, each once, although all but the current one have `aria-hidden="true"`. So is what an open dialog covers, if the dialog marked it with `data-aria-hidden="true"`. What was hidden before the dialog opened stays out.
 
 ## Limits
 

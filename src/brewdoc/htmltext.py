@@ -12,8 +12,9 @@ from brewdoc._html_encoding import _decode_html
 from brewdoc._htmldepth import _DEPTH_LIMIT, _ELEMENT_LIMIT, _check_depth
 from brewdoc._html_runtime import LexborHTMLParser, _PARSER_ERROR, _SUPPORTED_RUNTIME
 from brewdoc._htmltree import (_BLOCK_DISPLAYS, _BLOCKS, _BREAKS, _CONTROLS, _EXCLUDED, _HEADINGS, _LANDMARK_ROLES,
-                               _PREFORMATTED, _SPACE, _Neighbours, _ancestors, _aria_hidden, _children, _code_language,
-                               _code_script, _display_state, _dropped, _hidden, _holds, _page_landmark, _role, _visibility)
+                               _PREFORMATTED, _ROOMLESS, _SPACE, _Neighbours, _ancestors, _aria_hidden, _children,
+                               _code_language, _code_script, _declared_state, _display_state, _dropped, _hidden, _holds,
+                               _page_landmark, _role, _visibility)
 from brewdoc.common import (BrewdocError, Rendered, Route, _ascii_integer, _assemble, _close_list_item,
                             _emphasis, _escape_markdown_text, _joined_url, _last_character, _link_target as _target,
                             _link_tokens, _merge_list, _ordered_marker, _script_text, _source_lines, _url_target,
@@ -1145,37 +1146,52 @@ def _bracket_readings(parser) -> None:
 
 
 def _separate_neighbours(body, landmarks: dict) -> None:
-    """Put a space where left out text or a left out control stood, if the text around it would join."""
+    """Put a space where something left out stood, if the text around it would join."""
     near = _Neighbours()
-    pending = [(body, None, False)]                    # a node, the left out element around it, whether browsers show it
+    pending = [(body, None, True)]                     # a node, the left out element around it, whether it is shown
     while pending:
         node, out, seen = pending.pop()
         if node is None:                               # the end of a block, or of a button with the text before it
             near = out or _Neighbours()
             continue
         tag = node.tag
+        if node is out:                                # the end of a canvas or a drawing whose text stays
+            near.leave_room(node.insert_after, seen)
+            continue
         if tag == "-text":
             if out is not None:
-                near.leave_out(out, node.text(), seen)
-            elif (place := near.read(node.text(), node.parent.tag in _SCRIPTS)) is not None:
-                place.insert_before(" ")
+                near.leave_out(out.insert_before, node.text(), seen)
+            elif (insert := near.read(node.text(), node.parent.tag in _SCRIPTS)) is not None:
+                insert(" ")
             continue
-        if tag == "-comment" or tag in _EXCLUDED or tag == "datalist":
+        if tag == "-comment":
             continue
-        state, display = _display_state(node)
+        state, display = _declared_state(node)
         separate = tag != "button" and (
             tag in _BREAKS or tag in ("br", "table", "caption") or display in _BLOCK_DISPLAYS)
-        if out is not None or state != "visible" or tag in _CONTROLS and tag != "button" or _page_landmark(
-                node, landmarks):
-            seen = (out is None or seen) and tag != "svg" and (
-                state == "visible" or state == "hidden" and _aria_hidden(node.attributes))
+        if out is not None or state != "visible" or tag in _EXCLUDED or tag in _CONTROLS and tag != "button" or (
+                _page_landmark(node, landmarks)):
+            if tag in _ROOMLESS:
+                continue
+            attributes = node.attributes
+            shown = seen and (state == "visible" or state == "hidden" and _aria_hidden(attributes))
             out = out or node
-            field = tag in _CONTROLS and tag != "button" and (node.attributes.get("type") or "").lower() != "hidden"
-            if seen and (separate or field):
-                near.leave_out(out, " ", True)
+            seen = shown and near.leave_element(out.insert_before, tag, attributes, attributes.get("epub:type"))
+            if seen and separate:
+                near.leave_room(out.insert_before, True)
+            if tag == "img":
+                near.leave_out(out.insert_before, attributes.get("alt") or "", seen)
+            elif attributes.get("hidden") == "permalink":
+                near.leave_room(out.insert_before, False)
             pending.extend((child, out, seen) for child in reversed(_children(node)))
             continue
-        if tag == "math" or separate or tag == "img" and node.attributes.get("alt"):
+        if tag in ("svg", "canvas") or tag == "img" and not (node.attributes.get("alt") or "").strip():
+            words = separate or tag == "canvas"
+            near.leave_room(node.insert_before, words)
+            if node.child is not None:
+                pending.append((node, node, words))
+            separate = False                           # a picture without a description ends no line in the output
+        elif tag == "math" or separate or tag == "img":
             near = _Neighbours()
         if tag == "math":
             continue
@@ -1183,11 +1199,10 @@ def _separate_neighbours(body, landmarks: dict) -> None:
             pending.append((None, None, False))
         elif tag == "button":
             # A label gets spaces of its own; a button without one is left out.
-            if node.text().strip():
-                near.leave_out(node, " ", True)
+            near.leave_room(node.insert_before, bool(node.text().strip()))
             pending.append((None, near, False))
             near = _Neighbours()
-        pending.extend((child, None, False) for child in reversed(_children(node)))
+        pending.extend((child, None, True) for child in reversed(_children(node)))
 
 
 def _repeated(size: int, text: str) -> int:
@@ -1211,7 +1226,8 @@ def _prepare_destinations(parser, links: bool) -> None:
             text = node.text().strip()
             if "#" in source and text in ("#", "\u00b6", "\u00a7") and _is_permalink(node, source) or (
                     not text and source.startswith("#") and node.css_first("img") is None):
-                node.attrs["hidden"] = ""
+                # A sign or an icon keeps the numbers around it apart.
+                node.attrs["hidden"] = "permalink" if text or node.css_first("svg") is not None else ""
                 for part in list(node.traverse(include_text=True)) if text else ():
                     if part.tag == "-text":
                         part.decompose()               # a heading that names another link leaves its sign out
