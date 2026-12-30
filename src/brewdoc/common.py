@@ -73,6 +73,26 @@ class BrewdocError(Exception):
         self.hint = hint
 
 
+ADDED_CELLS = 4_194_304                     # empty cells that spans, margins and short rows add to all tables of a file
+
+
+@dataclass(slots=True)
+class _AddedCells:
+    """Count the empty cells that the tables of one Word or PowerPoint file need beside their own."""
+
+    count: int = 0
+
+    def charge(self, amount: int) -> None:
+        """Refuse too many empty cells before they take memory."""
+        if self.count + amount > ADDED_CELLS:
+            raise BrewdocError("OOXML added table cells limit exceeded: %d" % ADDED_CELLS)
+        self.count += amount
+
+    def charge_short_rows(self, rows: list[list[str]]) -> None:
+        """Count what `markdown_table` adds to rows shorter than the longest."""
+        self.charge(max(map(len, rows), default=0) * len(rows) - sum(map(len, rows)))
+
+
 @dataclass(slots=True)
 class _ZipBudget:
     """Count selected ZIP/XML reads against limits fixed for one operation."""

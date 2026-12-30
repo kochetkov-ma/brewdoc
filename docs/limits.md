@@ -45,6 +45,7 @@ For `.docx`, `.pptx`, `.odt`, `.odp` and the parts of a workbook with names, for
 | Characters in one part | 33,554,432 |
 | Characters in all parts | 67,108,864 |
 | Levels of nested elements | 16,384 |
+| Empty cells added to tables of one `.docx` or `.pptx` | 4,194,304 |
 
 Tables in `.odt` and `.odp`:
 

@@ -9,9 +9,9 @@ import zipfile
 import pytest
 
 import brewdoc
-from brewdoc import docx
+from brewdoc import common, docx
 from inspection_contract import rendering_result
-from table_contract import outcomes
+from table_contract import outcomes, refusal
 from test_documents import OMISSIONS
 
 W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
@@ -525,3 +525,38 @@ def test_a_huge_span_is_bounded_and_ascii_output_keeps_values_apart(tmp_path):
     assert (markdown[markdown.index("| x |"):], tally["tables"], tally["dropped"]["non_ascii_replaced"]) == (
         "| x |" + "  |" * 62 + "\n|" + " --- |" * 63 + "\n\n2020-2021\n", 1, 0), (
         "bounded columns and ASCII folding must hold together")
+
+
+SPAN, SHORT = '<w:gridSpan w:val="%d"/>', table(row(cell("a"), cell("b")), row(cell("c")))
+# name: (empty cells added, source, footnotes, Markdown from the first table on).
+ADDED = {
+    "spans": (3, table(row(cell("a", SPAN % 3), cell("b", SPAN % 2))), "", "| a |  |  | b |  |\n|%s\n" % (" --- |" * 5)),
+    "margins": (3, table(row(cell("a"), properties='<w:gridBefore w:val="1"/><w:gridAfter w:val="2"/>')), "",
+                "|  | a |  |  |\n|%s\n" % (" --- |" * 4)),
+    "short-rows": (4, table(row(cell("a"), cell("b"), cell("c")), row(cell("d")), row(cell("e"))), "",
+                   "| a | b | c |\n| --- | --- | --- |\n| d |  |  |\n| e |  |  |\n"),
+    "a-span-that-makes-rows-short": (4, table(row(cell("a", SPAN % 3)), row(cell("b"))), "",
+                                     "| a |  |  |\n| --- | --- | --- |\n| b |  |  |\n"),
+    "two-tables": (2, SHORT + par("x") + SHORT, "", "%s\nx\n\n%s" % (("| a | b |\n| --- | --- |\n| c |  |\n",) * 2)),
+    "a-table-in-a-note": (2, table(row(cell(par(run("a") + cite("footnote", 1)), SPAN % 2))), note("footnote", 1, par("n"), SHORT),
+                          "| a[^1] |  |\n| --- | --- |\n\n[^1]: n\n\n    | a | b |\n    | --- | --- |\n    | c |  |\n"),
+}
+
+
+def test_cells_added_to_tables_are_limited_for_the_whole_document(tmp_path, monkeypatch):
+    # GIVEN tables whose merges, margins and short rows need a known number of empty cells
+    wanted = {name: (*given, (markdown, "OOXML added table cells limit exceeded: %d" % (given[0] - 1)))
+              for name, (*given, markdown) in ADDED.items()}
+
+    def at_the_limit(amount, source, notes):
+        """Return the tables at the exact amount and the refusal at one less."""
+        path = word(tmp_path / "sample.docx", source, **({"footnotes": notes} if notes else {}))
+        monkeypatch.setattr(common, "ADDED_CELLS", amount)
+        markdown = docx._render_doc(path)[0]
+        monkeypatch.setattr(common, "ADDED_CELLS", amount - 1)
+        return markdown.partition('"Body"\n\n')[2], refusal(docx._render_doc, path, error=brewdoc.BrewdocError)
+
+    # WHEN the limit is that number, and then one less
+    actual, expected_results = outcomes(wanted, at_the_limit)
+    # THEN the exact number gives complete tables and one more is refused by name
+    assert actual == expected_results, "the limit must be exact and count all tables together"
