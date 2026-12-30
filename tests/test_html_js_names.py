@@ -8,11 +8,14 @@ import time
 
 import pytest
 
+from brewdoc import htmlurl
 from brewdoc._urljs import importmap
 from brewdoc.htmljs import render
+from inspection_contract import readable_markdown
 from test_html_js_bootstrap import page_context
 from test_html_js_builtins import answers, capture
 from test_html_js_content import IDLE, native_supported
+from test_html_url import page_hop, serve
 
 pytestmark = native_supported
 LAYOUT = ("offsetWidth offsetHeight offsetTop offsetLeft clientWidth clientHeight clientTop clientLeft scrollWidth "
@@ -711,6 +714,18 @@ def test_browser_names_answer_as_pages_expect():
         expected, "partial", [{"category": name, "resource_url": None} for name in (
             "inline_style_only", "ephemeral_storage_only", *["browser_function_unavailable"] * 3)],
         IDLE, ["https://site.test/data"]), "a missing or wrong name stops the whole page"
+
+
+def test_style_name_found_as_vue_2_does_hides_its_text(monkeypatch):
+    # GIVEN a script that sets a style only under the name that it finds in the style of a fresh element
+    serve(htmlurl, monkeypatch, {"https://site.test/": page_hop(
+        "<html><body><div id=app></div><script>const empty=document.createElement('div').style,known=name=>name in empty?name:undefined;"
+        "for(const [text,display] of [['Hemp rope','block'],['Sold out','none']]){const p=document.createElement('p');p.textContent=text;"
+        "p.style[known('display')]=display;document.getElementById('app').append(p)}</script></body></html>")})
+    # WHEN plain --url converts the page
+    code, _receipt, markdown = htmlurl._run_url("https://site.test/", render_js="implicit", body_only=True)
+    # THEN only the shown text is printed
+    assert (code, readable_markdown(markdown)) == (0, "Hemp rope\n"), "a name that is not found leaves hidden text in the output"
 
 
 def test_lasting_connections_fail_and_are_named():
