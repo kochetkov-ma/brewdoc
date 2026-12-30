@@ -752,6 +752,9 @@ DOM_REPAIRS = {
         "seen=[ids(':disabled'),ids(':enabled'),all.filter(e=>e.matches(':disabled')).map(e=>e.id).join('')];let hits='';d.addEventListener('click',e=>hits+=e.target.id);for(const e of all)if(e.localName==='button'||e.localName==='input')e.click();"
         "seen.push(hits);d.firstChild.disabled=false;seen.push(ids(':disabled'));hits='';all.find(e=>e.id==='e').click();d.remove();out([...seen,hits])",
         ["AdefgChjlm", "bBcDkn", "AdefgChjlm", "bc", "jlm", "e"]),
+    "equal-nodes": ("const d=document.createElement('div');d.innerHTML='<b>1</b>';const t=d.firstChild.firstChild,e=x=>d.isEqualNode(x);"
+        "out([e(undefined),e(null),e(),e(d),e(d.cloneNode(true)),e(d.cloneNode()),e(t),e(document),t.isEqualNode(document.createTextNode('1')),document.isEqualNode(null)])",
+        [False, False, False, True, True, False, False, False, True, False]),
     "submit-with-a-button": ("const f=document.createElement('form'),seen=[];f.innerHTML='<button name=b>go</button>';f.onsubmit=e=>seen.push(e.submitter&&e.submitter.name);"
         "f.requestSubmit(f.firstChild);f.requestSubmit();f.requestSubmit(null);out(seen)", ["b", None, None]),
     # Next.js keeps its tree of routes here: deep, with the same part in several places. Old scripts replace built-ins.

@@ -84,6 +84,8 @@
     while (next && next !== theirs[two]) next = childAfter(next);
     return next ? 4 : 2;
   });
+  const isEqual = saved(Node$1.prototype.isEqualNode);
+  setMethod(Node$1.prototype, 'isEqualNode', function (other) { return !!other && isEqual(this, other); });
   // core-js gives class lists the iterator of arrays. So they answer by index too, and markup never asks an iterator.
   const eachToken = saved(Set.prototype.forEach);
   const tokenText = list => {
