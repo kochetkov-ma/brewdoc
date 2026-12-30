@@ -1592,7 +1592,7 @@ HINTED = {  # name: (requests, more hints, answers, limits, what the page or its
     "count": (["/1", "/2", "/3"], [], {}, {"_REQUEST_LIMIT": 3}, "ok ok ancillary_transport_failed", {"/1", "/2", "/3"}),
     "redirect-beyond-the-count": (["/1", "/2"], [], {A + "/2": hop("/2b")}, {"_REQUEST_LIMIT": 2}, "ok ancillary_transport_failed", {"/1", "/2"}),
     "bytes": (["/1", "/2", "/3"], [], dict.fromkeys([A + "/1", A + "/2"], LARGE), {"_AGGREGATE_LIMIT": 2000},
-              "URL aggregate byte limit exceeded: 2000", {"/1", "/2", "/3"}),
+              "Rua Augusta 12, Lisbon.", {"/1", "/2", "/3"}),
     "tracker": (["/1", TRACKER], [{"url": TRACKER + "?2"}], {}, {}, "ok stopped", {"/1"}),
     "downgrade": (["/1", "http://a.test/2"], [{"url": "http://a.test/3"}], {}, {}, "ok ancillary_transport_failed", {"/1"}),
     "never-asked": (["/1"], [{"url": url} for url in ("https://inside.test/x", "https://127.0.0.1/", "/broken", "/large", "/moved", "/none")],

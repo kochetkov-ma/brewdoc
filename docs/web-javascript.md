@@ -147,10 +147,10 @@ Any other `category` is the step that refused, like `dns` or `resource`.
 | A page limit is reached: script size, promise jobs and messages, storage, memory, nesting | The original page, or of an empty one an earlier state. `partial` |
 | More than 1,000 timers wait | Those above never run. If the page then lost text, you get the original. `partial` |
 | Time is over, or an 801st timer is due | The page as it is, on a slow computer the last saved state, or the original page if the engine does not answer. `partial` |
-| A script clears the content it should fill | The original page. `partial` |
+| A script clears the content it should fill, or answers pass 32 MiB | The original page. `partial` |
 | Scripts fill an empty page, but it ends with less than a third of that text and only `Loading…`, a [notice](#pages-that-start-empty) or nothing. Or they stop at a limit | The earlier state with the most text. `partial` with `content_not_confirmed` |
 | Scripts show less on an empty page than its summary for search engines | [One of the two](#pages-that-start-empty). The summary is `partial` |
-| The page needs over 32 MiB, or leads to another one after 300 requests | Refused. `--render-js never` reads the page without its scripts |
+| The page leads to another one after 300 requests | Refused. `--render-js never` reads the page without its scripts |
 | A script asks for a private address | Only this request fails. `partial` |
 | A script breaks a safety rule | Refused |
 | The page grows above 8 MiB | `page_cut`. If still larger, the last saved state, `partial` with cause `heap`. Refused without one |

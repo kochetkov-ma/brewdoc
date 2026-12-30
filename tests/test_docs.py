@@ -125,7 +125,7 @@ LIMITS = {
              number(BOOK["table_slots"]), number(BOOK["total_table_slots"]), size(BOOK["markdown_bytes"])],
     "Mail": [number(eml.MAX_MESSAGE_NODES), number(eml.MAX_MIME_DEPTH), number(eml.MAX_MIME_HEADER),
              number(_inspection_mail.MAX_ADDRESS_HEADER)],
-    "Web addresses": [size(_urlpolicy._BODY_LIMIT), size(htmlurl._AGGREGATE_LIMIT), size(htmlurl._AGGREGATE_LIMIT),
+    "Web addresses": [size(_urlpolicy._BODY_LIMIT), size(_urljs.SCRIPT_LIMIT), size(htmlurl._AGGREGATE_LIMIT), size(htmlurl._AGGREGATE_LIMIT),
                       size(htmlurl._LINE_LIMIT), size(_urlpolicy._HEADER_LIMIT), number(htmlurl._REQUEST_LIMIT),
                       number(htmlurl.POST_REQUEST_LIMIT), size(_urljs.POST_BODY_LIMIT), "%d s" % htmlurl._POST_SECONDS,
                       number(htmlurl._REDIRECT_LIMIT), number(_urlcookie.COOKIE_LIMIT), number(_urlcookie.COOKIE_BYTES), size(_urlcss.MAX_CSS), "%d s" % htmlurl._CONNECT_LIMIT, "%d s" % htmlurl._DEFAULT_TIMEOUT],

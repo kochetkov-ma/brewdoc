@@ -27,7 +27,8 @@ from ._html_encoding import _decode_bytes
 from .common import BrewdocError, _joined_url
 from ._standalone import child_command
 from ._urljs import (COOKIE_WRITE_BYTES, COOKIE_WRITES, GLUE_FILES, HEAP_LIMIT, HINT_LIMIT, LINKEDOM_VERSION, POST_BODY_LIMIT,
-                     PROCESS_LIMIT, QUICKJS_ENGINE, QUICKJS_PACKAGE, THREAD_STACK, TIMER_CALLBACK_LIMIT, glue_source)
+                     PROCESS_LIMIT, QUICKJS_ENGINE, QUICKJS_PACKAGE, SCRIPT_LIMIT, THREAD_STACK, TIMER_CALLBACK_LIMIT,
+                     glue_source)
 from ._urljs import importmap
 from ._urljs.causes import cause, member_at, refused_header, script_cause, valid_cause
 from ._urlpolicy import (_USER_AGENT, _WRITES, QUOTA_LABELS, URLPermissionError, URLPolicyError, URLQuotaError, URLResourceError,
@@ -41,6 +42,7 @@ _SHORT_END = re.compile(r"""if\s*\(["']ownerSVGElement["']\s*in start\)\s*out\.p
 BYTE_LIMIT = 8 * 1048576
 _PROCESSOR_SECONDS, _PROCESSOR_SPENT = 45, 24  # Limit of the worker, and its exit code when that ends it.
 IPC_LIMIT = 18 * 1048576
+ANSWER_LIMIT = 3 * IPC_LIMIT  # The answer to a request may hold a script, which is three times as large as a page.
 SETTLE_MS = 500
 # Page time in milliseconds: a start-up and a request take a fixed time, and a jump is at least one pass or frame.
 START_MS, REQUEST_MS, PASS_MS, FRAME_MS = 100, 100, 5, 16
@@ -181,19 +183,18 @@ def _poll(channel, timeout):
         return True
 
 
-def _send(channel, record):
+def _send(channel, record, limit=IPC_LIMIT):
     """Bound wire bytes before writing a private JSON message."""
     data = json.dumps(record, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
-    if len(data) > IPC_LIMIT:
+    if len(data) > limit:
         raise BrewdocError('JS resource IPC byte limit exceeded')
     channel.send_bytes(data)
 
 
-def _receive(channel):
+def _receive(channel, limit=IPC_LIMIT):
     """Bound private IPC before decoding child-controlled bytes."""
     try:
-        data = channel.recv_bytes(IPC_LIMIT)
-        record = json.loads(data)
+        record = json.loads(str(channel.recv_bytes(limit), 'utf-8'))  # The bytes go before the record is made.
     except (OSError, EOFError, ValueError, UnicodeError, RecursionError) as exc:
         raise BrewdocError('JS resource IPC invalid or child failed') from exc
     if not isinstance(record, dict):
@@ -548,10 +549,10 @@ def _host_response(request, fetch, document_url, base_url, allow_post=True):
                 body = _decode_bytes(body, named[1] if named else None)
             except BrewdocError:
                 return {'error': 'resource_encoding_unsupported'}
-    if not isinstance(body, str) or len(body.encode('utf-8')) > BYTE_LIMIT:
-        if post:
+    if not isinstance(body, str) or len(body.encode('utf-8')) > (BYTE_LIMIT if kind == 'api' else SCRIPT_LIMIT):
+        if kind == 'api':
             return {'error': 'ancillary_transport_failed'}
-        raise URLResourceError('JS resource response byte limit exceeded')
+        raise _large_script(final_url)
     exposed = {'cache-control', 'content-language', 'content-length', 'content-type',
                'expires', 'last-modified', 'pragma'}
     exposed.update(item.strip().lower() for item in response_headers.get('access-control-expose-headers', '').split(','))
@@ -559,6 +560,13 @@ def _host_response(request, fetch, document_url, base_url, allow_post=True):
                         if key not in ('set-cookie', 'set-cookie2') and (not cross or key in exposed)}
     return {'body': body, 'status': response.get('status', 200), 'headers': response_headers,
             'url': final_url, 'redirected': final_url != url}
+
+
+def _large_script(url):
+    """Return the stop for a script that is too large only after decoding or packing."""
+    error = URLQuotaError('JS resource response byte limit exceeded', 'script_size')
+    error.resource_url = url
+    return error
 
 
 def _start_worker():
@@ -640,10 +648,10 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
         with contextlib.suppress(subprocess.TimeoutExpired):
             process.wait(1)
         return process.returncode == _PROCESSOR_SPENT
-    def tell(record):
+    def tell(record, limit=IPC_LIMIT):
         """Write to the worker; if it is gone, the next read finds the reason."""
         with contextlib.suppress(OSError):
-            _send(parent, record)
+            _send(parent, record, limit)
     watchdog = threading.Timer(max(0, recovery_deadline - time.monotonic()), expire)
     watchdog.start()
     try:
@@ -730,7 +738,11 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
                     response['cookies'] = told = shown
                 if timing_stop:
                     response = {'timing': True}
-                tell(response)
+                try:
+                    tell(response, ANSWER_LIMIT)
+                except BrewdocError:  # Only a script full of control characters, each six bytes long in JSON.
+                    quota = _large_script(response['url'])
+                    tell({'quota': quota.quota})
             elif message.get('kind') == 'base':
                 value = message.get('value')
                 if not isinstance(value, str):
@@ -942,7 +954,8 @@ def _worker(channel, parent_pid):
         from ._urljs.native import NativeError
         try:
             timing = isinstance(exc, URLTimeoutError) or isinstance(exc, NativeError) and exc.timing
-            fallback = isinstance(exc, NativeError) and exc.fallback
+            # Linux refuses memory above the process limit, so a large script beside the data of a page can end here.
+            fallback = 'heap' if isinstance(exc, MemoryError) else isinstance(exc, NativeError) and exc.fallback
             fullest, left = (getattr(exc, name, None) if fallback else None for name in ('fullest', 'left'))
             _send(channel, {'kind': 'error', 'cause': fallback or ('timing' if timing else 'hard'),
                             **({'fullest': fullest} if fullest else {}), **({'left': left} if left else {})})
@@ -1023,7 +1036,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
         hints = ahead(record)
         _send(channel, {'kind': 'request', 'request': record, 'cookies': written, **({'ahead': hints} if hints else {})})
         written.clear()
-        response = _receive(channel)
+        response = _receive(channel, ANSWER_LIMIT)
         told = response.pop('cookies', told)  # The page sees it with its next task, as no import may call the engine.
         soft_end += response.pop('waited', 0)  # Only what the parent charged for a POST, which it bounds.
         if response.get('timing') is True:
@@ -1318,6 +1331,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
                         unfetched += sum(bool(item['src']) for item in accepted[position:])
                         break
                     cookies()
+                    text = response = None  # The last script and this one may not fit into memory together.
                     response = request(files[script['index']])
                     if response.get('error') or not 200 <= response['status'] < 300:
                         errors.append({'category': 'script_resource_failed', 'resource_url': None})

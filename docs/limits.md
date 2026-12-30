@@ -106,7 +106,8 @@ Tables in `.odt` and `.odp`:
 
 | Limit | Value |
 |-|-:|
-| One web page, script or data answer | 8 MiB |
+| One web page or data answer | 8 MiB |
+| One script or module | 24 MiB |
 | One document | 32 MiB |
 | All answers, also broken ones. As much again for answers to POST | 32 MiB |
 | Headers and chunk sizes of one answer | 256 KiB |
@@ -122,7 +123,7 @@ Tables in `.odt` and `.odp`:
 | Time to connect | 10 s |
 | Total wait, changed with `--timeout` | 30 s |
 
-[Files loaded ahead](web-javascript.md#files-loaded-ahead) that no script uses do not count. A POST above a limit fails alone, so does request 301 of a script. A GET above 32 MiB in total refuses the page. When the time is over, [the page stays as it is](web-javascript.md#what-happens-when-something-fails).
+[Files loaded ahead](web-javascript.md#files-loaded-ahead) that no script uses do not count. A POST above a limit fails alone, so does request 301 of a script. A GET above 32 MiB in total stops the scripts. When the time is over, [the page stays as it is](web-javascript.md#what-happens-when-something-fails).
 
 ## Scripts
 

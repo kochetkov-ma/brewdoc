@@ -427,16 +427,16 @@ def test_worker_killed_right_before_a_message_gives_the_same_timeout_fallback(mo
         killed.set()
         noticed.wait(10)
 
-    def write(channel, message):
+    def write(channel, message, *limit):
         sent.append(message)
         if len(sent) == number:
             writing.set()
             killed.wait(10)
-        send(channel, message)
+        send(channel, message, *limit)
 
-    def read(channel):
+    def read(channel, *limit):
         try:
-            return receive(channel)
+            return receive(channel, *limit)
         except BrewdocError:
             noticed.set()
             raise

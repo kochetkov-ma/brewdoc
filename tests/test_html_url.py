@@ -180,7 +180,7 @@ def test_duplicate_cors_headers_reach_the_js_policy_owner_unchanged(htmlurl, mon
     # GIVEN an API response with ambiguous CORS grants.
     headers = (("Access-Control-Allow-Origin", "*"), ("Access-Control-Allow-Origin", "https://other.test"))
     response = {"status": 200, "headers": headers, "entity": b"data", "body": b"data"}
-    monkeypatch.setattr(htmlurl, "_request", lambda *args: dict(response))
+    monkeypatch.setattr(htmlurl, "_request", lambda *args, **options: dict(response))
     assert len(headers) == 2, "The ambiguity must contain two original header fields."
     # WHEN guarded acquisition completes its transport and byte policy.
     captured = htmlurl._fetch("https://example.com/data", kind="api", origin="https://other.test")
@@ -258,7 +258,7 @@ def test_non_success_and_unapproved_redirect_statuses_refuse_without_retry(htmlu
     def refusal(status):
         """Return the reason and the requests of one answer."""
         hop = {"status": status, "headers": (HTML_TYPE, ("Location", "/other")), "entity": b"", "body": b""}
-        monkeypatch.setattr(htmlurl, "_request", lambda url, *args: (calls.append((status, url)), hop)[1])
+        monkeypatch.setattr(htmlurl, "_request", lambda url, *args, **options: (calls.append((status, url)), hop)[1])
         with pytest.raises(BrewdocError) as refused_status:
             htmlurl._fetch(PAGE)
         return str(refused_status.value)
@@ -856,7 +856,7 @@ def test_main_document_fetch_accepts_a_document_body_over_the_page_cap(htmlurl, 
     # GIVEN a 100-byte PDF response over the 64-byte page cap
     body = b"%PDF-" + b"a" * 95
     hop = ok((("Content-Type", "application/pdf"),), body)
-    monkeypatch.setattr(htmlurl, "_request", lambda *args: dict(hop))
+    monkeypatch.setattr(htmlurl, "_request", lambda *args, **options: dict(hop))
     monkeypatch.setattr(htmlurl, "_BODY_LIMIT", 64)
     assert len(body) == 100, "the body must exceed the page cap"
     # WHEN the main document fetch validates the response size

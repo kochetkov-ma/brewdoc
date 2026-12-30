@@ -14,7 +14,7 @@ import time
 from urllib.parse import urlsplit
 
 from .._urlpolicy import URLPolicyError, URLResourceError, URLTimeoutError
-from . import (HEAP_LIMIT, PROCESS_LIMIT, QUICKJS_ENGINE, QUICKJS_PACKAGE, SCRIPT_STACK, STEP_SECONDS,
+from . import (HEAP_LIMIT, PROCESS_LIMIT, QUICKJS_ENGINE, QUICKJS_PACKAGE, SCRIPT_LIMIT, SCRIPT_STACK, STEP_SECONDS,
                WINDOWS_DLL_SHA256)
 from .importmap import resolve
 
@@ -433,7 +433,7 @@ class Context:
                 raise ValueError('module source must be UTF-8 text')
             self.module_bases[url] = final_url
             encoded = source.encode('utf-8')
-            if len(encoded) > 8 * 1024 * 1024:
+            if len(encoded) > SCRIPT_LIMIT:
                 raise NativeError('module source bytes exceeded', resource=True)
             value = self.lib.JS_Eval(context, encoded, len(encoded), name, 1 | 32)
             if value.tag == 6:

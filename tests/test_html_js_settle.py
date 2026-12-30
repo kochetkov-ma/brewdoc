@@ -1019,7 +1019,7 @@ def test_request_301_fails_alone(monkeypatch, hints, more):
     # GIVEN a page that asks for 300 addresses, so with its own for one more than allowed
     script = 'for(let i=0;i<300;i++)fetch("/data/"+i).catch(()=>{})'
     source, calls = ok((HTML_TYPE,), ('<html><body>%s<script>%s</script></body></html>' % (SHOP + more, script)).encode()), []
-    monkeypatch.setattr(htmlurl, '_request', lambda url, *args: (calls.append(url), dict(source))[1])
+    monkeypatch.setattr(htmlurl, '_request', lambda url, *args, **options: (calls.append(url), dict(source))[1])
     monkeypatch.setattr(htmlurl, 'HINT_LIMIT', hints)
     found = []
     # WHEN its scripts run with room for all of them, and with the real limit

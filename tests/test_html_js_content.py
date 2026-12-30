@@ -206,7 +206,7 @@ def test_controlled_xhr_marker_is_stripped_on_every_cross_origin_redirect(monkey
         'https://fixture.test/final': {'status': 200, 'headers': (('Content-Type', 'application/json'),), 'entity': b'{}', 'body': b'{}'},
     }
 
-    def request(url, deadline, accept, origin, requested_with=False, *connections):
+    def request(url, deadline, accept, origin, requested_with=False, *connections, **options):
         """Observe each controlled transport option without opening a socket."""
         requested.append((url, requested_with, origin, accept))
         return dict(responses[url])
@@ -290,7 +290,7 @@ def test_script_fetch_accepts_the_types_that_a_browser_runs(monkeypatch):
 
     def fetch(kind, headers, body):
         """Return the accepted response, or the type, text, stage and address of the refusal."""
-        monkeypatch.setattr(htmlurl, '_request', lambda *args: {
+        monkeypatch.setattr(htmlurl, '_request', lambda *args, **options: {
             'status': 200, 'headers': headers, 'entity': body, 'body': body})
         try:
             return htmlurl._fetch(SCRIPT_URL, kind=kind)

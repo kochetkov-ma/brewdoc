@@ -159,7 +159,7 @@ def test_url_cli_malformed_disposition_prints_only_a_media_refusal(monkeypatch, 
     # GIVEN an octet-stream response whose Content-Disposition parameters are malformed
     calls = []
     hop = ok((OCTET, ("Content-Disposition", MALFORMED_DISPOSITION)), b"%PDF-")
-    monkeypatch.setattr(htmlurl, "_request", lambda url, *args: (calls.append(url), hop)[1])
+    monkeypatch.setattr(htmlurl, "_request", lambda url, *args, **options: (calls.append(url), hop)[1])
     expected = dict(refused(ROUTES[".html"], SECRET_SHOWN, SECRET_URL, "media", SECRET_SHOWN, http_status=200,
                             render_js="auto"),
                     **because("URL content disposition refused"), not_carried=[*HTML_OMISSIONS, *omissions])

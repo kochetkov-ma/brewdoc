@@ -51,6 +51,7 @@ from brewdoc._urlchoice import (_converts, _scripts_lost_text, _shell_content, _
 from brewdoc._urlnotice import holds_content, only_notice
 from brewdoc._urljs import HINT_LIMIT
 from brewdoc._urljs.causes import cause, spent_budget
+from brewdoc._urljs import SCRIPT_LIMIT
 from brewdoc._urlpolicy import (_BODY_LIMIT, _SCRIPT_TYPES, _USER_AGENT, QUOTA_LABELS, URLPolicyError,
                                 URLPermissionError, URLQuotaError, URLResourceError, URLTimeoutError, _browser_headers,
                                 _browser_target, _error, _failed_again, _header, _needs_permission, _permits,
@@ -1125,14 +1126,15 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
             visits.setdefault(_request_key(current), set()).add(carried)
             # Merged only here, because the checks above are about headers of the page's own scripts.
             options = own | {"page_headers": {**(page_headers or {}), "Cookie": carried}} if carried else own
-            cap = _AGGREGATE_LIMIT if kind == "html" else _BODY_LIMIT
+            cap = _AGGREGATE_LIMIT if kind == "html" else SCRIPT_LIMIT if kind in ("script", "module") else _BODY_LIMIT
             if kind == "css":
                 cap = MAX_CSS - budget["css_bytes"]
                 response = _request(current, deadline, _ACCEPT[kind], origin, False, connections, limit=cap, **options)
                 budget["css_bytes"] = MAX_CSS - cap + len(response["body"])
             else:
                 response = _request(current, deadline, _ACCEPT[kind], origin,
-                                    requested_with and origin == site, connections, **options)
+                                    requested_with and origin == site, connections,
+                                    limit=None if kind == "html" else cap, **options)
             hop.cookies = cookies.receive(current, response["headers"], mode)
             if len(response["entity"]) > cap or len(response["body"]) > cap:
                 raise _too_large(cap)
@@ -1836,14 +1838,15 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                     except URLTimeoutError:
                         capture = htmljs._initial_capture(source, soft_window)
                     except (BrewdocError, OSError, ValueError) as exc:
-                        if not kept and not isinstance(exc, URLQuotaError):
+                        spent = spent_budget(exc)
+                        if not kept and not isinstance(exc, URLQuotaError) and spent != cause("limit", "bytes"):
                             raise
                         label = getattr(exc, "label", None) or getattr(exc, "acquisition_stage", stage)
                         fullest = getattr(exc, "fullest", None)
                         cut = bool(fullest and fullest.pop("cut", False))
                         capture = htmljs._initial_capture(source, soft_window, [htmljs._PAGE_CUT] * cut, int(cut), label) | {
                             "fullest": fullest, "left": getattr(exc, "left", None)}
-                        capture["first_cause"] = capture["first_cause"] or spent_budget(exc)
+                        capture["first_cause"] = capture["first_cause"] or spent
                         capture["errors"][-1]["resource_url"] = getattr(exc, "resource_url", None)
                     if capture.get("fullest"):
                         try:

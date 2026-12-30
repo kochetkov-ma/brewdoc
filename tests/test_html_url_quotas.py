@@ -7,6 +7,7 @@ import time
 import pytest
 
 from brewdoc import htmljs, htmlurl
+from brewdoc._urljs import SCRIPT_LIMIT
 from brewdoc._urlpolicy import QUOTA_LABELS, URLQuotaError, URLTimeoutError
 from inspection_contract import readable_markdown
 from test_html_js import AVAILABLE
@@ -80,31 +81,25 @@ def test_page_quota_keeps_only_acquired_html_that_has_content(monkeypatch, runti
 
 
 SUB_REQUESTS = {
-    "module-answered-as-html": (SCRIPT, "module", {SCRIPT: ok((HTML_TYPE,), b"x=1")}, {}, "media", "URL module content type refused"),
-    "total-bytes": (SCRIPT, "script", {SCRIPT: script(b"x" * 900)}, {"_AGGREGATE_LIMIT": 1000}, "resource",
-                    "URL aggregate byte limit exceeded: 1000"),
-    "api-size": (SCRIPT, "api", {SCRIPT: ok((HTML_TYPE,), b"x" * 900)}, {"_BODY_LIMIT": 800}, "bytes",
-                 "URL response byte limit exceeded: 800"),
+    "module-answered-as-html": (SCRIPT, "module", {SCRIPT: ok((HTML_TYPE,), b"x=1")}, "media", "URL module content type refused"),
 }
 
 
-def test_refused_or_exhausted_sub_request_refuses_the_page_and_blames_its_script(monkeypatch, runtime):
+def test_refused_sub_request_refuses_the_page_and_blames_its_script(monkeypatch, runtime):
     # GIVEN a readable page whose script asks for something outside the rules
     results = {}
     # WHEN scripts are forced
-    for name, (address, kind, pages, limits, *_expected) in SUB_REQUESTS.items():
+    for name, (address, kind, pages, *_expected) in SUB_REQUESTS.items():
         with monkeypatch.context() as patch:
             calls = wire(patch, {PAGE: page_hop(ARTICLE % SOURCE)} | pages)
             runtime(lambda source, url, fetch, *args, **options: fetch({"kind": kind, "url": address}))
-            for limit, value in limits.items():
-                patch.setattr(htmlurl, limit, value)
             code, receipt, markdown = htmlurl._run_url(PAGE, render_js="always")
         results[name] = (code, receipt["acquisition"]["refusal_stage"], receipt["reason"], receipt["hint"], markdown,
                          "connect" in calls)
     # THEN the page refuses at the rule, no connection opens and the hint offers the page without its scripts
     assert results == {name: (1, stage, reason, BLAMED, "", False)
                        for name, (*_, stage, reason) in SUB_REQUESTS.items()}, \
-        "only the size of one script may give a partial result"
+        "a request outside the rules must be named"
 
 
 @pytest.mark.parametrize("kind,location", [("module", None), ("script", "/b.js")], ids=["module", "script-after-redirect"])
@@ -114,8 +109,8 @@ def test_oversized_script_is_the_typed_size_quota(monkeypatch, runtime, kind, lo
     pages |= {SCRIPT: moved(location)} if location else {}
     wire(monkeypatch, pages)
     runtime(lambda source, url, fetch, *args, **options: fetch({"kind": kind, "url": SCRIPT}))
-    monkeypatch.setattr(htmlurl, "_BODY_LIMIT", 800)
-    assert len(pages[PAGE]["body"]) < 800, "the page itself must fit"
+    monkeypatch.setattr(htmlurl, "SCRIPT_LIMIT", 800)
+    assert htmlurl._BODY_LIMIT > 800, "only the limit of a script may refuse it"
     # WHEN scripts are forced
     code, receipt, _markdown = htmlurl._run_url(PAGE, render_js="always")
     acquisition = receipt["acquisition"]
@@ -128,7 +123,7 @@ def test_oversized_script_is_the_typed_size_quota(monkeypatch, runtime, kind, lo
 
 @pytest.mark.skipif(not AVAILABLE, reason="Optional public native API is unavailable.")
 @pytest.mark.parametrize("source,pages,quota,html,mode,text", [
-    (SOURCE, {SCRIPT: script(b"//" + b"x" * (8 * 1048576))}, "script_size", ARTICLE, "always", TEXT),
+    (SOURCE, {SCRIPT: script(b"//" + b"x" * SCRIPT_LIMIT)}, "script_size", ARTICLE, "always", TEXT),
     ("<script>%s</script>" % LIMITS["storage"], {}, "storage", SHELL, "implicit", DESCRIPTION),
 ], ids=["script-size-article", "storage-shell"])
 def test_real_engine_quota_keeps_the_acquired_html(monkeypatch, source, pages, quota, html, mode, text):
@@ -154,7 +149,7 @@ PICTURES = ("const root=document.getElementById('root');root.innerHTML='<p>%s</p
 def test_saved_state_without_its_embedded_files_says_so_after_a_stop(monkeypatch, stop, name):
     # GIVEN a shell that a script fills with text and over 8 MiB of pictures before the next script reaches a limit
     html = SHELL % ("<script>%s</script>" % PICTURES + stop)
-    calls = wire(monkeypatch, {PAGE: page_hop(html), SCRIPT: script(b"//" + b"x" * (8 * 1048576))})
+    calls = wire(monkeypatch, {PAGE: page_hop(html), SCRIPT: script(b"//" + b"x" * SCRIPT_LIMIT)})
     assert calls == [], "acquisition starts without a request"
     # WHEN the real engine runs it
     code, receipt, markdown = htmlurl._run_url(PAGE, render_js="implicit", body_only=True)
@@ -181,6 +176,38 @@ def test_page_limit_never_hides_a_hard_violation_of_the_same_script(monkeypatch,
         "a partial result must not hide a hard violation"
 
 
+PRICE = b"document.querySelector('p').textContent='Porto costs 30 EUR.'//"
+SIZES = {  # name: (tag, content type, size and filling of the script, the last price that a reader sees, first cause)
+    "script-at-the-limit": (SOURCE, "text/javascript", (SCRIPT_LIMIT, b"x"), "30", None),
+    "module-at-the-limit": ("<script type=module src=/a.js></script>", "text/javascript", (SCRIPT_LIMIT, b"x"), "30", None),
+    "one-byte-more": (SOURCE, "text/javascript", (SCRIPT_LIMIT + 1, b"x"), "25", "script_size"),
+    "larger-in-the-message": (SOURCE, "text/javascript", (SCRIPT_LIMIT, b"\x01"), "25", "script_size"),
+    "more-than-all-answers-may-have": ("".join("<script src='/a.js?%d'></script>" % number for number in range(2)), "text/javascript",
+                                       (SCRIPT_LIMIT, b"x"), "25", "bytes"),
+    "data-of-9-MiB": ("<script>fetch('/a.js').catch(()=>{%s})</script>" % PRICE.decode()[:-2], "text/plain",
+                      (9 * 1048576, b"x"), "30", None),
+    "data-larger-after-decoding": ("<script>fetch('/a.js').catch(()=>{%s})</script>" % PRICE.decode()[:-2],
+                                   "text/plain; charset=windows-1251", (5 * 1048576, b"\xe6"), "30", None),
+}
+
+
+@pytest.mark.skipif(not AVAILABLE, reason="Optional public native API is unavailable.")
+def test_one_script_may_be_three_times_as_large_as_a_page(monkeypatch):
+    # GIVEN readable pages whose script is as large as allowed, or larger at one of the places that hold it, and large data
+    results = {}
+    # WHEN the real engine runs each
+    for name, (tag, media, filling, *_expected) in SIZES.items():
+        with monkeypatch.context() as patch:
+            answer = ok((("Content-Type", media),), PRICE.ljust(*filling))
+            wire(patch, {PAGE: page_hop(ARTICLE % tag), SCRIPT: answer, SCRIPT + "?0": answer, SCRIPT + "?1": answer})
+            code, receipt, markdown = htmlurl._run_url(PAGE, render_js="always", body_only=True)
+        prices = [price for price in ("25", "30") if "costs %s EUR" % price in readable_markdown(markdown)]
+        results[name] = (code, prices, (receipt["acquisition"]["first_cause"] or {}).get("name"))
+    # THEN a script at the limit runs, a larger one leaves the page as it came, and too much data fails alone
+    assert results == {name: (0, [price], cause) for name, (*_, price, cause) in SIZES.items()}, \
+        "no size of a script or answer may cost the page"
+
+
 @pytest.mark.skipif(not AVAILABLE, reason="Optional public native API is unavailable.")
 @pytest.mark.parametrize("violation,expected", [
     (HARD, (1, "javascript", None, [{"category": "javascript", "resource_url": PAGE}])),
@@ -192,7 +219,7 @@ def test_page_limit_never_hides_a_hard_violation_of_the_same_script(monkeypatch,
 def test_oversized_import_never_hides_a_hard_violation(monkeypatch, source, violation, expected):
     # GIVEN a readable page whose script then imports a module above the size of one response
     source %= violation + "import('/a.js').catch(()=>{})"
-    calls = wire(monkeypatch, {PAGE: page_hop(ARTICLE % source), SCRIPT: script(b"//" + b"x" * (8 * 1048576))})
+    calls = wire(monkeypatch, {PAGE: page_hop(ARTICLE % source), SCRIPT: script(b"//" + b"x" * SCRIPT_LIMIT)})
     assert calls == [], "acquisition starts without a request"
     # WHEN the real engine runs it
     code, receipt, _markdown = htmlurl._run_url(PAGE, render_js="always")
