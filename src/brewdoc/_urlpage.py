@@ -14,7 +14,7 @@ from html import escape
 from urllib.parse import unquote, urlsplit
 
 from brewdoc import htmltext
-from brewdoc._htmltree import _SLIDE
+from brewdoc._htmltree import _is_slide
 from brewdoc._urlcss import apply_display
 from brewdoc._urlpolicy import (_BODY_LIMIT, _CONTENT_TAGS, _WRITES, URLPolicyError, URLResourceError, URLSyntaxError,
                                 _browser_target, _error, _request_key, _script_kind, _stored_writes, _validate_url)
@@ -661,7 +661,7 @@ def _url_visibility(parser, html: str, *, checking: bool = False, sheets=None, b
                 or any(htmltext._role(child) == "main" for child in node.css("[role]"))):
             continue
         # Readers would see it, so it parts the texts around it. `aria-hidden` says so, but does not hide a slide.
-        marks = ({"hidden": ""} if _SLIDE.search(node.attributes.get("class") or "")
+        marks = ({"hidden": ""} if _is_slide(node.attributes)
                  else {"data-aria-hidden": "", "aria-hidden": "true"})
         marked.append((node, {name: node.attributes.get(name) for name in marks}))
         for name, value in marks.items():

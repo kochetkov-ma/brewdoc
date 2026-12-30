@@ -68,9 +68,11 @@ PAGE_PARTS = {
         '<div class="slick-slide-note tab-panel" aria-hidden="true"><p>Panel</p></div>'
         '<div aria-hidden="true"><div class="slick-slide" aria-hidden="true"><p>Menu</p></div></div>',
         "One\n\nTwo", 2, 0),
+    # Before 2.9.3 a copy has no class of its own, only its `id` is gone.
     "slides-of-tiny-slider": ('<div class="tns-item tns-slide-cloned" aria-hidden="true"><p>Two</p></div>'
-        '<div class="tns-item tns-slide-active"><p>One</p></div><div class="card tns-item" aria-hidden="true"><p>Two</p></div>'
-        '<div class="tns-item" aria-hidden="true" hidden><p>Attribute</p></div>'
+        '<div class="tns-item" aria-hidden="true"><p>Two</p></div><div class="tns-item" id="" aria-hidden="true"><p>Two</p></div>'
+        '<div class="tns-item tns-slide-active" id="s0"><p>One</p></div><div class="card tns-item" id="s1" aria-hidden="true"><p>Two</p></div>'
+        '<div class="tns-item" id="s2" aria-hidden="true" hidden><p>Attribute</p></div>'
         '<div class="tns-item tns-slide-cloned" aria-hidden="true"><p>One</p></div>'
         '<div class="tns-item-note tns-nav" aria-hidden="true"><p>Panel</p></div>', "One\n\nTwo", 2, 0),
     # The library `aria-hidden` sets its mark first, also on what the page hid before.
