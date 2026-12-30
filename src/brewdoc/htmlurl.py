@@ -49,9 +49,8 @@ from brewdoc._urlpage import (_RECEIPT_ERROR_LIMIT, _TRACKERS, _acquisition, _an
 from brewdoc._urlchoice import (_converts, _scripts_lost_text, _shell_content, _stands_for, enriched, may_replace,
                                 outgrown, readable_words, text_before)
 from brewdoc._urlnotice import holds_content, only_notice
-from brewdoc._urljs import HINT_LIMIT
+from brewdoc._urljs import HINT_LIMIT, SCRIPT_LIMIT
 from brewdoc._urljs.causes import cause, spent_budget
-from brewdoc._urljs import SCRIPT_LIMIT
 from brewdoc._urlpolicy import (_BODY_LIMIT, _SCRIPT_TYPES, _USER_AGENT, QUOTA_LABELS, URLPolicyError,
                                 URLPermissionError, URLQuotaError, URLResourceError, URLTimeoutError, _browser_headers,
                                 _browser_target, _error, _failed_again, _header, _needs_permission, _permits,
