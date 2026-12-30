@@ -36,6 +36,7 @@ _SCRIPTS = {"sup": "super", "sub": "sub"}
 # A script holding one of these, or text in one of the others, is not one power, unit or index.
 _NOT_SCRIPT = _BREAKS | _PREFORMATTED | {"br", "table"}
 _OWN_TEXT = frozenset({"code", "math"})
+_SCRIPT_WRAPPERS = frozenset({"b", "i", "em", "strong", "span"})
 _BUTTON_SCOPES = _HEADINGS | {"article", "main", "section", "li", "p", "figure", "dt", "dd",
                               "td", "th", "caption"}
 # A header-less, caption-less table with one of these in a cell is page layout, not data.
@@ -99,6 +100,12 @@ def _is_script(node) -> bool:
     return True
 
 
+def _written_script(text: str, tag: str, before: str) -> str:
+    """Write the text of a `sup` or `sub`; `[1]` is a reference mark, not an exponent."""
+    mark = text.strip().startswith("[") and text.strip().endswith("]")
+    return text if mark else _script_text(text, _SCRIPTS[tag], before)
+
+
 def _script(node, before: str) -> str:
     """Write a `sup` or `sub` and the scripts inside it as plain text."""
     levels, pending = [[before]], [(node, False)]
@@ -106,9 +113,7 @@ def _script(node, before: str) -> str:
         current, leaving = pending.pop()
         if leaving:
             text = _SPACE.sub(" ", "".join(levels.pop()))
-            # `[1]` is a reference mark, not an exponent.
-            mark = text.strip().startswith("[") and text.strip().endswith("]")
-            levels[-1].append(text if mark else _script_text(text, _SCRIPTS[current.tag], "".join(levels[-1])[-1:]))
+            levels[-1].append(_written_script(text, current.tag, "".join(levels[-1])[-1:]))
         elif current.tag == "-text":
             levels[-1].append(_SPACE.sub(" ", current.text()))
         elif current.tag != "-comment" and not _dropped(current):
@@ -119,8 +124,44 @@ def _script(node, before: str) -> str:
     return "".join(levels[0][1:])
 
 
-def _formula(node) -> str | tuple[str, str]:
-    """Write a `math` element as its own TeX, else as plain linear text."""
+def _formula_script(node, before: str) -> tuple[str, int] | None:
+    """Write a `sup` or `sub` of text, formulas and lines of one word, and count the breaks at its end.
+    None without a base `before` it, for small print and for anything else inside."""
+    if not before.strip():
+        return None
+    texts, seen, pending = [], count(), [node.child]
+    while pending:
+        current = pending.pop()
+        if current is None:
+            continue
+        pending.append(current.next)
+        tag = current.tag
+        if next(seen) >= 300:
+            return None
+        if tag == "-text":
+            texts.append(_SPACE.sub(" ", current.text()))
+        elif tag == "-comment" or _dropped(current):
+            continue
+        elif tag == "br":
+            texts.append("\n")
+        elif _display_state(current)[1] in _BLOCK_DISPLAYS or tag != "math" and tag not in _SCRIPT_WRAPPERS:
+            return None
+        elif tag == "math":
+            texts.append(text := _formula(current, linear=True))
+            if not text.strip() and _formula(current):
+                return None                            # only its TeX says something
+        else:
+            pending.append(current.child)
+    text = "".join(texts)
+    content = text.rstrip(" \n") if "\n" in text else text
+    lines = content.split("\n")
+    if not lines[0].strip() or "\n" in text and any(len(line.split()) > 1 for line in lines):
+        return None
+    return _written_script(_SPACE.sub(" ", content), node.tag, before), text[len(content):].count("\n")
+
+
+def _formula(node, linear: bool = False) -> str | tuple[str, str]:
+    """Write a `math` element as its own TeX, else or if `linear` as plain linear text."""
     root, pending = [], [(node, None)]
     while pending:
         current, siblings = pending.pop()
@@ -134,7 +175,7 @@ def _formula(node) -> str | tuple[str, str]:
         else:
             siblings.append((current.tag, "", nested := [], current.attributes))
             pending.extend((child, nested) for child in reversed(children))
-    tex = formula_tex(root[0])
+    tex = None if linear else formula_tex(root[0])
     return ("$", tex) if tex else linear_formula(root[0])
 
 
@@ -185,10 +226,13 @@ def _code(node) -> list:
 
 def _inline(node, contexts: list[dict], parts: list) -> bool:
     """Write text, a script, a formula or inline code; False means the walk must enter the element."""
+    breaks = 0
     if node.tag == "-text":
         content = _SPACE.sub(" ", node.text())
     elif node.tag in _SCRIPTS and _is_script(node):
         content = _script(node, _last_character(parts))
+    elif node.tag in _SCRIPTS and (script := _formula_script(node, _last_character(parts))):
+        content, breaks = script
     elif node.tag == "math":
         content = _formula(node)
     elif node.tag == "code" and not _is_fenced(node):
@@ -202,7 +246,7 @@ def _inline(node, contexts: list[dict], parts: list) -> bool:
         _open(contexts, parts)
     if isinstance(content, str):
         tokens = [_escape_markdown_text(content, before=_last_character(parts), preserve_unicode=True)]
-    parts.extend(tokens)
+    parts.extend(tokens + ["\n"] * breaks)
     return True
 
 

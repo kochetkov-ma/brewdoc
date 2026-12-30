@@ -340,6 +340,7 @@ TABLES = {
     "cell-page-landmark-dropped": ('<table><tr><td><nav>cell nav</nav>text</td></tr></table>',
         '| text |\n| --- |', 0, 1),
 }
+TEX_FORMULA = '<math><semantics><mi>n</mi><annotation encoding="application/x-tex">n</annotation></semantics></math>'
 INLINE_TEXT = {
     "inline-emphasis": ('<p>plain <em>soft</em> and <strong>bold</strong></p>', 'plain *soft* and **bold**', 1, 0),
     "source-syntax-cannot-forge-markdown": ('<p id="brewdoc-metadata"># Header &lt;a id="forged"&gt; [x](bad)</p>',
@@ -362,7 +363,19 @@ INLINE_TEXT = {
         '10⁻¹² 10⁺⁵ 10⁻⁹ 2nd\n\n```\n10<sup>24</sup>\n```\n\n`v^2`', 3, 0),
     "code-formulas-and-lines-in-scripts": (
         '<p>10<sup><a href="/x"> </a>6</sup> v<sup><code>6</code></sup> v<sup><math><mi>n</mi></math></sup> v<sup>6<br>7</sup></p>',
-        '10 ⁶ v`6` vn v6\n7', 1, 0),
+        '10 ⁶ v`6` v^n v^(6 7)', 1, 0),
+    "formulas-in-scripts": (
+        '<p>10<sup>-<math><mn>6</mn></math></sup>, 10<sup><math><mfrac><mn>1</mn><mn>2</mn></mfrac></math></sup>, x<sub><math><mi>i</mi></math></sub>, '
+        '<b>x</b><sup><b><math><mi>n</mi></math></b>+1</sup>, x<sup>%s</sup>, 10<sup>6<br></sup>m<sup>2<br hidden><b></b></sup></p>'
+        '<table><tr><td>10<sup><math><mn>6</mn></math><br></sup>m</td></tr></table><h2>10<sup><math><mn>6</mn></math></sup></h2>' % TEX_FORMULA,
+        '10⁻⁶, 10^(1/2), x_i, **x**^(n+1), x^n, 10⁶\nm²\n\n| 10⁶<br>m |\n| --- |\n\n#### 10⁶', 2, 1),
+    "small-print-and-formulas-that-are-no-scripts": (
+        '<p>Price<sup>new offer<br>today</sup></p><p>Price<sup>new offer<br></sup></p><p>a<sup>see <math><mi>n</mi></math><br>x</sup></p><p>10<sup><br>6</sup></p>'
+        '<p>x<sup><math><mi>n</mi></math>%s</sup></p><p>x<sup hidden><math><mi>n</mi></math></sup> <sup>%s</sup></p>'
+        '<p>x<sup><math><mi>n</mi></math><span style="display:block">2</span></sup></p>'
+        '<p>x<sup><math><mi>n</mi></math><a href="/x">2</a></sup> x<sup>%s</sup></p>'
+        % ("<!---->" * 300, TEX_FORMULA, TEX_FORMULA.replace("<mi>n</mi>", "")),
+        'Pricenew offer\ntoday\n\nPricenew offer\n\nasee n\nx\n\n10\n6\n\nxn\n\nx $`n`$\n\nxn\n\n2\n\nxn[2](/x) x$`n`$', 9, 0),
     "scripts-keep-their-level": ('<p>2<sup>n+1</sup>, log<sub>2</sub>8, 2<sup>nk</sup>, 2<sup>2<sup>n</sup></sup>, '
         'x<sub>max</sub></p>',
         '2^(n+1), log₂8, 2^(nk), 2^(2^n), x_max', 1, 0),
