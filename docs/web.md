@@ -50,9 +50,9 @@ The address may point to any [supported format](formats/README.md). The type com
 
 BrewDoc follows up to 10 redirects by the server or a page that only forwards within 5 seconds. A step from `https` to `http` is refused, a repeated address too, unless the server changed its cookies and no page forwarded since the last visit.
 
-An address that a script opens counts as a redirect with the same scheme and host (`www.` aside) if the page shows only a loading text, a note that it leads on or under ten words without a number. Beside these it may show links without numbers to its own site, such as languages, if the script opens one. The server may then lead to any public site. Such a page may reload itself once, if the server changed its cookies and its scripts loaded only non-module scripts of its HTML and sent no cookie of their own. A page with more text may too, by [one fixed script](web-script-reference.md#a-page-that-only-sets-a-cookie). Not followed: `location.search`, `location.pathname` and scripts of any other page with little text.
+An address that a script opens counts as a redirect with the same scheme and host (`www.` aside) if the page shows only a loading text, a note that it leads on or under ten words without a number. It may also show links without numbers to its own site, like languages, if the script opens one and adds only dialogs. The server may then lead to any public site. Such a page may reload itself once, if the server changed its cookies and its scripts loaded only non-module scripts of its HTML and sent no cookie of their own. A page with more text may too, by [one fixed script](web-script-reference.md#a-page-that-only-sets-a-cookie). Not followed: `location.search`, `location.pathname` and scripts of any other page with little text.
 
-If the new page fails, a first page with any text converts as `partial`. So does one with words of its own if the new one shows only a login, error or notice or has under 300 characters without these words, and one whose script is not followed, or as `static` with little text and nothing new. After other scripts a new page in place of readable words is `partial`. An empty page not followed is refused, and `reason` names another site.
+If the new page fails, a first page with any text converts as `partial`. So does one with words of its own if the new one shows only a login, error or notice, has under 300 characters without these words or, after that fixed script, less than half its text, and one whose script is not followed, or as `static` with little text and nothing new. Except after that fixed script, a new page in place of readable words is `partial`. An empty page not followed is refused, and `reason` names another site.
 
 ## When a page is refused
 
@@ -80,7 +80,7 @@ BrewDoc never solves a captcha or logs in. It knows captchas only by fixed marks
 
 - Only public addresses on ports 80 and 443. Every name lookup, connection and redirect is checked.
 - No passwords or proxy settings of your system, no browser cookies.
-- Cookies that a page sets go back only to its own site, also with `--no-render-js`. They end with the call. [Details](web-script-reference.md#cookies)
+- Cookies that a page sets go back only to its own site, also with `--no-render-js`. They never reach the disk and end with the call. [Details](web-script-reference.md#cookies)
 - Scripts can send data to any public site. `--no-allow-post` stops this.
 - Your system's trust store checks certificates. macOS and Windows may fetch a missing intermediate one outside BrewDoc's address checks.
 - A failed request is not repeated. At most 300 requests and 32 MiB beside [unused files](web-javascript.md#files-loaded-ahead), and 75 and 32 MiB for POST: [all limits](limits.md#web-addresses).

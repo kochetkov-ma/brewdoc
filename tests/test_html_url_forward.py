@@ -384,6 +384,10 @@ def test_script_that_leaves_a_nearly_empty_page_is_followed_inside_its_site(monk
                                (0, None, CONVERTED, 1, [START, APP, NEXT])),
         "twice": ({START: leaving("go()"), NEXT: leaving("location='/docs/third'"), THIRD: story},
                   (0, None, CONVERTED, 2, [START, APP, NEXT, APP, THIRD])),
+        "twice, from a few words over an empty page": (
+            {START: leaving("go()", "<main><p>Museum closed until spring</p><div id=more></div></main>"), NEXT: leaving("location='/docs/third'"),
+             THIRD: page_hop("<p>%s</p>" % ("The ferry leaves at 9 from the old pier. " * 9))},
+            (0, None, CONVERTED + PARTIAL, 2, [START, APP, NEXT, APP, THIRD])),
         "back": ({START: leaving("go()"), NEXT: leaving("location='/docs/'", note.replace("One moment", "The ferry leaves at 9."))},
                  (0, None, CONVERTED + PARTIAL, 1, [START, APP, NEXT, APP])),
         "back to an empty page": ({START: leaving("go()"), NEXT: leaving("location='/docs/'")},
@@ -447,6 +451,8 @@ def test_script_never_trades_the_words_of_a_page_for_a_login_or_an_old_browser_p
     tongues = "".join("<p><a href=/docs/%d>%s</a></p>" % row for row in enumerate(shown)) + "<p><a href=../docs/./next#top>English</a></p>"
     choice, garden = "<main><h1>Choose your language</h1>%s</main>" % tongues, "<p>Pears, plums and figs from our garden</p>"
 
+    writes = choice + "<script>document.getElementById('more').innerHTML='%s'</script>"
+
     def stays_on(seen, *last):
         """Return the state of the list that its script cannot leave, with these last lines, and what was requested."""
         return ("partial", 0, "\n\n".join(("# Choose your language", *shown, *last))), seen
@@ -482,6 +488,9 @@ def test_script_never_trades_the_words_of_a_page_for_a_login_or_an_old_browser_p
                                             "<p>%s</p>" % long, *stays_on([START, APP], "English", "Mail")),
         "list of links, table": (choice.replace("</main>", "<table><tr><td>Lunes</td><td>Martes</td></tr></table></main>"),
                                  "<p>%s</p>" % long, *stays_on([START, APP], "English", "| Lunes | Martes |\n| --- | --- |")),
+        "list of links, cookie dialog of the script": (
+            writes % ("<div role=dialog><p>We use cookies. Accept or reject them.</p><p>%s</p></div>" % long), "<p>%s</p>" % signs,
+            ("partial", 1, signs), both),
         "list of links, login": (choice, SIGN_IN, *stays_on(both, "English")),
         "note with a link": ("<main><p>If you are not redirected, <a href=/docs/next>click here</a></p></main>", STORY, ("static", 1, TEXT.strip()), both),
         "only forwards": (wait, STORY, ("static", 1, TEXT.strip()), both)}
@@ -498,6 +507,8 @@ def test_script_never_trades_the_words_of_a_page_for_a_login_or_an_old_browser_p
     rows = {name: (body, target, (state, int(state[0] == "partial"), seen)) for name, (body, target, state, seen) in table.items()}
     # Words that the script wrote are the last state of the page itself: only its redirect is in doubt.
     rows["empty root, words of the script"] = splash, SIGN_IN, (("partial", 0, "Fresh pears and plums"), 0, both)
+    state, seen = stays_on([START, APP], "English", long)
+    rows["list of links, article of the script"] = writes % ("<p>%s</p>" % long), "<p>%s</p>" % signs, (state, 0, seen)
     # WHEN plain URL conversion runs their scripts
     found, expected = outcomes(rows, follow)
     # THEN only a few words give way, only to content, and the receipt names the doubt
@@ -505,7 +516,7 @@ def test_script_never_trades_the_words_of_a_page_for_a_login_or_an_old_browser_p
 
 
 VALUE, COOKIE = "open7", "gate=open7"
-SETS = "Set-Cookie: gate=open7; Path=/"
+SETS, SEEN = "Set-Cookie: gate=open7; Path=/", "Set-Cookie: seen=1; Path=/"
 LITERAL = ('<html><body><script>document.cookie="gate=open7"+"; expires=Fri, 31 Dec 2099 23:59:59 GMT; path=/";'
            'window.location.reload(true);</script></body></html>')
 HELPER = ("<html><head><script>function remember(){var today = new Date();var moment = today.getTime();moment += 86400 * 1000;"
@@ -689,6 +700,7 @@ def test_script_that_reloads_its_page_is_followed_only_after_a_new_cookie_of_the
     module = "<html><body><script>import('/more.js').then(()=>location.reload())</script><script type=module src=/more.js></script></body></html>"
     reloads = answer(b"location.reload()").replace(b"text/plain", b"text/javascript")
     names = "<base href=/docs/><link rel=preload as=script href=../app.js#top>" + page % ""
+    guarded = GUARDED.replace('"lang"', '"docs"') % STORY
     table = {
         "server, after the script sent it an answer": (
             {START: markup(solved % "", SETS), SITE + "/solved": answer(b"ok"), again: story}, asked),
@@ -739,6 +751,14 @@ def test_script_that_reloads_its_page_is_followed_only_after_a_new_cookie_of_the
             {START: markup("<main><h1>Languages</h1><p><a href=/docs/>English</a></p></main><script src=/app.js></script>", SETS), APP: reloads,
              again: story}, read(first, code, cookie=ABSENT, stored=1, hops=0, reason=CONVERTED.replace("1 text", "2 text"),
                                  text="### Languages\n\n[English](https://site.test/docs/)\n")),
+        "server, after the guard cookie of a page with content": (
+            {START: markup(guarded, SEEN), (START, "seen=1; gate=open7"): markup(page % "", "Set-Cookie: more=2; Path=/"),
+             (START, "seen=1; gate=open7; more=2"): story},
+            read(first, (START, "seen=1; gate=open7"), (APP, "seen=1; gate=open7; more=2"), stored=1, hops=0, reason=CONVERTED + PARTIAL)),
+        "server, before the guard cookie of a page with content": (
+            {START: markup(page % "", SEEN), (START, "seen=1"): markup(guarded, "Set-Cookie: more=2; Path=/"),
+             (START, "seen=1; more=2; gate=open7"): markup(STORY * 2)},
+            read(first, (APP, "seen=1"), (START, "seen=1"), cookie=ABSENT, stored=2, hops=1)),
         "script alone": ({START: markup(page % writes), again: story}, unread(first, (APP, None), cookie=ABSENT, reason=EMPTY, hops=0)),
         "nobody": ({START: markup(page % "")}, unread(first, (APP, None), cookie=ABSENT, reason=EMPTY, hops=0))}
     # WHEN plain URL conversion runs their scripts
@@ -885,6 +905,13 @@ def test_page_with_content_loads_again_once_after_its_guard_cookie_and_one_of_th
         "second answer that is an error": row(source, answer(b"", status="503 Unavailable"), keeps),
         "second answer that is a login": row(source, login, keeps),
         "second answer of a few words": row(source, markup("<p>Back soon</p>"), keeps),
+        "second answer of two letters without markup": row(source, answer(b"ok"), keeps),
+        "second answer without markup": row(source, answer(short.encode()), read(
+            first, again, stored=2, text=short, reason="text passed through without normalization")),
+        "second answer of two thirds of the text": row(source, markup("<p>%s</p>" % (short[:24 * 14])), read(first, again, stored=2, text=short[:24 * 14].strip() + "\n")),
+        "second answer of less than half of the text": row(
+            GUARDED % ("<p>%s</p>" % (long * 10)), markup("<h1>One more step</h1><p>%s</p>" % ("Show us that you are a person and solve the puzzle. " * 7)),
+            read(first, again, stored=1, hops=0, text=(long * 10).strip() + "\n", reason=unsure)),
         "second answer that is a bot check": row(source, markup("<title>Just a moment...</title><script src=/cdn-cgi/challenge-platform/x.js></script>"), keeps),
         "second answer that leads to itself": row(source, sent_on("?lang=pt"), keeps),
         "second answer that never comes": row(source, None, keeps),

@@ -1,6 +1,6 @@
 # Scripts on web pages
 
-When scripts run, and why a result can be incomplete.
+When scripts run and why text can be missing.
 
 ## The engine
 
@@ -32,7 +32,7 @@ By default and with `--render-js auto` one of these is enough:
 To the last two kinds scripts can only add text. New text of a short page replaces its `<noscript>` text, a page with little text keeps it. Known trackers are asked only on their own site. If a script's server is silent, both wait up to [12 seconds](#when-the-capture-ends), not with `--no-render-js`.
 
 - A short page is kept as loaded if words, links, table cells or numbers disappear, unless it had under ten words, no number, and gets 20 times as many: `partial`. If nothing changes and nothing still loads, it is `static`.
-- A page with little text changes only if all words stay, each number in its paragraph or row, and new text comes, not just a button, login, error or cookie notice. Else it is `static`, also if a script leads away. `errors` or `first_cause` names what failed.
+- A page with little text changes only if all words stay, each number in its paragraph or row, and new text comes, not just a button, login, error or cookie notice. Else it is `static`, also if a script leads away, except from a list of links. `errors` or `first_cause` names what failed.
 
 A captcha is refused before any script runs:
 
@@ -67,7 +67,7 @@ If nothing is left or failed, the capture is `settled`, otherwise `partial`.
 
 **Page time** is a clock of its own: 100 ms for the start and each request, a little for script work. When idle it jumps to the next timer, so a busy computer does not decide which timers run. `Date` starts at the real date in your time zone.
 
-After 12 seconds of real time, or half of a shorter `--timeout`, plus up to a third of `--timeout` for POSTs, BrewDoc takes the page as it is, as `partial`, or `static` with little text and nothing new.
+After 12 seconds of real time or half of a shorter `--timeout`, plus up to a third of `--timeout` for POSTs, BrewDoc takes the page as it is, as `partial`, or `static` with little text and nothing new.
 
 ## Why a capture is partial
 
@@ -101,7 +101,7 @@ After 12 seconds of real time, or half of a shorter `--timeout`, plus up to a th
 - `page_redirect_not_followed`: A script opened an address (`location.href = …`) and BrewDoc [stayed](web.md#redirects)
 - `scroll_loading_limited`: An endless list was stopped after five more parts
 - `format_language_unsupported`, `format_time_zone_unsupported`, `format_option_unsupported`: BrewDoc lacks [a format](web-script-reference.md#other-languages) that a script used
-- `content_not_confirmed`: On a short page scripts failed or removed text, so it stays as loaded, or a part is `aria-busy`. Or the page has only text for screen readers. Or scripts of an empty page removed their text again: an earlier state counts
+- `content_not_confirmed`: On a short page scripts failed or removed text, so it stays as loaded, or a part is `aria-busy`. Or all text is for screen readers. Or an empty page lost its text again. Or it [replaced readable words](web.md#redirects) or its next page was worse
 - `capture_timeout`: The time for scripts was over
 - `stylesheet_unavailable`: `--fetch-css` could not use the style sheets
 - `javascript_unavailable`: The engine is missing
@@ -133,7 +133,7 @@ Any other `category` is the step that refused, like `dns` or `resource`.
 - `requests` and `repeated_post` stop no script and are named only without another cause. A repeated POST [gets the first answer again](web-script-reference.md#post-requests). A script file or static import above 300 gives `script_error`, with `counts.requests` 300.
 - If a limit brings back the original page, it is the cause.
 - An error that the page catches and prints with `console.error` counts only if the capture is incomplete without another cause.
-- `null`: none seen. The page can still be `partial`, as by its security policy: see `errors` and `pending`.
+- `null`: none seen. The page can still be `partial`: see `errors` and `pending`.
 
 ## What happens when something fails
 
@@ -141,7 +141,7 @@ Any other `category` is the step that refused, like `dns` or `resource`.
 |---|---|
 | One script has an error | The others run on. `partial` |
 | A script file or data request fails or is above 300, or a data answer is above 8 MiB | The page continues without it. `partial` |
-| A page limit is reached: script size, waiting timers, promise jobs and messages, storage, memory | The original page, or the earlier state of an empty page as below. `partial` |
+| A page limit is reached: script size, waiting timers, promise jobs and messages, storage, memory | The original page, or of an empty one an earlier state. `partial` |
 | Time is over, or a 601st timer is due | The page as it is, on a slow computer the last saved state, or the original page if the engine does not answer. `partial` |
 | A script clears the content it should fill | The original page. `partial` |
 | With `--render-js always` scripts take text from a main section of 300 characters or more | [The original page](#which-page-wins). `partial` |

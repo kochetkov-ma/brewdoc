@@ -25,6 +25,7 @@ import time
 import zlib
 from collections.abc import Callable
 from dataclasses import dataclass
+from html import escape
 from pathlib import Path, PurePosixPath
 from urllib.parse import unquote, urlsplit, urlunsplit
 
@@ -883,6 +884,11 @@ def _next_hop(current: str, location: str, redirects: list[str], status: int, co
     return target
 
 
+def _text_size(page: bytes) -> int:
+    """Count the readable characters of a page, a space after each word included."""
+    return sum(len(word) + 1 for word in readable_words(page))
+
+
 def _wrote(jar: CookieJar, cookie: tuple[str, str], url: str) -> bool:
     """Write the literal cookie of a page. The jar refuses a proof of a bot check and one that the server hides."""
     jar.write("%s=%s; path=/" % cookie, url)
@@ -923,6 +929,7 @@ def _new_budget(connections: _Connections | None = None, reload: bool = False) -
             "cookies": CookieJar(), "visits": {}, "reloaded": set(), "cookie_requests": 0,
             # Whether a page may still set a cookie and load again. Once one did, `reload_cookie` holds its name.
             "reload": reload,
+            "may_reload": True,  # Whether scripts may reload their page. Not after one with content did by its cookie.
             # Stylesheets of the current page by address, None where a request would repeat one, and the bytes of all pages.
             "css_cache": {}, "css_bytes": 0,
             # Each POST by its key: "answer" (or failure) and "left_in" (page and round of its
@@ -1488,18 +1495,25 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
     followed = opened = None
     unsure = bool(_sent) and _sent["unsure"]  # Whether this page took the place of words that may have been the content.
     words_before = _sent["words"] if _sent else frozenset()  # Scripts left these words behind to come here.
+    least = _sent["least"] if _sent else 0  # So many readable characters must stand in place of a page with content.
     repeated = bool(_sent) and _sent["repeated"]  # A page on the way here asked for an answered POST again.
     connections = _sent["budget"]["connections"] if _sent else _Connections()
     # Where scripts may run, one page of the call may set a cookie and load again.
     budget = _sent["budget"] if _sent else _new_budget(connections, reload=bool(render_js))
     jar = budget["cookies"]
 
-    def lead(target: str, words: frozenset[str], unsure: bool) -> tuple[int, dict, str]:
+    def lead(target: str, words: frozenset[str], unsure: bool, least: int) -> tuple[int, dict, str]:
         """Convert the page to which this one leads, unless it is worse than these words."""
         return _run_url(target, out, render_js=mode, fetch_css=fetch_css, timeout=timeout, article=article,
                         body_only=body_only, links=links, user_agent=user_agent, allow_post=allow_post, _sent={
                             "requested": requested, "started": started, "budget": budget, "redirects": (*redirects, final_url),
-                            "words": words | words_before, "unsure": unsure, "repeated": repeated})
+                            "words": words | words_before, "unsure": unsure, "least": least, "repeated": repeated})
+
+    def compare(page: bytes, address: str) -> None:
+        """Refuse a page that is worse than the words that scripts left behind to come here."""
+        if words_before and (_text_size(page) < least or not may_replace(page, address, words_before)):
+            raise _error("URL page shows only %s after its scripts", "no_readable_text", BrewdocError,
+                         "a notice, a login or a few words")
 
     try:
         acquisition["timeout_seconds"] = _timeout_seconds(timeout)
@@ -1555,6 +1569,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
             del response
             if not snapshot.removeprefix(codecs.BOM_UTF8).strip():
                 raise _error("URL page has no readable text", "no_readable_text")
+            if words_before and suffix in _TEXT:
+                compare(("<p>%s</p>" % escape(snapshot[:_BODY_LIMIT].decode("utf-8", "replace"))).encode(), final_url)
             acquisition["capture_status"] = "not_applied" if render_js == "always" else "static"
             snapshot_kind = "document"
         else:
@@ -1570,12 +1586,13 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
             own = frozenset(urlsplit(address).hostname for address in (*redirects, final_url))
             check = _page_check(source, final_url, response["headers"], render_js=render_js, own=own,
                                 scripting=render_js == "always")
-            if check.kind is None and budget["reload"] and (cookie := _guarded_reload(source, final_url, jar.shown())):
+            if check.kind is None and budget["reload"] and not budget["reloaded"] and (cookie := _guarded_reload(source, final_url, jar.shown())):
                 with contextlib.suppress(URLPolicyError):  # Without another cookie of the server its answer would be the same.
                     _next_hop(final_url, final_url, [*redirects], response["status"], budget["cookies"], "include", budget["visits"])
                     if _wrote(budget["cookies"], cookie, final_url):
-                        budget.update(reload=False, reload_cookie=cookie[0])
-                        followed = lead(final_url, frozenset(readable_words(source)), unsure)
+                        budget.update(reload=False, reload_cookie=cookie[0], may_reload=False)
+                        shown = _snapshot(source, final_url)[0]
+                        followed = lead(final_url, frozenset(readable_words(shown)), unsure, (_text_size(shown) + 1) // 2)
                         if not followed[0]:
                             return followed
                         unsure = True
@@ -1766,16 +1783,18 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                         if check.thin or not follow:
                             # A page with little text is what the reader asked for, unless it only offers what the script takes.
                             follow, words = _chosen_link(static, final_url, target)
+                            if follow and enriched(static, capture["html"], final_url, capture.get("route_url", final_url), styles, styles):
+                                follow = False  # Its scripts wrote content beside the links.
                         visits, here, there = budget["visits"], _request_key(final_url), _request_key(target)
                         # Scripts open only new addresses or reload their own page once, as cookies may change with every answer.
                         if follow and (
                                 there not in visits or there == here and here not in budget["reloaded"]
-                                and not asked and not jar.told_by_scripts()):
+                                and budget["may_reload"] and not asked and not jar.told_by_scripts()):
                             if there == here:
                                 budget["reloaded"].add(here)
                             else:
                                 visits.clear()
-                            followed = lead(target, words, unsure or bool(words))
+                            followed = lead(target, words, unsure or bool(words), least)
                             if not followed[0]:
                                 return followed
                             own_words = {word.lower() for word in _script_redirect([static], final_url, target)[1]}
@@ -1905,9 +1924,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                                        route_url=route_url if scripted else None)
             if _lacks_text(snapshot):
                 raise _no_text_refusal(source, rendered=acquisition["engine"] is not None, site=opened)
-            if words_before and not may_replace(snapshot, route_url, words_before):
-                raise _error("URL page shows only %s after its scripts", "no_readable_text", BrewdocError,
-                             "a notice, a login or a few words")
+            compare(snapshot, route_url)
             if scripted and _shows_loading(snapshot):
                 acquisition["capture_status"] = "partial"
                 acquisition["first_cause"] = acquisition["first_cause"] or cause("loading_text")
