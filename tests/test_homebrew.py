@@ -8,7 +8,6 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import re
 import shutil
 import stat
 import subprocess
@@ -128,18 +127,6 @@ def test_formula_is_written_only_for_the_proven_public_release(release, capsys):
     assert (actual, accepted, guide.render_homebrew(facts), capsys.readouterr().out) == (
         dict.fromkeys([*rows, "draft"], (1, previous)), (0, expected_formula(release[1])), expected_formula(release[1], "2.28"), ""), \
         "the tap must describe exactly the admitted archives"
-
-
-def test_formula_names_the_license_of_its_own_version(release):  # noqa: F811
-    # GIVEN the archives of versions before and after the change of the license
-    facts = admit(release, "public")
-    rows = {"0.4.1": '"MIT"', "0.16.0": '"MIT"', "0.17.0": ":cannot_represent", "1.0.0": ":cannot_represent"}
-    # WHEN the formula of each version is rendered
-    actual = {version: re.findall(r"^  license (.*)$", guide.render_homebrew(facts | {"version": version, "targets": {
-        target: record | {"version": version, "archive": record["archive"] | {"filename": f"brewdoc-{version}-{target}.tar.gz"}}
-        for target, record in facts["targets"].items()}}), re.M) for version in rows}
-    # THEN an old published formula still matches
-    assert actual == {version: [value] for version, value in rows.items()}, "the Homebrew check compares published formulas"
 
 
 def installed_tree(root):
@@ -282,14 +269,13 @@ def test_installed_probe_runs_only_the_installed_program(tmp_path, monkeypatch):
            "source_sha256": hashlib.sha256(payload).hexdigest(), "markdown_bytes": len(markdown.encode()),
            "markdown_sha256": hashlib.sha256(markdown.encode()).hexdigest()}
     binary, work, commands, checks = tmp_path / "installed brewdoc", tmp_path / "work", [], []
-    form = homebrew.refusal_form("0.4.1")
     monkeypatch.setattr(homebrew.native, "command", lambda command, **options: commands.append(command) or console(command, **options))
     monkeypatch.setattr(homebrew.native, "extract_archive", None)
-    monkeypatch.setattr(homebrew.native, "zip_xml_refusal_probe", lambda command, _work, _environment, **options: checks.append((command, options)))
+    monkeypatch.setattr(homebrew.native, "zip_xml_refusal_probe", lambda command, _work, _environment: checks.append(command))
     monkeypatch.setattr(homebrew.native, "child_checks", lambda program, _work, _environment, javascript: checks.append((program, javascript)))
     # WHEN the consumer checks the installation
-    actual = homebrew.installed_probe(binary, {"verification_scope": "smoke", "probes": [row]}, work, checks=39, refusal=form)
-    refused = [refusal(homebrew.installed_probe, binary, manifest, tmp_path / name, checks=count, refusal=form) for name, count, manifest in (
+    actual = homebrew.installed_probe(binary, {"verification_scope": "smoke", "probes": [row]}, work, checks=39)
+    refused = [refusal(homebrew.installed_probe, binary, manifest, tmp_path / name, checks=count) for name, count, manifest in (
         ("count", 38, {"verification_scope": "smoke", "probes": [row]}), ("full", 39, {"probes": [row]}), ("source", 39, {"verification_scope": "smoke", "probes": [row | {"source_sha256": "0" * 64}]}),
         ("output", 39, {"verification_scope": "smoke", "probes": [row | {"markdown_sha256": "0" * 64}]}))]
     # THEN every call uses the installed path, and both outputs equal the sealed ones
@@ -297,19 +283,9 @@ def test_installed_probe_runs_only_the_installed_program(tmp_path, monkeypatch):
         {"self_check": 39, "probes": ["html"], "zip_xml_refusal": None, "children": None},
         [[str(binary), "--self-check"], [str(binary), str(work / "probe.html")],
          [str(binary), str(work / "probe.html"), "--out", str(work / "html.md")]],
-        [([str(binary)], {"inspection": False, "current": False}), (binary, True)], markdown.encode()), "no other program may give the proof"
+        [[str(binary)], (binary, True)], markdown.encode()), "no other program may give the proof"
     assert refused == ["Installed Homebrew self-check differs", "Homebrew consumer requires the admitted native smoke profile", "Installed Homebrew probe source differs",
                        "Standalone Markdown differs from the sealed engine"], "a different profile, source or output is no proof"
-
-
-def test_each_published_release_keeps_its_own_refusal_receipt_and_self_check_count():
-    # GIVEN releases on both sides of the two receipt changes and of the additional self-check
-    rows = {"0.4.1": (False, False, 38), "0.7.1": (False, False, 38), "0.8.0": (True, False, 38), "0.11.1": (True, False, 38),
-            "0.12.0": (True, True, 38), "0.12.1": (True, True, 38), "0.12.2": (True, True, 39), "0.13.0": (True, True, 39)}
-    # WHEN the consumer selects the form
-    actual = {version: (*homebrew.refusal_form(version).values(), homebrew.self_check_count(version)) for version in rows}
-    # THEN inspection starts at 0.8.0, hints with artifact totals at 0.12.0 and the 39th check after 0.12.1
-    assert actual == rows, "the bootstrap install is still 0.4.1"
 
 
 def test_failed_install_stops_upgrade_retains_command_evidence_and_cleans_temporary_work(
@@ -319,14 +295,14 @@ def test_failed_install_stops_upgrade_retains_command_evidence_and_cleans_tempor
     checkout, native, _npm, _availability = release
     assert (arguments.source_sha, arguments.tool_source_sha) == ("a" * 40, "f" * 40), (
         "the valid lifecycle fixture must exercise different immutable release and executing-tool identities")
-    old = {**native, "version": "0.4.1", "source_sha": "d" * 40,
-           "targets": {target: {**record, "version": "0.4.1", "source_sha": "d" * 40,
-                                "archive": {**record["archive"], "filename": record["archive"]["filename"].replace("1.2.3", "0.4.1")}}
+    old = {**native, "version": "0.17.0", "source_sha": "d" * 40,
+           "targets": {target: {**record, "version": "0.17.0", "source_sha": "d" * 40,
+                                "archive": {**record["archive"], "filename": record["archive"]["filename"].replace("1.2.3", "0.17.0")}}
                        for target, record in native["targets"].items()}}
     repository, tap = checkout / "brew-repository", checkout / "tap"
     repository.mkdir()
     (tap / "Formula").mkdir(parents=True)
-    preflight = {"v0.4.1": ({"source_sha": "d" * 40}, old), "v1.2.3": ({"source_sha": "a" * 40}, native)}
+    preflight = {"v0.17.0": ({"source_sha": "d" * 40}, old), "v1.2.3": ({"source_sha": "a" * 40}, native)}
     monkeypatch.setattr(homebrew, "public_native", lambda tag, output: preflight[tag])
     monkeypatch.setattr(homebrew, "published_formula", lambda sha, binaries: {"tap_sha": sha})
     monkeypatch.setattr(homebrew.native, "facts", lambda *args: {})

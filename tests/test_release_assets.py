@@ -1079,36 +1079,32 @@ def test_npm_report_must_prove_both_ways_to_start_the_published_packages(current
         "a success text does not replace a consumer"
 
 
-def test_reports_of_the_first_releases_with_eleven_documents_still_pass(current):
-    # GIVEN the full profile of version 0.3.0
-    full = full_profile({}, [".pdf"] * 11)
-    facts = {"version": "0.3.0", "python": "3.12.14", "verification_scope": "full"}
+def test_reports_of_a_full_profile_prove_every_document(current):
+    # GIVEN the full profile of a version without inspection data
+    full = full_profile({}, [*sorted(PACKAGES.SUFFIXES), ".epub"])
+    facts = {"version": "0.7.1", "verification_scope": "full"}
     fixtures = [{"path": row["path"], "markdown_sha256": row["markdown_sha256"]} for row in full["oracle"]]
     records = {}
     for target, extension in (("linux-x64", "tar.gz"), ("windows-x64", "zip")):
         native = {key: value for key, value in current.targets[target].items() if key != "inspection"} | full | facts | {
-            "archive": current.targets[target]["archive"] | {"filename": f"brewdoc-0.3.0-{target}.{extension}"}}
+            "archive": current.targets[target]["archive"] | {"filename": f"brewdoc-0.7.1-{target}.{extension}"}}
         report = {key: value for key, value in current.reports[target].items() if key != "inspection"} | facts | {
             "fixtures": fixtures, "probes": [row["probe"] for row in full["probes"]]}
         records[target] = (native, report)
-    refused = {"javascript": {"acquisition": {"refusal_stage": "prerequisites", "counts": {"requests": 0}}}}
     package = NPM.PACKAGES["linux-x64"]
     consumer = {"self_check": 39, "selected_package": package, "atomic_refusal": True, "help_sha256": "e" * 64, "fixtures": fixtures}
     npm = current.npm | facts
     report = RELEASE.read_json(current.evidence / "linux-x64/npm-public.json") | facts | {"consumers": dict.fromkeys(("global", "local", "npx"), consumer)}
-    manifest = {"version": "0.3.0", "source_sha": current.source_sha}
+    manifest = {"version": "0.7.1", "source_sha": current.source_sha}
     # WHEN the publisher reads complete reports and one without a proof
-    actual = {name: refusal(RELEASE.native_report, report, native, current.source_sha, "0.3.0", target) for name, target, native, report in (
-        ("linux", "linux-x64", *records["linux-x64"]), ("windows", "windows-x64", records["windows-x64"][0], records["windows-x64"][1] | refused),
-        ("windows with JavaScript", "windows-x64", records["windows-x64"][0], records["windows-x64"][1] | {
-            "javascript": {"acquisition": {"refusal_stage": "http", "counts": {"requests": 1}}}}))}
+    actual = {name: refusal(RELEASE.native_report, report, native, current.source_sha, "0.7.1", target) for name, target, native, report in (
+        ("linux", "linux-x64", *records["linux-x64"]), ("windows", "windows-x64", *records["windows-x64"]))}
     for name, change in {"npm": {}, "npm without help": {"help_sha256": ""}, "npm without refusal": {"atomic_refusal": False}}.items():
         actual[name] = refusal(RELEASE.npm_report, report | {"consumers": report["consumers"] | {"npx": consumer | change}}, "linux-x64", manifest,
                                records["linux-x64"][0], npm, "public")
-    # THEN their own rules apply
+    # THEN only complete reports pass
     behavior = "npm public install or npx behavior differs"
-    assert actual == {"linux": "accepted", "windows": "accepted", "windows with JavaScript": "Native public Windows JS refusal differs",
-                      "npm": "accepted", "npm without help": behavior, "npm without refusal": behavior}, "a full profile needs every document"
+    assert actual == {"linux": "accepted", "windows": "accepted", "npm": "accepted", "npm without help": behavior, "npm without refusal": behavior}, "a full profile needs every document"
 
 
 def test_public_admission_reads_every_channel_and_consumer(tmp_path, github, current):

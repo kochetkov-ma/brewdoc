@@ -580,12 +580,12 @@ def full_fields(suffixes, encodings=True):
         {"probe": name, "path": "tests/fixtures/book.xlsx"} for name in ("sheet-order", "vba", "epub2", "formula")]}
 
 
-OLD_SUFFIXES = (".pdf", ".docx", ".pptx", ".html", ".epub", ".xlsx", ".xlsm", ".xls", ".xlsb", ".ods", ".epub")
-SUFFIXES = (*OLD_SUFFIXES, ".odt", ".odp", ".eml", ".md", ".txt")
+SUFFIXES = (".pdf", ".docx", ".pptx", ".html", ".epub", ".xlsx", ".xlsm", ".xls", ".xlsb", ".ods", ".epub",
+            ".odt", ".odp", ".eml", ".md", ".txt")
 
 
 def test_manifest_accepts_only_complete_seals_of_reviewed_targets():
-    # GIVEN every accepted form of a manifest, also of published releases, and one damage per copy
+    # GIVEN every accepted form of a manifest, and one damage per copy
     file = {"kind": "file", "mode": 0o644, "bytes": 1, "sha256": SHA["a"]}
     probe, artifact, full = "Invalid standalone synthetic smoke probe", "Invalid standalone synthetic formula artifact", full_fields(SUFFIXES)
     identity, count = "Invalid standalone manifest identity", "Standalone oracle differs from its verification scope"
@@ -609,11 +609,10 @@ def test_manifest_accepts_only_complete_seals_of_reviewed_targets():
         return "0.7.1", {**inventory(**{"brewdoc/licenses/LICENSES.txt": file})[1], "runtime": {"native_hooks": [hook]}}
 
     rows = {
-        "smoke": (("0.7.1", {}), "accepted"), "old smoke": (("0.3.1", {}), "accepted"), "full": (("0.7.1", full), "accepted"),
-        "old full": (("0.3.1", {**full_fields(OLD_SUFFIXES, False), "python": "3.12.14"}), "accepted"),
+        "smoke": (("0.7.1", {}), "accepted"), "full": (("0.7.1", full), "accepted"),
         **{target: (("0.7.1", {"target": target}), "accepted") for target in BUILDER.TARGETS},
         "target": (("0.7.1", {"target": "linux-riscv64"}), identity), "python": (("0.7.1", {"python": "3.12.3"}), identity),
-        "old python": (("0.12.0", {"python": "3.12.14"}), identity), "version": (("0.07.1", {}), identity),
+        "old python": (("0.7.1", {"python": "3.12.14"}), identity), "version": (("0.07.1", {}), identity),
         "source": (("0.7.1", {"source_sha": "f" * 39}), "Invalid standalone source or artifact hash"),
         "archive": (("0.7.1", {"archive": {"filename": "../external", "bytes": 1, "sha256": SHA["a"]}}), "Invalid standalone archive identity"),
         "executable": (("0.7.1", {"executable": "brewdoc/other"}), "Invalid standalone executable path"),
@@ -717,7 +716,7 @@ def test_release_needs_every_target_of_one_source(tmp_path, monkeypatch):
 
 def test_release_refuses_a_missing_repeated_or_foreign_target(tmp_path):
     # GIVEN folders in which one target is missing, repeated or of another source
-    full = full_fields(OLD_SUFFIXES + (".odt", ".odp", ".eml", ".md", ".txt"))
+    full = full_fields(SUFFIXES)
     others = [{}] * (len(BUILDER.TARGETS) - 1)
     folders = {"missing": others, "source": [*others, {"source_sha": "b" * 40}], "scope": [*others, full], "wheel": [*others, {"wheel_sha256": SHA["a"]}]}
     for name, changes in folders.items():
@@ -826,41 +825,38 @@ def test_output_check_compares_exact_bytes_and_normalizes_only_old_ascii_seals(t
 
 
 def test_member_limit_probe_accepts_only_the_exact_refusal_and_an_untouched_file(tmp_path, monkeypatch):
-    # GIVEN the refusals of the real command line and of a release before 0.8.0
+    # GIVEN the refusal of the real command line
     source, output, expected = BUILDER.zip_xml_refusal_case(tmp_path)
-    _source, _output, old = BUILDER.zip_xml_refusal_case(tmp_path, current=False)
-    report, sentinel, calls = tmp_path / "zip-member-inspection.json", b"preserve existing output\n", []
+    report, sentinel = tmp_path / "zip-member-inspection.json", b"preserve existing output\n"
     with zipfile.ZipFile(source) as package:
         assert len(package.infolist()) == 4097, "the file has one member more than the limit"
     result = run_cli(["brewdoc", str(source), "--out", str(output), "--artifact", f"inspection/report={report}"], cwd=tmp_path)
-    raw, old_line = report.read_bytes(), json.dumps(old, sort_keys=True).encode() + os.linesep.encode()
+    raw = report.read_bytes()
     accepted = {"code": 1, "stdout": result.stdout, "stderr": result.stderr, "output": output.read_bytes(), "report": raw}
 
-    def probe(current, **change):
+    def probe(**change):
         """Give the probe one recorded answer, with an optional damage."""
-        answer = {**accepted, **({} if current else {"stdout": old_line}), **change}
+        answer = {**accepted, **change}
 
         def run(arguments, **options):
             """Answer as the program does."""
-            calls.append(arguments)
             output.write_bytes(answer["output"])
             report.write_bytes(answer["report"])
             return subprocess.CompletedProcess(arguments, answer["code"], answer["stdout"], answer["stderr"])
 
         output.write_bytes(sentinel)
-        monkeypatch.setattr(BUILDER, "zip_xml_refusal_case", lambda *unused, **options: (source, output, dict(expected if current else old)))
+        monkeypatch.setattr(BUILDER, "zip_xml_refusal_case", lambda _work: (source, output, dict(expected)))
         monkeypatch.setattr(BUILDER.subprocess, "run", run)
-        return refusal(BUILDER.zip_xml_refusal_probe, ["brewdoc"], tmp_path, {}, inspection=current, current=current)
+        return refusal(BUILDER.zip_xml_refusal_probe, ["brewdoc"], tmp_path, {})
 
     # WHEN each answer is checked
-    actual = {"current": probe(True), "old": probe(False), "exit": probe(False, code=0), "receipt": probe(False, stdout=old_line.replace(b"4096", b"4095")),
-              "more stdout": probe(False, stdout=old_line + b"text"), "stderr": probe(False, stderr=b"Traceback"),
-              "output": probe(False, output=b"replaced"), "current output": probe(True, output=b"replaced"),
-              "report": probe(True, report=raw.replace(b"members limit exceeded", b"members limit forgotten"))}
+    actual = {"refusal": probe(), "exit": probe(code=0), "receipt": probe(stdout=result.stdout.replace(b"4096", b"4095")),
+              "more stdout": probe(stdout=result.stdout + b"text"), "stderr": probe(stderr=b"Traceback"),
+              "output": probe(output=b"replaced"),
+              "report": probe(report=raw.replace(b"members limit exceeded", b"members limit forgotten"))}
     # THEN the limit, the reason and the existing file are all part of the proof
     assert actual == {**dict.fromkeys(actual, "ZIP/XML member refusal changed its receipt or existing output"),
-                      "current": "accepted", "old": "accepted"}, "a crash must not pass as a refusal"
-    assert calls[1] == ["brewdoc", str(source), "--out", str(output)], "an old release knows no inspection artifact"
+                      "refusal": "accepted"}, "a crash must not pass as a refusal"
 
 
 def tls_answer(stage, code=1):
