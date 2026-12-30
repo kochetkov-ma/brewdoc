@@ -158,7 +158,7 @@ not supported:
   .doc .ppt .rtf .csv and images
 
 Formats and limits:
-  https://github.com/kochetkov-ma/brewdoc/blob/v0.15.1/FORMATS.md
+  https://github.com/kochetkov-ma/brewdoc/blob/v0.16.0/FORMATS.md
 ```
 
 Up: [BrewDoc](../README.md) · Next: [Receipt](receipt.md) · [Formats](formats/README.md)

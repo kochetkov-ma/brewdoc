@@ -100,21 +100,12 @@
     "macos": "Ad hoc build signature; no Developer ID signing or notarization",
     "linux": "Archive SHA-256 checksums; no detached publisher signature"
   },
-  "release_notes_version": "0.15.1",
-  "release_pr": 117,
+  "release_notes_version": "0.16.0",
   "release_features": [
-    "**Changed:** `--url` reads more by default. Page scripts that run may now send POST requests, as in a browser, because some pages get their content that way. 0.15.0 did this only with `--allow-post`. That option is no longer needed, but still accepted. `--no-allow-post` turns POST off, also the search of Hacker News, which 0.15.0 sent with `--render-js auto` and `always`.",
-    "**The scripts can change something on a server, such as an order or a vote, and send data to any public site, trackers included.** Your logins and cookies are not sent. BrewDoc does not check what a POST does, and two runs send it twice. [What you should know](https://github.com/kochetkov-ma/brewdoc/blob/v0.15.1/docs/web-script-reference.md#post-requests).",
-    "**Cost:** pages that send POST can take longer. On twelve pages chosen for the test it was usually 4 seconds, at most 10. A few got worse: `airbnb.com` was refused in one of five loads, without POST in none. If a page gets worse, try `--no-allow-post`.",
-    "**Changed:** the receipt has `acquisition.post` only if a script tried a POST. In 0.15.0 it was always there with `--allow-post`. With `--no-allow-post` it is never there.",
-    "**Limit:** as in 0.15.0, some sites answer the name `Mozilla/5.0 (compatible; BrewDoc/0.15)` differently than the name that 0.14.0 used, and a page can lose text. If text is missing, try `--user-agent \"brewdoc URL acquisition\"`. [The name that sites see](https://github.com/kochetkov-ma/brewdoc/blob/v0.15.1/docs/web.md#the-name-that-sites-see).",
-    "All changes are in [CHANGELOG.md](https://github.com/kochetkov-ma/brewdoc/blob/v0.15.1/CHANGELOG.md)."
+    "TODO: write the notes of 0.16.0 from CHANGELOG.md, here and in release_fixes, and add release_pr",
+    "All changes are in [CHANGELOG.md](https://github.com/kochetkov-ma/brewdoc/blob/v0.16.0/CHANGELOG.md)."
   ],
-  "release_fixes": [
-    "`--url`: a POST without an answer fails alone after at most 5 seconds, or a sixth of `--timeout` if that is less, and the page goes on. All POSTs together wait at most a third of `--timeout`, which costs the scripts no time. In 0.15.0 one POST could use up the time of all scripts.",
-    "`--url`: a POST to a private address is still never sent, but now fails alone. In 0.15.0 it could refuse the whole page.",
-    "`--url`: the check page of Fastly is refused before its scripts run. 0.15.0 ran them, then refused the page for another reason."
-  ],
+  "release_fixes": [],
   "release_examples": [
     "brewdoc --url https://example.com/ --out page.md",
     "brewdoc --url https://example.com/ --no-allow-post --out page.md"
