@@ -199,8 +199,8 @@ def _shows_anything(state: State) -> bool:
         return False
 
 
-def printable_states(states: list[State]) -> Iterator[tuple[State, str | bytes, str, bool]]:
-    """Yield what can be printed of these states, best first: the state, its page, its base and whether only labels are left.
+def printable_states(states: list[State]) -> Iterator[tuple[State, str | bytes, str, str, bool]]:
+    """Yield what can be printed, best first: the state, its page or else its embedded data, base, snapshot kind, and whether only labels are left.
     More words win, but no notice, login, check or demand for scripts over other text, and a page that led on comes last.
     Where scripts ended with a page that shows anything, an older one stands for it only if nothing of it can be printed."""
     groups = []
@@ -213,19 +213,24 @@ def printable_states(states: list[State]) -> Iterator[tuple[State, str | bytes, 
             try:
                 page, base = _snapshot(state.html, state.url, sheets=state.sheets(), scripting=state.scripted,
                                        route_url=state.route, uncover=True)
-                if _lacks_text(page):
-                    continue
+                kind = "javascript_dom" if state.scripted else "static_html"
+                if _lacks_text(page) or not (state.scripted or holds_content(page, state.route)):
+                    data = None if state.scripted else _embedded_snapshot(state.html, 1)
+                    if data and holds_content(_snapshot(data, state.url)[0], state.url):
+                        (page, base), kind = _snapshot(data, state.url), "embedded_data"
+                    elif _lacks_text(page):
+                        continue
                 check = _page_check(state.html, state.url, (), sheets=state.sheets(), scripting=state.scripted)
-                clear = not (check.kind or check.asks or shows_barrier(page, state.route))
+                clear = not (check.kind and kind != "embedded_data" or check.asks or shows_barrier(page, state.route))
             except BrewdocError:
                 continue
-            found.append((clear, len(readable_words(page)), place, page, base))
-        for _clear, _words_held, place, page, base in sorted(found, key=lambda item: item[:3], reverse=True):
-            yield same[place], page, base, False
+            found.append((clear, len(readable_words(page)), place, page, base, kind))
+        for _clear, _words_held, place, page, base, kind in sorted(found, key=lambda item: item[:3], reverse=True):
+            yield same[place], page, base, kind, False
         for state in reversed(same):
             try:
                 if labels := _labels_snapshot(state.html, state.url, state.sheets(), state.scripted):
-                    yield state, *_snapshot(labels, state.url), True
+                    yield state, *_snapshot(labels, state.url), "javascript_dom" if state.scripted else "static_html", True
             except BrewdocError:
                 continue
 

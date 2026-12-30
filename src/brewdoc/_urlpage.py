@@ -22,6 +22,7 @@ from brewdoc._urlpolicy import (_BODY_LIMIT, _CONTENT_TAGS, _WRITES, URLPolicyEr
 from brewdoc.common import BrewdocError, _joined_url, new_tally
 
 _RECEIPT_ERROR_LIMIT = 16
+_REDIRECTS = frozenset({301, 302, 303, 307, 308})
 # Weak challenge markers and shell evidence count only below this visible text length.
 _PAGE_TEXT_LIMIT = 1000
 # Marks in the scripts and addresses of a page that is a bot check. The check answers itself, so its scripts never run.
@@ -351,9 +352,14 @@ def _counts_visits(image) -> bool:
                 or _OFF_SCREEN.search(image.attributes.get("style") or ""))
 
 
-def _unscripted(page: bytes) -> list[str]:
-    """Return the words and marks that only readers without scripts get, from each `<noscript>` but no demand for scripts."""
+def _unscripted(page: str | bytes, url: str = "", target: str = "") -> list[str]:
+    """Return the words and marks that only readers without scripts get, from each `<noscript>` but no demand for scripts.
+    With the `target` to which the page at `url` leads, notes about that and short links to it do not count either."""
     parser = htmltext.LexborHTMLParser(page)
+    for link in parser.css("noscript a[href]") if target else ():
+        if _sheet_url(_page_base(parser, url), link.attributes["href"] or "") == _request_key(target) and _says_little(
+                _WORDS.findall(link.text())):
+            link.decompose()
     for image in filter(_counts_visits, parser.css("noscript img")):
         image.decompose()
     for link in parser.css('noscript a[href*="enable-javascript" i]'):
@@ -362,7 +368,8 @@ def _unscripted(page: bytes) -> list[str]:
     parser.merge_text_nodes()
     inner = {node.mem_id for node in parser.css("noscript noscript")}  # The outer element holds their text.
     return [part for node in parser.css("noscript") if node.mem_id not in inner
-            for unit in _page_units(node, skip=_asks_for_scripts)[0] for part in unit]
+            for unit in _page_units(node, skip=lambda text: _asks_for_scripts(text) or target and (
+                _LEADS_ON.search(text) or _WAITING.fullmatch(text.strip())))[0] for part in unit]
 
 
 def _script_gain(static: str, scripted: str, final_url: str, route_url: str, before_styles,
@@ -1469,8 +1476,9 @@ def _captcha_refusal(name: str) -> BrewdocError:
 
 
 def _status_refusal(status: int, challenge: str | None = None) -> BrewdocError:
-    """Refuse an error status whose answer shows nothing to print. `challenge` names its bot check."""
-    error = _error("URL HTTP status refused: %d", "status", BrewdocError, status)
+    """Refuse an error status, or a redirect that leads nowhere, whose answer shows nothing to print. `challenge` names its bot check."""
+    error = (_error("URL redirect target refused", "redirect", URLPolicyError) if status in _REDIRECTS and not challenge
+             else _error("URL HTTP status refused: %d", "status", BrewdocError, status))
     error.http_status, error.challenge = status, challenge
     return error
 

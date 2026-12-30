@@ -126,6 +126,7 @@ def test_client_redirect_passes_every_check_of_an_http_redirect(monkeypatch):
 def test_chain_prints_the_page_that_says_most_about_its_end(monkeypatch, tmp_path):
     # GIVEN chains that end at a login, an empty page, a captcha, a broken document or an output that is a folder
     soon = "The map opens soon.\n"
+    data = '<script type="application/ld+json">{"@type":"Article","headline":"Kettles","articleBody":"Kettles from Lisbon since 1920"}</script>'
     first, empty = stub("0; url=next", "<p>The map opens soon.</p>"), page_hop("<div></div>")
     login = page_hop("<title>Login</title><form><p>Members</p><input type=password></form>")
     box = page_hop('<div class="h-captcha"></div><script src="https://js.hcaptcha.com/1/api.js"></script>')
@@ -142,11 +143,20 @@ def test_chain_prints_the_page_that_says_most_about_its_end(monkeypatch, tmp_pat
         "blank text behind": ({START: first, NEXT: ok((("Content-Type", "text/plain"),), b" ")}, None, (soon, [("redirect_stopped", NEXT)], None)),
         "login behind a script": ({START: page_hop('<p>Please enable JavaScript</p><div id="root"></div><script>location.href="next"</script>'),
                                    NEXT: page_hop("<title>Login</title><form><input type=password></form>")}, None, (
-            "Please enable JavaScript\n", [("page_redirect_not_followed", None), ("content_not_confirmed", START)], "login")),
+            "Please enable JavaScript\n", [("page_redirect_not_followed", NEXT), ("content_not_confirmed", START)], "login")),
         "error behind a note": ({START: first, NEXT: dict(page_hop("<p>No such page</p>"), status=404)}, None,
                                 (soon, [("redirect_stopped", NEXT)], None)),
         "error behind a button": ({START: stub("0; url=next", "<button>Enter</button>"), NEXT: dict(page_hop("<p>No such page</p>"), status=404)}, None,
                                   ("No such page\n", [("http_status_error", NEXT)], None)),
+        **{"data before " + name: ({START: stub("0; url=next", "", data), NEXT: target}, None, (
+            "Kettles\n\nKettles from Lisbon since 1920\n", [(category, place)], check)) for name, target, category, place, check in (
+                ("an error", dict(page_hop("<p>No such page</p>"), status=404), "redirect_stopped", NEXT, None),
+                ("an empty page", empty, "content_not_confirmed", START, None),
+                ("a captcha", dict(page_hop("<p>Verify</p>"), status=403, headers=(("Content-Type", "text/html"), ("cf-mitigated", "challenge"))),
+                 "redirect_stopped", NEXT, None),
+                ("a picture", ok((("Content-Type", "image/png"),), b"\x89PNG"), "redirect_stopped", NEXT, None))},
+        "data before a port": ({START: stub("0; url=https://site.test:8443/", "", data)}, None, (
+            "Kettles\n\nKettles from Lisbon since 1920\n", [("redirect_stopped", "https://site.test:8443/")], None)),
         "output is a folder": ({START: first, NEXT: login}, tmp_path, ("output target is not a regular file", [("login_page", NEXT)], "login"))}
 
     def follow(pages, out):
@@ -674,7 +684,7 @@ def test_page_that_is_only_a_note_that_it_leads_on_gives_way_only_to_content(mon
     note, both = NOTE.replace("link to example", "<a href=https://help.test/>link to example</a>"), [START, NEXT]
     long = ("The ferry leaves at 9 from the old pier. " * 9).strip()
     left, stays, kept = (("partial", 1, long), 1, both), (("static", 0), 0, [START]), (("partial", 0, NOTE), 1, both)
-    sends = "location='/docs/next'"
+    sends, price, far = "location='/docs/next'", "<p>Kettle 25 EUR</p>", [START, FAR_AWAY]
     own = {
         "flood": "The museum is closed until spring because of a flood in the cellar. You will be redirected to the main page.",
         "office": "Our office has moved to Rua Augusta in Lisbon, second floor, ask for the porter. You are being redirected.",
@@ -699,6 +709,14 @@ def test_page_that_is_only_a_note_that_it_leads_on_gives_way_only_to_content(mon
         "note beside a picture for readers without scripts": (
             sends, note + "<noscript><img src=/a.png alt='Museum closed until spring'></noscript>", long,
             ((*stays[0], NOTE + "![Museum closed until spring](%s/a.png)" % SITE), *stays[1:])),
+        **{"%s, %s" % row[:2]: (sends if row[0] == "own site" else "location='%s'" % FAR_AWAY, "<noscript>%s</noscript>" % row[2], row[3], row[4])
+           for row in (
+               ("own site", "price without scripts, login", price, SIGN_IN, (("partial", 0, "Kettle 25 EUR"), 1, both)),
+               ("other site", "price without scripts, login", price, SIGN_IN, (("partial", 0, "Kettle 25 EUR"), 1, far)),
+               ("other site", "price without scripts, few words", price, STORY, (("partial", 0, "Kettle 25 EUR"), 1, far)),
+               ("other site", "price without scripts, content", price, long, (("static", 1, long), 0, far)),
+               ("other site", "note without scripts, few words", "<p>Please enable JavaScript</p><p>You are being redirected, <a href='%s'>click here</a></p>"
+                % FAR_AWAY, STORY, (("static", 1, TEXT.strip()), 0, far)))},
         "note beside a counter for readers without scripts": (sends, note + "<noscript><img src=/a.png></noscript>", long, left),
         "links": (sends, "<h1>Redirects</h1>" + "".join("<p><a href=/%d>%s</a></p>" % row for row in enumerate(guides)), long,
                   ((*stays[0], "\n\n".join(("# Redirects", *guides))), *stays[1:])),

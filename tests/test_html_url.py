@@ -1481,6 +1481,9 @@ def test_error_status_prints_its_page_and_only_an_answer_without_text_is_refused
         "missing page behind a guard": (404, (HTML_TYPE, guard), "<p>No such kettle</p>", shown("No such kettle")),
         "page that leads on": (404, HTML_TYPE, on, (0, "static", None, [], "Kettles", [PAGE, PAGE.replace("page", "next")], False)),
         "redirect without a target": (302, HTML_TYPE, "<p>Moved</p>", (0, "partial", None, ["redirect_stopped"], "Moved", [PAGE], False)),
+        **{"redirect without a target, " + name: (302, media, body, (
+            1, "refused", None, ["redirect"], "URL redirect target refused", [PAGE], False)) for name, media, body in (
+                ("JSON", ("Content-Type", "application/json"), '{"a":1}'), ("no text", HTML_TYPE, "<div></div>"))},
         "check that leads on": (403, (HTML_TYPE, marked), on, shown("Moved", challenge="cloudflare")),
         "guard that leads on": (403, (HTML_TYPE, ("X-DataDome", "protected")), on, shown("Moved", challenge="datadome")),
         "app shell that may be a check, scripts forced": (403, HTML_TYPE, HN_SHELL, "always", shown(

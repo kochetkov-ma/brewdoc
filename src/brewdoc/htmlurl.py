@@ -42,10 +42,10 @@ from brewdoc._ole import embedded_document_name
 from brewdoc._urlcookie import MODES, Cookie, CookieJar
 from brewdoc._urlcss import MAX_CSS, stylesheet_hrefs
 from brewdoc._urlpage import (_RECEIPT_ERROR_LIMIT, _TRACKERS, _acquisition, _answers_check, _captcha_refusal, _chosen_link,
-                              _client_redirect, _failed_startup, _guarded_reload, _html_syntax, _lacks_text,
+                              _client_redirect, _failed_startup, _fallback_in_body, _guarded_reload, _html_syntax, _lacks_text,
                               _no_text_refusal, _onload_target, _own_host, _page_base, _page_check, _page_parts, _page_refusal,
-                              _primary_collapsed, _quiet, _record_partial, _reload_cookie, _runnable_scripts, _says_little,
-                              _script_gain, _script_redirect, _sheet_url, _shows_loading, _site_key, _snapshot,
+                              _primary_collapsed, _quiet, _REDIRECTS, _record_partial, _reload_cookie, _runnable_scripts, _says_little,
+                              _script_gain, _script_redirect, _sheet_url, _shows_loading, _site_key, _snapshot, _unscripted,
                               _status_refusal)
 from brewdoc._urlchoice import (State, _converts, _scripts_lost_text, _shell_content, _stands_for, enriched, may_replace,
                                 outgrown, printable_states, readable_words, text_before)
@@ -76,7 +76,6 @@ _ACCEPT = {"html": "text/html,application/xhtml+xml,*/*;q=0.8", "css": "text/css
            "module": "text/javascript, application/javascript, */*;q=0.1", "api": "*/*"}
 _PARAMETER = re.compile(r'(?:^|;)\s*([^\s=;"]*)(?:\s*=\s*(?:"((?:[^"\\]|\\.)*+)"|([^;]*)))?', re.S | re.ASCII)
 _NAME_KEY = re.compile(r"filename(?P<star>\*(?:(?P<part>\d+)\*?)?)?", re.ASCII)
-_REDIRECTS = frozenset({301, 302, 303, 307, 308})
 _REDIRECT_LIMIT = 10  # One address may forward this often, over HTTP and by page markup together.
 _CONNECT_ATTEMPTS = 3
 _CONNECT_SLICE = 3.0
@@ -1662,7 +1661,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
         before = acquisition | {"errors": [*acquisition["errors"]]}
         pages = budget["pages"]
         owners = {id(state): page for page in pages for state in page["states"]}
-        for state, snapshot, base, labels in printable_states([state for page in pages for state in page["states"]]):
+        for state, snapshot, base, kind, labels in printable_states([state for page in pages for state in page["states"]]):
             owner = owners[id(state)]
             acquisition.update(before | state.facts | {"errors": [*before["errors"]], "refusal_stage": None,
                                                        "effective_base_url": _display_url(base)})
@@ -1675,7 +1674,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                 if challenge != "login":
                     acquisition["first_cause"] = cause("captcha", challenge)
             try:
-                result = finish(snapshot, "javascript_dom" if state.scripted else "static_html")
+                result = finish(snapshot, kind)
             except (BrewdocError, OSError):
                 continue
             if not result[0] or acquisition["refusal_stage"] == "output":
@@ -1995,7 +1994,10 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                                 budget["reloaded"].add(here)
                             else:
                                 visits.clear()
-                            followed = lead(target, words, unsure or bool(words), least)
+                            # Auto would print words for readers without scripts, so no login or few words replace them.
+                            unscripted = [word for word in _unscripted(_fallback_in_body(static), final_url, target)
+                                          if word.isalnum()] if render_js == "auto" else ()
+                            followed = lead(target, words.union(unscripted), unsure or bool(words), least)
                             if not followed[0]:
                                 return followed
                             leads_to_check = leads_to_check or budget["check"]
@@ -2021,6 +2023,9 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                     cause("limit", "repeated_post") if repeated else None)
                 errors = capture.get("errors", [])
                 acquisition["error_count"] = capture.get("error_count", len(errors))
+                for error in errors:
+                    if error.get("category") == "page_redirect_not_followed" and left and _display_url(left) != "[invalid URL]":
+                        error["resource_url"] = left
                 acquisition["errors"] = [{"category": error.get("category", "script"),
                                            "resource_url": _display_url(error["resource_url"])
                                            if error.get("resource_url") else None}
@@ -2215,7 +2220,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
         else:
             if (final_url is not None and not _succeeded(acquisition["http_status"]) and isinstance(exc, (BrewdocError, OSError))
                     and stage in ("challenge", "javascript", "javascript_required", "no_readable_text", "prerequisites", "redirect")):
-                exc, stage = _status_refusal(acquisition["http_status"], getattr(exc, "challenge", None)), "status"
+                exc = _status_refusal(acquisition["http_status"], getattr(exc, "challenge", None))
+                stage = exc.acquisition_stage
             scripts = scripts and stage not in ("challenge", "javascript_required", "no_readable_text", "redirect", "status")
             acquisition["capture_status"] = "refused"
             acquisition["refusal_stage"] = stage

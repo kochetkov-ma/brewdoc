@@ -138,6 +138,13 @@ JAR = {
     # Which requests carry them
     "secure to http": (HOME, [answer(HOME, "a=1; Secure", "b=1")], ("http://site.test/", "include"), ("b=1", "a=1; b=1")),
     "secure from http": (None, [answer("http://site.test/", "a=1; secure", "b=1")], (HOME, "include"), ("b=1", "b=1")),
+    "secure kept from http": (None, [
+        answer(HOME, "a=1; Secure; Path=/; Domain=site.test", "b=1; Secure; Path=/x", "c=1; Secure; Path=/; Max-Age=1", "d=1; Path=/"),
+        after(1), answer("http://www.site.test/", "a=2; Path=/; Domain=site.test", "a=3; Path=/", "a=; Max-Age=0; Path=/; Domain=site.test",
+                         "b=2; Path=/; Domain=site.test", "c=2; Path=/; Domain=site.test", "d=2; Path=/; Domain=site.test"),
+        ("write", "a=4", "http://www.site.test/")],
+        ("https://www.site.test/", "include"), ("a=1; b=2; c=2; d=2",) * 2),
+    "secure replaced by https": (None, [answer(HOME, "a=1; Secure; Path=/"), answer(HOME, "a=2; Path=/")], (HOME, "include"), ("a=2", "a=2")),
     "omit": (HOME, [answer(HOME, "a=1"), answer(HOME, "b=1", mode="omit")], (HOME, "omit"), ("", "a=1")),
     "same-origin on its host": (HOME, [answer(HOME, "a=1", mode="same-origin")], (HOME, "same-origin"), ("a=1", "a=1")),
     "same-origin on another host": (HOME, [answer(HOME, "a=1; Domain=site.test"),
