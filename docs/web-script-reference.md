@@ -63,7 +63,7 @@ Redirects and CORS questions, which ask another site for permission, count as re
 | [POST](#post-requests) | With the same rules for headers |
 | PUT, PATCH, DELETE and other methods | Never |
 
-A request from an `https` page to `http`, or to a port except 80 and 443, fails alone, and the capture is `partial`. An address with a user name fails too, but is `partial` only for a script or module. A redirect to any of these refuses the page.
+A request from an `https` page to `http`, or to a port except 80 and 443, fails alone, and the capture is `partial`. An address with a user name fails too, but is `partial` only for a script or module. A redirect to any of these refuses the page, except to `http` on the same host: there BrewDoc asks by `https`.
 
 With `credentials: 'include'` a page reads the answer of another host only if that names it and sends `Access-Control-Allow-Credentials: true`.
 
