@@ -238,13 +238,12 @@
     }
     return shut;
   };
-  const isDisabled = field => !!field.disabled || isShut(field);
+  const isDisabled = node => rawAttribute(node, 'disabled') !== null || isShut(node);
   delete aliases.disabled;  // The selector library asks only for the attribute of the element itself.
   delete aliases.enabled;
   const canDisable = node => matches(/^(?:button|fieldset|input|optgroup|option|select|textarea)$/, node.localName);
-  const isOff = node => rawAttribute(node, 'disabled') !== null || isShut(node);
-  pseudos.disabled = node => canDisable(node) && isOff(node);
-  pseudos.enabled = node => canDisable(node) && !isOff(node);
+  pseudos.disabled = node => canDisable(node) && isDisabled(node);
+  pseudos.enabled = node => canDisable(node) && !isDisabled(node);
   // No `name` or `type` here: with them `FormData` would send a fieldset.
   for (const kind of [HTMLFieldSetElement, HTMLOutputElement, HTMLObjectElement]) reader(kind, 'form', function () { return formOf(this); });
   reader(HTMLFieldSetElement, 'elements', function () { return findBelow(this, 'fields', isField, true); });
