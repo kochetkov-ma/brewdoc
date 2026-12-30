@@ -70,67 +70,74 @@
   const isField = node => matches(/^(?:button|fieldset|input|object|output|select|textarea)$/, node.localName);
   // Fields name their form by `form="id"`. A page is searched for it only after the parser or a script wrote one.
   asked.form = true;
+  const namesForm = node => !!rawAttribute(node, 'form') && isField(node), hasId = node => node.localName === 'form' && !!rawAttribute(node, 'id');
   // The list asks about each node that joins, leaves or changes. As long as its state is the same, so are its names.
   const namedList = (root, name, kind) => {
-    const list = new FoundList(root, '', node => rawAttribute(node, name) !== null && kind(node) && ++list.turns > 0);
+    const list = new FoundList(root, '', node => {
+      const hit = kind(node);
+      if (hit && rootOf(node) === root) list.turns++;
+      return hit;
+    });
     list.attribute = name;
     list.turns = 0;
     return list;
   };
   const stateOf = list => list.fresh().count() + ' ' + list.turns;
   const formNames = new WeakMap(), formFields = new WeakMap();
-  const namesIn = root => {
+  // Id -> the first form that has it, the fields that name it, and which of them stand inside that form (`from` to `to`).
+  const groupsIn = (root, withFields) => {
     let held = weakGet(formNames, root);
     if (!held) {
       asked.id = true;
-      weakSet(formNames, root, held = { __proto__: null, ids: namedList(root, 'id', node => node.localName === 'form'), fields: namedList(root, 'form', isField) });
+      weakSet(formNames, root, held = { __proto__: null, ids: namedList(root, 'id', hasId), fields: namedList(root, 'form', namesForm),
+        groups: hostMap(), last: root, size: 0, turns: 0 });
     }
-    if (held.state !== stateOf(held.ids)) {
-      held.forms = hostMap();  // Id -> the first form that has it, so the last one is read first.
-      for (let index = held.ids.count() - 1; index >= 0; index--) { const form = held.ids.read(index); held.forms.set(rawAttribute(form, 'id'), form); }
-      held.state = stateOf(held.ids);
-    }
-    return held;
-  };
-  // Id -> the fields that name it, and which of them stand inside its form (`from` to `to`).
-  const groupsIn = root => {
-    const held = namesIn(root), state = held.state + ' ' + stateOf(held.fields);
-    if (held.grouped === state) return held;
-    const groups = held.groups = hostMap(), group = name => {
-      if (!groups.has(name)) groups.set(name, { __proto__: null, fields: hostList(), from: 0, to: 0 });
-      return groups.get(name);
+    const { ids, fields } = held, idState = stateOf(ids);
+    if (held.idState === idState && (!withFields || held.fieldState === stateOf(fields))) return held.groups;
+    held.fieldState = stateOf(fields);
+    held.idState = idState;
+    const size = ids.count() + fields.count(), turns = ids.turns + fields.turns, joined = size - held.size;
+    const next = (node, count) => {
+      const nodes = hostList();
+      while (nodes.length < count && (node = ids.after(node))) if (node.nodeType === 1 && (hasId(node) || namesForm(node))) nodes.push(node);
+      return nodes;
     };
-    for (let node = root[NEXT]; node && node !== root[END]; node = (isTemplate(node) ? node[END] : node)[NEXT]) {
-      const element = node.nodeType === -1 ? node[START] : node;
-      if (element.nodeType !== 1) continue;
-      const isForm = element.localName === 'form', name = rawAttribute(element, isForm ? 'id' : 'form');
-      if (!name) continue;
-      if (!isForm) { if (node === element && isField(node)) group(name).fields.push(node); }
-      else if (held.forms.get(name) === element) { const own = group(name); own.to = own.fields.length; if (node === element) own.from = own.to; }
+    // One turn per new name: none left or changed. If all of them stand behind the last place, the groups only grow.
+    let nodes = turns - held.turns === joined ? next(held.last, joined) : null;
+    if (nodes?.length !== joined) { held.groups = hostMap(); held.last = root; nodes = next(root, size); }
+    for (let index = 0; index < nodes.length; index++) {
+      const node = nodes[index], isForm = node.localName === 'form', name = rawAttribute(node, isForm ? 'id' : 'form');
+      if (!held.groups.has(name)) held.groups.set(name, { __proto__: null, form: null, fields: hostList(), from: 0, to: 0 });
+      const group = held.groups.get(name), count = group.fields.length;
+      if (!isForm) { group.fields.push(node); if (group.form && group.to === count && inside(group.form, node, Infinity)) group.to++; }
+      else if (!group.form) { group.form = node; group.from = group.to = count; }
+      held.last = node;
     }
-    held.grouped = state;
-    return held;
+    held.size = size;
+    held.turns = turns;
+    return held.groups;
   };
-  const formNamed = (forms, name) => name && forms.get(name) || null;
+  const formNamed = (groups, name) => name && groups.get(name)?.form || null;
   // Its own fields stand between those that name the form from before and from after it.
   class FieldList extends FoundList {
     constructor(form) {
       super(form, '', null);
       this.fits = node => {
         const name = isField(node) ? rawAttribute(node, 'form') : '';
-        return name === null || isField(node) && (!this.forms || formNamed(this.forms, name) === form);
+        return name === null || isField(node) && (!this.groups || formNamed(this.groups, name) === form);
       };
       this.build = this.byName = true;
       this.attribute = 'form';
       this.changes = -1;
-      this.forms = this.others = null;
+      this.groups = this.others = null;
     }
     fresh() {
       if (formsNamed && (this.changes !== treeChanges + attributeChanges || building)) {
-        const form = this.parent, held = attached(form) ? groupsIn(rootOf(form)) : null, id = rawAttribute(form, 'id'), forms = held && held.forms;
-        if (this.forms !== forms) this.forget();
-        this.forms = forms;
-        this.others = held && formNamed(forms, id) === form ? held.groups.get(id) : null;
+        const form = this.parent, groups = attached(form) ? groupsIn(rootOf(form), true) : null, id = rawAttribute(form, 'id');
+        const others = groups && formNamed(groups, id) === form ? groups.get(id) : null;
+        if (this.groups !== groups || this.others !== others) this.forget();
+        this.groups = groups;
+        this.others = others;
         this.changes = treeChanges + attributeChanges;
       }
       return super.fresh();
@@ -148,7 +155,7 @@
   };
   const formOf = field => {
     const name = rawAttribute(field, 'form');
-    if (name !== null && attached(field)) return formNamed(namesIn(rootOf(field)).forms, name);
+    if (name !== null && attached(field)) return formNamed(groupsIn(rootOf(field), false), name);
     do field = field.parentNode; while (field && field.localName !== 'form');
     return field;
   };

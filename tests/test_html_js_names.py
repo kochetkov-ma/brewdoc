@@ -665,6 +665,8 @@ DOM_REPAIRS = {
         "const n=f.elements.length,same=f.elements[1]===b,own=b.form===f,below=f.firstChild.form===f,valid=f.checkValidity();list[Symbol.iterator]=each;list.push=push;out([n,same,own,below,valid])", [2, True, True, True, False]),
     "field-with-the-id-of-its-form": ("const d=document.createElement('div');d.innerHTML='<input><form id=f></form><form id=\"\"></form>';document.body.append(d);const [e,f,o]=d.children,seen=[f.elements.length];"
         "e.setAttribute('form','f');seen.push(f.elements.length,e.form===f);e.setAttribute('form','');out([...seen,f.elements.length,o.elements.length,e.form])", [0, 1, True, 0, 0, None]),
+    "form-that-gets-its-id-after-a-read": ("const f=document.createElement('form');f.innerHTML='<input form=late>';document.body.append(f);const l=f.elements,seen=[l.length];"
+        "f.id='late';seen.push(l.length,l[0]===f.firstChild);f.remove();out(seen)", [0, 1, True]),
     "submit-with-a-button": ("const f=document.createElement('form'),seen=[];f.innerHTML='<button name=b>go</button>';f.onsubmit=e=>seen.push(e.submitter&&e.submitter.name);"
         "f.requestSubmit(f.firstChild);f.requestSubmit();f.requestSubmit(null);out(seen)", ["b", None, None]),
     # Next.js keeps its tree of routes here: deep, with the same part in several places. Old scripts replace built-ins.
@@ -912,6 +914,10 @@ LOOPS = {
         "for(let i=0;i<3000;i++)s.append(make());n=s.childNodes.length", 3000),
     "forms-of-table-rows": ("d.innerHTML=[...Array(1000).keys()].map(k=>'<p><form id=f'+k+'></form><input form=f'+k+' name=a><button form=f'+k+'></button></p>').join('');document.body.append(d);"
         "for(const f of d.querySelectorAll('form')){f.append('x');for(const e of f.elements){e.value='4';n+=e.form===f}}d.remove()", 2000),
+    "table-rows-that-read-their-form": ("const b=document.createElement('table');document.body.append(b);for(let i=0;i<1000;i++){const r=b.insertRow(),f=document.createElement('form'),"
+        "e=document.createElement('input');f.id='f'+i;e.setAttribute('form',f.id);r.append(f,e);n+=f.elements[0]===e}b.remove()", 1000),
+    "table-rows-whose-fields-read-their-form": ("const b=document.createElement('table');document.body.append(b);for(let i=0;i<2000;i++){const r=b.insertRow(),f=document.createElement('form'),"
+        "e=document.createElement('input');f.id='f'+i;e.setAttribute('form',f.id);r.append(f,e);n+=e.form===f}b.remove()", 2000),
     "form-beside-large-changes": ("d.innerHTML='<form><input></form><p></p>'+'<b>x</b>'.repeat(10000);document.body.append(d);const [f,p]=d.children;"
         "p.innerHTML='<i></i>'.repeat(300);for(let i=0;i<1000;i++){d.append(p);n+=f.elements.length}d.remove()", 1000),
     "fields-of-a-large-form": ("d.innerHTML='<form id=f>'+'<p><input name=a></p>'.repeat(5000)+'</form><button form=f></button>';document.body.append(d);const f=d.firstChild;"
