@@ -755,6 +755,10 @@ def test_script_that_reloads_its_page_is_followed_only_after_a_new_cookie_of_the
             {START: markup(guarded, SEEN), (START, "seen=1; gate=open7"): markup(page % "", "Set-Cookie: more=2; Path=/"),
              (START, "seen=1; gate=open7; more=2"): story},
             read(first, (START, "seen=1; gate=open7"), (APP, "seen=1; gate=open7; more=2"), stored=1, hops=0, reason=CONVERTED + PARTIAL)),
+        "server, a script leads from the page after the guard cookie to less than half of the text": (
+            {START: markup(guarded + STORY * 2, SEEN), (START, "seen=1; gate=open7"): markup(page.replace("reload()", "replace('next')") % ""), NEXT: story},
+            read(first, (START, "seen=1; gate=open7"), (APP, "seen=1; gate=open7"), (NEXT, "seen=1; gate=open7"), stored=1, hops=0,
+                 reason=CONVERTED.replace("1 text", "3 text") + PARTIAL, text="\n".join([TEXT] * 3))),
         "server, before the guard cookie of a page with content": (
             {START: markup(page % "", SEEN), (START, "seen=1"): markup(guarded, "Set-Cookie: more=2; Path=/"),
              (START, "seen=1; more=2; gate=open7"): markup(STORY * 2)},
