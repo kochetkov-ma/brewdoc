@@ -144,6 +144,27 @@ def test_real_engine_quota_keeps_the_acquired_html(monkeypatch, source, pages, q
         0, True, "partial", True), "the default mode must not refuse what the static mode converts"
 
 
+PICTURES = ("const root=document.getElementById('root');root.innerHTML='<p>%s</p>';for(let i=0;i<9;i++){"
+            "const e=document.createElement('img');e.src='data:image/png;base64,'+'A'.repeat(1e6);root.append(e)}" % " ".join([TEXT] * 8))
+
+
+@pytest.mark.skipif(not AVAILABLE, reason="Optional public native API is unavailable.")
+@pytest.mark.parametrize("stop,name", [(SOURCE, "script_size"), ("<script>%s</script>" % LIMITS["storage"], "storage")],
+                         ids=["stopped-by-the-parent", "stopped-by-the-worker"])
+def test_saved_state_without_its_embedded_files_says_so_after_a_stop(monkeypatch, stop, name):
+    # GIVEN a shell that a script fills with text and over 8 MiB of pictures before the next script reaches a limit
+    html = SHELL % ("<script>%s</script>" % PICTURES + stop)
+    calls = wire(monkeypatch, {PAGE: page_hop(html), SCRIPT: script(b"//" + b"x" * (8 * 1048576))})
+    assert calls == [], "acquisition starts without a request"
+    # WHEN the real engine runs it
+    code, receipt, markdown = htmlurl._run_url(PAGE, render_js="implicit", body_only=True)
+    acquisition = receipt["acquisition"]
+    # THEN the saved state is printed, and the receipt names what it lost and why the scripts stopped
+    assert (code, TEXT in readable_markdown(markdown), acquisition["first_cause"]["name"], acquisition["error_count"],
+            [error["category"] for error in acquisition["errors"]]) == (
+        0, True, name, 2, ["page_cut", "content_not_confirmed"]), "a state without its embedded files must not pass for a whole one"
+
+
 @pytest.mark.skipif(not AVAILABLE, reason="Optional public native API is unavailable.")
 @pytest.mark.parametrize("tag,code", [
     ("script", LIMITS["storage"] + HARD), ("script type=module", HARD + LIMITS["jobs"]), ("script type=module", HARD + HEAP),

@@ -1839,8 +1839,10 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                         if not kept and not isinstance(exc, URLQuotaError):
                             raise
                         label = getattr(exc, "label", None) or getattr(exc, "acquisition_stage", stage)
-                        capture = htmljs._initial_capture(source, soft_window, label=label) | {
-                            "fullest": getattr(exc, "fullest", None), "left": getattr(exc, "left", None)}
+                        fullest = getattr(exc, "fullest", None)
+                        cut = bool(fullest and fullest.pop("cut", False))
+                        capture = htmljs._initial_capture(source, soft_window, [htmljs._PAGE_CUT] * cut, int(cut), label) | {
+                            "fullest": fullest, "left": getattr(exc, "left", None)}
                         capture["first_cause"] = capture["first_cause"] or spent_budget(exc)
                         capture["errors"][-1]["resource_url"] = getattr(exc, "resource_url", None)
                     if capture.get("fullest"):
