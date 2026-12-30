@@ -886,11 +886,6 @@ def _next_hop(current: str, location: str, redirects: list[str], status: int, co
     return target
 
 
-def _text_size(page: bytes) -> int:
-    """Count the readable characters of a page, a space after each word included."""
-    return sum(len(word) + 1 for word in readable_words(page))
-
-
 def _wrote(jar: CookieJar, cookie: tuple[str, str], url: str) -> bool:
     """Write the literal cookie of a page. The jar refuses a proof of a bot check and one that the server hides."""
     jar.write("%s=%s; path=/" % cookie, url)
@@ -1521,7 +1516,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
 
     def compare(page: bytes, address: str) -> None:
         """Refuse a page that is worse than the words that scripts left behind to come here."""
-        if words_before and (_text_size(page) < least or not may_replace(page, address, words_before)):
+        if words_before and not may_replace(page, address, words_before, least):
             raise _error("URL page shows only %s after its scripts", "no_readable_text", BrewdocError,
                          "a notice, a login or a few words")
 
@@ -1601,8 +1596,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                     _next_hop(final_url, final_url, [*redirects], response["status"], budget["cookies"], "include", budget["visits"])
                     if _wrote(budget["cookies"], cookie, final_url):
                         budget.update(reload=False, reload_cookie=cookie[0], may_reload=False)
-                        shown = _snapshot(source, final_url)[0]
-                        followed = lead(final_url, frozenset(readable_words(shown)), unsure, (_text_size(shown) + 1) // 2)
+                        shown = readable_words(_snapshot(source, final_url)[0])
+                        followed = lead(final_url, frozenset(shown), unsure, (sum(len(word) + 1 for word in shown) + 1) // 2)
                         if not followed[0]:
                             return followed
                         unsure = True
