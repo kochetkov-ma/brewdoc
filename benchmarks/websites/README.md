@@ -126,20 +126,25 @@ while python3 benchmarks/websites/replay.py run --store "$store" --source . --js
 ## How the sealed pages were chosen
 
 [select.mjs](sealed-script-pages/select.mjs) and [page.js](sealed-script-pages/page.js) draw the
-[sealed script pages](sealed-script-pages.md) and pick their facts. They belong to the second set, whose
-[result](../results/0.14.0/sealed-script-pages/README.md) is public, and are byte for byte those of its archive.
+[sealed script pages](sealed-script-pages.md) and pick their facts. The second and the third set use the same two files,
+byte for byte those of the second set's archive.
+`round.json` and `STRIKES.tsv` beside them belong to the second set, whose
+[result](../results/0.14.0/sealed-script-pages/README.md) is public. Its
+[rules](https://github.com/kochetkov-ma/brewdoc/blob/v0.14.0/benchmarks/websites/sealed-script-pages.md) and
+[numbers](https://github.com/kochetkov-ma/brewdoc/blob/v0.14.0/benchmarks/websites/sealed-script-pages.json) are at `v0.14.0`.
 The files of the first set are in
 [v0.13.0](https://github.com/kochetkov-ma/brewdoc/tree/v0.13.0/benchmarks/websites/sealed-script-pages),
 its [result](../results/0.13.0/sealed-script-pages/README.md) is public.
 
 The program expects four more files in its folder:
 
-- `rules.json`: a copy of [sealed-script-pages.json](sealed-script-pages.json).
+- `rules.json`: a copy of [sealed-script-pages.json](sealed-script-pages.json), which holds the rules of the third set.
+  For the second set take the file at `v0.14.0`.
 - `round.json`: the answer of drand for the round that the rules name.
 - `tranco/49PKX.csv`: the Tranco list named in the rules.
 - `known-hosts.txt`: the hosts that we knew. We do not publish this list. It is checked against its SHA-256, so the
-  program stops without it. [left-out.json](../results/0.14.0/sealed-script-pages/left-out.json) names the 971 hosts left
-  out because of it.
+  program stops without it. [left-out.json](../results/0.14.0/sealed-script-pages/left-out.json) names the 971 hosts
+  that it removed from the second set.
 
 `npm ci` installs its three packages. `node select.mjs` makes the first load, `--second-pass` the second one and
 `--pack FOLDER STRIKES.tsv` writes the set. Run the two passes one after the other: each opens up to four browser pages.

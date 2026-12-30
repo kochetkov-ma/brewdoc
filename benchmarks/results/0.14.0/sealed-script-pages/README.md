@@ -1,7 +1,7 @@
 # BrewDoc 0.14.0 on 60 sealed script pages
 
 **A gain is not proved.** On 60 pages that scripts build, a candidate of BrewDoc 0.14.0 finds 128 of 300 facts, 0.13.0 finds 113.
-3 pages are better, none is worse, 57 are equal. [Our rules](../../../websites/sealed-script-pages.md) ask for at most 5% in a
+3 pages are better, none is worse, 57 are equal. [Our rules](https://github.com/kochetkov-ma/brewdoc/blob/v0.14.0/benchmarks/websites/sealed-script-pages.md) ask for at most 5% in a
 sign test. 3 to 0 gives 25%. With no worse page, 6 better ones were needed.
 
 **The three better pages are one platform.** They are gambling sites with the same program under different names. On the
