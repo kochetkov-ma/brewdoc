@@ -17,7 +17,7 @@ from urllib.parse import unquote, unquote_to_bytes, urlsplit
 from xml.parsers import expat
 
 from brewdoc._formula import formula_tex, linear_formula
-from brewdoc._htmltree import _ROOMLESS, _Neighbours, _code_language, _code_script
+from brewdoc._htmltree import _Neighbours, _code_language, _code_script, _roomless
 from brewdoc.common import (BrewdocError, Rendered, Route, _ascii_integer, _assemble,
                             _close_list_item, _emphasis, _escape_markdown_text, _join_escaped, _joined_url,
                             _last_character, _link_target, _local_name, _merge_list, _ordered_marker,
@@ -484,17 +484,20 @@ def _omitted(node: ET.Element) -> bool:
     if (name in OMITTED or node.get("aria-hidden", "").lower() == "true"
             or name == "dialog" and "open" not in node.attrib):
         return True
-    return _concealed(node) and NOTES.isdisjoint(node.get(EPUB + "type", "").split())
+    return (_removed(node) or _invisible(node)) and NOTES.isdisjoint(node.get(EPUB + "type", "").split())
 
 
-def _concealed(node: ET.Element) -> bool:
-    return "hidden" in node.attrib or "style" in node.attrib and _hiding(node.attrib["style"])
+def _removed(node: ET.Element) -> bool:
+    return "hidden" in node.attrib or _declared(node).get("display") == "none"
 
 
-def _hiding(style: str) -> bool:
-    """Whether inline CSS hides an element; the last declaration of a property counts."""
-    declared = dict(re.findall(r"(?:^|;)\s*(display|visibility)\s*:\s*([\w-]+)", style.lower()))
-    return declared.get("display") == "none" or declared.get("visibility") in {"hidden", "collapse"}
+def _invisible(node: ET.Element) -> bool:
+    return _declared(node).get("visibility") in {"hidden", "collapse"}
+
+
+def _declared(node: ET.Element) -> dict[str, str]:
+    """Read the inline CSS that can hide an element; the last declaration of a property counts."""
+    return dict(re.findall(r"(?:^|;)\s*(display|visibility)\s*:\s*([\w-]+)", node.get("style", "").lower()))
 
 
 def _toc(node: ET.Element) -> bool:
@@ -532,7 +535,7 @@ def _tidy(node: ET.Element, member: str, owners: tuple = (), heading: bool = Fal
 
 
 def _separate_neighbours(body: ET.Element) -> None:
-    """Put a space behind something left out, if the text around it would join."""
+    """Put a space, or the sign of a number, behind something left out, if the text around it would join."""
     near, pending = _Neighbours(), [(body, None, True, False)]
     while pending:
         # A node or its text, the left out element around it, whether readers show it, whether the text is raised.
@@ -544,18 +547,18 @@ def _separate_neighbours(body: ET.Element) -> None:
             if out is not None:
                 near.leave_out(out, node, seen)
             elif (place := near.read(node, raised)) is not None:
-                place.tail = " " + (place.tail or "")
+                place.tail = near.sign + (place.tail or "")
             continue
         name = _name(node)
         separate = name in BLOCKS or name in {"br", "td", "th"}
         drawing = "svg" if node.tag == SVG + "svg" else ""
         alt = node.get("alt", "").strip() if name == "img" else ""
         if out is not None or _omitted(node):
-            if name in _ROOMLESS:
+            if _roomless(name, node.attrib) or _removed(node) or name == "dialog" and "open" not in node.attrib:
                 continue
-            out = node if out is None else out
-            shown = seen and not _concealed(node) and (name != "dialog" or "open" in node.attrib)
-            seen = shown and near.leave_element(out, drawing or name, node.attrib, node.get(EPUB + "type"))
+            out, empty = node if out is None else out, len(node) == 0 and not node.text
+            seen = seen and not _invisible(node) and near.leave_element(
+                out, drawing or name, node.attrib, node.get(EPUB + "type"), empty)
             if seen and separate:
                 near.leave_room(out, True)
         elif separate or node.tag == MATH + "math":

@@ -23,6 +23,7 @@ Call me Ishmael.
 - Page layout, fonts and styles.
 - Scripts, forms, audio and video.
 - The pictures themselves, and drawings in SVG apart from their text.
+- Hidden text. Where it or a picture stood, numbers and words stay apart as on the [HTML page](html.md#what-is-lost).
 - Page lists and landmarks. Only the contents list is used.
 
 ## Limits

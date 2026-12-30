@@ -548,23 +548,32 @@ LEFT_OUT_TEXT = {
         '</tr></table><pre>3%s4</pre>' % ((DOT,) * 4),
         'Caption: Weeks 1 2\n\n| Part | Length |\n| --- | --- |\n| 5 7 | `1 2` |\n\n```\n3 4\n```', 2, 1),
     "button labels": ('<main><p>Start <button>Week 2%s10 hours</button></p></main>' % DOT, 'Start Week 2 10 hours', 1, 0),
-    "text that no browser shows parts only numbers": (
-        '<p>Price 5<span hidden>/</span>7 or 5<span style="display:none">/</span>7, room 4<span hidden>x</span>B,'
-        ' soft<span hidden><b>no go</b></span>ware, me<span style="visibility:hidden">null</span>@home, 1,<span hidden>x</span>234</p>',
-        'Price 5 7 or 5 7, room 4 B, software, me@home, 1,234', 1, 0),
+    "what browsers do not lay out leaves nothing": (
+        '<p>12<span style="display:none">34</span>7.0.0.1 $1<span hidden>9</span>5 1,<span hidden>x</span>234 MP<span hidden>-</span>3 '
+        'H<span hidden><b>x</b></span><sub>2</sub>O 5<audio>x</audio>7 2<b aria-hidden="true"><i hidden>x</i></b>10</p>',
+        '127.0.0.1 $15 1,234 MP3 H₂O 57 210', 1, 0),
+    "invisible text takes room": (
+        '<p>1<span style="visibility:hidden">,</span>5 soft<span style="visibility:hidden">null</span>ware</p>', '1 5 software', 1, 0),
+    "icons part numbers but no words": (
+        '<p>4.5<i aria-hidden="true"></i>120 2<b aria-hidden="true"><i></i></b>10 99%<i aria-hidden="true"></i>RTP A<i aria-hidden="true"></i>4 '
+        'soft<i aria-hidden="true"></i>ware 3.<svg></svg>5 1,<img>234 5<svg></svg>.5 a.<svg></svg>com $<svg></svg>5</p>',
+        '4.5 120 2 10 99% RTP A 4 software 3. 5 1, 234 5 .5 a.com $5', 1, 0),
+    "a sign that belongs to the number": (
+        '<p>$19<b aria-hidden="true">.</b>99 1<b aria-hidden="true">,</b>234 12<b aria-hidden="true"> : </b>30 a<b aria-hidden="true">:</b>3 '
+        '2<b aria-hidden="true">.</b>b 3%s<b aria-hidden="true">.</b>14</p>' % DOT, '$19.99 1,234 12:30 a 3 2 b 3 14', 1, 0),
     "text behind an open dialog": (
         '<p>2<span data-aria-hidden="true" aria-hidden="true">/</span>7 2<span aria-hidden="true" data-aria-hidden="true">/</span>7 '
         'soft<span data-aria-hidden="true" aria-hidden="true" style="visibility:hidden">x y</span>ware</p>', '2/7 2 7 software', 1, 0),
     "nothing left out": (
-        '<p>4<i aria-hidden="true"></i>8 4<i aria-hidden="true"><style>a{}</style><script>b</script></i>8'
-        ' super<i aria-hidden="true">&shy;</i>market 5<input type="hidden" value="3">7</p>', '48 48 supermarket 57', 1, 0),
+        '<p>4<i aria-hidden="true"><style>a{}</style><script>b</script></i>8'
+        ' super<i aria-hidden="true">&shy;</i>market 5<input type="hidden" value="3">7</p>', '48 supermarket 57', 1, 0),
     "inside a word and before punctuation": (
         '<p>soft<span aria-hidden="true">x</span>ware, yes%s, no%s. (%s5%s) 7 %s 8 9%s 10</p>' % ((DOT,) * 6),
         'software, yes, no. (5) 7 8 9 10', 1, 0),
     "signs, decimal points and characters without width": (
         '<p>5\xb0%s-7\xb0 3%s.5 2%s\u200b10 2\u200b%s10</p>' % ((DOT,) * 4), '5\xb0 -7\xb0 3 .5 2 \u200b10 2\u200b 10', 1, 0),
     "powers and formulas": (
-        '<p>10<span hidden>^</span><sup>6</sup>, 10<sup><span aria-hidden="true">^</span>6</sup>, 10<span hidden>^</span>6, the '
+        '<p>10<span hidden>^</span><sup>6</sup>, 10<sup><span aria-hidden="true">^</span>6</sup>, 10<span aria-hidden="true">^</span>6, the '
         '<span><math><mi>n</mi></math><span aria-hidden="true">n</span></span>th</p>', '10⁶, 10⁶, 10 6, the nth', 1, 0),
     "blanks, lines and blocks": (
         '<div>1<span aria-hidden="true"> </span>2 3<br aria-hidden="true">4 5<span aria-hidden="true"><div></div></span>6</div>',

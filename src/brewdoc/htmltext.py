@@ -12,9 +12,9 @@ from brewdoc._html_encoding import _decode_html
 from brewdoc._htmldepth import _DEPTH_LIMIT, _ELEMENT_LIMIT, _check_depth
 from brewdoc._html_runtime import LexborHTMLParser, _PARSER_ERROR, _SUPPORTED_RUNTIME
 from brewdoc._htmltree import (_BLOCK_DISPLAYS, _BLOCKS, _BREAKS, _CONTROLS, _EXCLUDED, _HEADINGS, _LANDMARK_ROLES,
-                               _PREFORMATTED, _ROOMLESS, _SPACE, _Neighbours, _ancestors, _aria_hidden, _children,
+                               _PREFORMATTED, _SPACE, _Neighbours, _ancestors, _aria_hidden, _children,
                                _code_language, _code_script, _declared_state, _display_state, _dropped, _hidden, _holds,
-                               _page_landmark, _role, _visibility)
+                               _page_landmark, _role, _roomless, _visibility)
 from brewdoc.common import (BrewdocError, Rendered, Route, _ascii_integer, _assemble, _close_list_item,
                             _emphasis, _escape_markdown_text, _joined_url, _last_character, _link_target as _target,
                             _link_tokens, _merge_list, _ordered_marker, _script_text, _source_lines, _url_target,
@@ -1146,7 +1146,7 @@ def _bracket_readings(parser) -> None:
 
 
 def _separate_neighbours(body, landmarks: dict) -> None:
-    """Put a space where something left out stood, if the text around it would join."""
+    """Put a space, or the sign of a number, where something left out stood, if the text around it would join."""
     near = _Neighbours()
     pending = [(body, None, True)]                     # a node, the left out element around it, whether it is shown
     while pending:
@@ -1162,7 +1162,7 @@ def _separate_neighbours(body, landmarks: dict) -> None:
             if out is not None:
                 near.leave_out(out.insert_before, node.text(), seen)
             elif (insert := near.read(node.text(), node.parent.tag in _SCRIPTS)) is not None:
-                insert(" ")
+                insert(near.sign)
             continue
         if tag == "-comment":
             continue
@@ -1171,18 +1171,17 @@ def _separate_neighbours(body, landmarks: dict) -> None:
             tag in _BREAKS or tag in ("br", "table", "caption") or display in _BLOCK_DISPLAYS)
         if out is not None or state != "visible" or tag in _EXCLUDED or tag in _CONTROLS and tag != "button" or (
                 _page_landmark(node, landmarks)):
-            if tag in _ROOMLESS:
-                continue
             attributes = node.attributes
+            if state == "removed" or _roomless(tag, attributes):
+                continue
             shown = seen and (state == "visible" or state == "hidden" and _aria_hidden(attributes))
             out = out or node
-            seen = shown and near.leave_element(out.insert_before, tag, attributes, attributes.get("epub:type"))
+            seen = shown and near.leave_element(out.insert_before, tag, attributes, attributes.get("epub:type"),
+                                               node.child is None)
             if seen and separate:
                 near.leave_room(out.insert_before, True)
             if tag == "img":
                 near.leave_out(out.insert_before, attributes.get("alt") or "", seen)
-            elif attributes.get("hidden") == "permalink":
-                near.leave_room(out.insert_before, False)
             pending.extend((child, out, seen) for child in reversed(_children(node)))
             continue
         if tag in ("svg", "canvas") or tag == "img" and not (node.attributes.get("alt") or "").strip():
@@ -1226,8 +1225,8 @@ def _prepare_destinations(parser, links: bool) -> None:
             text = node.text().strip()
             if "#" in source and text in ("#", "\u00b6", "\u00a7") and _is_permalink(node, source) or (
                     not text and source.startswith("#") and node.css_first("img") is None):
-                # A sign or an icon keeps the numbers around it apart.
-                node.attrs["hidden"] = "permalink" if text or node.css_first("svg") is not None else ""
+                # A sign or an icon takes room, so it keeps the numbers around it apart.
+                node.attrs["aria-hidden" if text or node.css_first("svg") is not None else "hidden"] = "true"
                 for part in list(node.traverse(include_text=True)) if text else ():
                     if part.tag == "-text":
                         part.decompose()               # a heading that names another link leaves its sign out

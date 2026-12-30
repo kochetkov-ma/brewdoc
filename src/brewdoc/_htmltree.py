@@ -83,29 +83,37 @@ def _aria_hidden(attributes: dict[str, str | None]) -> bool:
     return "slick-slide" not in names or "slick-cloned" in names
 
 
-def _joins(before: str, text: str, shown: bool) -> bool:
+def _roomless(name: str, attributes) -> bool:
+    """Tell whether browsers lay out nothing for a left out element, whatever it holds."""
+    return (name in _ROOMLESS or name == "audio" and "controls" not in attributes
+            or name == "input" and (attributes.get("type") or "").strip().lower() == "hidden")
+
+
+def _joins(before: str, text: str, words: bool) -> bool:
     """Tell whether `text` right behind `before` would read as one word or number, although something stood between.
-    What browsers do not show either separates only numbers."""
-    if shown:
-        return (before.isalnum() or before in _AFTER_PART) and _STARTS_PART.match(text) is not None
-    return before.isalnum() and text[0].isalnum() and (before.isdigit() or text[0].isdigit())
+    Without `words` only numbers count."""
+    start = _STARTS_PART.match(text)
+    return start is not None and (before.isalnum() or before in _AFTER_PART) and (
+        words or before.isdigit() or before == "%" or start[0][-1].isdigit())
 
 
 class _Neighbours:
-    """Remember the last character of a line and what was left out behind it, for HTML and EPUB trees alike."""
+    """Remember the last character of a line and what was left out behind it, for HTML and EPUB trees alike.
+    `sign` goes to the place that `read` returns."""
 
-    __slots__ = ("before", "place", "shown", "left")
+    __slots__ = ("before", "place", "shown", "left", "sign")
 
     def __init__(self):
-        self.before, self.place, self.shown, self.left = "", None, False, "^"   # an icon says nothing against a power
+        self.before, self.place, self.shown, self.left, self.sign = "", None, False, "", " "
 
     def leave_out(self, place, text: str, seen: bool) -> None:
         """Note left out text at `place`; `seen` if browsers show it. A blank stands for a control."""
         text = text.strip(_UNSEEN)
         if text:
-            # One letter may be a part of the word around it.
-            self.left = text.strip()
-            self.shown = self.shown or seen and not (len(self.left) == 1 and self.left.isalpha())
+            # One letter may be a part of the word around it. Two characters tell a single sign from more.
+            text = text.strip()
+            self.left = (self.left + (text or " "))[:2]
+            self.shown = self.shown or seen and not (len(text) == 1 and text.isalpha())
             self.place = place
 
     def leave_room(self, place, words: bool) -> None:
@@ -115,29 +123,27 @@ class _Neighbours:
         else:
             self.place = place
 
-    def leave_element(self, place, name: str, attributes, kind: str | None) -> bool:
+    def leave_element(self, place, name: str, attributes, kind: str | None, empty: bool) -> bool:
         """Note the room of a left out element that browsers show; tell whether its text parts words, too.
-        `kind` is its `epub:type`: a page number may stand inside a word."""
+        `kind` is its `epub:type`: a page number may stand inside a word. An `empty` one may be an icon."""
         role = (attributes.get("role") or "").strip().lower()
-        if (role == "doc-pagebreak" or "pagebreak" in (kind or "").split()
-                or name == "input" and (attributes.get("type") or "").strip().lower() == "hidden"):
+        if role == "doc-pagebreak" or "pagebreak" in (kind or "").split():
             return False
-        if (name in ("svg", "button") or name == "img" and not (attributes.get("alt") or "").strip()
-                or name == "audio" and "controls" not in attributes):
-            self.leave_room(place, False)
-        elif name in _BOXES:
-            self.leave_room(place, True)
+        if empty or name in _BOXES:
+            self.leave_room(place, name in _BOXES)
         return True
 
     def read(self, text: str, raised: bool):
-        """Go on with kept text; return the noted place that needs a space, if the text would join."""
+        """Go on with kept text; return the noted place that needs `sign`, if the text would join."""
         text = text.strip(_UNSEEN)
         if not text:
             return None
-        power = raised and self.left in ("^", "_")
+        power = raised and self.left in ("", "^", "_")            # an icon says nothing against a power
         apart = self.place is not None and self.before and not power and _joins(self.before, text, self.shown)
         place = self.place if apart else None
-        self.before, self.place, self.shown, self.left = text[-1], None, False, "^"
+        number = self.shown and self.left in (".", ",", ":") and self.before.isdigit() and text[0].isdigit()
+        self.sign = self.left if number else " "
+        self.before, self.place, self.shown, self.left = text[-1], None, False, ""
         return place
 
 

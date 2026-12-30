@@ -76,7 +76,13 @@ body content outside the selected article or main subtree and navigation inside 
 - Form fields and their values. Labels, useful button texts and the checkboxes of task lists stay.
 - Drawings (SVG) apart from their text, canvas, audio, video and embedded pages.
 - Pictures without a description.
-- Content that the page itself hides, for example with `hidden` or `aria-hidden="true"`. Where it stood between two numbers or words that would join, a space remains. The slides of a `slick` slide show are printed, each once, although all but the current one have `aria-hidden="true"`. So is what an open dialog covers, if the dialog marked it with `data-aria-hidden="true"`. What was hidden before the dialog opened stays out.
+- Content that the page itself hides, for example with `hidden` or `aria-hidden="true"`. The slides of a `slick` slide show are printed, each once, although all but the current one have `aria-hidden="true"`. So is what an open dialog covers, if the dialog marked it with `data-aria-hidden="true"`. What was hidden before the dialog opened stays out.
+
+Where a browser shows something that BrewDoc leaves out, a space keeps the text around it apart:
+
+- Hidden text that is still visible (`aria-hidden`), form fields, embedded pages, video and audio with controls: between numbers and between words, so `Week 2•10 hours` prints `Week 2 10 hours`. A single `.`, `,` or `:` between two digits stays, as in `$19.99`.
+- Pictures without a description, drawings, empty icons and text with `visibility:hidden`: only beside a number. A word with an icon inside stays whole.
+- What takes no room in a browser, such as `hidden` or `display:none`, leaves nothing: `12<span hidden>x</span>7` prints `127`.
 
 ## Limits
 
