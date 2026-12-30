@@ -41,7 +41,7 @@ A captcha is refused before any script runs:
 
 Some [login pages](web.md#when-a-page-is-refused) are refused too. An article or footer about enabling JavaScript makes no page empty.
 
-Auto, the default, does not run scripts on a page that looks complete, because that takes long: the [first cause](#the-first-cause) is `scripts_not_started`. For the most complete text use `--render-js always`. Short or heavy pages can then [give less or be refused](#what-happens-when-something-fails).
+Auto, the default, does not run scripts on a page that looks complete, because that takes long: the [first cause](#the-first-cause) is `scripts_not_started`. For the most complete text use `--render-js always`. Some pages then [give less or are refused](#what-happens-when-something-fails).
 
 ## Files loaded ahead
 

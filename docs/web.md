@@ -15,7 +15,7 @@ BrewDoc uses the network only for `--url`. Output: [web pages](formats/html.md),
 
 **Pages that build their content with scripts often fail.** On 20 that we know 0.16.0 found [90 of 112 facts](../benchmarks/results/0.16.0/README.md), nothing on 3. On another day Lightpanda with `--wait-until networkidle` found [all 112](benchmarks.md#which-tool-finds-the-facts-on-live-web-pages).
 
-**For the most complete text use `--render-js always`.** Auto, the default, does not run scripts on a page that looks complete, because that takes long. With `always` short or heavy pages can give less or be refused: compare with the default.
+**For the most complete text use `--render-js always`.** Auto, the default, does not run scripts on a page that looks complete, because that takes long. With `always` some pages give less or are refused: compare with the default.
 
 | Option | What happens |
 |---|---|
