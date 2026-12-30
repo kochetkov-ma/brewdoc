@@ -25,7 +25,7 @@ HINT_LIMIT = 32  # Requests that the parent is told of before the page makes the
 # Names that Google's tags put into the links of a page, with a new number in each run. The jar and the page drop them.
 TRACKER_COOKIES = "_ga(?:_.+)?|_gid|_gac_.+|_gcl_.+|FPLC"
 # Timer callbacks that may run, and timers of the page that may wait at the same time. More of them never run.
-TIMER_CALLBACK_LIMIT, WAITING_TIMER_LIMIT = 600, 1000
+TIMER_CALLBACK_LIMIT, WAITING_TIMER_LIMIT = 800, 1000
 
 # The browser layer in load order. All files share one function scope, so this order is part of the behavior.
 GLUE_FILES = tuple(Path(__file__).with_name("glue") / name for name in (

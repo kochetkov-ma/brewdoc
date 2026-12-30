@@ -352,9 +352,9 @@ def test_page_limits_stop_a_page_under_their_own_name():
     # GIVEN pages at a limit, beyond it, with a tree that cannot be read, or with a replaced function
     changed = '<p>article</p><script>document.querySelector("p").textContent="changed";%s</script>'
     pages = {
-        'last-allowed-callback': changed % 'let n=0;(function again(){if(++n<601)setTimeout(again,0)})()',
-        'one-callback-too-many': changed % 'let n=0;(function again(){if(++n<602)setTimeout(again,0)})()',
-        'cancelled-at-the-limit': changed % ('let n=0;(function again(){if(++n<600)return setTimeout(again,0);'
+        'last-allowed-callback': changed % 'let n=0;(function again(){if(++n<801)setTimeout(again,0)})()',
+        'one-callback-too-many': changed % 'let n=0;(function again(){if(++n<802)setTimeout(again,0)})()',
+        'cancelled-at-the-limit': changed % ('let n=0;(function again(){if(++n<800)return setTimeout(again,0);'
                                              'const all=[0,1].map(()=>setTimeout(()=>clearTimeout(all[1]),0))})()'),
         'one-callback': changed % 'setTimeout(()=>{},0)',
         'cancelled-before-they-ran': changed % 'const all=[];for(let i=0;i<100;i++)all.push(setTimeout(()=>all.forEach(clearTimeout),0))',
@@ -386,9 +386,9 @@ def test_page_limits_stop_a_page_under_their_own_name():
     crowded = capture_pages(waiting)
     # THEN the limit is exact, counts only what ran and keeps the page, and every other page falls back under its own cause
     assert {name: record.get('stopped') or _state(record) for name, record in records.items()} == {
-        'last-allowed-callback': ('changed', 'settled', 600, IDLE),
-        'one-callback-too-many': ('changed', 'partial', 600, {**IDLE, 'timers': 1}),
-        'cancelled-at-the-limit': ('changed', 'settled', 600, IDLE),
+        'last-allowed-callback': ('changed', 'settled', 800, IDLE),
+        'one-callback-too-many': ('changed', 'partial', 800, {**IDLE, 'timers': 1}),
+        'cancelled-at-the-limit': ('changed', 'settled', 800, IDLE),
         'one-callback': ('changed', 'settled', 1, IDLE), 'cancelled-before-they-ran': ('changed', 'settled', 1, IDLE),
         'soft-window-inside-one-batch': ('3', 'partial', 3, {**IDLE, 'timers': 7}),
         'heap-while-parsing': 'heap', 'replaced-create-element': ('changed', 'settled', 0, IDLE), 'broken-tree': 'dom'}, 'a page limit must name itself'
@@ -504,7 +504,7 @@ def test_text_is_measured_after_every_tenth_late_callback_and_at_the_end():
     ticks = ('<p></p><script>const p=document.querySelector("p");let n=0;'
              '(function again(){setTimeout(()=>{n++;%s;if(n<%d)again()},0)})();%s</script>')
     pages = {
-        'grows': ticks % ('p.textContent="x".repeat(n)', 600, ''),
+        'grows': ticks % ('p.textContent="x".repeat(n)', 800, ''),
         'emptied-by-the-last-callback': ticks % ('if(n===205)p.textContent="x".repeat(100);if(n===595)p.textContent=""', 595, ''),
         'answer-in-the-last-callback': ticks % ('if(n===205)p.textContent="answer"', 205,
                                                 'window.Promise=class extends Promise{};fetch("data")'),
@@ -520,7 +520,7 @@ def test_text_is_measured_after_every_tenth_late_callback_and_at_the_end():
     assert {name: (record['sizes'], record['result'].get('fullest', {}).get('html', '').count('x' * 100), record['text'],
                    record['result']['counts']['timer_callbacks'], [error['category'] for error in record['result']['errors']])
             for name, record in records.items()} == {
-        'grows': ([*range(201), *range(210, 601, 10)], 0, 'x' * 600, 600, []),
+        'grows': ([*range(201), *range(210, 801, 10)], 0, 'x' * 800, 800, []),
         'emptied-by-the-last-callback': ([0, 100, 0], 1, '', 595, []),
         'answer-in-the-last-callback': ([0, 6], 0, 'answer', 205, []),
         'script-that-replaces-the-text': ([0, 100, 4], 1, 'wait', 201, []),
@@ -812,7 +812,7 @@ def test_receipt_names_the_first_cause_without_words_of_the_page(monkeypatch, sc
 
 
 @pytest.mark.parametrize('script,expected', [
-    pytest.param('let n=0;(function again(){if(++n<602)setTimeout(again,0)})()',
+    pytest.param('let n=0;(function again(){if(++n<802)setTimeout(again,0)})()',
                  ('javascript_dom', cause('limit', 'timers')), id='timers-that-ran'),
     pytest.param('for(let n=0;n<1001;n++)setTimeout(()=>{},10000)', ('javascript_dom', cause('limit', 'timers')), id='timers-that-wait'),
     pytest.param('for(;;)setTimeout(()=>{},10000)', ('javascript_dom', cause('limit', 'timers')), id='endless-timers'),
