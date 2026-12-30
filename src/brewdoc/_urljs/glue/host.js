@@ -45,7 +45,7 @@
       nodes.push(node);
       found.push({ kind, url });
     }
-    if (nodes.length && hasBase) {
+    if (nodes.length && bases) {
       // `readBase` may refuse the page for a changed base, so the links wait until something else has read it.
       const base = baseWithAddress();
       if (base !== baseElement || (base && rawAttribute(base, 'href') || '') !== baseValue) return '[]';

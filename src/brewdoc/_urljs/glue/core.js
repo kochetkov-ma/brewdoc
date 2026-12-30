@@ -31,7 +31,7 @@
   let clock = 0;  // Page time in milliseconds. It is counted, never measured, so load cannot change the text.
   let frameTime;
   let baseURL = '';
-  let baseElement, baseValue = '', originalURL, initialOrigin, hasBase = false;
+  let baseElement, baseValue = '', originalURL, initialOrigin, bases = 0, onlyBase;
   let followRefresh;
   let route;
   const requests = hostList();

@@ -383,8 +383,17 @@ DOM_REPAIRS = {
         "d.innerHTML='<script src=\"js/a.js?v=1\"><\\/script><script src=\"//cdn.test/b.js\"><\\/script><script src=\"http://[/c.js\"><\\/script><script src><\\/script>';"
         "seen.push(...[...d.children].map(e=>e.src));b.href='/shop/';document.head.append(b);const e=d.firstChild;seen.push(e.src,new URL('.',e.src).href);b.remove();e.src='../d.js';"
         "out([...seen,e.src,e.getAttribute('src'),e.outerHTML])",
-        ["", "https://site.test/js/a.js?v=1", "https://cdn.test/b.js", "http://[/c.js", "", "https://site.test/shop/js/a.js?v=1", "https://site.test/shop/js/",
+        ["", "https://site.test/js/a.js?v=1", "https://cdn.test/b.js", "http://[/c.js", "https://site.test/", "https://site.test/shop/js/a.js?v=1", "https://site.test/shop/js/",
          "https://site.test/d.js", "../d.js", '<script src="../d.js"></script>']),
+    # The first base with an address counts, wherever it comes from. Reading an unclear one leaves no refusal behind.
+    "addresses-follow-the-base": ("const make=(k,v)=>{const e=document.createElement(k);if(v!=null)e.setAttribute(k==='script'?'src':'href',v);return e},s=make('script','a.js'),l=make('a','a.js'),"
+        "h=document.head,seen=[],see=()=>seen.push(s.src===l.href?s.src.slice(17):[s.src,l.href]),a=make('base'),box=make('div');let b;"
+        "for(const step of [()=>{},()=>h.append(a),()=>a.href='/a/',()=>a.getAttributeNode('href').value='/c/',()=>a.removeAttribute('href'),()=>{const n=document.createAttribute('href');"
+        "n.value='/n/';a.setAttributeNode(n)},()=>a.remove(),()=>h.append(a),()=>h.append(b=make('base','/b/')),()=>h.prepend(b),()=>b.removeAttribute('href'),()=>b.setAttribute('HREF','/d/'),()=>b.remove(),()=>{box.append(b);h.prepend(box)},"
+        "()=>box.innerHTML='<base href=/e/>',()=>box.replaceWith(box.firstChild.cloneNode()),()=>h.firstChild.href='',()=>h.firstChild.remove(),()=>a.replaceWith('x')]){step();see()}"
+        "s.src='';l.href='';see();history.pushState(0,'','/p/q');h.append(b);b.href='f/';s.src='a.js';seen.push(s.src);b.remove();see();history.replaceState(0,'','/');out(seen)",
+        ["/a.js", "/a.js", "/a/a.js", "/c/a.js", "/a.js", "/n/a.js", "/a.js", "/n/a.js", "/n/a.js", "/b/a.js", "/n/a.js", "/d/a.js", "/n/a.js", "/d/a.js", "/e/a.js", "/e/a.js", "/a.js", "/n/a.js",
+         "/a.js", "/", "a.js", ["https://site.test/p/a.js", "https://site.test/p/q"]]),
     "script-for-old-browsers": ("const made=()=>document.createElement('script'),[a,b,c]=[made(),made(),made()];a.noModule=true;b.setAttribute('noModule','');"
         "out(['noModule' in HTMLScriptElement.prototype,a.hasAttribute('nomodule'),b.getAttributeNames(),b.noModule,c.noModule])",
         [True, True, ["nomodule"], True, False]),
@@ -944,6 +953,8 @@ def test_last_groups_of_a_pattern_are_kept_for_pages_that_name_them():
 
 
 # Loops in which pages read a list of 10,000 elements while they change it, with the last number that each one shows.
+ADD_SCRIPTS = ("document.body.append(d);for(let i=0;i<100;i++){const u=`https://site.test/x/${i}.js`,s=document.createElement('script');"
+               "if([...document.scripts].some(e=>e.src===u))continue;s.type='x';s.src=i+'.js';document.head.append(s);n++}d.remove()")
 LOOPS = {
     "read": ("for(let i=0;i<d.children.length;i++)n+=+!!d.children[i].localName", 10000),
     "insert": ("for(let i=0;i<d.children.length;i+=2)d.insertBefore(make(),d.children[i]);n=d.childNodes.length", 20000),
@@ -980,6 +991,9 @@ LOOPS = {
         "for(let i=0;i<f.elements.length;i++){f.elements[i].after('x');n+=f.elements[i].form===f}for(let i=0;i<2000;i++){f.elements[0].remove();n+=f.elements.length>3000}d.remove()", 7001),
     "rows-and-cells-added-at-the-end": ("const t=document.createElement('table'),b=document.createElement('table').createTBody();for(let i=0;i<4000;i++)"
         "for(const r of [t.insertRow(),b.insertRow()])for(let k=0;k<3;k++)r.insertCell();n=t.rows.length+b.querySelectorAll('td').length", 16000),
+    # Loaders look through all scripts before they add one.
+    "scripts-compared-under-a-base": ("const b=document.createElement('base');b.href='/x/';document.head.append(b);" + ADD_SCRIPTS, 100),
+    "scripts-compared-under-two-bases": ("for(const k of 'xy'){const b=document.createElement('base');b.href=`/${k}/`;document.head.append(b)}" + ADD_SCRIPTS, 100),
     "links-and-places": ("const s=make();s.innerHTML='<a href=/x>1</a>'.repeat(3000);document.body.append(s);for(let i=0;i<document.links.length;i++){"
         "document.links[i].textContent='z';n++}n+=s.querySelectorAll('a:nth-child(2n)').length;s.remove()", 4500),
     "types-after-an-element": ("n=new DOMParser().parseFromString('<!--a-->'.repeat(10000)+'<p></p>'+'<!DOCTYPE a>'.repeat(10000),'text/html').querySelectorAll('p').length", 1),
