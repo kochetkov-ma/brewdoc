@@ -727,22 +727,20 @@ class Context:
             for place, short in files:
                 written -= len(out[place].encode('utf-8')) - len(short.encode('utf-8'))
                 out[place] = short
-                self.snapshot_cut = True
             files.clear()
+            self.snapshot_cut = True
 
         def attribute(node, name):
             """Put one attribute with its value, and remember an embedded file."""
-            whole = True
             try:
                 value = text(node, content)
             except NativeError as error:
-                value, whole = getattr(error, 'start', ''), False
+                value = getattr(error, 'start', '')
                 if error.fallback != 'size' or _without_file(name, value) is None:
                     raise
-            short = _without_file(name, value)
-            if short is not None and (self.snapshot_cut or not whole):
                 cut()
-                self.snapshot_cut = True
+            short = _without_file(name, value)
+            if short is not None and self.snapshot_cut:
                 put(short)
             elif value or name not in _EMPTY_ATTRIBUTES:
                 if short is not None:
