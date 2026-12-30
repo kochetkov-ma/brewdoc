@@ -17,8 +17,8 @@ _USER_AGENT = "Mozilla/5.0 (compatible; BrewDoc/%s)" % __version__.rpartition(".
 _BODY_LIMIT = 8 * 1048576
 _HEADER_LIMIT = 16 * 1024
 # The only script stops that keep the acquired HTML, with the snapshot kind and error category of each.
-QUOTA_LABELS = {"storage": "initial_html_storage_fallback", "timers": "initial_html_timer_fallback",
-                "jobs": "initial_html_job_fallback", "script_size": "initial_html_script_size_fallback"}
+QUOTA_LABELS = {"storage": "initial_html_storage_fallback", "jobs": "initial_html_job_fallback",
+                "script_size": "initial_html_script_size_fallback"}
 # Headers whose identical copies mean one value; repeated framing or encoding headers stay ambiguous.
 _REPEATABLE = frozenset({"content-type", "content-length", "content-disposition", "location"})
 # Headers that browsers leave out of a request of a page: the forbidden names of the Fetch Standard, and `User-Agent`.

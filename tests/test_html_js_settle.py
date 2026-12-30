@@ -365,8 +365,22 @@ def test_page_limits_stop_a_page_under_their_own_name():
                                               'return create.call(document,name)}'),
         'broken-tree': changed % BROKEN_TREE,
     }
+    # GIVEN pages with as many waiting timers as may wait, or more
+    fill = 'const all=[];for(let i=0;i<%d;i++)all.push(setTimeout(()=>{},10000));'
+    write = 'setTimeout(()=>document.body.append(" late"),0);'
+    waiting = {
+        'timers-at-the-limit': changed % (write + fill % 999),
+        'one-timer-too-many': changed % (fill % 1000 + write),
+        'cleared-then-room': changed % (fill % 1000 + 'clearTimeout(all[0]);' + write),
+        'clearing-an-ignored-timer': changed % (fill % 1001 + 'clearTimeout(all[1000]);document.body.append(" "+new Set(all).size);' + write),
+        'ignored-interval-and-frame': changed % (fill % 1000 + 'setInterval(()=>document.body.append(" tick"),0);'
+                                                 'requestAnimationFrame(()=>document.body.append(" frame"))'),
+        'observer-beside-full-timers': changed % (fill % 1001 + 'new IntersectionObserver(()=>document.body.append(" seen"))'
+                                                  '.observe(document.querySelector("p"))'),
+    }
     # WHEN each is captured
     records = capture_pages(pages)
+    crowded = capture_pages(waiting)
     # THEN the limit is exact, counts only what ran and keeps the page, and every other page falls back under its own cause
     assert {name: record.get('stopped') or _state(record) for name, record in records.items()} == {
         'last-allowed-callback': ('changed', 'settled', 600, IDLE),
@@ -376,6 +390,15 @@ def test_page_limits_stop_a_page_under_their_own_name():
         'soft-window-inside-one-batch': ('3', 'partial', 3, {**IDLE, 'timers': 7}),
         'heap-while-parsing': 'heap', 'replaced-create-element': ('changed', 'settled', 0, IDLE), 'broken-tree': 'dom'}, 'a page limit must name itself'
     assert records['cancelled-before-they-ran']['readings'] == records['one-callback']['readings'], 'only a callback that ran may cost another look at the page'
+    # THEN a surplus timer gets a number of its own and never runs, while our own timers still do
+    full, surplus = {**IDLE, 'timers': 1000}, cause('limit', 'timers')
+    assert {name: record.get('stopped') or (*_state(record), record['result']['first_cause']) for name, record in crowded.items()} == {
+        'timers-at-the-limit': ('changed late', 'partial', 1, {**IDLE, 'timers': 999}, None),
+        'one-timer-too-many': ('changed', 'partial', 0, full, surplus),
+        'cleared-then-room': ('changed late', 'partial', 1, {**IDLE, 'timers': 999}, None),
+        'clearing-an-ignored-timer': ('changed 1001', 'partial', 0, full, surplus),
+        'ignored-interval-and-frame': ('changed', 'partial', 0, full, surplus),
+        'observer-beside-full-timers': ('changed seen', 'partial', 1, full, surplus)}, 'too many timers must cost only the surplus ones'
 
 
 def test_messages_take_turns_with_scripts_and_timers():
@@ -619,8 +642,8 @@ htmljs._worker_fd""")
 @pytest.mark.parametrize(('script', 'expected'), [
     pytest.param('try{document.write("x".repeat(8*1024*1024+1))}catch(e){}while(true){}',
                  (1, 'refused', 'javascript', None, ''), id='hard-violation-refuses'),
-    pytest.param('try{for(let n=0;n<401;n++)setTimeout(()=>{},10000)}catch(e){}while(true){}',
-                 (0, 'partial', None, 'initial_html_timer_fallback', 'Catalog\n'), id='page-limit-names-itself'),
+    pytest.param('try{for(let n=0;n<201;n++)localStorage.setItem(n,"")}catch(e){}while(true){}',
+                 (0, 'partial', None, 'initial_html_storage_fallback', 'Catalog\n'), id='page-limit-names-itself'),
     pytest.param('while(true){}', (0, 'partial', None, 'initial_html_timeout_fallback', 'Catalog\n'),
                  id='plain-timing-falls-back'),
 ])
@@ -787,8 +810,8 @@ def test_receipt_names_the_first_cause_without_words_of_the_page(monkeypatch, sc
 @pytest.mark.parametrize('script,expected', [
     pytest.param('let n=0;(function again(){if(++n<602)setTimeout(again,0)})()',
                  ('javascript_dom', cause('limit', 'timers')), id='timers-that-ran'),
-    pytest.param('try{for(let n=0;n<401;n++)setTimeout(()=>{},10000)}catch(e){}',
-                 ('initial_html_timer_fallback', cause('limit', 'timers')), id='timers-that-wait'),
+    pytest.param('for(let n=0;n<1001;n++)setTimeout(()=>{},10000)', ('javascript_dom', cause('limit', 'timers')), id='timers-that-wait'),
+    pytest.param('for(;;)setTimeout(()=>{},10000)', ('javascript_dom', cause('limit', 'timers')), id='endless-timers'),
     pytest.param('(function again(){Promise.resolve().then(again)})()',
                  ('initial_html_job_fallback', cause('limit', 'jobs')), id='jobs'),
     pytest.param('try{localStorage.setItem("k","x".repeat(1100000))}catch(e){}',
@@ -800,14 +823,15 @@ def test_receipt_names_the_first_cause_without_words_of_the_page(monkeypatch, sc
     pytest.param('fetch("/x",{method:"PUT"}).catch(()=>{});while(true);', ('javascript_dom', cause('limit', 'cpu_step')), id='nothing-sent-before-the-stop'),
 ])
 def test_receipt_names_the_limit_that_stopped_the_scripts(monkeypatch, script, expected):
-    # GIVEN a readable page whose script goes beyond one limit
-    serve(htmlurl, monkeypatch, {SITE: ok((HTML_TYPE,), ('<html><body>%s<script>%s</script></body></html>' % (SHOP, script)).encode())})
+    # GIVEN a readable page whose script changes the text and then goes beyond one limit
+    change = 'document.querySelector("p").textContent="Closed today.";'
+    serve(htmlurl, monkeypatch, {SITE: ok((HTML_TYPE,), ('<html><body>%s<script>%s</script></body></html>' % (SHOP, change + script)).encode())})
     # WHEN its scripts are forced to run
-    code, receipt, _ = htmlurl._run_url(SITE, render_js='always', body_only=True)
+    code, receipt, markdown = htmlurl._run_url(SITE, render_js='always', body_only=True)
     acquisition = receipt['acquisition']
-    # THEN the limit is the first cause; no script line is claimed for it
-    assert (code, acquisition['capture_status'], acquisition['snapshot']['kind'], acquisition.get('first_cause', 'absent')) == (
-        0, 'partial', *expected), 'a limit must be named in the receipt'
+    # THEN the limit is the first cause without a script line, and only a page that fell back lost the change
+    assert (code, acquisition['capture_status'], acquisition['snapshot']['kind'], acquisition.get('first_cause', 'absent'), 'Closed today' in markdown) == (
+        0, 'partial', *expected, expected[0] == 'javascript_dom'), 'a limit must be named in the receipt'
 
 
 @pytest.mark.parametrize('hints,more', [

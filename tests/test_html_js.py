@@ -169,12 +169,11 @@ htmljs._worker_fd(int(sys.argv[1]),os.getppid())
 @pytest.mark.parametrize('script,cause', [
     ('for(const key of Object.getOwnPropertySymbols(document.body))if(key.description==="next")document.body[key]=new Proxy({},{})', 'dom'),
     ('try{new Uint8Array(%d)}catch(e){}' % HEAP_LIMIT, 'heap'),
-    ('try{for(let i=0;i<401;i++)setTimeout(()=>{},10000)}catch(e){}', 'timer'),
     ('for(let i=0;i<50001;i++)Promise.resolve().then(()=>{})', 'job'),
     ('try{localStorage.setItem("","x".repeat(1048577))}catch(e){}localStorage.clear()', 'storage'),
     pytest.param('try{function f(){f.apply(null,Array(10000).fill(1))}f()}catch(e){}', 'heap', id='arguments-heap',
                  marks=pytest.mark.skipif(sys.platform == 'darwin', reason='Native fault probes run in Linux isolation.')),
-], ids=['dom', 'heap', 'timer', 'job', 'storage', None])
+], ids=['dom', 'heap', 'job', 'storage', None])
 def test_page_limit_publishes_labelled_initial_html_even_if_the_computer_stalls_after_it(monkeypatch, script, cause):
     # GIVEN a page that breaks its own tree or passes one page limit, and a computer that stalls right after it
     source = '<html><body><p>article</p><script>document.querySelector("p").textContent="changed";' + script + '</script></body></html>'
@@ -185,7 +184,7 @@ def test_page_limit_publishes_labelled_initial_html_even_if_the_computer_stalls_
     kind = f'initial_html_{cause}_fallback'
     assert captured == {
         'html': source, 'snapshot_kind': kind, 'capture_status': 'partial',
-        'first_cause': {'kind': 'limit', 'name': {'timer': 'timers', 'job': 'jobs'}.get(cause, cause), 'script_host': None, 'script_line': None},
+        'first_cause': {'kind': 'limit', 'name': {'job': 'jobs'}.get(cause, cause), 'script_host': None, 'script_line': None},
         'errors': [{'category': kind, 'resource_url': None}], 'error_count': 1,
         'pending': dict.fromkeys(('requests', 'timers', 'modules', 'promises', 'jobs')),
         'counts': {'promise_jobs': None, 'timer_callbacks': None}, 'engine': 'QuickJS-ng 0.18.0',
@@ -559,14 +558,14 @@ def test_worker_ends_with_its_parent_even_if_its_channel_stays_open():
 
 def test_exact_promise_job_limit_and_outstanding_timer_limit_are_allowed():
     # GIVEN exactly the inclusive job and outstanding timer budgets.
-    script = 'for(let i=0;i<50000;i++)Promise.resolve().then(()=>{});for(let i=0;i<400;i++)setTimeout(()=>{},10000)'
+    script = 'for(let i=0;i<50000;i++)Promise.resolve().then(()=>{});for(let i=0;i<1000;i++)setTimeout(()=>{},10000)'
     source = '<html><body><p>article</p><script>' + script + '</script></body></html>'
     # WHEN capture drains every accepted job and stops before the later timers.
     captured = render(source, 'https://fixture.test/', lambda request: None, time.monotonic() + 10, soft_window=0.05)
     # THEN exact inclusive limits are accepted with truthful pending state.
     assert (captured['html'], captured['capture_status'], captured['errors'], captured['pending'], captured['counts']) == (
-        source, 'partial', [], {**IDLE, 'timers': 400}, {'promise_jobs': 50000, 'timer_callbacks': 0},
-    ), 'Exactly 50,000 jobs and 400 later timers must stay accepted, with the timers preventing settled status.'
+        source, 'partial', [], {**IDLE, 'timers': 1000}, {'promise_jobs': 50000, 'timer_callbacks': 0},
+    ), 'Exactly 50,000 jobs and 1,000 later timers must stay accepted, with the timers preventing settled status.'
 
 
 def test_more_rejections_than_the_counter_holds_keep_the_page(monkeypatch):
