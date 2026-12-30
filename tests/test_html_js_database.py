@@ -186,6 +186,12 @@ HOSTILE = {
     "second-commit": ("const db=await fresh('commit'),t=db.transaction('s','readwrite'),s=t.objectStore('s');s.put(1,1);t.commit();const again=named(()=>t.commit()),end=await ended(t);"
         "const u=db.transaction('s','readwrite'),inside=named(()=>u.objectStore('s').put({get x(){return named(()=>u.commit())}},2)),kept=await need(db.transaction('s').objectStore('s').get(2));"
         "out([again,end,named(()=>t.commit()),inside,kept])", ["InvalidStateError", "complete", "InvalidStateError", "accepted", {"x": "InvalidStateError"}]),
+    # An error of a listener stops only a transaction that still takes requests, a request that fails also a later one.
+    "failure-after-commit": ("const db=await fresh('late'),fail=()=>{throw new Error('of the page')},seen=[],run=async work=>{const t=db.transaction('s','readwrite'),end=ended(t);work(t.objectStore('s'),t);seen.push(await end)};"
+        "await run((s,t)=>{s.put(1,1).onsuccess=fail;s.put(2,2);t.commit()});await run((s,t)=>{s.put(3,3);s.add(1,1).onerror=e=>{e.preventDefault();seen.push(e.target.error.name)};s.put(4,4);t.commit()});"
+        "await run((s,t)=>{s.put(5,5);s.add(1,1).onerror=e=>{e.preventDefault();t.commit();fail()}});await run((s,t)=>{s.put(6,6);s.add(1,1).onerror=()=>t.commit()});"
+        "const up=await fresh('late-up',(d,t)=>{d.createObjectStore('new');t.commit();fail()});out([seen,await need(db.transaction('s').objectStore('s').getAllKeys()),[...up.objectStoreNames]])",
+        [["complete", "AbortError", "abort ConstraintError", "complete", "complete"], [1, 2, 5, 6], ["new"]]),
     "use-after-the-end": ("const db=await fresh('after'),t=db.transaction('s','readwrite'),s=t.objectStore('s');db.close();s.put(1,1);const last=await ended(t),two=await fresh('after');two.onversionchange=()=>two.close();"
         "const kept=await need(two.transaction('s').objectStore('s').count());await need(indexedDB.deleteDatabase('after'));const again=await fresh('after');"
         "out([last,kept,[()=>db.transaction('s'),()=>two.transaction('s'),()=>two.createObjectStore('z'),()=>s.get(1),()=>t.objectStore('s')].map(named),[two.version,...two.objectStoreNames],"
@@ -199,15 +205,15 @@ FIT = ("let kept=0;const db=await fresh('fit',d=>{const s=d.createObjectStore('s
        "kept+=(await ended(t))==='complete'}db.close();await need(indexedDB.deleteDatabase('fit'));out(kept)")
 FULL = 8 * 1048576
 COUNTED = {name: (FIT % tuple(row), expected) for name, (*row, expected) in {
-    # A record costs its text, 8 bytes for the number that is its key, and 64.
-    "largest-text": (1, "'x'.repeat(%d)" % (FULL - 72), "n", 1),
-    "one-byte-more": (1, "'x'.repeat(%d)" % (FULL - 71), "n", 0),
+    # A record costs its text or bytes, 8 bytes for the number that is its key, and 64. Each is small enough for one step.
+    "largest-record": (1, "new Uint8Array(%d)" % (FULL - 72), "n", 1),
+    "one-byte-more": (1, "new Uint8Array(%d)" % (FULL - 71), "n", 0),
     "hundred-records": (100, "'x'.repeat(1e5)", "n", FULL // 100_072),
-    "text-also-in-an-index": (3, "{k:'x'.repeat(2e6)}", "n", 2),
-    "long-key": (3, "1", "n+'x'.repeat(3e6)", 2),
-    "list-of-empty-texts-as-key": (4, "1", "[n,Array(3e5).fill('')]", 3),
-    "pattern": (3, "new RegExp('x'.repeat(3e6))", "n", 2),
-    "message-of-an-error": (3, "new Error('x'.repeat(3e6))", "n", 2),
+    "text-also-in-an-index": (5, "{k:'x'.repeat(1e6)}", "n", 4),
+    "long-key": (9, "1", "n+'x'.repeat(1e6)", 8),
+    "list-of-empty-texts-as-key": (36, "1", "[n,Array(3e4).fill('')]", 34),
+    "pattern": (9, "new RegExp('x'.repeat(1e6))", "n", 8),
+    "message-of-an-error": (9, "new Error('x'.repeat(1e6))", "n", 8),
 }.items()}
 
 
@@ -268,7 +274,7 @@ def test_page_that_breaks_functions_or_changes_keys_gets_the_right_records():
     # WHEN one page runs them
     captured, found, expected = on_one_page(HOSTILE)
     # THEN each gets its own error or its records, and only listeners that throw are reported
-    assert (found, [item["category"] for item in captured["errors"]]) == (expected, ["ephemeral_storage_only", *["javascript_callback_failed"] * 4]), \
+    assert (found, [item["category"] for item in captured["errors"]]) == (expected, ["ephemeral_storage_only", *["javascript_callback_failed"] * 7]), \
         "code of the page must not change what the database keeps"
 
 
@@ -283,13 +289,13 @@ def test_limit_counts_all_that_a_database_keeps():
 
 def test_full_database_leaves_the_page_most_of_its_memory():
     # GIVEN an index that fills nearly 8 MiB with the smallest entries, which cost the engine most
-    script = ("(async()=>{" + HELP + "const db=await fresh('full',d=>d.createObjectStore('s').createIndex('i','k',{multiEntry:true})),t=db.transaction('s','readwrite');"
-              "for(let n=0;n<20;n++)t.objectStore('s').put({k:Array.from({length:4750},(_,i)=>i)},n);const end=await ended(t),count=await need(db.transaction('s').objectStore('s').index('i').count());"
-              "out([end,count,new Uint8Array(%d).length])})()" % (192 * 1048576))
+    script = ("(async()=>{" + HELP + "const db=await fresh('full',d=>d.createObjectStore('s').createIndex('i','k',{multiEntry:true}));let kept=0;"
+              "for(let n=0;n<20;n++){const t=db.transaction('s','readwrite');t.objectStore('s').put({k:Array.from({length:4750},(_,i)=>n*4750+i)},n);kept+=(await ended(t))==='complete'}const count=await need(db.transaction('s').objectStore('s').index('i').count());"
+              "out([kept,count,new Uint8Array(%d).length])})()" % (192 * 1048576))
     # WHEN the page then takes half of the memory for scripts
     captured, text = capture(script, soft_window=40)
     # THEN it gets it
-    assert (html.unescape(text), [item["category"] for item in captured["errors"]]) == ('["complete",95000,201326592]', ["ephemeral_storage_only"]), \
+    assert (html.unescape(text), [item["category"] for item in captured["errors"]]) == ('[20,95000,201326592]', ["ephemeral_storage_only"]), \
         "the limit must bound the memory too"
 
 

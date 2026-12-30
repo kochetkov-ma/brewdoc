@@ -141,7 +141,7 @@ Tables in `.odt` and `.odp`:
 | Timers waiting at the same time | 1,000 |
 | Stored keys | 200 |
 | Stored text | 1 MiB |
-| All of `indexedDB`. More undoes the transaction | 8 MiB |
+| Records and index entries of `indexedDB`. More undoes the transaction | 8 MiB |
 
 The 2 s cannot stop one huge built-in call, such as a giant sort. It runs until the total wait or the 45 s are over, then you get the page as loaded, also if a container has too little memory for the engine.
 
