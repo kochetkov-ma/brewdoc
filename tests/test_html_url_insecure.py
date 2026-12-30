@@ -26,11 +26,13 @@ APP = "fetch('https://expired.test/data').then(answer => answer.text()).then(tex
 ANSWERS = {
     "/": ("200 OK", "text/html", PAGE),
     "/app.js": ("200 OK", "text/javascript", APP),
+    "/first.js": ("200 OK", "text/javascript", "0"),
     "/data": ("200 OK", "text/plain", "The ferry leaves at 9."),
     "/away": ("302 Found\r\nLocation: https://expired.test/", "text/html", ""),
     "/down": ("302 Found\r\nLocation: http://plain.test/", "text/html", ""),
     "/inside": ("302 Found\r\nLocation: https://inside.test/", "text/html", ""),
-    "/scripts": ("200 OK", "text/html", '<main><p>Loading...</p></main><script src="https://self-signed.test/app.js"></script>'),
+    "/scripts": ("200 OK", "text/html", '<main><p>Loading...</p></main><script src="https://self-signed.test/first.js"></script>'
+                '<script src="https://self-signed.test/app.js"></script>'),  # The second one is loaded ahead.
     "/on": ("200 OK", "text/html", "<main><p>Loading...</p></main><script>location.href = '/'</script>"),
 }
 
@@ -166,12 +168,12 @@ def test_insecure_keeps_every_other_refusal(web):
 @pytest.mark.parametrize("url,options,text,named,asked", [
     ("http://plain.test/scripts", {}, "Loading...\n", "not named", [(None, "/scripts")]),
     ("http://plain.test/scripts", {"insecure": True}, TEXT, False,
-     [(None, "/scripts"), ("self-signed.test", "/app.js"), ("expired.test", "/data")]),
-    ("https://expired.test/on", {"insecure": True}, TEXT, False, [("expired.test", "/on"), ("expired.test", "/")]),
+     [(None, "/scripts"), ("expired.test", "/data"), ("self-signed.test", "/app.js"), ("self-signed.test", "/first.js")]),
+    ("https://expired.test/on", {"insecure": True}, TEXT, False, [("expired.test", "/"), ("expired.test", "/on")]),
 ], ids=["checked", "insecure", "page-that-leads-on"])
 def test_insecure_holds_for_scripts_and_what_they_open(web, url, options, text, named, asked):
     # GIVEN a page whose script and data come from two other hosts with bad certificates, or whose script opens another page
     # WHEN it is read with scripts
     code, _reason, markdown, verified = read(url, render_js="always", **options)
     # THEN only the switch lets them through, and the receipt of the last page names it
-    assert (code, markdown, verified, web) == (0, text, named, asked), "one switch must hold for every request of the call"
+    assert (code, markdown, verified, sorted(web, key=str)) == (0, text, named, sorted(asked, key=str)), "one switch must hold for every request of the call"
