@@ -37,6 +37,8 @@ _GROWTH = 10
 _WHOLE = 100
 # A page of a few words is a shell beside one with so many times more. A longer page than this is more than a barrier.
 _OUTGROWN, _BARRIER = 20, 400
+# A place that a script fills, with the zero before a counter.
+_UNFILLED = re.compile(r"0?\{\{[^{}]{0,500}\}\}")
 _CODE = frozenset({"code", "pre"})
 # Beside an error message, a title or a part of the program is no content.
 _ASIDE = _CODE | {"h1", "h2", "h3", "h4", "h5", "h6"}
@@ -225,10 +227,17 @@ def may_replace(page: bytes, url: str, old: Iterable[str], least: int = 0) -> bo
             and not shows_barrier(page, url))
 
 
+def _unfilled(text: str) -> bool:
+    """Tell whether a text is mostly templates that no script filled: no number and no more words than templates beside them."""
+    rest, count = _UNFILLED.subn(" ", text) if "{{" in text else (text, 0)
+    return count > 0 and not any(map(str.isdigit, rest)) and len(_WORDS.findall(rest)) <= count
+
+
 def outgrown(static: str, scripted: str, final_url: str, route_url: str, before_styles, styles) -> bool:
     """Tell whether scripts put content in place of a page of a few words, such as a breadcrumb that they translate."""
     page, base = _snapshot(scripted, final_url, sheets=styles and styles.copy(), scripting=True, route_url=route_url)
-    had = _page_parts(*_snapshot(_fallback_in_body(static), final_url, sheets=before_styles and before_styles.copy()))[0]
+    old, start = _snapshot(_fallback_in_body(static), final_url, sheets=before_styles and before_styles.copy())
+    had = [part for unit in _page_units(_page_body(old), start.partition("#")[0], skip=_unfilled)[0] for part in unit]
     return (_says_little(had) and len(_page_parts(page, base)[0]) >= _OUTGROWN * len(had)
             and not shows_barrier(page, route_url))
 
