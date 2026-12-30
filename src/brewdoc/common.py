@@ -1034,19 +1034,19 @@ def _fuses(before: str, text: str, words: bool) -> bool:
 
 def _part_at_objects(runs: list[TextRun], places: list[int]) -> list[TextRun]:
     """Put a space at each in-line object, given as the number of runs before it, if the text around it would join.
-    A raised or lowered text stays attached, as in `x`, a picture and a raised `n`."""
+    Raised, lowered and normal text stay attached to each other, as in `x`, a picture and a raised `n`."""
     if not places:
         return runs
-    places, after, raised, waiting = set(places), "", "", False
+    places, after, position, waiting = set(places), "", "", False
     for index in range(len(runs) - 1, -1, -1):
         waiting = waiting or index + 1 in places
         text = runs[index].text.strip(_UNSEEN)
         if not text:
             continue
         value = text[-1].isdigit() and after[:1] in (",", ":") and after[1:2].isdigit()
-        if waiting and not raised and (value or _fuses(text[-1], after, True)):
+        if waiting and runs[index].position == position and (value or _fuses(text[-1], after, True)):
             runs[index] = replace(runs[index], text=runs[index].text + " ")
-        after, raised, waiting = (text + after)[:2], runs[index].position, False
+        after, position, waiting = (text + after)[:2], runs[index].position, False
     return runs
 
 
