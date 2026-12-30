@@ -1491,6 +1491,27 @@ def test_load_that_outlives_its_page_sends_nothing(monkeypatch, phase):
         "a request after the count would leave unnoticed"
 
 
+@pytest.mark.parametrize("path,sent", [("https://printer%d.local/a.js", 0), (A + "/moved%d", 6)], ids=["link", "redirect"])
+def test_name_of_the_users_network_is_looked_up_only_for_a_script(monkeypatch, path, sent):
+    # GIVEN a page with twelve links that lead to such names, and eight files
+    links, files = [path % index for index in range(12)], [A + "/%d" % index for index in range(8)]
+    budget, jar = htmlurl._new_budget(htmlurl._Connections()), CookieJar(A + "/")
+    server = Server(monkeypatch, {A + "/moved%d" % index: hop("https://printer%d.local/a.js" % index) for index in range(12)})
+    with ahead_of(budget) as ahead:
+        # WHEN all are loaded ahead, and scripts ask for the files and one link
+        for url in (*links, *files):
+            ahead.hint(url, jar, kind="script")
+        arrivals(server, sent)
+        bodies = [ahead.fetch(url, jar, deadline=soon(), kind="script")["body"] for url in files]
+        early = [host for host in server.lookups if host.endswith(".local")]
+        ahead.fetch(links[0], jar, deadline=soon(), kind="script")
+        asked_for = [host for host in server.lookups if host.endswith(".local")]
+    budget["connections"].close()
+    # THEN the files come, only the asked link is looked up, and no waiting load outlives the page
+    assert (bodies, early, asked_for, [thread for thread in ahead.threads if thread.is_alive()], server.finished()) == (
+        [b"ok"] * 8, [], ["printer0.local"], [], True), "the time of a lookup would tell a site the names of the user's network"
+
+
 def test_cut_of_a_load_spares_a_connection_that_it_gave_back():
     # GIVEN a load that has given its connection back
     connections, (ours, theirs) = htmlurl._Connections(), socket.socketpair()

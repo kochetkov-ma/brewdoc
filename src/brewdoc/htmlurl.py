@@ -1205,6 +1205,8 @@ class _Load:
 
     def lookup(self, host: str, port: int, deadline: float) -> tuple[str, ...]:
         """Ask the page's connections for a host."""
+        if host.endswith(".local"):  # The time of a lookup would tell the names of the user's network before a script asks.
+            self._wait(lambda: True)
         return self.ahead.connections.lookup(host, port, deadline, self.hold)
 
     def take(self, origin: tuple[str, str]) -> http.client.HTTPConnection | None:
