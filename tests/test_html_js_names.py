@@ -240,10 +240,10 @@ NAMES = {
         "out([!!(window.File&&window.FileReader&&window.FileList&&window.Blob&&window.FormData),list instanceof FileList,list===f.files,list.length,list.item(0),typeof list[0],"
         "[...list],Array.from(list),Object.prototype.toString.call(list),field('text').files,made()])",
         [True, True, True, 0, None, "undefined", [], [], "[object FileList]", None, "TypeError"]),
-    # Angular refuses an animation of a style that is not found here. Its prefix check asks for the next two.
+    # Angular refuses an animation of a style that is not found here. Transitions and animations are not, as their end never comes.
     "names-of-styles": ("const s=document.createElement('p').style,known=names=>names.split(' ').filter(name=>name in s);s.color='red';"
         "out([known('width height opacity transform webkitTransform WebkitAppearance border-radius borderTopLeftRadius backgroundColor marginInlineStart gridTemplateColumns zIndex cssText setProperty'),"
-        "known('foo Width colour borderFoo MozAppearance msTransform OTransform --own 0'),Symbol.iterator in s,s.color,s.width])",
+        "known('foo Width colour borderFoo MozAppearance msTransform OTransform --own 0 transition transitionDuration webkitTransition animation animation-name WebkitAnimation'),Symbol.iterator in s,s.color,s.width])",
         ["width height opacity transform webkitTransform WebkitAppearance border-radius borderTopLeftRadius backgroundColor marginInlineStart gridTemplateColumns zIndex cssText setProperty".split(),
          [], True, "red", ""]),
     "focus-state": ("const p=document.querySelector('p');out([':focus',':hover, :focus',':focus-visible'].map(s=>p.matches(s)))", [False] * 3),
@@ -257,11 +257,11 @@ PICTURE = "'data:image/gif;base64,R0lGODlhAQABAAAAACw='"
 DOM_REPAIRS = {
     # tiny-slider inserts a size that it does not know. Browsers skip the empty declaration and refuse only a broken rule.
     "style-rule-with-an-empty-value": ("const {sheet}=document.head.appendChild(document.createElement('style')),seen=[],add=(owner,rule,index)=>{try{owner.insertRule(rule,index);"
-        "seen.push(owner.cssRules[0].cssText)}catch(e){seen.push(e.name)}};for(const rule of ['#a > .b{font-size:;}','a{;;color:;}','a{color:;margin:0}','a{content:\"; b:;\";color:;}',"
+        "seen.push(owner.cssRules[0].cssText)}catch(e){seen.push(e.name)}};for(const rule of ['#a > .b{font-size:;}','a{;;color:;}','a{color:;margin:0}','a{content:\"; b:;\";color:;}','a{src:url(data:a;;b);color:;}',"
         "'>>{color:;}','{color:;}','a{color:;}b{}','a{color:;}}'])add(sheet,rule);add(sheet,'a{color:;}',99);add(sheet,'@media print{a{color:;}}');"
         "const media=sheet.cssRules[0];add(media,'b{color:;}');add(media,'>>{color:;}');out([...seen,sheet.cssRules.length])",
-        ["#a > .b { }", "a { }", "a { margin: 0; }", 'a { content: "; b:;"; }', *["SyntaxError"] * 4, "IndexSizeError", "@media print {\n  a { }\n}",
-         "b { }", "SyntaxError", 5]),
+        ["#a > .b { }", "a { }", "a { margin: 0; }", 'a { content: "; b:;"; }', "a { src: url(data:a;;b); }", *["SyntaxError"] * 4, "IndexSizeError", "@media print {\n  a { }\n}",
+         "b { }", "SyntaxError", 6]),
     # Video players listen to the list, copy it and use the track that they add. hls.js asks by a timer if `onchange` is missing.
     "text-tracks": ("const seen=[],see=()=>{};for(const kind of ['video','audio']){const player=document.createElement(kind),{textTracks:list}=player;"
         "list.addEventListener('change',see);list.removeEventListener('change',see);const track=player.addTextTrack('subtitles','Text','en');track.mode='disabled';"

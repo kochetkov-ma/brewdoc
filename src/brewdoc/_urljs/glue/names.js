@@ -203,7 +203,7 @@
     const insert = saved(prototype.insertRule);
     setMethod(prototype, 'insertRule', function insertRule(rule, index) {
       try { return insert(this, rule, index); } catch (reason) {
-        const empty = /("[^"]*"|'[^']*')|([{;])\s*(?:(?:[\w-]+\s*:\s*)?;\s*)+/g;
+        const empty = /("[^"]*"|'[^']*'|url\([^"'()]*\))|([{;])\s*(?:(?:[\w-]+\s*:\s*)?;\s*)+/g;
         try { return insert(this, asString(rule).replace(empty, (all, text, start) => text ?? start), index); } catch { throw reason; }
       }
     });
