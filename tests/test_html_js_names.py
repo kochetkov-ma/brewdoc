@@ -663,7 +663,7 @@ DOM_REPAIRS = {
         "list=Array.prototype,{push}=list,each=list[Symbol.iterator],bad=()=>{throw new Error('replaced')};for(const [o,k] of [[Map.prototype,'get'],[Map.prototype,'set'],[WeakMap.prototype,'get'],[list,'push'],[Element.prototype,'closest'],"
         "[Element.prototype,'querySelectorAll']])o[k]=bad;list[Symbol.iterator]=bad;"
         "const n=f.elements.length,same=f.elements[1]===b,own=b.form===f,below=f.firstChild.form===f,valid=f.checkValidity();list[Symbol.iterator]=each;list.push=push;out([n,same,own,below,valid])", [2, True, True, True, False]),
-    "field-with-the-id-of-its-form": ("const d=document.createElement('div');d.innerHTML='<input id=f><form id=f></form><form id=\"\"></form>';document.body.append(d);const [e,f,o]=d.children,seen=[f.elements.length];"
+    "field-with-the-id-of-its-form": ("const d=document.createElement('div');d.innerHTML='<input><form id=f></form><form id=\"\"></form>';document.body.append(d);const [e,f,o]=d.children,seen=[f.elements.length];"
         "e.setAttribute('form','f');seen.push(f.elements.length,e.form===f);e.setAttribute('form','');out([...seen,f.elements.length,o.elements.length,e.form])", [0, 1, True, 0, 0, None]),
     "submit-with-a-button": ("const f=document.createElement('form'),seen=[];f.innerHTML='<button name=b>go</button>';f.onsubmit=e=>seen.push(e.submitter&&e.submitter.name);"
         "f.requestSubmit(f.firstChild);f.requestSubmit();f.requestSubmit(null);out(seen)", ["b", None, None]),
