@@ -45,7 +45,7 @@ If `file_ok` is `false`, nothing was written. `reason` names the cause, `hint` a
 
 ## Online documents
 
-The address may point to any [supported format](formats/README.md). The bytes decide what it is, not the server's label. Other text, such as JSON, XML or CSV, is printed as it is. Pictures, sound, video, fonts and other binary data are refused. If the charset is unknown or wrong, a mark in the page or valid UTF-8 decides. Without either, `�` stands for unreadable letters, `partial`. `/../` in addresses is resolved.
+The address may point to any [supported format](formats/README.md). The bytes decide the type, not the label. Other text, like JSON, XML or CSV, prints as it is. Pictures, sound, fonts and other binary data are refused. Scripts in downloads or HTML labeled JSON do not run. If the charset is unknown or wrong, a mark in the page or valid UTF-8 decides, else a guess or `�`, `partial`. `/../` in addresses is resolved.
 
 ## Redirects
 

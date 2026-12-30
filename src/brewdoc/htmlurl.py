@@ -37,7 +37,7 @@ from brewdoc.common import BrewdocError, _joined_url
 from brewdoc._compound import read_compound
 from brewdoc._standalone import child_command
 from brewdoc._html_encoding import (_CONTROL, _ENCODINGS, _REFUSED_LABELS, _codec, _decode_anyway, _decode_bytes, _fitting_label,
-                                     _label, _utf16_text)
+                                     _label, _shifted, _utf16_text)
 from brewdoc._inspection_common import InspectionContext
 from brewdoc._ole import embedded_document_name
 from brewdoc._urlcookie import MODES, Cookie, CookieJar
@@ -119,7 +119,8 @@ _TEXT = (".html", ".txt", ".md")
 _BINARY = re.compile(rb"(?!\xef\xbb\xbf|\xfe\xff|\xff\xfe|[\0\t\n\f\r ]*+<)(?=[^\0]*+\0)"
                      rb"(?:[^\0-\x08\x0b\x0e-\x1a\x1c-\x1f]*+[\0-\x08\x0b\x0e-\x1a\x1c-\x1f]){5}")
 # Files whose first bytes no text has. Some are too short for five binary bytes.
-_PACKED = re.compile(rb"PK\x03\x04|\x1f\x8b|\x89PNG|\xff\xd8\xff|7z\xbc\xaf|Rar!\x1a|\xfd7zXZ|\xd0\xcf\x11\xe0")
+_PACKED = re.compile(rb"(?s)GIF8[79]a.[\0-\x08]|RIFF.{4}WEBP|PK\x03\x04|\x1f\x8b|\x89PNG|"
+                     rb"\xff\xd8\xff|7z\xbc\xaf|Rar!\x1a|\xfd7zXZ|\xd0\xcf\x11\xe0")
 # The charset that an XML file names itself.
 _XML_CHARSET = re.compile(rb"""\s*<\?xml\s[^>]*?\sencoding\s*=\s*["']([\w.:-]+)["']""", re.ASCII)
 # JavaScript may open with the line comment `<!--`, but any other `<` in front of all code is a page.
@@ -133,8 +134,9 @@ _MAGIC = {".pdf": lambda body: body[:1024].lstrip(_BLANKS).startswith(b"%PDF-"),
           **dict.fromkeys(_TYPED, lambda body: body.startswith(_ZIP) and b"[Content_Types].xml" in body),
           **dict.fromkeys((".ods", ".odt", ".odp", ".epub"),
                           lambda body: body.startswith(_ZIP) and body[30:38] == b"mimetype")}
-# The WHATWG tags that identify HTML without a label, after a byte order mark, blanks and comments.
-_HTML_START = re.compile(rb"(?:\xef\xbb\xbf)?(?>\s+|<!--.*?-->)*+<(?:!doctype html|html|head|script|iframe|h1|div|font|"
+# The WHATWG tags that identify HTML without a label, after a byte order mark, blanks and comments. An XML line needs `html`.
+_HTML_START = re.compile(rb"(?:\xef\xbb\xbf)?(?:<\?xml\s[^>]*>(?=(?>\s+|<!--.*?-->)*+<(?:!doctype html|html)[\s>]))?+"
+                         rb"(?>\s+|<!--.*?-->)*+<(?:!doctype html|html|head|script|iframe|h1|div|font|"
                          rb"table|a|style|title|b|body|br|p)[\s>]", re.I | re.S)
 # Commas outside quotes separate the parts of a header; a part is a media type only with a slash.
 _HEADER_PARTS = re.compile(r'(?:[^",]|"(?:[^"\\]|\\.)*"?)+', re.S)
@@ -767,10 +769,11 @@ def _proved_suffix(body: bytes, headers: tuple[tuple[str, str], ...], url: str) 
     return _proved_format(body) or (named if named in _MAGIC and _MAGIC[named](body) else None)
 
 
-def _holds_binary(body: bytes) -> bool:
+def _holds_binary(body: bytes, label: str | None = None) -> bool:
     """Tell a file under a text label from text; UTF-16 text is full of NUL bytes by nature."""
     return _MAGIC[".pdf"](body) or _PACKED.match(body) is not None or (
-        _BINARY.match(body, 0, 1445) is not None and _utf16_text(body) is None)
+        _BINARY.match(body, 0, 1445) is not None and _utf16_text(body) is None
+        and not _ENCODINGS.get(label or "", ("",))[0].startswith("UTF-16"))
 
 
 def _text_suffix(body: bytes, media: str) -> str | None:
@@ -779,14 +782,17 @@ def _text_suffix(body: bytes, media: str) -> str | None:
     xml = media.endswith(("/xml", "+xml"))
     if _holds_binary(body) or not xml and re.match("(?:image|audio|video|font)/", media):
         return None
-    if not (xml or media.startswith("text/") or re.search(r"[/+.-](?:json|javascript|ecmascript)$", media)):
+    start = _HTML_START.match(body)
+    if re.search(r"[/+.-]json$", media) and _utf16_text(body) is None and (  # JSON escapes them. A stray one is an accident.
+            50 * len(_CONTROL.findall(body.decode("latin1"))) > len(body)):
+        return None
+    if not (xml or start or media.startswith("text/") or re.search(r"[/+.-](?:json|javascript|ecmascript)$", media)):
         try:
             text = _decode_bytes(body, None)
         except BrewdocError:
             text = (_utf16_text(body) or ("\0",))[0]
         if _CONTROL.search(text) and _utf16_text(body) is None or b"%PDF-" in body[:1024]:
             return None
-    start = _HTML_START.match(body)
     # Data in XML may start with <title> or <style>, and other text types show their source as in browsers.
     page = start and (b"html" in start[0][-6:].lower() if xml else not media.startswith("text/"))
     return ".html" if page else ".txt"
@@ -796,7 +802,7 @@ def _media_suffix(body: bytes, headers: tuple[tuple[str, str], ...], url: str) -
     """Return the snapshot suffix that the bytes confirm, which outrank a label, and the charset label."""
     media = _media_type(headers)
     suffix = _MEDIA.get(media)
-    if suffix in _TEXT and not _holds_binary(body):
+    if suffix in _TEXT and not _holds_binary(body, _charset(headers)):
         return suffix, _charset(headers)
     if suffix in (None, *_TEXT):
         holds = _proved_suffix(body, headers, url)
@@ -828,7 +834,16 @@ def _page_headers(headers: tuple[tuple[str, str], ...]) -> tuple[tuple[tuple[str
 def _page_source(body: bytes, headers: tuple[tuple[str, str], ...], label: str | None) -> tuple[str, str, str, bool]:
     """Decode a page to HTML text, its charset name, the source of that name and whether it is uncertain."""
     source, *charset = _decode_anyway(body, label)
-    return _html_syntax(source) if _media_type(headers) == _XHTML else source, *charset
+    media = _media_type(headers)
+    xml = media.endswith(("/xml", "+xml")) or media != "text/html" and b"<?xml" in body[:9]
+    return _html_syntax(source) if xml else source, *charset
+
+
+def _runs_scripts(headers: tuple[tuple[str, str], ...]) -> bool:
+    """Tell whether a browser shows this HTML as a page: by its type, or by its bytes if no real type is named."""
+    media = _media_type(headers)
+    return (_MEDIA.get(media) == ".html" or "/" not in media and not _nosniff(headers)) and not re.match(
+        r"\s*attachment\s*(?:;|$)", _header(headers, "content-disposition") or "", re.I)
 
 
 def _bounded(html: str) -> str:
@@ -841,10 +856,15 @@ def _bounded(html: str) -> str:
     return html
 
 
+def _nosniff(headers: tuple[tuple[str, str], ...]) -> bool:
+    """Tell whether the server forbids to guess a type from the bytes."""
+    options = ",".join(value for name, value in headers if name.lower() == "x-content-type-options")
+    return options.partition(",")[0].strip().lower() == "nosniff"
+
+
 def _blocked_script(body: bytes, headers: tuple[tuple[str, str], ...]) -> bool:
     """Tell whether a browser blocks a classic script without a JavaScript type, or the answer is a page and no script."""
-    options = ",".join(value for name, value in headers if name.lower() == "x-content-type-options")
-    return (options.partition(",")[0].strip().lower() == "nosniff"
+    return (_nosniff(headers)
             or re.match(r"(?:image|audio|video)/|text/csv$", _media_type(headers)) is not None
             or _MARKUP.match(body) is not None)
 
@@ -890,9 +910,10 @@ def _charset(headers: tuple[tuple[str, str], ...], *, single: bool = False) -> s
 def _plain_text(body: bytes, label: str | None) -> tuple[str, bool]:
     """Decode a text body and tell whether its charset is uncertain."""
     label = _fitting_label(body, label)
-    if b"\0" not in body or _utf16_text(body) is None:
+    if _utf16_text(body) is None:
         with contextlib.suppress(BrewdocError):
-            return _decode_bytes(body, label or None), False
+            text = _decode_bytes(body, label or None)
+            return text, _shifted(text, label)
     named = _XML_CHARSET.match(body[:1024])
     if not label and named and (own := _label(named[1].decode("ascii"))) in _ENCODINGS:
         label = own
@@ -1255,7 +1276,8 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
                     raise _unprintable(response, current) from None
                 if not succeeded and not response["body"].strip():
                     raise _unprintable(response, current)
-                location = page and _forward(_bounded(page), current, response["headers"], budget["scripts"] and succeeded)
+                location = page and _forward(_bounded(page), current, response["headers"], budget["scripts"] and succeeded
+                                             and _runs_scripts(response["headers"]))
                 if location and _blocked(response["status"]) and _page_check(
                         page, current, response["headers"], blocked=response["status"]).captcha:
                     location = None  # It may be the way to answer the check.
@@ -1274,7 +1296,7 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
                     redirects.append(current)
                     current = target
                     continue
-                if (page and succeeded and budget["reload"] and len(redirects) < _REDIRECT_LIMIT
+                if (page and succeeded and _runs_scripts(response["headers"]) and budget["reload"] and len(redirects) < _REDIRECT_LIMIT
                         and (cookie := _reload_cookie(page, current, response["headers"])) and _wrote(cookies, cookie, current)
                         and cookies.header(current, mode) not in visits[_request_key(current)]):
                     budget.update(reload=False, reload_cookie=cookie[0])
@@ -1807,12 +1829,13 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
             redirects = response["redirects"]
             own = frozenset(urlsplit(address).hostname for address in (*redirects, final_url))
             blocked = _blocked(response["status"])
-            if blocked:  # Scripts may answer an unknown check.
+            runs = _runs_scripts(response["headers"])
+            if blocked or not runs:  # Scripts may answer an unknown check, and no browser runs them in a file.
                 render_js, implicit = None, False
                 acquisition.update(inert)
             check = _page_check(source, final_url, response["headers"], render_js=render_js, own=own,
                                 scripting=render_js == "always", blocked=blocked)
-            if _succeeded(response["status"]) and check.kind is None and not check.captcha and budget["reload"] and not budget["reloaded"] and (cookie := _guarded_reload(source, final_url, jar.shown())):
+            if runs and _succeeded(response["status"]) and check.kind is None and not check.captcha and budget["reload"] and not budget["reloaded"] and (cookie := _guarded_reload(source, final_url, jar.shown())):
                 with contextlib.suppress(URLPolicyError):  # Without another cookie of the server its answer would be the same.
                     _next_hop(final_url, final_url, [*redirects], response["status"], budget["cookies"], "include", budget["visits"])
                     if _wrote(budget["cookies"], cookie, final_url):

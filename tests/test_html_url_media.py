@@ -312,6 +312,33 @@ PRINTED = {
     "pdf as mail": ((typed("message/rfc822"),), pdf_bytes, "pdf", CONTRADICTED, "Quarterly report"),
     "page as pdf": ((typed("application/pdf"),), plain(HTML), "html", CONTRADICTED, TEXT),
     "text as pdf": ((typed("application/pdf"),), plain(TEXT.encode()), "text", CONTRADICTED, TEXT),
+    "page without type by statistics": ((), markup(FARE, "cp1251"), "html", GUESSED, FARE),
+    "page without type by meta": ((), markup("<meta charset=shift_jis>電車は25", "cp932"), "html", [], "電車は25"),
+    "page without type with one bad byte": ((), plain(("<p>%s" % FARE).encode() + b"\xff"), "html", GUESSED, FARE + "\ufffd"),
+    "page without type about pdf": ((), markup("%PDF- costs 25"), "html", [], "%PDF- costs 25"),
+    "xhtml without type": ((), plain(XHTML), "html", [], TEXT),
+    "xhtml as xml": ((typed("application/xml"),), plain(XHTML), "html", [], TEXT),
+    "xml without type": ((), plain(b"<?xml version='1.0'?><a>25 EUR</a>"), "text", [], "<?xml version='1.0'?><a>25 EUR</a>"),
+    "windows-1251 as utf-8": ((typed("text/html; charset=utf-8"),), markup(FARE, "cp1251"), "html", GUESSED, FARE),
+    "koi8-r as utf-8": ((typed("text/html; charset=utf-8"),), markup(FARE, "koi8-r"), "html", GUESSED, FARE),
+    "windows-1252 as utf-8": ((typed("text/html; charset=utf-8"),), markup("Café à la crème", "cp1252"), "html", GUESSED, "Café à la crème"),
+    "utf-16 without blanks": ((typed("text/plain; charset=utf-16le"),), plain("Привет".encode("utf-16-le")), "text", [], "Привет"),
+    "big endian utf-16 without blanks": ((typed("text/plain; charset=utf-16be"),), plain("ภาษาไทยง่าย".encode("utf-16-be")), "text", [],
+        "ภาษาไทยง่าย"),
+    "chinese one in utf-16": ((typed("text/plain; charset=utf-16be"),), plain("一月".encode("utf-16-be")), "text", [], "一月"),
+    "chinese ones and wide blanks in utf-16": ((typed("text/plain; charset=utf-16le"),), plain("一二三　一一一一".encode("utf-16-le")), "text",
+        [], "一二三　一一一一"),
+    "japanese escapes as utf-16": ((typed("text/plain; charset=utf-16"),), plain("運賃".encode("iso2022_jp")), "text", GUESSED,
+        "\x1b$B1?DB\x1b(B"),
+    "little endian as big": ((typed("text/plain; charset=utf-16be"),), plain(FARE.encode("utf-16-le")), "text", GUESSED, FARE),
+    "utf-16 without blanks and charset": ((typed("text/plain"),), plain("Привет".encode("utf-16-le")), "text", GUESSED, "Привет"),
+    "utf-16 without blanks as binary": ((OCTET,), plain("สวัสดีชาวโลก".encode("utf-16-be")), "text", GUESSED, "สวัสดีชาวโลก"),
+    "bad byte in text": ((typed("text/plain; charset=utf-8"),), plain(FARE.encode() + b"\xff"), "text", GUESSED, FARE + "\ufffd"),
+    "bad byte in a page": ((HTML_TYPE,), plain(("<p>%s" % FARE).encode() + b"\xff"), "html", GUESSED, FARE + "\ufffd"),
+    "own replacement character": ((HTML_TYPE,), markup("25 \ufffd"), "html", [], "25 \ufffd"),
+    "stray control byte in json": ((typed("application/json"),), plain(b'{"fare": "Porto costs 25 EUR, Lisbon 30 EUR, Faro \x01 40 EUR"}'),
+        "text", [], '{"fare": "Porto costs 25 EUR, Lisbon 30 EUR, Faro \x01 40 EUR"}'),
+    "text about gif": ((typed("text/plain"),), plain(b"GIF89a is a picture format"), "text", [], "GIF89a is a picture format"),
     "malformed disposition": ((OCTET, ("Content-Disposition", MALFORMED_DISPOSITION)), pdf_bytes, "pdf", [], "Quarterly report"),
     "two dispositions": ((OCTET, named("a.xlsx"), named("b.pdf")), pdf_bytes, "pdf", [], "Quarterly report"),
 }
@@ -333,6 +360,47 @@ def test_text_and_documents_print_whatever_label_and_charset_the_server_names(mo
     assert found == {name: (0, route, "partial" if errors else "static", errors, True)
                      for name, (_headers, _build, route, errors, _line) in PRINTED.items()}, \
         "a label must neither refuse a readable answer nor hide a doubt"
+
+
+NOSNIFF = ("X-Content-Type-Options", "nosniff")
+# Headers of a page, and whether a browser runs its scripts.
+SCRIPTED = {
+    "page": ((HTML_TYPE,), True), "page with nosniff": ((HTML_TYPE, NOSNIFF), True), "xhtml": ((typed("application/xhtml+xml"),), True),
+    "no type": ((), True), "no real type": ((typed("html"),), True), "no type with nosniff": ((NOSNIFF,), False),
+    "json": ((typed("application/json"),), False), "javascript": ((typed("application/javascript"),), False),
+    "binary": ((OCTET,), False), "pdf": ((typed("application/pdf"),), False), "docx": ((typed(DOCX_TYPE),), False),
+    "unlisted": ((typed("x-own/type"),), False), "attachment": ((HTML_TYPE, named("a.html")), False),
+    "inline": ((HTML_TYPE, ("Content-Disposition", "inline")), True),
+}
+
+
+def test_scripts_run_only_in_what_a_browser_shows_as_a_page(monkeypatch):
+    # GIVEN one page under labels that a browser shows as a page, as text or not at all
+    page = b"<!doctype html><p id=a>Porto costs 25 EUR</p><script>document.getElementById('a').textContent += ' by train'</script>"
+
+    def read(headers):
+        """Return exit code and Markdown of the page with all scripts allowed."""
+        answer(monkeypatch, {HOST + "/a": (headers, page)})
+        code, _receipt, markdown = htmlurl._run_url(HOST + "/a", render_js="always")
+        return code, readable_markdown(markdown).strip().splitlines()[-1]
+
+    # WHEN each converts
+    found = {name: read(headers) for name, (headers, _runs) in SCRIPTED.items()}
+    # THEN every page prints, but only a page of the browser runs its scripts
+    assert found == {name: (0, "Porto costs 25 EUR" + " by train" * runs) for name, (_headers, runs) in SCRIPTED.items()}, \
+        "a label must neither refuse a page nor start scripts that no browser starts"
+
+
+def test_page_that_leads_on_keeps_the_doubt_about_its_charset(monkeypatch):
+    # GIVEN a page in an unnamed charset that forwards to an address without an answer to print
+    answer(monkeypatch, {HOST + "/a": ((HTML_TYPE,), markup('<meta http-equiv=refresh content="0;url=/b">' + FARE, "cp1251")(None)),
+                         HOST + "/b": ((HTML_TYPE,), b"")}, {HOST + "/b": 404})
+    # WHEN URL acquisition follows it
+    code, receipt, markdown = htmlurl._run_url(HOST + "/a", render_js="implicit")
+    # THEN the page with the guess prints and the receipt names the guess
+    assert (code, FARE in markdown, [error["category"] for error in receipt["acquisition"]["errors"]]) == (
+        0, True, ["redirect_stopped", "charset_guessed"]), \
+        "a guess on the way must stay in the receipt"
 
 
 REFUSED = {
@@ -400,6 +468,15 @@ REFUSED = {
     "zip as text": ("/a", (typed("text/csv"),), archive, "media", "URL content type refused: text/csv", "html"),
     "gzip as text": ("/a", (typed(LATIN % "plain"),), lambda path: gzip.compress(TEXT.encode(), mtime=0x41424344), "media",
         "URL document format not recognized", "html"),
+    "short gif as text": ("/a", (typed(LATIN % "plain"),), lambda path: b"GIF89a\1\0\1\0", "media",
+        "URL document format not recognized", "html"),
+    "short webp as text": ("/a", (typed(LATIN % "plain"),), lambda path: b"RIFF\x24\0\0\0WEBPVP8 ", "media",
+        "URL document format not recognized", "html"),
+    **{"short %s as text" % name: ("/a", (typed(LATIN % "plain"),), lambda path, start=start: start, "media",
+        "URL document format not recognized", "html") for name, start in {
+            "jpeg": b"\xff\xd8\xff\xe0JFIF", "7z": b"7z\xbc\xaf\x27\x1c", "xz": b"\xfd7zXZ\0", "png": b"\x89PNG\r\n\x1a\n"}.items()},
+    "messages as json": ("/a", (typed("application/json"),), lambda path: b"\n\x05Porto\x12\x06Lisbon\x18\x19", "media",
+        "URL content type refused: application/json", "html"),
     "gzip without type": ("/a", (), lambda path: gzip.compress(TEXT.encode()), "media", "URL document format not recognized", "html"),
     "short file as text": ("/a", (typed("text/plain"),), lambda path: b"x\x9c\x0b\x01\xff\xfe", "encoding",
         "URL html encoding refused", "html"),

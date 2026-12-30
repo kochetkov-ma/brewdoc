@@ -307,41 +307,59 @@ def _shared_charset(raw: bytes, shared: str) -> str | None:
     return None if shared and name == "KOI8-R" else name    # upper-case text of any origin looks like KOI8-R
 
 
-def _utf16_text(raw: bytes) -> tuple[str, str] | None:
-    """Return UTF-16 text without a byte order mark and its WHATWG name, or None. Other files with NUL bytes hold control
-    characters too, or have NUL bytes at even and odd places."""
-    even, odd = raw[:4096:2].count(0), raw[1:4096:2].count(0)
-    if bool(even) == bool(odd) or 16 * (even + odd) < len(raw[:4096:2]):
+def _mostly_control(side: bytes) -> bool:
+    """Tell whether one control byte makes up three quarters of these bytes, as the high bytes of a script do."""
+    return any(4 * side.count(value) >= 3 * len(side) > 0 for value in set(side) if _CONTROL.match(chr(value)))
+
+
+def _utf16_text(raw: bytes, known: str = "") -> tuple[str, str] | None:
+    """Return UTF-16 text without a byte order mark and its WHATWG name, or None. Its high bytes are NUL at blanks
+    and mostly one control byte in many scripts. Against a `known` UTF-16 name only blanks or markup count."""
+    even, odd = raw[:4096:2], raw[1:4096:2]
+    nul, script = ([side.count(0) for side in (even, odd)], [_mostly_control(side) for side in (even, odd)])
+    if script[0] != script[1]:
+        name = "UTF-16LE" if script[1] else "UTF-16BE"
+    elif bool(nul[0]) != bool(nul[1]) and 16 * sum(nul) >= len(even):
+        name = "UTF-16LE" if nul[1] else "UTF-16BE"
+    else:
         return None
-    name = "UTF-16LE" if odd else "UTF-16BE"
     try:
         text = raw.decode(name)
     except UnicodeDecodeError:
         return None
+    if known.startswith("UTF-16") and known != name and not re.search("[ \n<]", text):
+        return None  # Chinese letters such as U+4E00 have NUL bytes too.
     return None if _CONTROL.search(text) else (text, name)
 
 
 def _fitting_label(raw: bytes, label: str | None) -> str | None:
     """Return the label, or "" for UTF-16 on ASCII text, which would pass for Chinese."""
     wide = _ENCODINGS.get(label or "", ("",))[0].startswith("UTF-16")
-    return "" if wide and raw.isascii() and b"\0" not in raw else label
+    return "" if wide and raw.isascii() and not _CONTROL.search(raw.decode("ascii")) else label
+
+
+def _shifted(text: str, label: str | None) -> bool:
+    """Tell whether text under a label that does not fit holds the ASCII escapes of an East Asian charset."""
+    return label == "" and ("\x1b$" in text or _SHIFTED.search(text) is not None)
 
 
 def _decode_anyway(raw: bytes, label: str | None, *, meta: bool = True) -> tuple[str, str, str, bool]:
-    """Decode a page or, without `meta`, a text from the web by `_decode_html`. What it refuses gets U+FFFD, never a guess.
+    """Decode a page or, without `meta`, a text from the web by `_decode_html`. What it refuses gets U+FFFD.
     The last value tells whether the charset is uncertain. The label is "" if no browser knows it."""
     marked, label = raw.startswith(tuple(_BOMS)), _fitting_label(raw, label)
-    if not marked and (wide := _utf16_text(raw)):
-        known = _ENCODINGS.get(label or "", ("",))[0]
+    known = _ENCODINGS.get(label or "", ("",))[0]
+    if not marked and (wide := _utf16_text(raw, known)):
         return *wide, "header" if wide[1] == known else "fallback", wide[1] != known
     named = label or (next(_meta_labels(raw[:1024]), None) if meta else None)
     refused = not marked and named in _REFUSED_LABELS
+    guess = meta and (label is None or known == "UTF-8")
     for declared in () if refused else dict.fromkeys((label or None, None)):
         try:
-            text, name, source = _decode_html(raw, declared, meta=meta, guess=meta and label is None)
+            text, name, source = _decode_html(raw, declared, meta=meta, guess=guess)
         except BrewdocError:
             continue
-        return text, name, source, source == "fallback" and name != "UTF-8" or declared != (label or None)
+        lost = text.count("\ufffd") > raw.count("\ufffd".encode()) or _shifted(text, label)
+        return text, name, source, lost or source == "fallback" and name != "UTF-8" or declared != (label or None)
     text = raw.decode("utf-8", "replace")
     if refused:
         text = _SHIFTED.sub("\ufffd", text)
