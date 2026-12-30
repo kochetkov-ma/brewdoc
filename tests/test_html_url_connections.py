@@ -643,6 +643,10 @@ REQUESTS = {  # name: (script, answers, text shown, what left)
         "200 ok;", [ASKED_TOKEN, ("GET", B + "/d", WITH_TOKEN | FROM_A), ("GET", "https://c.test/e", ANY | FROM_A)]),
     "auth-to-http": (ask("http://a.test/d", TOKEN), {}, "failed;", []),
     "auth-by-userinfo": (ask("https://user:secret@a.test/d"), {}, "failed;", []),
+    "auth-of-8192-characters": (ask("/d", "Authorization:'Bearer '+'x'.repeat(8185)"), {}, "200 ok;",
+                                [("GET", A + "/d", ANY | {"authorization": "Bearer " + "x" * 8185})]),
+    "auth-of-8193-characters": (ask("/d", "Authorization:'Bearer '+'x'.repeat(8186)"), {}, "failed;", []),
+    "auth-by-no-cors": ("fetch('/d',{mode:'no-cors',headers:{%s}})%s" % (TOKEN, SHOW), {}, "200 ok;", [("GET", A + "/d", ANY)]),
     "auth-without-a-value": (ask(B + "/d", "Authorization:'Bearer null'"), {B + "/d": OPEN}, "200 ok;", [("GET", B + "/d", ANY | FROM_A)]),
     "head-own-site": (ask("/d", method="HEAD"), {A + "/d": answer(b"", "Content-Length: 5", length=False)}, "200 text/plain;", [("HEAD", A + "/d", ANY)]),
     "head-own-site-redirect-outside": (ask("/d", CLIENT_HEADER, "HEAD"), {A + "/d": hop(B + "/e"), B + "/e": answer(b"", GRANT, "Content-Length: 5", length=False)},
@@ -695,7 +699,7 @@ NEVER = ["Set-Cookie2", "Access_Control_Request_Method", "Forwarded", "X-Forward
          "X-HTTP-Method", "X-HTTP-Method-Override", "X-Method-Override", "X_Forwarded_For", "Proxy_Authorization", "Sec_Fetch_Site",
          "X.HTTP.Method.Override", "X~Forwarded~For"]
 MALFORMED = {"X-" + "a" * 63: "forged", "X Client": "forged", "X-Client:": "forged", "X-Cli\u00ebnt": "forged", "": "forged",
-             "X-Long": "forged" * 171, "X-Line": "a\r\nCookie: forged", "X-Zero": "forged\0", "X-Accent": "forged\u00eb"}
+             "X-Long": "forged" + "a" * 8187, "X-Line": "a\r\nCookie: forged", "X-Zero": "forged\0", "X-Accent": "forged\u00eb"}
 
 
 @native_supported

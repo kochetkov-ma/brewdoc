@@ -209,7 +209,7 @@ def _refused_header(headers: dict[str, object]) -> str | None:
     for name, value in headers.items():
         # Many servers read `_`, and some read any other sign in a name, as `-`.
         if (not re.fullmatch(r"[!#$%&'*+.^_`|~0-9a-z-]{1,64}", name) or _NEVER.fullmatch(re.sub("[^0-9a-z]", "-", name))
-                or type(value) is not str or not re.fullmatch(r"[\t\x20-\x7e]{0,1024}", value)):
+                or type(value) is not str or not re.fullmatch(r"[\t\x20-\x7e]{0,8192}", value)):
             return name
     return "" if sum(len(name) + len(value) for name, value in headers.items()) > _HEADER_LIMIT else None
 

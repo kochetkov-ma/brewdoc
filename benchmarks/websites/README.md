@@ -101,11 +101,12 @@ while python3 benchmarks/websites/replay.py run --store "$store" --source . --js
   again (below). New answers carry their time and headers.
 - The output lists each page with missing requests. `REPLAY AGAIN` means that new
   answers were added. `INCOMPLETE` lists what cannot be recorded, with the reason:
-  a request with a body or another method, a page that sets cookies, or a failed
-  connection.
-- A page sets cookies if a recorded answer has `Set-Cookie` or a missed request
-  carried a cookie. Its answers belong to one visit, so `record` adds no single
-  answer to it. `--env BEFORE AFTER` names the environments of two versions and
+  a request with a body or another method, a page that uses cookies or keys, or a
+  failed connection.
+- A page uses cookies or keys if a recorded answer has `Set-Cookie` or a missed
+  request carried a cookie, `Authorization` or a header named like a key or token.
+  Files show such values only as `hidden`. Its answers belong
+  to one visit, so `record` adds no single answer to it. `--env BEFORE AFTER` names the environments of two versions and
   records such a page again as a whole. Each version runs in a new process and so
   starts without cookies. The second one gets the answers of the first where it
   sends the same request, and the site answers the rest.

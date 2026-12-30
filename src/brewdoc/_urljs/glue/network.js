@@ -174,6 +174,7 @@
         resolve(answerOf({ status: 0, url: '', headers: {}, body: null, type: 'opaque' })); return;
       }
       const { body } = options, headers = new Headers(options.headers);
+      if (hidden) mapDelete(headerValues(headers), 'authorization');  // As browsers do.
       const request = { __proto__: null, id, round, ...base, url: address, method: upperCase(asString(options.method || 'GET')),
         headers: plainHeaders(headers), mode: hidden ? 'same-origin' : asString(options.mode || 'cors'),
         credentials: asString(options.credentials || 'same-origin'), redirect: asString(options.redirect || 'follow') };

@@ -679,7 +679,7 @@ def test_receipt_and_diagnostics_never_hold_what_was_sent(monkeypatch, capsys):
 
     requests = [secret("/d"), secret("/broken"), secret("/moved"), secret(B + "/d", JSON), secret("/login", Cookie="secret-5"), secret(A + ":8443/d")]
     requests += [{"url": url, "headers": {"Authorization": value}} for url, value in (
-        ("/ok", "Bearer secret-7"), ("/broken?key=secret-1", "Bearer secret-7"), (B + "/d", "secret-7"), ("/long", "secret-7" * 200))]
+        ("/ok", "Bearer secret-7"), ("/broken?key=secret-1", "Bearer secret-7"), (B + "/d", "secret-7"), ("/long", "secret-7" * 1025))]
     answers = {A + "/broken?key=secret-1": None, A + "/moved?key=secret-1": hop("/e?key=secret-6")}
     # WHEN the page is rendered with POST allowed
     server, _, receipt, text = capture(monkeypatch, {A + "/": page(*requests), **answers})
@@ -780,7 +780,7 @@ def test_refused_post_costs_little_memory(monkeypatch):
         return [post("/d", record={"url": A + ":81/" + big}), post("/d", record={"headers": {"x": big}}), post("/d", record={"headers": [big]}),
                 *[post("/%d" % index) for index in range(75)], *[post("%s/more/%d" % (surplus, index)) for index in range(5)]]
 
-    pages = {"short": attempts(2000, A), "long": attempts(1000000, A), "refused-port": attempts(2000, A + ":81")}
+    pages = {"short": attempts(8193, A), "long": attempts(1000000, A), "refused-port": attempts(8193, A + ":81")}
     entries, found, count = [], {}, htmlurl._post_entry
     monkeypatch.setattr(htmlurl, "_post_entry", lambda budget: entries.append(len(pickle.dumps(budget["posts"]))) or count(budget))
     _replace_worker(monkeypatch, STAND_IN)

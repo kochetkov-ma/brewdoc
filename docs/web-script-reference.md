@@ -9,7 +9,7 @@
 | Page | Reading and changing elements, events (at most 64 inside each other), custom elements, open shadow roots with slots, also from the server (`shadowrootmode`), `MutationObserver`, `DOMContentLoaded`, `load`, `document.doctype`, handlers in attributes such as `onload` |
 | Forms and tables | Fields, also tied by `form="id"`, rows and their events. Form checks know `required` and messages of the page. Collections find elements by id or name with `namedItem`. A disabled `fieldset` disables its fields. Scripts find the `tbody` that browsers add to a table, and markup after `</body>` inside the body |
 | Built-ins | Scripts may change them, as polyfills do. BrewDoc's own reading, reports and requests stay as they are. `window` is the global object |
-| `RegExp.$1` to `$9` | Work if a script contains `RegExp.$` or `RegExp["$`. In an imported module only in later tasks, such as timers. Unlike in browsers, calls such as `querySelector` and `className`, and formats of numbers and dates, change them |
+| `RegExp.$1` to `$9` | Work if a script contains `RegExp.$` or `RegExp["$`. In an imported module only in later tasks, such as timers. Unlike in browsers, calls such as `querySelector`, `className` and formats of numbers and dates, change them |
 | Visibility | `IntersectionObserver` reports every shown element as visible, and again when its list grew above it, at most five times on a page |
 | Time | Promises, `setTimeout`, `setInterval`, `requestAnimationFrame`, `requestIdleCallback` |
 | Network | `fetch` and `XMLHttpRequest` with GET, HEAD and [POST](#post-requests). Answers as text, JSON, bytes, `Blob` or document. [Rules](#requests-of-scripts) |
@@ -58,36 +58,36 @@ Redirects and CORS questions, which ask another site for permission, count as re
 | Request | Sent |
 |---|---|
 | GET or HEAD to the page's own scheme and host | With the headers of the script |
-| GET or HEAD to another site | With `Accept`, `Accept-Language`, `Content-Language` and the `Content-Type` of a form or plain text. As browsers do, BrewDoc first asks by OPTIONS for all others, such as `application/json` |
+| GET or HEAD to another site | With `Accept`, `Accept-Language`, `Content-Language` and the `Content-Type` of a form or plain text. BrewDoc first asks by OPTIONS for all others, such as `application/json` |
 | A redirect to another site | Without the headers of the script |
 | [POST](#post-requests) | With the same rules for headers |
 | PUT, PATCH, DELETE and other methods | Never |
 
-A request from an `https` page to `http`, or to a port except 80 and 443, fails alone, and the capture is `partial`. An address with a user name fails too, but is `partial` only for a script or module. A redirect to any of these fails too, except to `http` on the same host: there BrewDoc asks by `https`.
+A request from an `https` page to `http`, or to a port except 80 and 443, fails alone, the capture is `partial`. An address with a user name fails too, but is `partial` only for a script or module. A redirect to any of these fails too, except to `http` on the same host: there BrewDoc asks by `https`.
 
 With `credentials: 'include'` a page reads the answer of another host only if that names it and sends `Access-Control-Allow-Credentials: true`.
 
-Left out are headers that browsers drop, such as `Cookie`, `Host`, `Origin`, `Referer`, `User-Agent`, `Proxy-*`, `Sec-*`, `Access-Control-Request-*`, and those for connection, length, encoding and date, and an `Authorization` without a value (empty, `Bearer null`, `token`).
+Left out are headers that browsers drop, such as `Cookie`, `Host`, `Origin`, `Referer`, `User-Agent`, `Proxy-*`, `Sec-*`, `Access-Control-Request-*`, those for connection, length, encoding and date, and an `Authorization` without a value (empty, `Bearer null`, `token`).
 
-Scripts may send their own `Authorization`, to another site only if it names it, not just `*`. So a token in the address you give can reach the site's API, as in a browser.
+Scripts may send their own `Authorization`, to another site only if that site's permission names the header; `*` is not enough. A redirect to another site drops it. So a token in the address you give can reach the site's API.
 
 These headers stop a request:
 
 - `Forwarded`, `X-Forwarded-*`, `X-Real-IP`
 - Those for another method, such as `X-HTTP-Method-Override`
 - Look-alikes of these and the dropped ones, such as `Proxy_Authorization`
-- A name over 64 or a value over 1,024 characters, over 16 KiB together, or characters outside ASCII
+- A name over 64 or a value over 8,192 characters, over 16 KiB together, or characters outside ASCII
 
 ## POST requests
 
-Some pages load content by POST, such as with GraphQL. Scripts that run may send it, in every mode. `--no-allow-post` stops it: content can then be missing, and the first cause can name `POST`. `--allow-post` is the default, kept for older commands.
+Some pages load content by POST, such as with GraphQL. Scripts may send it in every mode. `--no-allow-post` stops it: then content can be missing and the first cause name `POST`. `--allow-post` is the default, kept for older commands.
 
-- A POST can change things on a server, such as an order or a vote. BrewDoc does not check what it does.
-- Scripts may send data to any public site, trackers included, as in a browser. Known trackers get nothing from [some pages](web-javascript.md#when-scripts-run).
+- A POST can change things on a server, such as an order or a vote. BrewDoc does not check this.
+- Scripts may send data to any public site, trackers included. Known trackers get nothing from [some pages](web-javascript.md#when-scripts-run).
 - Two runs send everything twice.
-- Your logins and your browser's cookies are not sent. Keys that the page puts into the data or headers are.
+- Your logins and your browser's cookies are not sent. Keys that the page puts into data or headers are.
 - Each POST goes out once per run. The same one, sent again after its answer, such as to ask if a job is done, gets the first answer. The capture is then `partial`, with the first cause `repeated_post` if there is no other. Same means equal address, body, headers and site of the page, cookies aside.
-- A POST fails alone, and the page goes on, if it is above a limit, has a stream as body or a refused header, goes to a refused port, a private address or a `.local` name, gets no permission or no answer, or is redirected.
+- Only the POST fails if it is above a limit, has a stream as body or a refused header, goes to a refused port, a private address or a `.local` name, gets no permission or no answer, or is redirected.
 - Answers to POST and the wait for them have their own [limits](limits.md#web-addresses). The wait costs scripts no time.
 - The [receipt](receipt.md#web-addresses) counts POSTs and names where they went, not what they held.
 
@@ -105,13 +105,13 @@ They go only to the site of the page: its host without `www.`, and hosts below i
 
 - `document.cookie` reads and writes them, except `HttpOnly` ones. The next request that is not [loaded ahead](web-javascript.md#files-loaded-ahead) carries what a script wrote.
 - A page that a script opens gets the cookies of earlier pages, but not those set by scripts or files.
-- BrewDoc answers no bot check. It refuses what pages ask of known checks, also by redirect, all but script files on hosts that serve only checks. It keeps no proof of a passed one, such as `cf_clearance`. If a page leads on by itself, BrewDoc never returns to it or to one before it, because bot checks work that way. An unknown check can pass unnoticed.
+- BrewDoc answers no bot check. It refuses what pages ask of known checks, also by redirect, all but script files on hosts that serve only checks. It keeps no proof of a passed one, such as `cf_clearance`. If a page leads on by itself, BrewDoc never returns to it or to one before it, because checks work that way. An unknown check can pass unnoticed.
 - Cookies of Google's tags, such as `_ga`, are dropped: they change links in every run.
 - The receipt counts them and names one in `reload_cookie`. BrewDoc adds no value, but an address can hold one.
 
 ## A page that only sets a cookie
 
-Some servers send an empty page whose only script sets a fixed cookie and reloads. BrewDoc knows a few fixed forms of this script and does the same without running them. One form also works on a page [with text](web.md#redirects).
+Some servers send an empty page whose only script sets a fixed cookie and reloads. BrewDoc knows a few forms of this script and does the same without running them. One form also works on a page [with text](web.md#redirects).
 
 - Once per run, counted as a redirect. `--no-render-js` switches it off.
 - The cookie goes only to that host, also with requests for scripts and data.
