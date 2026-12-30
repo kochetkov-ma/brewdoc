@@ -1128,11 +1128,11 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
                     current = target
                     continue
                 if (page and budget["reload"] and len(redirects) < _REDIRECT_LIMIT
-                        and (cookie := _reload_cookie(page, current, response["headers"]))):
-                    if _wrote(cookies, cookie, current) and cookies.header(current, mode) not in visits[_request_key(current)]:
-                        budget.update(reload=False, reload_cookie=cookie[0])
-                        redirects.append(current)
-                        continue
+                        and (cookie := _reload_cookie(page, current, response["headers"])) and _wrote(cookies, cookie, current)
+                        and cookies.header(current, mode) not in visits[_request_key(current)]):
+                    budget.update(reload=False, reload_cookie=cookie[0])
+                    redirects.append(current)
+                    continue
             excluded = {"connection", "transfer-encoding", "content-encoding", "content-length",
                         "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailer", "upgrade"}
             response["headers"] = (tuple((key, value) for key, value in response["headers"]
@@ -1760,8 +1760,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                         with _Ahead(budget, deadline) as ahead:
                             capture = htmljs.render(source, final_url, fetch, deadline, soft_window=soft_window, allow_post=allow_post,
                                                     post_seconds=lambda: budget["post_seconds"], cookies=jar, ahead=hint,
-                                                    **({"content_targets": check.targets} if check.targets else {}),
-                                                    **({} if user_agent is None else {"user_agent": user_agent}))
+                                                    content_targets=check.targets, user_agent=connections.user_agent)
                         _bounded(capture["html"])
                     except URLTimeoutError:
                         capture = htmljs._initial_capture(source, soft_window)
@@ -1881,14 +1880,12 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                     acquisition["challenge"], check = check.kind, before
                 if check.kind not in (None, "shell"):
                     raise _page_refusal(check.kind, acquisition["http_status"], rendered=True)
-                elif (snapshot_kind == "javascript_dom" and route_url == final_url and rendered_styles == styles
+                elif snapshot_kind == "javascript_dom" and (
+                        route_url == final_url and rendered_styles == styles
                         and (before.kind is None and check.old_browser and not before.old_browser
                              or _primary_collapsed(before, check, static, source)
-                             or check.kind is None and _failed_startup(acquisition, before, check))):
-                    source, check = static, PageCheck()
-                    snapshot_kind = "initial_html_content_fallback"
-                    _record_partial(acquisition, snapshot_kind)
-                elif (before.kind is None and not (before.sparse or before.thin) and snapshot_kind == "javascript_dom"
+                             or check.kind is None and _failed_startup(acquisition, before, check))
+                        or before.kind is None and not (before.sparse or before.thin)
                         and _scripts_lost_text(static, source, final_url, route_url, styles, rendered_styles)):
                     source, check, snapshot_kind = static, PageCheck(), "initial_html_content_fallback"
                     _record_partial(acquisition, snapshot_kind)

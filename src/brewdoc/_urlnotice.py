@@ -8,7 +8,7 @@ from functools import cache
 from urllib.parse import urlsplit
 
 from brewdoc import htmltext
-from brewdoc._urlpage import _APP_ROOTS, _WAITING, _inherited, _lacks_text, _page_body, _page_nodes
+from brewdoc._urlpage import _APP_ROOTS, _WAITING, _from_root, _inherited, _lacks_text, _page_body, _page_nodes
 
 _ERROR, _CONSENT, _SHARE, _NAVIGATION = "an error message", "a cookie notice", "share links", "navigation"
 _KINDS = (_ERROR, _CONSENT, _SHARE, _NAVIGATION)
@@ -140,19 +140,6 @@ def _short_names(page) -> list:
     return names
 
 
-def _from_root(node, memo: dict, judge):
-    """Return the answer for the parent of a node. `judge` gets each element once, with the answer for its parent."""
-    path, parent, answer = [], node.parent, None
-    while parent is not None and parent.mem_id not in memo:
-        path.append(parent)
-        parent = parent.parent
-    if parent is not None:
-        answer = memo[parent.mem_id]
-    for parent in reversed(path):
-        answer = memo[parent.mem_id] = judge(parent, answer)
-    return answer
-
-
 def _is_wrapper(page, node) -> bool:
     """Tell a frame of the page, whose class may only note that a banner is open, from the banner itself."""
     return node.tag in ("html", "body", "main", "article") or bool(page.inside(node, "main, article, table, h1, " + _APP_ROOTS))
@@ -261,7 +248,7 @@ def _beside_error(nodes: list, errors: set, url) -> list:
         return branch if branch is not None or parent.mem_id in errors else parent, tags | {parent.tag}
 
     for node in nodes:
-        branch, tags = _from_root(node, memo, part)
+        branch, tags = _from_root(node.parent, memo, part)
         if branch is not None and branch.mem_id not in footers:
             footers[branch.mem_id] = _is_footer(branch, url)
         if not (branch is not None and footers[branch.mem_id] or "nav" in tags and tags & {"header", "footer", "aside"}):
@@ -287,7 +274,7 @@ def _far_from_cookies(nodes: list, errors: set) -> list:
             return False
         return _AMOUNT.search(text) is None if _COOKIES.search(text) else outer
 
-    return [node for node in nodes if not _from_root(node, memo, about_cookies)]
+    return [node for node in nodes if not _from_root(node.parent, memo, about_cookies)]
 
 
 def _read_notice(snapshot: bytes, url: str) -> tuple[str | None, list | None, set]:
@@ -317,7 +304,7 @@ def _read_notice(snapshot: bytes, url: str) -> tuple[str | None, list | None, se
         text = _text_of(node)
         if not any(map(str.isalnum, text)) or _WAITING.fullmatch(text):
             continue
-        depth, kind, link, button, form = _from_root(node, around, surroundings)
+        depth, kind, link, button, form = _from_root(node.parent, around, surroundings)
         if depth > htmltext._DEPTH_LIMIT:
             return None, None, errors
         button = node if node.tag == "button" or htmltext._role(node) == "button" else button

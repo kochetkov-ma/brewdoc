@@ -469,8 +469,8 @@ class Context:
         encoded = value.encode('utf-8')
         return self.lib.JS_NewStringLen(self.context, encoded, len(encoded))
 
-    def _text(self, value, *, read=True, fallback='heap'):
-        """Return one string, or only its UTF-8 bytes; nothing here runs page code or stops for time.
+    def _text(self, value, *, fallback='heap'):
+        """Return one string; nothing here runs page code or stops for time.
         A longer one stops the scripts like a full heap, or a copy of the page with the fallback `size`."""
         size = _SIZE()
         pointer = self.lib.JS_ToCStringLen2(self.context, ctypes.byref(size), value, False)
@@ -482,7 +482,7 @@ class Context:
         try:
             if size.value > 8 * 1024 * 1024:
                 raise NativeError('native string bytes exceeded', resource=True, fallback=fallback)
-            return _decoded(ctypes.string_at(pointer, size.value)) if read else size.value
+            return _decoded(ctypes.string_at(pointer, size.value))
         finally:
             self.lib.JS_FreeCString(self.context, pointer)
 

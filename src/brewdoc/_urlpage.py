@@ -196,8 +196,8 @@ def _page_nodes(area) -> Iterator:
             pending.extend(reversed(htmltext._children(node)))
 
 
-def _inherited(node, memo: dict, judge) -> bool:
-    """Return the first answer other than None from the root down to a node; `memo` keeps one answer per element."""
+def _from_root(node, memo: dict, judge):
+    """Return the answer for a node. `judge` gets each element once, from the root down, with the answer for its parent."""
     path, answer = [], None
     while node is not None and node.mem_id not in memo:
         path.append(node)
@@ -205,9 +205,13 @@ def _inherited(node, memo: dict, judge) -> bool:
     if node is not None:
         answer = memo[node.mem_id]
     for node in reversed(path):
-        answer = judge(node) if answer is None else answer
-        memo[node.mem_id] = answer
-    return bool(answer)
+        answer = memo[node.mem_id] = judge(node, answer)
+    return answer
+
+
+def _inherited(node, memo: dict, judge) -> bool:
+    """Tell the first answer other than None from the root down to a node."""
+    return bool(_from_root(node, memo, lambda element, outer: judge(element) if outer is None else outer))
 
 
 def _pixel_box(node) -> bool:

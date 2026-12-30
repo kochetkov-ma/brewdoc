@@ -616,14 +616,11 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
             process.wait(1)
         except subprocess.TimeoutExpired:
             _cut(parent)
-    def was_cancelled():
-        """Wait for a kill in progress, because its effect can be visible before it is recorded."""
-        with cancellation_lock:
-            return cancelled
     def ran_out():
         """Tell whether time ended the worker: our own kill, or its exit when its processor time was used up."""
-        if was_cancelled():
-            return True
+        with cancellation_lock:  # The effect of a kill in progress can be visible before it is recorded.
+            if cancelled:
+                return True
         with contextlib.suppress(subprocess.TimeoutExpired):
             process.wait(1)
         return process.returncode == _PROCESSOR_SPENT

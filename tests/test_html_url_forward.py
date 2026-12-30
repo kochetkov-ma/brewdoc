@@ -418,7 +418,7 @@ def test_script_that_leaves_a_nearly_empty_page_is_followed_inside_its_site(monk
             1, "dns", PRIVATE, 2, [START, APP, NEXT, "https://intranet.test/"])),
         "to plain HTTP": ({START: leaving("location='http://site.test/docs/next'")}, (
             1, "no_readable_text", OPENS + "http://site.test", 0, [START, APP])),
-        "too long": ({START: leaving("onload=()=>{document.body.innerHTML='<p>The ferry leaves at 9.</p>';location='/'+'a'.repeat(2e7)}")}, (
+        "too long": ({START: leaving("onload=()=>{document.body.innerHTML='<p>The ferry leaves at 9.</p>';location='/'+'a'.repeat(9e6)}")}, (
             0, None, CONVERTED + PARTIAL, 0, [START, APP])),
         "eleven stubs": (stubs | {START: leaving("location='/0'")}, (
             0, None, CONVERTED + PARTIAL, 10, [START, APP, *(url for stub in stubs for url in (stub, APP))])),
