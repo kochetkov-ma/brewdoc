@@ -4,9 +4,12 @@
 
 import html
 import json
+import tempfile
 
+from brewdoc import htmlurl
 from test_html_js_builtins import answers, capture
 from test_html_js_content import native_supported
+from test_html_url import HTML_TYPE, ok, serve
 
 pytestmark = native_supported
 # Each row has its own database name, because all of them share one page.
@@ -152,12 +155,67 @@ STANDARD = {
     "not-supported": ("const s=(await fresh('later')).transaction('s').objectStore('s');out([['getAllRecords' in s,named(()=>{s.name='other'})]])", [[False, "NotSupportedError"]]),
 }
 
+# Restores what a page broke, so that the next row starts well.
+SPOIL = ("const usual=[],set=Object.defineProperty,look=Object.getOwnPropertyDescriptor,spoil=(o,names)=>{for(let i=0;i<names.length;i++){const n=names[i];usual[usual.length]=[o,n,look(o,n)];"
+         "o[n]=()=>{throw new Error('broken by the page')}}},repair=()=>{for(let i=usual.length-1;i>=0;i--)set(usual[i][0],usual[i][1],usual[i][2]);usual.length=0},"
+         "all=()=>{spoil(Promise,['resolve','all']);spoil(Promise.prototype,['then']);spoil(Map.prototype,['get','set','has','delete','forEach',Symbol.iterator]);"
+         "spoil(Array.prototype,['push','splice','sort','slice',Symbol.iterator]);spoil(window,['structuredClone','Promise','Array','IDBKeyRange','IDBCursorWithValue']);"
+         "spoil(Object,['defineProperty','keys','entries','getOwnPropertyDescriptor'])};")
+HOSTILE = {
+    "broken-functions": (SPOIL + "const db=await fresh('broken'),range=IDBKeyRange.lowerBound(0),seen=[];all();const t=db.transaction('s','readwrite'),s=t.objectStore('s');s.put({a:[1,{b:2}]},[1,'x']);s.put(2,3);"
+        "const g=s.getAll();g.onsuccess=()=>{repair();all();s.openCursor(range).onsuccess=e=>{const c=e.target.result;if(!c)return;seen[seen.length]=c.key;c.continue()}};"
+        "t.onabort=()=>{repair();out('abort '+t.error)};t.oncomplete=()=>{repair();out([seen,g.result])}", [[3, [1, "x"]], [2, {"a": [1, {"b": 2}]}]]),
+    # The error of the page comes through, and nothing of the call is kept.
+    "traps-that-throw": ("const db=await fresh('traps',d=>{d.createObjectStore('s');window.path=named(()=>d.createObjectStore('x',{get keyPath(){throw new RangeError()}}))}),t=db.transaction('s','readwrite'),s=t.objectStore('s'),"
+        "no=()=>{throw new RangeError()},traps={get:no,has:no,ownKeys:no,getOwnPropertyDescriptor:no,getPrototypeOf:no},item=new Proxy({},traps),list=new Proxy([1],traps),text={toString:no};"
+        "const failed=[()=>s.put(item,1),()=>s.put(list,1),()=>s.put({get x(){no()}},1),()=>s.put(1,item),()=>s.put(1,list),()=>s.get(list),()=>IDBKeyRange.only(list),()=>s.openCursor(null,text),()=>db.transaction(list),"
+        "()=>db.transaction('s',text),()=>indexedDB.open(text),()=>indexedDB.open('a',{valueOf:no})].map(named);"
+        "out([path,failed,[...db.objectStoreNames],await need(s.count())])", ["RangeError", ["RangeError"] * 12, ["s"], 0]),
+    "keys-that-change": ("const db=await fresh('change-keys',d=>{d.createObjectStore('s');d.createObjectStore('p',{keyPath:'id'})}),t=db.transaction(['s','p'],'readwrite'),s=t.objectStore('s'),p=t.objectStore('p');"
+        "const at=(list,get)=>Object.defineProperty(list,0,{get}),count={n:0},once=at([0],()=>++count.n),grows=at([0,2],()=>{if(grows.length<9)grows.push(3);return 7}),shrinks=at([0,2],()=>{shrinks.length=1;return 1}),later=[8];"
+        "s.put('once',once);s.put('grows',grows);const shrunk=named(()=>s.put(1,shrinks));s.put('later',later);later[0]=9;s.put('proxy',new Proxy([6],{}));p.put({get id(){return ++count.n}});"
+        "const keys=await need(s.getAllKeys()),ids=await need(p.getAll()),ended=named(()=>p.put({get id(){t.abort();return 5}}));out([keys,ids,count.n,shrunk,ended])",
+        [[[1], [6], [7, 2], [8]], [{"id": 2}], 2, "DataError", "TransactionInactiveError"]),
+    "listener-that-throws": ("const db=await fresh('throws'),use=()=>db.transaction('s','readwrite').objectStore('s'),fail=()=>{throw new Error('of the page')};const one=use();one.put(1,1).onsuccess=fail;one.put(2,2);"
+        "const first=await ended(one.transaction),two=use();two.add(1,1);two.add(2,1).onerror=e=>{e.preventDefault();fail()};const second=await ended(two.transaction),none=await need(use().count());"
+        "const three=use();three.put(1,1).addEventListener('success',fail,{once:true});three.transaction.onabort=()=>{};out([first,second,none,await ended(three.transaction)])",
+        ["abort AbortError", "abort AbortError", 0, "abort AbortError"]),
+    # As with `openDB` of idb: the promise of the open request must fail.
+    "upgrade-that-throws": ("const end=await fresh('half',d=>{d.createObjectStore('s');throw new Error('of the page')}).then(()=>'opened',e=>e.name);"
+        "out([end,(await indexedDB.databases()).some(d=>d.name==='half')])", ["AbortError", False]),
+    "second-commit": ("const db=await fresh('commit'),t=db.transaction('s','readwrite'),s=t.objectStore('s');s.put(1,1);t.commit();const again=named(()=>t.commit()),end=await ended(t);"
+        "const u=db.transaction('s','readwrite'),inside=named(()=>u.objectStore('s').put({get x(){return named(()=>u.commit())}},2)),kept=await need(db.transaction('s').objectStore('s').get(2));"
+        "out([again,end,named(()=>t.commit()),inside,kept])", ["InvalidStateError", "complete", "InvalidStateError", "accepted", {"x": "InvalidStateError"}]),
+    "use-after-the-end": ("const db=await fresh('after'),t=db.transaction('s','readwrite'),s=t.objectStore('s');db.close();s.put(1,1);const last=await ended(t),two=await fresh('after');two.onversionchange=()=>two.close();"
+        "const kept=await need(two.transaction('s').objectStore('s').count());await need(indexedDB.deleteDatabase('after'));const again=await fresh('after');"
+        "out([last,kept,[()=>db.transaction('s'),()=>two.transaction('s'),()=>two.createObjectStore('z'),()=>s.get(1),()=>t.objectStore('s')].map(named),[two.version,...two.objectStoreNames],"
+        "await need(again.transaction('s').objectStore('s').count())])",
+        ["complete", 1, ["InvalidStateError"] * 3 + ["TransactionInactiveError", "InvalidStateError"], [1, "s"], 0]),
+    "thousand-databases": ("for(let n=0;n<1000;n++)(await fresh('d'+n)).transaction('s','readwrite').objectStore('s').put(n,1);const d=await fresh('d999');"
+        "out([(await indexedDB.databases()).filter(d=>/^d\\d+$/.test(d.name)).length,await need(d.transaction('s').objectStore('s').get(1))])", [1000, 999]),
+}
+# How many of the records fit, one transaction each. The database goes before the next row, so each has all 8 MiB.
+FIT = ("let kept=0;const db=await fresh('fit',d=>{const s=d.createObjectStore('s');s.createIndex('k','k')});for(let n=0;n<%d;n++){const t=db.transaction('s','readwrite');t.objectStore('s').put(%s,%s);"
+       "kept+=(await ended(t))==='complete'}db.close();await need(indexedDB.deleteDatabase('fit'));out(kept)")
+FULL = 8 * 1048576
+COUNTED = {name: (FIT % tuple(row), expected) for name, (*row, expected) in {
+    # A record costs its text, 8 bytes for the number that is its key, and 64.
+    "largest-text": (1, "'x'.repeat(%d)" % (FULL - 72), "n", 1),
+    "one-byte-more": (1, "'x'.repeat(%d)" % (FULL - 71), "n", 0),
+    "hundred-records": (100, "'x'.repeat(1e5)", "n", FULL // 100_072),
+    "text-also-in-an-index": (3, "{k:'x'.repeat(2e6)}", "n", 2),
+    "long-key": (3, "1", "n+'x'.repeat(3e6)", 2),
+    "list-of-empty-texts-as-key": (4, "1", "[n,Array(3e5).fill('')]", 3),
+    "pattern": (3, "new RegExp('x'.repeat(3e6))", "n", 2),
+    "message-of-an-error": (3, "new Error('x'.repeat(3e6))", "n", 2),
+}.items()}
 
-def on_one_page(table):
+
+def on_one_page(table, **options):
     """Return the capture, answers and expected answers of a table whose rows share the helpers."""
     rows = {name: ("(async()=>{%s})().catch(e=>out(String(e)))" % code, expected) for name, (code, expected) in table.items()}
     first = next(iter(rows))
-    return answers({**rows, first: (HELP + rows[first][0], rows[first][1])})
+    return answers({**rows, first: (HELP + rows[first][0], rows[first][1])}, **options)
 
 
 def test_libraries_find_the_database_that_they_expect():
@@ -203,3 +261,49 @@ def test_many_waiting_transactions_take_turns_in_time():
     # THEN the end of one looks only at the next, so all are done long before the time limit
     assert (html.unescape(text), [item["category"] for item in captured["errors"]]) == ('["complete",5000]', ["ephemeral_storage_only"]), \
         "waiting transactions must not be looked through again and again"
+
+
+def test_page_that_breaks_functions_or_changes_keys_gets_the_right_records():
+    # GIVEN pages with broken built-ins, throwing traps, changing keys and handles past their end
+    # WHEN one page runs them
+    captured, found, expected = on_one_page(HOSTILE)
+    # THEN each gets its own error or its records, and only listeners that throw are reported
+    assert (found, [item["category"] for item in captured["errors"]]) == (expected, ["ephemeral_storage_only", *["javascript_callback_failed"] * 4]), \
+        "code of the page must not change what the database keeps"
+
+
+def test_limit_counts_all_that_a_database_keeps():
+    # GIVEN records around the limit whose size is in a value, a key, an index, a pattern or a message
+    # WHEN one page stores them, and deletes the database after each row
+    captured, found, expected = on_one_page(COUNTED, soft_window=40)
+    # THEN as many fit as the limit allows, and a deleted database takes no room
+    assert (found, [item["category"] for item in captured["errors"]]) == (expected, ["ephemeral_storage_only", "browser_function_unavailable"]), \
+        "nothing may be kept without being counted"
+
+
+def test_full_database_leaves_the_page_most_of_its_memory():
+    # GIVEN an index that fills nearly 8 MiB with the smallest entries, which cost the engine most
+    script = ("(async()=>{" + HELP + "const db=await fresh('full',d=>d.createObjectStore('s').createIndex('i','k',{multiEntry:true})),t=db.transaction('s','readwrite');"
+              "for(let n=0;n<20;n++)t.objectStore('s').put({k:Array.from({length:4750},(_,i)=>i)},n);const end=await ended(t),count=await need(db.transaction('s').objectStore('s').index('i').count());"
+              "out([end,count,new Uint8Array(%d).length])})()" % (192 * 1048576))
+    # WHEN the page then takes half of the memory for scripts
+    captured, text = capture(script, soft_window=40)
+    # THEN it gets it
+    assert (html.unescape(text), [item["category"] for item in captured["errors"]]) == ('["complete",95000,201326592]', ["ephemeral_storage_only"]), \
+        "the limit must bound the memory too"
+
+
+def test_second_call_finds_nothing_of_the_first(monkeypatch, tmp_path):
+    # GIVEN a page that lists the databases, then keeps a record
+    script = ("(async()=>{" + HELP + "const found=(await indexedDB.databases()).length,db=await fresh('Aveiro'),t=db.transaction('s','readwrite');t.objectStore('s').put('Coimbra','Guarda');"
+              "document.querySelector('p').textContent=found+' found, '+await ended(t)})()")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    monkeypatch.setenv("TMPDIR", str(tmp_path))
+    serve(htmlurl, monkeypatch, {"https://site.test/": ok((HTML_TYPE,), ("<html><body><p>pending</p><script>%s</script></body></html>" % script).encode())})
+    # WHEN it is converted twice
+    results = [htmlurl._run_url("https://site.test/", render_js="always", body_only=True) for _ in range(2)]
+    # THEN both calls start empty, leave no file, and the receipt says only that storage was used
+    assert ([(code, markdown.strip(), [item["category"] for item in receipt["acquisition"]["errors"]],
+              [word for word in ("Aveiro", "Coimbra", "Guarda") if word in json.dumps(receipt)]) for code, receipt, markdown in results],
+            list(tmp_path.iterdir())) == ([(0, "0 found, complete", ["ephemeral_storage_only"], [])] * 2, []), "a database must end with its call"

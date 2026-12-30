@@ -23,11 +23,11 @@ OWNERS = """({Object:Object.prototype,Array:Array.prototype,Map:Map.prototype,Se
   Document:Document.prototype,EventTarget:EventTarget.prototype})"""
 
 
-def capture(script, fetch=lambda request: None):
+def capture(script, fetch=lambda request: None, soft_window=5):
     """Run one page script and return the capture with the JSON that `out` received."""
     source = "<html><body><p>pending</p><script>const out=value=>document.querySelector('p').textContent=" \
              "JSON.stringify(value);</script><script>%s</script></body></html>" % script
-    captured = render(source, "https://site.test/", fetch, time.monotonic() + 10, soft_window=5)
+    captured = render(source, "https://site.test/", fetch, time.monotonic() + 2 * soft_window, soft_window=soft_window)
     text = re.search("<p>(.*?)</p>", captured["html"], re.S)[1]
     return captured, text
 

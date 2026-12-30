@@ -119,7 +119,7 @@
       const key = copyKey(item);
       if (key) return keep(key);
       if (item instanceof asDate) return keep(new asDate(timeOf(item)));
-      if (item instanceof RegExp) return keep(new RegExp(item.source, item.flags));
+      if (item instanceof RegExp) { takeText(asString(item.source)); return keep(new RegExp(item.source, item.flags)); }
       if (item instanceof ArrayBuffer) { take(item.byteLength); return keep(item.slice(0)); }
       if (ArrayBuffer.isView(item))
         return keep(new item.constructor(copy(item.buffer), item.byteOffset, item.length ?? item.byteLength));
@@ -127,7 +127,7 @@
         take(item.size);
         return keep(item instanceof File ? new File([item], item.name, item) : new Blob([item], item));
       }
-      if (item instanceof Error) return keep(error(item.name, item.message));
+      if (item instanceof Error) { takeText(asString(item.message)); return keep(error(item.name, item.message)); }
       if (item instanceof Map) {
         take(mapSize(item));
         const result = keep(new Map());

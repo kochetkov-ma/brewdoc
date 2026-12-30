@@ -962,6 +962,11 @@ def test_receipt_names_the_first_cause_without_words_of_the_page(monkeypatch, sc
     pytest.param('for(;;)setTimeout(()=>{},10000)', ('javascript_dom', cause('limit', 'timers')), id='endless-timers'),
     pytest.param('(function again(){Promise.resolve().then(again)})()',
                  ('initial_html_job_fallback', cause('limit', 'jobs')), id='jobs'),
+    pytest.param('indexedDB.open("a").onupgradeneeded=e=>{const s=e.target.result.createObjectStore("s");(function again(){s.get(1).onsuccess=again})()}',
+                 ('initial_html_job_fallback', cause('limit', 'jobs')), id='endless-transaction'),
+    pytest.param('indexedDB.open("a").onupgradeneeded=e=>{const s=e.target.result.createObjectStore("s");s.put(1,1);'
+                 's.openKeyCursor().onsuccess=({target:{result:c}})=>{s.put(1,c.key+1);c.continue()}}',
+                 ('initial_html_job_fallback', cause('limit', 'jobs')), id='endless-cursor'),
     pytest.param('try{localStorage.setItem("k","x".repeat(1100000))}catch(e){}',
                  ('initial_html_storage_fallback', cause('limit', 'storage')), id='storage'),
     pytest.param('try{new Uint8Array(%d)}catch(e){}' % HEAP_LIMIT, ('initial_html_heap_fallback', cause('limit', 'heap')), id='heap'),

@@ -66,7 +66,7 @@
       for (let index = 0; index < length; index++) {
         if (!hasOwn(value, index)) wrongKey();
         parts.push(toKey(value[index], open, room));
-        size += parts[index].size;
+        size += parts[index].size + 8;  // Also an empty text takes room.
       }
       open.length--;
       return key(5, parts, size);
