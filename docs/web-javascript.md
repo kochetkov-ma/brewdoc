@@ -7,7 +7,7 @@ When scripts run and why text can be missing.
 
 Scripts run in QuickJS-NG, LinkeDOM builds the page. No download, browser, layout or screen.
 
-**Many script pages need more than this engine.** On 60 drawn by lot 0.16.0 finds 187 of 297 facts, 0.15.1 155. [20 give nothing](../benchmarks/results/0.16.0/sealed-script-pages/README.md). On 48 known pages with gaps: [150 of 244](../benchmarks/results/0.16.0/README.md).
+**Many script pages need more than this engine.** On 60 drawn by lot 0.16.0 finds 187 of 297 facts, on 20 of them none. [All results](benchmarks.md#which-tool-finds-the-facts-on-live-web-pages)
 
 | Installation | Scripts |
 |---|---|
@@ -30,7 +30,7 @@ By default and with `--render-js auto` one of these is enough:
 - Short page: The main section has under 300 characters, an empty `div`, list, section or table with an `id` or `class`, and a script file that is no known tracker. Or it has under 1,000 characters and a loading text or a part marked `aria-busy="true"`. Or the page has under ten words, no number, and an inline script that opens an address: with a script file or module it has little text.
 - Page with little text: It is not short, the main section has under 400 characters, or under 1,500 and ten such empty places, the page under 20,000 and 10,000 tags (`<` in its HTML), and such a script file.
 
-On short pages and pages with little text, scripts can only add text. New text of a short page replaces its `<noscript>` text, a page with little text keeps it, unless it names JavaScript without a number or mail address. Known trackers get no request from these pages, except on their own site. If a script's server does not answer, both kinds wait up to [12 seconds](#when-the-capture-ends), plus up to a third of `--timeout` for POSTs. `--no-render-js` avoids this.
+On these two kinds scripts can only add text. New text of a short page replaces its `<noscript>` text, a page with little text keeps it, unless it names JavaScript without a number or mail address. Known trackers get no request from these pages, except on their own site. If a script's server does not answer, both kinds wait up to [12 seconds](#when-the-capture-ends), plus up to a third of `--timeout` for POSTs. `--no-render-js` avoids this.
 
 - A short page is kept as loaded if words, links, table cells or numbers disappear, unless it had under ten words, no number, and gets 20 times as many: `partial`. If nothing changes or still loads, it is `static`.
 - A page with little text changes only if all words stay, each number in its paragraph or row, and new text comes, not just a button, login, error or cookie notice. Else it is `static`, also if a script leads away and BrewDoc [stays](web.md#redirects). `errors` or `first_cause` names what failed.
@@ -69,20 +69,17 @@ With nothing left or failed, the capture is `settled`, else `partial`.
 
 **Page time** is a clock of its own: 100 ms for the start and each request, a little for script work. When idle it jumps to the next timer, so a busy computer does not decide which timers run. `Date` starts at the real date in your time zone.
 
-After 12 seconds of real time from the start of the call, or half of `--timeout` if that is less, plus up to a third of `--timeout` for POSTs, BrewDoc takes the page as it is, as `partial`, or `static` with little text and nothing new.
+After 12 seconds of real time from the start of the call, or half of `--timeout` if less, plus up to a third of it for POSTs, BrewDoc takes the page as it is, as `partial`, or `static` with little text and nothing new.
 
 ## Why a capture is partial
 
-`partial` warns, but proves no loss. Once scripts ran, each is enough, unless a page with little text gets nothing new (`static`):
+`partial` warns, but proves no loss. Once scripts ran, one problem in `errors`, listed below, or one of these is enough, unless a page with little text gets nothing new (`static`):
 
-- The page has a `Content-Security-Policy` in a header or its HTML. BrewDoc ignores it.
-- A script uses `localStorage` or `sessionStorage`, or asks for computed styles.
-- A script opens a `WebSocket` or `EventSource`, loads a font, or waits for the answer of a worker or database. A mere test for them does not count.
+- A script opens a `WebSocket` or `EventSource`. A mere test for them does not count.
 - A module imports another file. BrewDoc cannot see its end: `pending.modules` is `null`.
-- A script opens another address, or an endless list stopped after five more parts.
 - A visible text still says only `Loading` or `Please wait`, also in German, French, Spanish, Portuguese or Russian. If scripts never started or added nothing, it counts in a main section under 1,000 characters.
 - On a short page a part of the main section is still marked `aria-busy="true"`.
-- Something is left: a timer due in over 500 ms, a repeating timer after its first tick, an animation frame or an open promise. `errors` can be empty, `pending` shows the rest.
+- `pending` shows something left: a timer due in over 500 ms, a repeating timer after its first tick, an animation frame or an open promise. `errors` can be empty.
 
 `errors` in the [receipt](receipt.md#web-addresses) names each problem as `category`:
 
@@ -96,11 +93,11 @@ After 12 seconds of real time from the start of the call, or half of `--timeout`
 - `request_options_unsupported`: A method, body or option of a request is [not allowed](web-script-reference.md#requests-of-scripts), like POST with `--no-allow-post`
 - `request_headers_unsupported`: A request had a refused header
 - `resource_encoding_unsupported`: A loaded file is binary, or not UTF-8 without a header that names its encoding
-- `csp_policy_unsupported`: The page has a content security policy
+- `csp_policy_unsupported`: The page has a `Content-Security-Policy` in a header or its HTML. BrewDoc ignores it
 - `ephemeral_storage_only`: A script used `localStorage` or `sessionStorage`
-- `browser_function_unavailable`: A script waited for the answer of a `Worker` or `indexedDB`, or loaded a `FontFace`. These always fail. `first_cause` names it if nothing else went wrong
+- `browser_function_unavailable`: A script waited for the answer of a `Worker` or `indexedDB`, or loaded a `FontFace`, not just tested for them. These always fail. `first_cause` names it if nothing else went wrong
 - `inline_style_only`: A script asked for computed styles. Only an element's own styles are known
-- `page_redirect_not_followed`: A script opened an address (`location.href = …`) and BrewDoc [stayed](web.md#redirects)
+- `page_redirect_not_followed`: A script opened an address and BrewDoc [stayed](web.md#redirects)
 - `scroll_loading_limited`: An endless list was stopped after five more parts
 - `format_language_unsupported`, `format_time_zone_unsupported`, `format_option_unsupported`: BrewDoc lacks [a format](web-script-reference.md#other-languages) that a script used
 - `content_not_confirmed`: This may not be the right text. Scripts of a short page failed or removed text, a part of it is still `aria-busy`, all text is for screen readers, or an empty page lost its text again. Or the page [replaced readable words](web.md#redirects), or led to a worse one
@@ -146,7 +143,6 @@ Any other `category` is the step that refused, like `dns` or `resource`.
 | A page limit is reached: script size, waiting timers, promise jobs and messages, storage, memory, nesting | The original page, or of an empty one an earlier state. `partial` |
 | Time is over, or a 601st timer is due | The page as it is, on a slow computer the last saved state, or the original page if the engine does not answer. `partial` |
 | A script clears the content it should fill | The original page. `partial` |
-| With `--render-js always` scripts take text from a main section of 300 characters or more | [The original page](#which-page-wins). `partial` |
 | Scripts fill an empty page, but it ends with less than a third of that text and only `Loading…`, a [notice](#pages-that-start-empty) or nothing. Or they stop at a limit | The earlier state with the most text. `partial` with `content_not_confirmed` |
 | Scripts show less on an empty page than its summary for search engines | [One of the two](#pages-that-start-empty). The summary is `partial` |
 | The page needs over 32 MiB, or leads to another one after 300 requests | Refused. `--render-js never` reads the page without its scripts |
@@ -185,7 +181,7 @@ With `--render-js always` and a main section of 300 characters or more the scrip
 - a translation with the same numbers
 - up to 8 words without a number or table cell, if the page grew by at least ten times as much
 
-Else the page as loaded wins, also if a tab, filter or page number brought new text. Shorter sections are not compared word by word. Default: [other rules](#when-scripts-run).
+Else the page as loaded wins, as `partial`, also if a tab, filter or page number brought new text. Shorter sections are not compared word by word. Default: [other rules](#when-scripts-run).
 
 ### Pages that start empty
 

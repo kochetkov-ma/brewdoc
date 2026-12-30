@@ -10,7 +10,7 @@ brewdoc --url https://arxiv.org/pdf/1706.03762 --out paper.md        # an online
 brewdoc --url https://example.com/ --render-js always --out page.md  # most complete, slower
 ```
 
-BrewDoc uses the network only for `--url`. Output: [web pages](formats/html.md), [documents](formats/README.md).
+BrewDoc uses the network only for `--url`.
 
 ## Pages that need scripts
 
@@ -26,22 +26,21 @@ BrewDoc uses the network only for `--url`. Output: [web pages](formats/html.md),
 | `--no-render-js` | Never runs them |
 | `--no-allow-post` | Scripts send no POST. Content can be missing |
 
-**Scripts may send data by POST, as in a browser.** They can change something on a server, such as an order or a vote, and send data to any public site, trackers too, without your login or browser cookies. Two runs send twice. [Details](web-script-reference.md#post-requests)
+**Scripts may [send data by POST](web-script-reference.md#post-requests), as in a browser.** They can change something on a server, such as an order or a vote, and send data to any public site, trackers too, without your login or browser cookies. Two runs send twice.
 
-`--timeout SECONDS` limits the total wait, 30 by default. Scripts get the first 12 seconds of it, or half if that is less, plus up to a third for POSTs. A slow page leaves them less.
+`--timeout SECONDS` limits the total wait, 30 by default. Scripts get the first 12 seconds of it, or half if less, plus up to a third for POSTs. A slow page leaves them less.
 
 ## Did I get everything?
 
 See line 1, the [receipt](receipt.md#web-addresses).
 
-| Receipt | Meaning |
+| `capture_status` | Meaning |
 |---|---|
-| `capture_status` is `static` | Converted as loaded. No script ran, or they added nothing. Text that loads later can be missing without a warning |
-| `capture_status` is `settled` | Scripts ran and came to rest |
-| `capture_status` is `partial` | Something may be missing. `reason` ends with `Partial page capture. Some content may be missing.` |
-| `"file_ok": false` | Nothing was written. `reason` names the cause, `hint` the next step |
+| `static` | Converted as loaded. No script ran, or they added nothing. Text that loads later can be missing without a warning |
+| `settled` | Scripts ran and came to rest |
+| `partial` | A warning, not proof of a loss: [all causes](web-javascript.md#why-a-capture-is-partial). `reason` ends with `Partial page capture. Some content may be missing.` |
 
-`partial` is a warning, not proof of a loss: [all causes](web-javascript.md#why-a-capture-is-partial).
+If `file_ok` is `false`, nothing was written. `reason` names the cause, `hint` the next step.
 
 ## Online documents
 
@@ -52,7 +51,7 @@ The address may point to any [supported format](formats/README.md). The type com
 BrewDoc follows up to 10 redirects, script steps and reloads included: by the server or by a page that only forwards within 5 seconds. It refuses:
 
 - a step from `https` to `http`
-- a repeated address, unless the server has changed its cookies since the last visit and no page has forwarded in between
+- a repeated address, unless the server changed its cookies since the last visit and no page forwarded in between
 
 **A script opens another address** (`location.href = …`). BrewDoc follows if scheme and host stay the same (`www.` aside) and the page shows only one of:
 
@@ -62,16 +61,15 @@ BrewDoc follows up to 10 redirects, script steps and reloads included: by the se
 
 A page with little text needs the last, or the second and an inline script opening an address, except with `--render-js always`. The server may then lead to any public site. Setting `location.search` or `.pathname` counts as a reload of the old address.
 
-**A script reloads its page.** Such a page may do so once, if the server has changed its cookies. Before that it may load only the classic scripts named in its HTML, and no request may carry a cookie set by a script. A page with more text can reload only by [one fixed script](web-script-reference.md#a-page-that-only-sets-a-cookie).
+**A script reloads its page.** Such a page may do so once, if the server changed its cookies. Before that it may load only the classic scripts named in its HTML, and no request may carry a cookie set by a script. A page with more text can reload only by [one fixed script](web-script-reference.md#a-page-that-only-sets-a-cookie).
 
 | Then | You get |
 |---|---|
 | The new page fails | The first page if it has text, `partial` |
-| The first page has words of its own. The new one shows only a login, error or notice, or under 300 characters without these words | The first page, `partial` |
-| After the fixed script the new page has less than half the text | The first page, `partial` |
+| After the fixed script the new page has less than half the text. Or the first page has words of its own, and the new one shows only a login, error or notice, or under 300 characters without these words | The first page, `partial` |
 | The new page replaces words of the first one, but not by the fixed script | The new page, `partial` |
 | The script is not followed | The first page, `partial`, or `static` if it has little text and got nothing new |
-| The same, and the page is empty | A refusal. `reason` names another site |
+| The same on an empty page | A refusal. `reason` names another site |
 
 ## When a page is refused
 
@@ -85,23 +83,23 @@ A page with little text needs the last, or the second and an inline script openi
 | `URL HTTP status refused: 404` | No such page | Check the address |
 | `URL login page refused` | A page titled only `Login`, `Log in` or `Sign in` with a password field | Save it in your browser and convert it |
 | `URL captcha or bot challenge refused` | The site blocks programs, or a short page looks like it | Same |
+| `URL page shows only`, `URL page content was not produced by the bounded JavaScript engine` | The page needs a real browser, or shows [no content](web-javascript.md#pages-that-start-empty) | Same |
 | `URL document does not match its media type` | Wrong label | Download the file and correct its ending |
 | `URL page has no readable text without its scripts` | The scripts did not run | Try `--render-js always` |
 | `URL page has no readable text`, nothing after it | Only menus, forms and pictures, or its scripts do not work here | Open it in a browser |
 | `URL page has no readable text and its script` | It opens another site | Convert that site if you trust it |
 | `URL request count limit exceeded`, `URL aggregate byte limit exceeded`, `JavaScript limit or safety rule stopped the page` | The scripts break a limit or a safety rule | Add `--render-js never` |
-| `URL page shows only`, `URL page content was not produced by the bounded JavaScript engine` | The page needs a real browser, or shows [no content](web-javascript.md#pages-that-start-empty) | Save it in your browser and convert it |
 
-BrewDoc never solves a captcha or logs in. It knows captchas only by fixed marks: an unknown kind can convert, like login pages with another title.
+BrewDoc never solves a captcha or logs in. It knows captchas only by fixed marks: unknown ones can convert, like login pages with another title.
 
 ## What it sends and to whom
 
 - Only public addresses on ports 80 and 443. Every name lookup, connection and redirect is checked.
 - No passwords or proxy settings of your system, no browser cookies.
-- Cookies that a page sets go back only to its own site, also with `--no-render-js`. They never reach the disk and end with the call. [Details](web-script-reference.md#cookies)
-- Scripts can send data to any public site. `--no-allow-post` stops only POST: they can still send GET and HEAD requests. `--no-render-js` turns all scripts off.
+- [Cookies](web-script-reference.md#cookies) that a page sets go back only to its own site, also with `--no-render-js`. They never reach the disk and end with the call.
+- `--no-allow-post` stops only POST: scripts can still send data to any public site by GET and HEAD. `--no-render-js` turns all scripts off.
 - Your system's trust store checks certificates. macOS and Windows may fetch a missing intermediate one outside BrewDoc's address checks.
-- A failed request is not repeated. Limits: 300 requests and 32 MiB, for POST 75 and 32 MiB more. Files loaded ahead that no script uses come on top. [All limits](limits.md#web-addresses)
+- A failed request is not repeated. [Limits](limits.md#web-addresses): 300 requests and 32 MiB, for POST 75 and 32 MiB more. Files loaded ahead that no script uses come on top.
 - Pictures, fonts and videos are not loaded. Style sheets only with `--fetch-css`, from the same site.
 - Scripts cannot reach your files or programs. The engine has its own process with time and memory limits, but is no full sandbox against its flaws.
 
