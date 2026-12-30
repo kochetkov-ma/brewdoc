@@ -166,12 +166,17 @@ def test_time_of_the_notice_check_grows_with_the_page_and_not_with_its_square():
     assert {name: times for name, times in growth.items() if times >= 90} == {}, "a page must not outlast its deadline in the check"
 
 
+DEMAND = "<noscript>You need to enable JavaScript to run this app.</noscript>"
+
+
 @pytest.mark.parametrize("before,after,result", [
     ("<h1>Fares</h1><p>One day costs 7 EUR.</p>", ALERT, (0, "partial", "static_html")),
     ('<script type="application/ld+json">{"@type": "Article", "articleBody": "%s"}</script>' % ("Trams run daily. " * 20)
      + SHELL, BANNER.replace("<p>", "<p>%s" % ("You may accept or decline each of our cookies. " * 20)), (0, "partial", "embedded_data")),
     ('<script type="application/ld+json">{"@type": "Article", "articleBody": "%s"}</script>' % ("Trams run daily. " * 20)
      + SHELL, "<p></p><frameset></frameset>", (0, "partial", "embedded_data")),
+    (DEMAND + '<script type="application/ld+json">{"@type": "Article", "articleBody": "%s"}</script>' % ("Trams run daily. " * 20)
+     + SHELL, DEMAND + '<div id="root"><p>Just a moment...</p></div>' + APP, (0, "partial", "embedded_data")),
     (UNSEEN + APP, "<p></p><frameset></frameset>", (0, "partial", "static_html")),
     (UNSEEN + APP, "<h1>Trams</h1><p>Closed today.</p>", (0, "partial", "static_html")),
     (UNSEEN + APP, "<h1>Videos</h1><p>A platform for our videos</p><p>Closed today.</p>", (0, "settled", "javascript_dom")),
@@ -183,7 +188,7 @@ def test_time_of_the_notice_check_grows_with_the_page_and_not_with_its_square():
         "<h1>Your privacy</h1><p>We use cookies to remember your choice. You can accept or decline them.</p>")),
     ('<script type="application/ld+json">{"@type": "Article", "articleBody": "%s"}</script>' % ("Trams run daily. " * 20)
      + UNSEEN + APP, "<h1>Login</h1>" + LOGIN, (0, "partial", "embedded_data"))
-], ids=["readable page", "shell with a summary", "shell with a summary, frames", "unseen text, frames", "unseen text, other words", "unseen text, its words and more", "unseen text, content",
+], ids=["readable page", "shell with a summary", "shell with a summary, frames", "shell with a summary and a demand for scripts, waiting text", "unseen text, frames", "unseen text, other words", "unseen text, its words and more", "unseen text, content",
         "unseen text, content and hidden login", "unseen text, Chinese content",
         "unseen text, login", "unseen text, long login", "unseen text, error", "unseen text, cookie page",
         "unseen text and a summary, login"])

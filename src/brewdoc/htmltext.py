@@ -85,7 +85,7 @@ def _is_script(node) -> bool:
             continue
         pending.append((current.next, own))            # one by one, as `sup` elements in each other share their nodes
         tag = current.tag
-        if next(seen) > 200 or tag == "-text" and own and current.text().strip():
+        if next(seen) > 300 or tag == "-text" and own and current.text().strip():
             return False
         if tag in ("-text", "-comment") or _dropped(current):
             continue

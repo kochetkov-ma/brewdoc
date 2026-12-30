@@ -24,7 +24,6 @@ TODO: live results of 0.15.1 and 0.16.0 on the same pages: facts, lost pages, ti
 **Web pages: read now**
 
 - A page with almost no text that reloads itself after its server set a cookie, or whose script opens one of its links, such as a language. More forms of the empty page that sets a cookie and reloads.
-- A short page whose `<noscript>` asks for JavaScript, once its scripts gave text. 0.15.1 refused it.
 - Scripts find `document.cookie`, `RegExp.$1`, `FileList`, the document type, fields tied by `form="id"` and the `tbody` that browsers add.
 - Single dates of Australia, Britain, Canada and New Zealand in usual forms look as in browsers.
 - Each message between scripts is its own task, as in browsers. 50,000 promise jobs and messages may run, before 5,000 jobs. Scripts may use 384 MiB of memory (128), the engine process 768 MiB (448).
