@@ -71,8 +71,18 @@ LANES = rows([[line] for line in LEFT] + [["Lane", "control", "", "total"], [], 
 LANES += selfcheck._text_op(236.8, 613.1, "0.25ng", 7) + selfcheck._text_op(430, 613.1, "2ug", 7) + placed(((230, 605), "+"), ((270, 605), "-"))
 
 PORTS = [["Harbour", "2023", "2024", "2025"], ["Alder", "11", "12", "13"], ["", "", "", "2022"], ["Birch", "21", "22", "23"], ["Cedar", "31", "32", "33"]]
-OVER = rows(PORTS + [[]] * 5 + [[line] for line in LEFT], (62, 220, 320, 420)) + "".join(
-    "%d 712 m %d 712 l S\n" % ends for ends in ((60, 200), (200, 300), (300, 400), (400, 520)))
+
+
+def under_rules(lines):
+    """Draw a table under a rule of four segments, and five lines of prose below it."""
+    return rows(lines + [[]] * 5 + [[line] for line in LEFT], (62, 220, 320, 420)) + "".join(
+        "%d 712 m %d 712 l S\n" % ends for ends in ((60, 200), (200, 300), (300, 400), (400, 520)))
+
+
+OVER = under_rules(PORTS)
+# The row of the small words is too low for the larger word beside them.
+TWO_SIZES = under_rules(PORTS[:2] + [[], []] + PORTS[3:]) + placed(((390.6, 670), "rent")) + selfcheck._text_op(384, 655, "per day", 8)
+TWO_SIZES += selfcheck._text_op(421.8, 655, "each", 12)
 
 CAPTION_ABOVE = [["Table 3: Landings in tonnes"]]
 FULL = [["Country", "2019", "2020", "2021"], ["Austria", "10.1", "11.2", "12.4"], ["Estonia", "6.2", "6.4", "6.6"]]
@@ -99,6 +109,10 @@ LEVEL = {
         "                        +    -", "Alder                   90           89            87", "Birch                   4            5             6", "```"]),
     "word over the end of its merged cells": (OVER + placed(((129.8, 670), "Boats by sex and of the kinds in March")), [
         *table("Harbour/2023/2024/2025", "Alder/11/12/13", "Boats by sex and of the kinds in March///2022", "Birch/21/22/23", "Cedar/31/32/33"), *JOINED_LEFT]),
+    "larger word beside small ones under a rule": (TWO_SIZES, [
+        "```", "Harbour               2023          2024          2025", "Alder                 11            12            13",
+        " " * 45 + "rent", " " * 50 + "each", " " * 45 + "per day",
+        "Birch                 21            22            23", "Cedar                 31            32            33", "```", *JOINED_LEFT]),
     "table without rules": (rows(FIGURES, (60, 230, 330, 430)), [" ".join(line) for line in FIGURES]),
     "labels and values": (rows(DETAILS, (60, 300)), [" ".join(line) for line in DETAILS]),
     "columns of prose": (rows(SIDES, (60, 300)), [*JOINED_LEFT, *JOINED_RIGHT]),
