@@ -158,8 +158,18 @@ def test_page_shows_what_its_scripts_left(monkeypatch):
         "picture": (CATALOG, offer % '<img alt="Sold out">', {}, (0, "settled", "javascript_dom", [], "Sold out\n")),
         "button": (CATALOG, '<main></main><input type="button" value="Sold out">', {}, (
             0, "partial", "javascript_dom", ["content_not_confirmed", "labels_only"], "Sold out\n")),
+        "frame with a page of its own": (CATALOG, offer % '<iframe srcdoc="<style>i{display:none}</style><p>Sold out</p><i>SECRET</i>"></iframe>', {}, (
+            0, "partial", "javascript_dom", ["content_not_confirmed", "labels_only"], "Sold out\n")),
+        "object": (CATALOG, offer % "<object>Sold out<b hidden>SECRET</b></object>", {}, (
+            0, "partial", "javascript_dom", ["content_not_confirmed", "labels_only"], "Sold out\n")),
+        **{name: (CATALOG, "<html><head><title>Shop</title></head><body>%s</body></html>" % field, {}, (
+            0, "partial", "javascript_dom", ["content_not_confirmed", "labels_only"], "Shop\n")) for name, field in {
+                "read-only field": '<input readonly value="SECRET">', "text area": "<textarea>SECRET</textarea>"}.items()},
+        "field on a page without a title": (CATALOG, '<input readonly value="SECRET">', {}, withdrawn),
         "ten times the words, timers ignored": (CATALOG, offer % ("Fig 5 EUR " * 20), {"ignored_timers": 1}, (
-            0, "partial", "javascript_dom", ["content_not_confirmed"], ("Fig 5 EUR " * 20).strip() + "\n")),
+            0, "partial", FALLBACK, [FALLBACK], "Pear 8 EUR\n")),
+        "loading label, timers ignored": (offer % "Loading the story...", offer % ("Fig 5 EUR " * 20), {"ignored_timers": 1}, (
+            0, "settled", "javascript_dom", [], ("Fig 5 EUR " * 20).strip() + "\n")),
         "long error, timers ignored": (CATALOG, "<h1>Something went wrong</h1><p>%s</p>" % ("Please try again later. " * 9), {"ignored_timers": 1}, (
             0, "partial", FALLBACK, [FALLBACK], "Pear 8 EUR\n")),
         "another address after a longer error": (CATALOG, offer % "", {"route_url": URL + "sold", "fullest": {"html": offer % "Something went wrong. Please try again."}}, withdrawn),

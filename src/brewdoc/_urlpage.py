@@ -9,6 +9,7 @@ import hashlib
 import json
 import re
 from collections.abc import Iterator
+from contextlib import suppress
 from dataclasses import dataclass, replace
 from html import escape
 from urllib.parse import unquote, urlsplit
@@ -1413,29 +1414,39 @@ def _embedded_snapshot(html: str, least: int = _EMBEDDED_TEXT_LIMIT) -> str | No
     return "<html><head><title>%s</title></head><body>%s</body></html>" % (escape(title), "".join(blocks))
 
 
+def _shown_text(*areas) -> str:
+    """Return the visible text of parts of a page."""
+    return " ".join(node.text() for area in areas for node in _page_nodes(area) if node.tag == "-text")
+
+
 def _labels_snapshot(html: str, url: str, sheets=None, scripting: bool = False, bare: bool = False) -> str | None:
     """Build HTML from the title, the description and all visible labels of a page without text, or None without any.
-    It never shows what a field holds. `bare` counts neither title and description nor addresses of frames."""
+    It never shows what a field holds. `bare`, only to ask for any, counts that too, but no title, description or address."""
     parser = htmltext.LexborHTMLParser(html)
     _url_visibility(parser, html, sheets=sheets, base=_page_base(parser, url) if sheets else None, scripting=scripting)
     title = " ".join(" ".join(node.text() for node in parser.css("head title")).split())
     node = parser.css_first('meta[name="description"], meta[property="og:description"]')
     lines, memo = [] if bare else [title, node.attributes.get("content") if node is not None else ""], {}
     parser.strip_tags(["script", "style", "template", *(["noscript"] if scripting else [])])
-    for field in parser.css("textarea"):
+    for field in () if bare else parser.css("textarea"):
         while field.child is not None:
             field.child.decompose()
 
     def unseen(element) -> bool | None:
-        """Tell whether an element hides what it holds. Conversion leaves out every frame, but a reader sees it."""
-        return (_declared_state(element)[0] != "visible" if element.tag in ("iframe", "frame") else htmltext._hidden(element)) or None
+        """Tell whether an element hides what it holds. Conversion leaves out every frame and object, but a reader sees it."""
+        return (_declared_state(element)[0] != "visible" if element.tag in ("iframe", "frame", "object") else htmltext._hidden(element)) or None
 
-    for node in parser.css("a, button, label, option, input, textarea, img, iframe, frame"):
+    for node in parser.css("a, button, label, option, object, input, textarea, img, iframe, frame"):
         if _inherited(node, memo, unseen) or _counts_visits(node):
             continue
         attributes = node.attributes
         if node.tag in ("iframe", "frame"):
             lines.append(attributes.get("title"))
+            if (inner := attributes.get("srcdoc")) is not None:
+                with suppress(BrewdocError):
+                    htmltext._check_depth(inner)
+                    lines.append(_shown_text(_page_body(_snapshot(inner, url, scripting=scripting)[0])))
+                continue
             try:
                 address = urlsplit(_validate_url(_joined_url(url, attributes.get("src") or "")))
             except (ValueError, URLPolicyError):
@@ -1443,8 +1454,11 @@ def _labels_snapshot(html: str, url: str, sheets=None, scripting: bool = False, 
             if attributes.get("src") and not bare:
                 lines.append("%s://%s%s" % address[:3])  # A query can hold a secret.
         elif node.tag in ("input", "textarea"):
-            button = (attributes.get("type") or "").lower() in ("submit", "button", "reset")
-            lines.append(attributes.get("value" if button else "placeholder"))
+            kind = (attributes.get("type") or "").lower()
+            held = kind in ("submit", "button", "reset") or bare and "readonly" in attributes and kind not in ("hidden", "password")
+            lines += [attributes.get("value" if held else "placeholder"), node.text()]
+        elif node.tag == "object":
+            lines.append(_shown_text(*htmltext._children(node)))
         else:
             lines += [attributes.get("alt")] if node.tag == "img" else [node.text(separator=" ")]
     lines = [line for line in dict.fromkeys(" ".join((line or "").split()) for line in lines) if any(map(str.isalnum, line))]

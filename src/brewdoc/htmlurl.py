@@ -46,7 +46,7 @@ from brewdoc._urlpage import (_RECEIPT_ERROR_LIMIT, _TRACKERS, _acquisition, _an
                               _no_text_refusal, _onload_target, _own_host, _page_base, _page_check, _page_parts, _page_refusal,
                               _primary_collapsed, _quiet, _record_partial, _reload_cookie, _runnable_scripts, _says_little,
                               _script_gain, _script_redirect, _sheet_url, _shows_loading, _snapshot)
-from brewdoc._urlchoice import (State, _converts, _scripts_lost_text, _shell_content, _stands_for, dwarfs, enriched, may_replace,
+from brewdoc._urlchoice import (State, _converts, _scripts_lost_text, _shell_content, _stands_for, enriched, may_replace,
                                 outgrown, printable_states, readable_words, text_before)
 from brewdoc._urlnotice import holds_content, only_notice
 from brewdoc._urljs import HINT_LIMIT, SCRIPT_LIMIT
@@ -1731,7 +1731,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                         if not followed[0]:
                             return followed
                         unsure = True
-            if fetch_css and check.kind in (None, "shell") and not check.solving and re.search("<link", source, re.I):
+            if fetch_css and not check.solving and re.search("<link", source, re.I):
                 parser = htmltext.LexborHTMLParser(source)
                 scripting = render_js == "always" or (render_js == "auto" and check.kind == "shell" and not check.unseen)
                 budget["css_cache"] = dict.fromkeys(map(_request_key, (*redirects, final_url)))
@@ -1740,7 +1740,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                     check = _page_check(source, final_url, response["headers"], render_js=render_js, sheets=styles,
                                         parser=parser, scripting=scripting, own=own)
                 del parser
-            page["states"][0] = replace(page["states"][0], styles=styles and styles.copy())
+            page["states"][0] = replace(page["states"][0], styles=styles)
             csp = any(key.lower() == "content-security-policy" for key, _ in response["headers"])
             leads_to_check = budget["check"]
             del response
@@ -2007,7 +2007,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                     earlier = _page_check(fullest["html"], final_url, (), before=before, sheets=earlier_styles, scripting=True,
                                           route_url=earlier_route)
                     if earlier.kind is None and shows_content(fullest["html"], earlier_route):
-                        source, route_url, rendered_styles, check = fullest["html"], earlier_route, earlier_styles, earlier
+                        source, route_url, rendered_styles = fullest["html"], earlier_route, earlier_styles
+                        check = replace(earlier, captcha=earlier.captcha or check.captcha)  # The check still stands on the last one.
                         if snapshot_kind != "javascript_dom":  # The note that the original page is used is no longer true.
                             acquisition["errors"] = [error for error in acquisition["errors"] if error["category"] != snapshot_kind]
                             acquisition["error_count"] -= 1
@@ -2035,13 +2036,11 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                 elif ignored_timers and before.kind is None and snapshot_kind == "javascript_dom" and (
                         check.kind not in (None, "shell") or _scripts_lost_text(
                             static, source, final_url, route_url, styles, rendered_styles, strict=True)):
-                    if check.kind in (None, "shell") and dwarfs(static, source, final_url, route_url, styles, rendered_styles):
-                        _record_partial(acquisition, "content_not_confirmed", acquisition["final_url"])
-                    else:  # A timer that never ran could have shown the text again.
-                        acquisition["challenge"] = check.captcha
-                        source, check, snapshot_kind, rendered_styles = static, before, "initial_html_content_fallback", styles
-                        acquisition["first_cause"] = cause("limit", "timers")
-                        _record_partial(acquisition, snapshot_kind)
+                    # A timer that never ran could have shown the text again.
+                    acquisition["challenge"] = check.captcha
+                    source, check, snapshot_kind, rendered_styles = static, before, "initial_html_content_fallback", styles
+                    acquisition["first_cause"] = cause("limit", "timers")
+                    _record_partial(acquisition, snapshot_kind)
                 if unseen and check.kind not in (None, "shell"):
                     acquisition["challenge"], check = check.kind, before
                 if check.kind not in (None, "shell"):

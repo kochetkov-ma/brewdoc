@@ -63,6 +63,9 @@ def test_page_with_a_check_is_printed_as_far_as_a_reader_sees_it(monkeypatch):
         "scripts bring text and a box": ((APP, filled), {}, shown("recaptcha", "# Tickets\n\nPorto 25 EUR", True)),
         "scripts bring only a question": ((APP, human + BOX["hcaptcha"]), {}, shown("hcaptcha", "Please verify you are human", True)),
         "scripts bring only a box": ((APP, APP + BOX["hcaptcha"]), {}, nothing("hcaptcha", True)),
+        "scripts bring text, then only a box": ((APP, APP + BOX["hcaptcha"]), {"capture": {"fullest": {"html": page("<h1>Tickets</h1><p>Porto 25 EUR</p>")}}},
+                                                shown("hcaptcha", "# Tickets\n\nPorto 25 EUR", True)),
+        "only a box of an unknown service": (('<div data-sitekey="k"></div>',), {}, (1, "refused", None, None, "URL page has no readable text", False)),
         "library, then text": ((BOX["recaptcha"][BOX["recaptcha"].index("<script"):] + APP.replace(' id="app"', ""), LONG), {}, (
             0, "settled", None, None, long_text, True)),
         "catalog turned into a question": ((CONTACT % "", human + BOX["hcaptcha"]), {"render_js": "always"}, (
@@ -197,6 +200,8 @@ def test_mark_of_a_check_costs_no_page_its_scripts_or_text(monkeypatch):
             1, "refused", "anubis", ())),
         "question whose script leads on": (("<p>Please verify you are human</p>" + BOX["recaptcha"] + PLAIN, leads), {"mode": "always"}, (
             0, "partial", "recaptcha", ("verify you are human",))),
+        "button and a box whose script leads to an empty page": (("<button>Kettles</button>" + BOX["recaptcha"] + root, leads), {"shop": "<div></div>"}, (
+            0, "partial", "recaptcha", ("Kettles",))),
         "words that lead to a question": ((PLAIN + "<p>Kettles from Lisbon</p>", leads), {"shop": QUESTION}, (
             0, "partial", None, ("Kettles",))),
         "words that lead to a page with a box": ((PLAIN + "<p>Kettles from Lisbon</p>", leads), {

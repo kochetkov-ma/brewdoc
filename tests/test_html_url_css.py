@@ -8,6 +8,7 @@ import pytest
 
 from brewdoc import cli, htmlurl
 from inspection_contract import rendering_result, rendering_stdout
+from table_contract import outcomes
 from test_html_url import CLOUDFLARE, PAGE, Connection, Response, moved, ok, page_hop, scripted, serve
 
 
@@ -185,6 +186,24 @@ def test_stylesheet_cache_matches_actual_request_targets(monkeypatch):
     assert found == {name: (0, [("GET", target) for target in requests], len(requests), status, page)
                      for name, (page, _hrefs, requests, status) in TARGETS.items()}, \
         "each wire target must be requested once without rewriting the reported document URL"
+
+
+def test_text_that_styles_hide_stays_hidden_where_only_labels_are_printed(monkeypatch):
+    # GIVEN a login, and a page whose scripts leave nothing but another sheet
+    hidden = LINK + '<p class="mobile">SECRET</p>'
+    table = {
+        "login": ("<title>Login</title>%s<form><label>Password</label><input type=password></form>" % hidden, "", False, "Password\n"),
+        "emptied page": (hidden + "<button>Go</button>", LINK.replace("styles.css", "other.css") + "<div></div>", "always", "Go\n")}
+
+    def printed(body, after, mode):
+        """Return the text of one page."""
+        scripted(htmlurl, monkeypatch, {PAGE: page_hop(body), SHEET: ok(CSS, RULE)}, after)
+        return rendering_result(htmlurl._run_url(PAGE, render_js=mode, fetch_css=True, body_only=True))[2]
+
+    # WHEN each is converted with its styles
+    found, expected = outcomes(table, printed)
+    # THEN no state of a page takes the styles from another
+    assert found == expected, "hidden text must not be printed"
 
 
 @pytest.mark.parametrize("mode", ["always", "auto"])

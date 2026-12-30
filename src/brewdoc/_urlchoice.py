@@ -184,13 +184,17 @@ class State:
     scripted: bool = False
     step: bool = False
 
+    def sheets(self) -> dict | None:
+        """Return a copy of the styles, because a page with another sheet empties what it gets."""
+        return self.styles and self.styles.copy()
+
 
 def _shows_anything(state: State) -> bool:
     """Tell whether the body of a page shows any text or label. Its title and description do not count."""
     try:
-        return bool(not _lacks_text(_snapshot(state.html, state.url, sheets=state.styles, scripting=state.scripted,
+        return bool(not _lacks_text(_snapshot(state.html, state.url, sheets=state.sheets(), scripting=state.scripted,
                                               route_url=state.route, uncover=True)[0])
-                    or _labels_snapshot(state.html, state.url, state.styles, state.scripted, bare=True))
+                    or _labels_snapshot(state.html, state.url, state.sheets(), state.scripted, bare=True))
     except BrewdocError:
         return False
 
@@ -198,18 +202,20 @@ def _shows_anything(state: State) -> bool:
 def printable_states(states: list[State]) -> Iterator[tuple[State, str | bytes, str, bool]]:
     """Yield what can be printed of these states, best first: the state, its page, its base and whether only labels are left.
     More words win, but no notice, login, check or demand for scripts over other text, and a page that led on comes last.
-    Where scripts ended with a page that shows anything, no older text stands for it."""
+    Where scripts ended with a page that shows anything, an older one stands for it only if nothing of it can be printed."""
+    groups = []
     for step in (False, True):
-        found, same = [], [state for state in states if state.step == step]
-        if same and same[-1].scripted and _shows_anything(same[-1]):
-            del same[:-1]
+        same = [state for state in states if state.step == step]
+        groups += [same[-1:], same[:-1]] if same and same[-1].scripted and _shows_anything(same[-1]) else [same]
+    for same in groups:
+        found = []
         for place, state in enumerate(same):
             try:
-                page, base = _snapshot(state.html, state.url, sheets=state.styles, scripting=state.scripted,
+                page, base = _snapshot(state.html, state.url, sheets=state.sheets(), scripting=state.scripted,
                                        route_url=state.route, uncover=True)
                 if _lacks_text(page):
                     continue
-                check = _page_check(state.html, state.url, (), sheets=state.styles, scripting=state.scripted)
+                check = _page_check(state.html, state.url, (), sheets=state.sheets(), scripting=state.scripted)
                 clear = not (check.kind or check.asks or shows_barrier(page, state.route))
             except BrewdocError:
                 continue
@@ -218,18 +224,10 @@ def printable_states(states: list[State]) -> Iterator[tuple[State, str | bytes, 
             yield same[place], page, base, False
         for state in reversed(same):
             try:
-                if labels := _labels_snapshot(state.html, state.url, state.styles, state.scripted):
+                if labels := _labels_snapshot(state.html, state.url, state.sheets(), state.scripted):
                     yield state, *_snapshot(labels, state.url), True
             except BrewdocError:
                 continue
-
-
-def dwarfs(static: str, scripted: str, final_url: str, route_url: str, before_styles, styles) -> bool:
-    """Tell whether scripts put ten times as many words in place of a short text, and no notice, error or login."""
-    page = _snapshot(scripted, final_url, sheets=styles and styles.copy(), scripting=True, route_url=route_url)[0]
-    old = readable_words(_snapshot(static, final_url, sheets=before_styles and before_styles.copy())[0])
-    return (len(old) <= _WHOLE and len(readable_words(page)) >= _GROWTH * max(len(old), 1)
-            and not shows_barrier(page, route_url))
 
 
 def _converts(html: str, final_url: str, route_url: str, sheets) -> bool:

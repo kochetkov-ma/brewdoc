@@ -139,6 +139,10 @@ def test_chain_prints_the_page_that_says_most_about_its_end(monkeypatch, tmp_pat
         "captcha behind": ({START: first, NEXT: box}, None, (soon, [("captcha", START)], "hcaptcha")),
         "broken PDF behind": ({START: first, NEXT: ok((("Content-Type", "application/pdf"),), b"%PDF-1.4 broken")}, None,
                               (soon, [("redirect_stopped", NEXT)], None)),
+        "blank text behind": ({START: first, NEXT: ok((("Content-Type", "text/plain"),), b" ")}, None, (soon, [("redirect_stopped", NEXT)], None)),
+        "login behind a script": ({START: page_hop('<p>Please enable JavaScript</p><div id="root"></div><script>location.href="next"</script>'),
+                                   NEXT: page_hop("<title>Login</title><form><input type=password></form>")}, None, (
+            "Please enable JavaScript\n", [("page_redirect_not_followed", None), ("content_not_confirmed", START)], "login")),
         "output is a folder": ({START: first, NEXT: login}, tmp_path, ("output target is not a regular file", [("login_page", NEXT)], "login"))}
 
     def follow(pages, out):
