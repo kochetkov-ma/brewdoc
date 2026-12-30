@@ -441,21 +441,23 @@
     return bytesOf(data);
   };
   const algorithmName = kind => asString(kind?.name ?? kind).toUpperCase();
-  let keysFor;  // The round keys, if the key may be used this way.
+  let keysFor, copyKey;  // The round keys, if the key may be used this way. A copy, if this is a key.
   class CryptoKey {
-    #keys; #allowed; #extractable; #algorithm; #usages;
+    #keys; #size; #allowed; #extractable; #algorithm; #usages;
     static {
+      copyKey = key => #keys in key ? new CryptoKey(entryKey, key.#keys, key.#size, key.#extractable, key.#allowed) : null;
       keysFor = (key, use) => {
         if (!(key instanceof CryptoKey)) throw new NativeTypeError('key required');
         return key.#allowed.includes(use) ? key.#keys : refused('InvalidAccessError', 'key not made for this');
       };
     }
-    constructor(secret, bytes, extractable, usages) {
+    constructor(secret, keys, size, extractable, usages) {
       if (secret !== entryKey) throw new NativeTypeError('Illegal constructor');
-      this.#keys = cipherKeys(bytes);
+      this.#keys = keys;
+      this.#size = size;
       this.#allowed = usages;
       this.#extractable = !!extractable;
-      this.#algorithm = { name: 'AES-CBC', length: 8 * bytes.length };
+      this.#algorithm = { name: 'AES-CBC', length: size };
       this.#usages = [...usages];
     }
     get type() { return 'secret'; }
@@ -464,6 +466,7 @@
     get usages() { return this.#usages; }
   }
   const crypt = (use, kind, key, data) => settled(() => {
+    if (!matches(/^(?:RSA-OAEP|AES-(?:CTR|CBC|GCM))$/, algorithmName(kind))) refused('NotSupportedError');
     const keys = keysFor(key, use), bytes = bufferBytes(data);
     if (algorithmName(kind) !== 'AES-CBC') refused('InvalidAccessError', 'key not made for this');
     const start = bufferBytes(kind.iv);
@@ -478,7 +481,7 @@
       if (!wanted.length || !wanted.every(use => keyUses.includes(use))) refused('SyntaxError', 'wrong key usages');
       if (bytes.length === 24) refused('NotSupportedError');
       if (bytes.length !== 16 && bytes.length !== 32) refused('DataError', 'wrong key length');
-      return new CryptoKey(entryKey, bytes, extractable, keyUses.filter(use => wanted.includes(use)));
+      return new CryptoKey(entryKey, cipherKeys(bytes), 8 * bytes.length, extractable, keyUses.filter(use => wanted.includes(use)));
     }),
     encrypt: (kind, key, data) => crypt('encrypt', kind, key, data),
     decrypt: (kind, key, data) => crypt('decrypt', kind, key, data),

@@ -219,18 +219,23 @@ NAMES = {
         "const bent=(at,by)=>{const other=new Uint8Array(16);other[at]=by;return s.decrypt({name:'AES-CBC',iv:other},k,c)};k.usages.length=0;only.usages.push('encrypt');"
         "for(const [name,work] of Object.entries({format:()=>raw(16,both,'AES-CBC','jwk'),algorithm:()=>raw(16,both,'AES-GCM'),'24 bytes':()=>raw(24),'15 bytes':()=>raw(15),"
         "'no bytes':()=>raw(0),'no use':()=>raw(16,[]),'other use':()=>raw(16,['encrypt','sign']),'key data':()=>s.importKey('raw','0123456789abcdef','AES-CBC',true,both),"
-        "'use of key':()=>s.encrypt(how,only,iv),'no key':()=>s.encrypt(how,{type:'secret',usages:both},iv),'other name':()=>s.decrypt({name:'AES-GCM',iv},k,c),"
+        "'use of key':()=>s.encrypt(how,only,iv),'no key':()=>s.encrypt(how,{type:'secret',usages:both},iv),'other name':()=>s.decrypt({name:'AES-GCM',iv},k,c),'unknown name':()=>s.decrypt({name:'AES-XYZ',iv},k,c),"
         "'short start':()=>s.encrypt({name:'AES-CBC',iv:new Uint8Array(12)},k,iv),'no start':()=>s.encrypt({name:'AES-CBC'},k,iv),'nothing':()=>s.decrypt(how,k,new Uint8Array()),"
         "'uneven':()=>s.decrypt(how,k,new Uint8Array(17)),'padding 0':()=>bent(15,16),'padding 17':()=>bent(15,1),'first padding byte':()=>bent(0,1),'last but one':()=>bent(14,1),"
         "'text as data':()=>s.encrypt(how,k,'text'),'blob as data':()=>s.encrypt(how,k,new Blob(['text'])),'right':()=>bent(0,0),"
         "...Object.fromEntries(['deriveBits','deriveKey','exportKey','generateKey','sign','unwrapKey','verify','wrapKey'].map(name=>[name,()=>s[name]('raw',k)]))}))"
         "{const answer=work();seen[name]=await answer.then(b=>b.byteLength,e=>e.name+' '+(e instanceof DOMException))}try{new CryptoKey()}catch(e){seen.made=e.name}out(seen)})()" % HEX,
-        {**dict.fromkeys(("format", "algorithm", "24 bytes"), "NotSupportedError true"), **dict.fromkeys(("15 bytes", "no bytes"), "DataError true"),
+        {**dict.fromkeys(("format", "algorithm", "24 bytes", "unknown name"), "NotSupportedError true"), **dict.fromkeys(("15 bytes", "no bytes"), "DataError true"),
          **dict.fromkeys(("no use", "other use"), "SyntaxError true"), **dict.fromkeys(("use of key", "other name"), "InvalidAccessError true"),
          **dict.fromkeys(("key data", "no key", "no start", "text as data", "blob as data"), "TypeError false"),
          **dict.fromkeys(("short start", "nothing", "uneven", "padding 0", "padding 17", "first padding byte", "last but one"), "OperationError true"),
          **dict.fromkeys(("deriveBits", "deriveKey", "exportKey", "generateKey", "sign", "unwrapKey", "verify", "wrapKey"), "NotSupportedError true"),
          "right": 0, "made": "TypeError"}),
+    # Sites keep keys in a database, which copies them. A copy decrypts, too.
+    "key-copy": ("(async()=>{const how={name:'AES-CBC',iv:new Uint8Array(16)},k=await crypto.subtle.importKey('raw',new Uint8Array(32),'AES-CBC',false,['decrypt','encrypt']),"
+        "{key}=structuredClone({key:k});out([key===k,key instanceof CryptoKey,key.type,key.extractable,key.algorithm,key.usages,"
+        "[...new Uint8Array(await crypto.subtle.decrypt(how,key,await crypto.subtle.encrypt(how,k,new Uint8Array([4,2]))))]])})()",
+        [False, True, "secret", False, {"name": "AES-CBC", "length": 256}, ["encrypt", "decrypt"], [4, 2]]),
     "stream": ("const s=new ReadableStream({start(c){c.enqueue('a');c.enqueue('b');c.close()}}),r=s.getReader(),seen=[s.locked];"
         "(async()=>{for(let i=0;i<3;i++){const {done,value}=await r.read();seen.push([done,value??null])}out(seen)})()",
         [True, [False, "a"], [False, "b"], [True, None]]),

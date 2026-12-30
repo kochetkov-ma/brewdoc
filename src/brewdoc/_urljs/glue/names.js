@@ -116,6 +116,8 @@
       const known = seen.get(item);
       if (known) return known;
       const keep = result => { seen.set(item, result); return result; };
+      const key = copyKey(item);
+      if (key) return keep(key);
       if (item instanceof asDate) return keep(new asDate(timeOf(item)));
       if (item instanceof RegExp) return keep(new RegExp(item.source, item.flags));
       if (item instanceof ArrayBuffer) { take(item.byteLength); return keep(item.slice(0)); }
