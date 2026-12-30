@@ -588,9 +588,10 @@ LEFT_OUT_TEXT = {
         'soft<i aria-hidden="true"></i>ware 3.<svg></svg>5 1,<img>234 5<svg></svg>.5 5<img>km a.<svg></svg>com $<svg></svg>5 3<img>,5 1<img>:30 10<sup>2</sup><img>,5</p>',
         '4.5 120 2 10 99%RTP 21 A 4 software 3. 5 1, 234 5 .5 5 km a.com $5 3,5 1:30 10²,5', 1, 0),
     "icons part prices but no words": (
-        '<p>%s; 19 <b>€</b><img>10; 19\n    €&#8203;<img>10; 19&nbsp;€%s10; abc7<b>x%s€</b><img>10</p>' % ("; ".join("<img>".join(pair) for pair in PRICES), DOT, " " * 70),
+        '<p>%s; 19 <b>€</b><img>10; 19\n    €&#8203;<img>10; 19&nbsp;€%s10; abc7<b>x%s€</b><img>10; 19%s<b>€</b><img>10; 19%s€<img>10</p>' % (
+            "; ".join("<img>".join(pair) for pair in PRICES), DOT, *[" " * 70] * 3),
         '19 € 10; 19€ 10; 19 ₽ 10; 1.000,00 € 5; 19 € 10 €; 19$ 10; 19 €x; $5; US$5; €10; 19 $10; 19 £x; 19 €.; 19 €/kg; 5 +3; 5 € -10 €; ١٩ € ١٠; '
-        '19 **€** 10; 19 €\u200b 10; 19\xa0€ 10; abc7x €10', 1, 0),
+        '19 **€** 10; 19 €\u200b 10; 19\xa0€ 10; abc7x €10; 19 **€** 10; 19 € 10', 1, 0),
     "a sign that belongs to the number": (
         '<p>$19<b aria-hidden="true">.</b>99 1<b aria-hidden="true">,</b>234 12<b aria-hidden="true"> : </b>30 1<b aria-hidden="true">, </b>234 5<b aria-hidden="true"> .</b>7 a<b aria-hidden="true">:</b>3 '
         '2<b aria-hidden="true">.</b>b 3%s<b aria-hidden="true">.</b>14</p>' % DOT, '$19.99 1,234 12 30 1 234 5 7 a 3 2 b 3 14', 1, 0),

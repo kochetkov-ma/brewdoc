@@ -1065,15 +1065,17 @@ def _part_at_objects(runs: list[TextRun], places: list[int]) -> list[TextRun]:
     if not places:
         return runs
     places, after, position, waiting = set(places), "", "", False
+    ends = [""]
+    for run in runs:
+        # The number, the blanks and the sign of a price may be runs of their own; a line break ends it.
+        ends.append(re.sub(r"[^\S\n]+", " ", ends[-1] + run.text.strip(_UNSEEN))[-3:])
     for index in range(len(runs) - 1, -1, -1):
         waiting = waiting or index + 1 in places
         text = runs[index].text.strip(_UNSEEN)
         if not text:
             continue
         if waiting and after and runs[index].position.startswith(position):
-            # The number, the space and the sign of a price may be runs of their own.
-            before = "".join(run.text.strip(_UNSEEN)[-3:] for run in runs[max(index - 2, 0):index + 1])[-3:]
-            if _fuses(before, after, True):
+            if _fuses(ends[index + 1], after, True):
                 runs[index] = replace(runs[index], text=runs[index].text + " ")
         after, position, waiting = (text + after)[:2], runs[index].position, False
     return runs

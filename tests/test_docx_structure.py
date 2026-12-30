@@ -407,12 +407,13 @@ CASES = {
                 ("नदी", "है"), ("வீடு", "இது"), ("ที่", "นี่"), ("كتابٌ", "جديد"), ("cafe\u0301", "noir"), ("5‰", "6"), ("5′", "6"),
                 ("5″", "6"), ("$", "5"), ("5‰", ",")]))
         + par("".join(run(before) + PHOTO + run(after + "; ") for before, after in PRICES))
-        + par(run("19 ") + run("€") + PHOTO + run("10; 19") + run(" ") + run("€\u200b") + PHOTO + run("10")), {},
+        + par(run("19 ") + run("€") + PHOTO + run("10; 19") + run(" ") + run("€\u200b") + PHOTO + run("10; 5") + run("  ") + run("€") + PHOTO + run("10; 19")
+              + run("\u200b") * 3 + run("€") + PHOTO + run("10; 5  €") + PHOTO + run("10; 5") + "<w:r><w:br/></w:r>" + run("€") + PHOTO + run("10")), {},
         [" ".join(["2 10"] * len(ROOMLESS)),
          "नदी है வீடு இது ที่ นี่ كتابٌ جديد cafe\u0301 noir 5‰ 6 5′ 6 5″ 6 $5 5‰,",
          "19 € 10; 19€ 10; 19 ₽ 10; 1.000,00 € 5; 19 € 10 €; 19$ 10; 19 € x; $5; US$5; €10; 19 $10; 19 £x; 19 €.; 19 €/kg; 5 +3; "
          "5 € -10 €; ١٩ € ١٠;",
-         "19 € 10; 19 € 10"], ["pictures without alternative text: 40"]),
+         "19 € 10; 19 € 10; 5 € 10; 19€ 10; 5 € 10; 5\n€10"], ["pictures without alternative text: 44"]),
     # A damaged file can hold several bodies; lists, fields, chapters and notes run on through them.
     "several-bodies": (
         listed("One", 1) + "<w:sectPr/></w:body><w:body>" + listed("Two", 1) + par(run("Same") + cite("footnote", 1))
