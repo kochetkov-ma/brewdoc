@@ -20,8 +20,6 @@ _OPTION = "Change the option named in the reason."
 _STATUS = "URL HTTP status refused: %d"
 # Every reason a receipt may show for a failed acquisition; `%` values come from BrewDoc, never from the page.
 REASONS = {
-    "--article is an HTML-only option": "The address is a document. Leave out --article.",
-    "--no-links is an HTML-only option": "The address is a document. Leave out --no-links.",
     "--sheet and --artifact are for local files only": "Leave them out, or download the file and convert it from "
                                                        "disk.",
     'render_js must be None, False, True, "auto" or "always"': _OPTION,

@@ -253,6 +253,7 @@ def test_text_with_control_characters_stays_text(monkeypatch):
 
 FARE = "Поезд стоит 25 евро, а автобус 12."
 PNG = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\1\0\0\0\1\x08\6\0\0\0"
+CUT = ["page_cut"]
 GUESSED, CONTRADICTED = ["charset_guessed"], ["headers_contradict"]
 
 
@@ -343,6 +344,20 @@ PRINTED = {
         "text", [], '{"fare": "Porto costs 25 EUR, Lisbon 30 EUR, Faro \x01 40 EUR"}'),
     "text about gif": ((typed("text/plain"),), plain(b"GIF89a is a picture format"), "text", [], "GIF89a is a picture format"),
     "malformed disposition": ((OCTET, ("Content-Disposition", MALFORMED_DISPOSITION)), pdf_bytes, "pdf", [], "Quarterly report"),
+    "length and chunks": ((HTML_TYPE, ("Content-Length", "5"), ("Content-Length", "%d" % len(HTML))), plain(HTML), "html", CONTRADICTED, TEXT),
+    "length that is no number": ((HTML_TYPE, ("Content-Length", "+5")), plain(HTML), "html", CONTRADICTED, TEXT),
+    "gzip named twice": (encoded("gzip", ("Content-Encoding", "gzip")), plain(gzip.compress(HTML)), "html", CONTRADICTED, TEXT),
+    "gzip applied twice": (encoded("gzip, gzip"), plain(gzip.compress(gzip.compress(HTML))), "html", [], TEXT),
+    "gzip in name only": (encoded("gzip"), plain(HTML), "html", CONTRADICTED, TEXT),
+    "gzip with junk behind it": (encoded("gzip"), plain(gzip.compress(HTML) + b"junk"), "html", CUT, TEXT),
+    "gzip cut": (encoded("gzip"), plain(gzip.compress(HTML)[:-4]), "html", CUT, TEXT),
+    "gzip with a wrong checksum": (encoded("gzip"), plain(gzip.compress(HTML)[:-8] + bytes(8)), "html", CUT, TEXT),
+    "deflate with padding": (encoded("deflate"), plain(zlib.compress(HTML) + bytes(8)), "html", CUT, TEXT),
+    "cut in a letter": ((HTML_TYPE, ("Content-Length", "900")), plain("<p>Preço: 25 €".encode()[:-1]), "html", CUT, "Preço: 25"),
+    "cut in a number": ((HTML_TYPE, ("Content-Length", "900")), plain(HTML + b"<p>Price: 12"), "html", CUT, "Price:"),
+    "cut in a script": ((HTML_TYPE, ("Content-Length", "900")), plain(HTML + b"<script>document.body.innerHTML = 'x'; 2 > 1"), "html", CUT, TEXT),
+    "text cut": ((typed("text/csv"), ("Content-Length", "900")), plain(b"a,1\nb,12"), "text", CUT, "a,1"),
+    "page above its limit": ((HTML_TYPE,), plain(HTML + (b"<p>" + b"tea " * 200) * 11000), "html", CUT, TEXT),
     "two dispositions": ((OCTET, named("a.xlsx"), named("b.pdf")), pdf_bytes, "pdf", [], "Quarterly report"),
 }
 
@@ -411,19 +426,8 @@ REFUSED = {
         "URL .pdf content does not match its media type", "pdf"),
     "xlsx without type list": (
         "/a", (OCTET,), lambda path: zones_book(path).read_bytes(), "media", "URL document format not recognized", "html"),
-    "conflicting lengths": ("/a", (HTML_TYPE, ("Content-Length", "5"), ("Content-Length", "6")), lambda path: HTML, "bytes",
-        "URL duplicate content-length header refused", "html"),
-    "gzip twice": ("/a", encoded("gzip", ("Content-Encoding", "gzip")), lambda path: gzip.compress(HTML), "bytes",
-        "URL duplicate content-encoding header refused", "html"),
-    "chunked twice": ("/a", (HTML_TYPE, *[("Transfer-Encoding", "chunked")] * 2), lambda path: HTML, "bytes",
-        "URL duplicate transfer-encoding header refused", "html"),
+    "pdf cut": ("/a.pdf", (typed("application/pdf"), ("Content-Length", "9000")), pdf_bytes, "bytes", "URL response length mismatch", "html"),
     "brotli": ("/a", encoded("br"), lambda path: HTML, "encoding", "URL content encoding refused", "html"),
-    "gzip trailing junk": ("/a", encoded("gzip"), lambda path: gzip.compress(HTML) + b"junk", "encoding",
-        "URL content encoding damaged", "html"),
-    "gzip truncated": (
-        "/a", encoded("gzip"), lambda path: gzip.compress(HTML)[:-4], "encoding", "URL content encoding damaged", "html"),
-    "deflate padding": ("/a", encoded("deflate"), lambda path: zlib.compress(HTML) + bytes(8), "encoding",
-        "URL content encoding damaged", "html"),
     "doc": ("/a", (typed("application/msword"),), lambda path: compound("WordDocument"), "media",
         "URL document format refused: old Office file", "html"),
     "msg as xls": ("/a", (typed("application/vnd.ms-excel"),), lambda path: compound("__properties_version1.0"), "media",

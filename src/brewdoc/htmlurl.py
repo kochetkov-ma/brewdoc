@@ -25,7 +25,7 @@ import sys
 import threading
 import time
 import zlib
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
 from html import escape
 from pathlib import Path, PurePosixPath
@@ -36,6 +36,7 @@ import truststore
 from brewdoc.common import BrewdocError, _joined_url
 from brewdoc._compound import read_compound
 from brewdoc._standalone import child_command
+from brewdoc._htmldepth import _flat_text, _unfinished_script
 from brewdoc._html_encoding import (_CONTROL, _ENCODINGS, _REFUSED_LABELS, _codec, _decode_anyway, _decode_bytes, _fitting_label,
                                      _label, _shifted, _utf16_text)
 from brewdoc._inspection_common import InspectionContext
@@ -60,7 +61,7 @@ from brewdoc._urlpolicy import (_BODY_LIMIT, _SCRIPT_TYPES, _USER_AGENT, QUOTA_L
 from brewdoc._urlrefusal import acquisition_refusal, conversion_refusal, kept_category, media_name
 from brewdoc import htmltext
 from brewdoc.output import temporary_folder
-from brewdoc.service import (EXIT_FAIL, HTML_ONLY, LINKS_HTML_ONLY, LOCAL_ONLY, ROUTES, _html_receipt_route,
+from brewdoc.service import (EXIT_FAIL, LOCAL_ONLY, ROUTES, _html_receipt_route,
                              _line, run)
 
 _AGGREGATE_LIMIT = 32 * 1048576
@@ -86,6 +87,8 @@ _IDLE_LIMIT = 6  # Free connections kept per scheme and host.
 _LOAD_LIMIT, _HOST_LOAD_LIMIT = 12, 6
 _WAIT_SLICE = 0.25  # Windows ends no longer wait for a lock on Ctrl-C.
 _ROOM_SLICE = 0.05  # Between two tries to get a thread or process.
+_UNPACK_SECONDS = 5.0  # For a page whose transfer took all the time.
+_CUT_PAGE_LIMIT = 6 * 1048576  # Of a page that grew above its limit when its addresses were completed.
 _END_SECONDS = 1.0  # For loads that were cut.
 _V4_DENY = tuple(ipaddress.ip_network(value) for value in (
     "0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16",
@@ -469,20 +472,23 @@ def _too_large(limit: int) -> BrewdocError:
     return _error("URL response byte limit exceeded: %d", "bytes", URLResourceError, limit)
 
 
-def _decoded(entity: bytes, encoding: str, deadline: float, limit: int, load: _Load | None = None) -> bytes:
-    """Inflate every gzip member or one deflate stream within the limit; only zero padding may follow gzip."""
+def _decoded(entity: bytes, encoding: str, deadline: float, limit: int, load: _Load | None = None,
+             flaws: dict | None = None) -> bytes:
+    """Inflate every gzip member or one deflate stream within the limit; only zero padding may follow gzip.
+    With `flaws` keep what came before damage, and a body as it is that is not packed at all."""
     # RFC 9110 deflate has a zlib header, but some servers send the bare stream.
     wrapped = len(entity) > 1 and entity[0] & 15 == 8 and int.from_bytes(entity[:2]) % 31 == 0
     window = 16 + zlib.MAX_WBITS if encoding == "gzip" else zlib.MAX_WBITS if wrapped else -zlib.MAX_WBITS
     inflater, source = zlib.decompressobj(window), memoryview(entity)
     body, size = io.BytesIO(), 0  # Unlike a bytearray it gives its bytes without a copy.
-    position, more = 0, False
+    position, more, before, chunk = 0, False, None, b""
     try:
         while position < len(entity) or more:
             _remaining(deadline)
             if load:
                 load.grant()
             chunk, room = source[position:position + 65536], min(65536, limit + 1 - size)
+            before = inflater.copy() if flaws is not None else None
             grown = inflater.decompress(chunk, room)
             size += body.write(grown)
             if load:
@@ -499,34 +505,84 @@ def _decoded(entity: bytes, encoding: str, deadline: float, limit: int, load: _L
                     break
                 else:
                     raise _error("URL content encoding damaged", "encoding")
-    except zlib.error as exc:
-        raise _error("URL content encoding damaged", "encoding") from exc
-    if not inflater.eof:
-        raise _error("URL content encoding damaged", "encoding")
+        if not inflater.eof:
+            raise _error("URL content encoding damaged", "encoding")
+    except (BrewdocError, zlib.error) as exc:
+        error = exc if isinstance(exc, BrewdocError) else _error("URL content encoding damaged", "encoding")
+        if flaws is None:
+            raise error from exc
+        packed = entity.startswith(b"\x1f\x8b") if encoding == "gzip" else wrapped or _holds_binary(entity)
+        if not packed:
+            flaws["headers_contradict"] = True
+            return entity
+        with contextlib.suppress(zlib.error):  # What the failed call read before the damage.
+            for index in range(len(chunk)) if isinstance(exc, zlib.error) else ():
+                size += body.write(before.decompress(chunk[index:index + 1]))
+        if not size:
+            raise error from exc
+        flaws.setdefault("page_cut", _failed_again(error))
+        return body.getvalue()[:limit]
     return body.getvalue()
 
 
+def _page_framing(response, headers: tuple[tuple[str, str], ...], flaws: dict) -> tuple[list[str], set[int]]:
+    """Return the packings and the possible lengths of a page. Chunks outrank a length, and one that is no number is ignored."""
+    packings, lengths, transfer = (
+        [part.strip() for key, value in headers if key.lower() == name for part in value.split(",")]
+        for name in ("content-encoding", "content-length", "transfer-encoding"))
+    packings = [packing.lower() for packing in packings]
+    if not _CODINGS.keys() >= {*packings}:
+        raise _error("URL content encoding refused", "encoding")
+    transfer = {coding.lower() for coding in transfer}
+    if transfer - {"chunked", "identity"}:
+        raise _error("URL response framing refused", "bytes", URLPolicyError)
+    if "chunked" in transfer:
+        if not response.chunked:
+            response.chunked, response.chunk_left = True, None
+        if lengths:
+            flaws["headers_contradict"] = True
+        return packings, set()
+    known = {int(length) for length in lengths if re.fullmatch(r"[0-9]{1,18}", length)}
+    if (len(known) > 1 or not all(re.fullmatch(r"[0-9]{1,18}", length) for length in lengths)) and response.status not in (204, 304):
+        flaws["headers_contradict"] = True
+        response.length, response.will_close = max(known, default=None), True
+    return packings, known
+
+
+def _transfer_error(exc: Exception, stage: str, deadline: float) -> BrewdocError:
+    """Name a failed transfer by a listed reason."""
+    if isinstance(exc, ssl.SSLCertVerificationError):
+        return _error("URL TLS certificate refused", "tls")
+    if time.monotonic() >= deadline:
+        return _error("URL deadline exceeded", "timeout", URLTimeoutError)
+    return _error("URL TLS failed", "tls") if isinstance(exc, ssl.SSLError) else _error("URL transport failed", stage)
+
+
 def _read_response(response, deadline: float, limit: int | None = None, *, text: bool = False,
-                   load: _Load | None = None) -> tuple[bytes, bytes]:
+                   load: _Load | None = None, flaws: dict | None = None) -> tuple[bytes, bytes]:
     """Bound transferred and inflated entity bytes while enforcing response framing. `text` expects no packed file.
-    `load` waits while the page holds too much, and counts what comes."""
+    `load` waits while the page holds too much. `flaws` is for a page: it gets what is wrong, and what came is returned."""
     limit = _BODY_LIMIT if limit is None else limit
     if load:
         load.check()  # Headers that a cut ended look complete.
     headers = tuple(response.getheaders())
-    encoding = (_header(headers, "content-encoding") or "").lower()
-    length = _header(headers, "content-length")
-    transfer = _header(headers, "transfer-encoding")
-    if transfer and (not response.chunked or length is not None):
-        raise _error("URL response framing refused", "bytes", URLPolicyError)
-    if encoding not in _CODINGS:
-        raise _error("URL content encoding refused", "encoding")
-    if length is not None and not re.fullmatch(r"[0-9]{1,18}", length):
-        raise _error("URL response length invalid", "bytes", URLPolicyError)
+    if flaws is not None:
+        packings, lengths = _page_framing(response, headers, flaws)
+    else:
+        packings = [encoding := (_header(headers, "content-encoding") or "").lower()]
+        length = _header(headers, "content-length")
+        transfer = _header(headers, "transfer-encoding")
+        if transfer and (not response.chunked or length is not None):
+            raise _error("URL response framing refused", "bytes", URLPolicyError)
+        if encoding not in _CODINGS:
+            raise _error("URL content encoding refused", "encoding")
+        if length is not None and not re.fullmatch(r"[0-9]{1,18}", length):
+            raise _error("URL response length invalid", "bytes", URLPolicyError)
+        lengths = set() if length is None else {int(length)}
     if response.length == 0:  # An answer to HEAD, and 204 or 304, may state a length or chunks but has no body.
         response.close()
         return b"", b""
-    if length is not None and int(length) > limit:
+    if lengths and min(lengths) > limit and (flaws is None or limit > _BODY_LIMIT):  # A page is cut at its limit.
         raise _too_large(limit)
     received, size = io.BytesIO(), 0
     try:
@@ -545,20 +601,29 @@ def _read_response(response, deadline: float, limit: int | None = None, *, text:
                 raise _too_large(limit)
         if load:
             load.check()  # And so does a body without a length.
-        if length is not None and int(length) != size:
+        if lengths and size not in lengths:
             _remaining(deadline)  # A stream that the time limit cut also ends early.
             raise _error("URL response length mismatch", "bytes")
-        entity = received.getvalue()
-        coding = _CODINGS[encoding]
-        body = _decoded(entity, coding, deadline, limit, load) if coding and entity else entity
+    except (BrewdocError, OSError, http.client.HTTPException) as exc:
+        exc.received_bytes = size  # A page goes on after a failed request, but these bytes still count.
+        if flaws is None or not size:
+            raise
+        flaws["page_cut"] = _failed_again(exc if isinstance(exc, BrewdocError) else _transfer_error(exc, "bytes", deadline))
+        deadline = max(deadline, time.monotonic() + _UNPACK_SECONDS)
+    try:
+        entity = body = received.getvalue()[:limit]
+        codings = [coding for packing in reversed(packings) if (coding := _CODINGS[packing]) and entity]
+        for coding in codings:
+            body = _decoded(body, coding, deadline, limit, load, flaws)
+        coding = codings[-1] if codings else None
         # Some servers pack a stored gzip answer once more and name one coding. No text starts with these bytes.
         if text and coding == "gzip" and body.startswith(b"\x1f\x8b\x08"):
             entity = max(entity, body, key=len)  # The larger size counts, because a body can also unpack to less.
             size = len(entity)
             body = _decoded(body, coding, deadline, limit, load)
         return entity, body
-    except (BrewdocError, OSError, http.client.HTTPException) as exc:
-        exc.received_bytes = size  # A page goes on after a failed request, but these bytes still count.
+    except BrewdocError as exc:
+        exc.received_bytes = size
         raise
 
 
@@ -644,26 +709,22 @@ def _request_once(url: str, deadline: float, accept: str, origin: str | None = N
         types = list({value.partition(";")[0].strip().lower() for key, value in headers
                       if key.lower() == "content-type"})
         document = accept == _ACCEPT["html"] and len(types) == 1 and _MEDIA.get(types[0], ".html") != ".html"
+        flaws = {} if accept == _ACCEPT["html"] else None
         entity, content = _read_response(response, deadline, _AGGREGATE_LIMIT if document else limit,
-                                         text=accept != _ACCEPT["html"], load=load)
-        _remaining(deadline)
-        if kept and response.status >= 200 and not response.will_close:  # After 1xx the real answer still follows.
+                                         text=accept != _ACCEPT["html"], load=load, **({} if flaws is None else {"flaws": flaws}))
+        if not flaws:
+            _remaining(deadline)
+        if kept and not flaws and response.status >= 200 and not response.will_close:  # After 1xx the real answer still follows.
             if watchdog is not None:
                 watchdog.cancel()  # Another thread may use the connection from here on.
                 watchdog.join()
             response.close()  # Python before 3.12.2 does not after the last byte, and would refuse the next answer.
             kept.put((parts.scheme, parts.hostname), connection)
             connection = None
-        return {"status": response.status, "headers": headers, "entity": entity, "body": content}
+        return {"status": response.status, "headers": headers, "entity": entity, "body": content} | (
+            {"flaws": flaws} if flaws else {})
     except (OSError, http.client.HTTPException, zlib.error) as exc:
-        if isinstance(exc, ssl.SSLCertVerificationError):
-            error = _error("URL TLS certificate refused", "tls")
-        elif time.monotonic() >= deadline:
-            error = _error("URL deadline exceeded", "timeout", URLTimeoutError)
-        elif isinstance(exc, ssl.SSLError):
-            error = _error("URL TLS failed", "tls")
-        else:
-            error = _error("URL transport failed", stage)
+        error = _transfer_error(exc, stage, deadline)
         error.received_bytes = getattr(exc, "received_bytes", 0)
         raise error from exc
     finally:
@@ -846,6 +907,30 @@ def _runs_scripts(headers: tuple[tuple[str, str], ...]) -> bool:
         r"\s*attachment\s*(?:;|$)", _header(headers, "content-disposition") or "", re.I)
 
 
+def _kept_part(body: bytes, headers: tuple[tuple[str, str], ...], url: str, cut: BrewdocError) -> bytes:
+    """Return a page or text that broke off without its last, half word, tag or script. Half a document is refused."""
+    if b"\0" in body[:1024]:
+        body = body[:len(body) & ~1]  # UTF-16
+    else:
+        decoder = codecs.getincrementaldecoder("utf-8")()
+        try:
+            decoder.decode(body)
+            body = body[:len(body) - len(decoder.getstate()[0])]
+        except UnicodeDecodeError:  # Half a letter of another charset would make it a wrong guess.
+            body = body.rstrip(bytes(range(128, 256)))
+        near = max(0, len(body) - 1024)
+        body = body[:max(body.rfind(end, near) + 1 for end in (b">", b" ", b"\n", b"\t")) or len(body)]
+    try:
+        suffix = _media_suffix(body, headers, url)[0]
+    except BrewdocError:
+        suffix = None
+    if suffix == ".html":
+        body = body[:_unfinished_script(body.decode("latin-1"))]
+    if suffix not in _TEXT or not body.strip():
+        raise cut
+    return body
+
+
 def _bounded(html: str) -> str:
     """Return a page that is safe to parse, or refuse one that conversion would refuse for its depth."""
     try:
@@ -860,6 +945,15 @@ def _nosniff(headers: tuple[tuple[str, str], ...]) -> bool:
     """Tell whether the server forbids to guess a type from the bytes."""
     options = ",".join(value for name, value in headers if name.lower() == "x-content-type-options")
     return options.partition(",")[0].strip().lower() == "nosniff"
+
+
+def _too_deep(html: str) -> bool:
+    """Tell whether no parser may read a page."""
+    try:
+        _bounded(html)
+        return False
+    except BrewdocError:
+        return True
 
 
 def _blocked_script(body: bytes, headers: tuple[tuple[str, str], ...]) -> bool:
@@ -1265,8 +1359,11 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
             succeeded = _succeeded(response["status"])
             if kind == "html":
                 response["headers"], contradiction = _page_headers(response["headers"])
-                if contradiction:
-                    budget["notes"].add(("headers_contradict", _display_url(current)))
+                flaws = response.pop("flaws", {})
+                if "page_cut" in flaws:
+                    response["body"] = _kept_part(response["body"], response["headers"], current, flaws["page_cut"])
+                budget["notes"].update((flaw, _display_url(current)) for flaw in (
+                    *flaws, *(["headers_contradict"] if contradiction else [])))
             if (succeeded or kind == "html") and not (kind == "html" and budget["check"]):
                 try:
                     page = _validate_media(response["body"], response["headers"], kind, current)
@@ -1276,7 +1373,9 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
                     raise _unprintable(response, current) from None
                 if not succeeded and not response["body"].strip():
                     raise _unprintable(response, current)
-                location = page and _forward(_bounded(page), current, response["headers"], budget["scripts"] and succeeded
+                if page and _too_deep(page):
+                    page = None  # It is printed as plain text, and no parser may look for where it leads.
+                location = page and _forward(page, current, response["headers"], budget["scripts"] and succeeded
                                              and _runs_scripts(response["headers"]))
                 if location and _blocked(response["status"]) and _page_check(
                         page, current, response["headers"], blocked=response["status"]).captcha:
@@ -1695,12 +1794,15 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
         """Convert one page or document, and note in the receipt what was converted and how it ended."""
         acquisition["snapshot"] = {"kind": kind, "bytes": len(snapshot), "sha256": hashlib.sha256(snapshot).hexdigest()}
         acquisition["counts"]["requests"] = budget["accepted_requests"]
+        marked_up = suffix == ".html"
+        if not marked_up and (article or not links):
+            budget["notes"].add(("option_not_applied", acquisition["final_url"]))
         with temporary_folder("brewdoc-url-") as folder:
             path = Path(folder) / ("url-%s%s" % (url_hash[:16], suffix))
             path.write_bytes(snapshot)
             del snapshot
             code, receipt, markdown = run(
-                path, out, article=article, body_only=body_only, links=links,
+                path, out, article=article and marked_up, body_only=body_only, links=links or not marked_up,
                 _inspection_source={"snapshot": acquisition["snapshot"],
                                     "requested_url": acquisition["requested_url"],
                                     "final_url": acquisition["final_url"]})
@@ -1721,21 +1823,64 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
             receipt["reason"] += ". Partial page capture. Some content may be missing."
         return code, receipt, markdown
 
-    def rescue(stage: str) -> tuple[int, dict, str] | None:
+    def rescue(stage: str, reason: str) -> tuple[int, dict, str] | None:
         """Print the best state of the pages that arrived, with the cause in the receipt, or return None."""
         nonlocal suffix
         ending, suffix = suffix, ".html"  # A page may have led to a document that cannot be printed.
         before = acquisition | {"errors": [*acquisition["errors"]]}
-        pages = budget["pages"]
-        owners = {id(state): page for page in pages for state in page["states"]}
-        for state, snapshot, base, kind, labels in printable_states([state for page in pages for state in page["states"]]):
+        pages, owners, sound, flat, less = budget["pages"], {}, [], [], {}
+        for owner in pages:
+            for state in owner["states"]:
+                shorter = state
+                if reason == "URL snapshot byte limit exceeded" and len(state.html) > _CUT_PAGE_LIMIT:
+                    html = state.html[:_CUT_PAGE_LIMIT]
+                    html = html[:html.rfind(">") + 1]
+                    shorter = replace(state, html=html[:_unfinished_script(html)])
+                    less[id(shorter)] = state
+                owners[id(state)] = owners[id(shorter)] = owner
+                (flat if _too_deep(shorter.html) else sound).append(shorter)
+        over = re.match("HTML .* limit exceeded|URL snapshot byte limit", reason) is not None
+        tried, limited = set(), False  # `limited`: whether conversion of the last state was above a limit.
+
+        def texts() -> Iterator[tuple[State, bytes, str, str, str]]:
+            """Yield the bare text of states that no parser may read or that are above a limit of the conversion."""
+            left = [*flat, *(state for state in sound if over and id(state) not in tried)]
+            found = [(not state.step, len(text), place, state, text)
+                     for place, state in enumerate(less.get(id(state), state) for state in left)
+                     if (text := _flat_text(state.html[:_BODY_LIMIT], state.scripted)).strip()]
+            for *_, state, text in sorted(found, key=lambda item: item[:3], reverse=True):
+                yield state, text.encode("utf-8", "replace"), state.url, "javascript_dom" if state.scripted else "static_html", "plain_text_only"
+
+        def printable() -> Iterator[tuple[State, str | bytes, str, str, str | None]]:
+            """Yield all that can be printed with the category of what it lacks. Bare text comes before mere labels."""
+            whole = True
+            for state, snapshot, base, kind, labels in printable_states(sound):
+                if labels and whole:
+                    whole = False
+                    yield from texts()
+                tried.add(id(state))
+                yield state, snapshot, base, kind, "labels_only" if labels else "page_cut" if id(state) in less else None
+                if limited and not labels:
+                    flat.append(state)
+            if whole:
+                yield from texts()
+
+        for state, snapshot, base, kind, lack in printable():
             owner = owners[id(state)]
+            suffix = ".txt" if lack == "plain_text_only" else ".html"
             acquisition.update(before | state.facts | {"errors": [*before["errors"]], "refusal_stage": None,
                                                        "effective_base_url": _display_url(base)})
-            for category, resource in owner["causes"] or pages[-1]["causes"] or [(kept_category(BrewdocError(""), stage, True), None)]:
+            causes = owner["causes"] or pages[-1]["causes"]
+            if lack in ("plain_text_only", "page_cut"):  # That says it all, unless the page has another fault.
+                causes = [item for item in causes if item[0] not in ("content_not_confirmed", "engine_stopped")]
+            else:
+                causes = causes or [(kept_category(BrewdocError(""), stage, True), None)]
+            for category, resource in causes:
                 _record_partial(acquisition, category, resource and _display_url(resource) or acquisition["final_url"])
-            if labels:
-                _record_partial(acquisition, "labels_only", acquisition["final_url"])
+            if lack:
+                _record_partial(acquisition, lack, acquisition["final_url"])
+            if lack == "plain_text_only" and len(state.html) > _BODY_LIMIT:
+                _record_partial(acquisition, "page_cut", acquisition["final_url"])
             if challenge := owner["challenge"] or pages[-1]["challenge"]:
                 acquisition["challenge"] = challenge
                 if challenge != "login":
@@ -1746,6 +1891,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                 continue
             if not result[0] or acquisition["refusal_stage"] == "output":
                 return result
+            limited = " limit exceeded" in result[1]["reason"]
         suffix = ending
         acquisition.update(before)
         return None
@@ -1792,7 +1938,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
         final_url = response["final_url"]
         jar = jar.copy(final_url)  # Of this document with its files and scripts. A page that follows does not get it.
         acquisition.update(_facts(response, final_url, response["redirects"]))
-        states = [state for before in budget["pages"] for state in before["states"]]
+        states = [state for before in budget["pages"] for state in before["states"] if not _too_deep(state.html)]
         if not _succeeded(response["status"]) and (  # An error page takes the place of no text, but of a title or label.
                 words_before or any(not labels for *_, labels in printable_states(states))
                 or _sent and any(text_before(state.html, state.url) for state in states)):
@@ -1801,9 +1947,6 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
         if _MEDIA.get(_media_type(response["headers"])) not in (None, *_TEXT, suffix):
             budget["notes"].add(("headers_contradict", _display_url(final_url)))
         if suffix != ".html":
-            if article or not links:
-                stage = "options"
-                raise BrewdocError(HTML_ONLY if article else LINKS_HTML_ONLY)
             stage = "encoding"
             snapshot, uncertain = (_text_snapshot(response["body"], label) if suffix in (".txt", ".md")
                                    else (response["body"], False))
@@ -1825,6 +1968,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                 response["body"], response["headers"], label)
             stage = "challenge"
             page = _add_page(budget, State(source, final_url, final_url, {name: acquisition[name] for name in _FACTS}))
+            _bounded(source)
             styles = None
             redirects = response["redirects"]
             own = frozenset(urlsplit(address).hostname for address in (*redirects, final_url))
@@ -2013,6 +2157,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                         try:
                             _bounded(capture["html"])
                         except BrewdocError:  # An earlier state may stand for it.
+                            page["states"].append(replace(page["states"][0], html=capture["html"], scripted=True))
                             if not capture.get("fullest"):
                                 raise
                             _bounded(capture["fullest"]["html"])
@@ -2277,7 +2422,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
         if code and budget["pages"] and acquisition["refusal_stage"] != "output":
             if page is None:
                 budget["pages"][-1]["causes"].append(("redirect_stopped", final_url))
-            code, receipt, markdown = not _sent and rescue(stage) or (code, receipt, markdown)
+            code, receipt, markdown = not _sent and rescue(stage, receipt["reason"]) or (code, receipt, markdown)
     except (BrewdocError, OSError, ValueError, ImportError) as exc:
         scripts = stage == "javascript"
         stage = getattr(exc, "acquisition_stage", stage)
@@ -2287,7 +2432,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
             page["causes"].append(("javascript_unavailable" if stage == "prerequisites" else "engine_stopped" if exc is stopped
                                    else kept_category(exc, stage, arrived), getattr(exc, "resource_url", None) or (None if arrived else final_url)))
             page["challenge"] = getattr(exc, "challenge", None) or page["challenge"] or check and check.captcha
-            kept = None if _sent else rescue(stage)
+            kept = None if _sent else rescue(stage, str(exc))
         if kept:
             code, receipt, markdown = kept
         else:

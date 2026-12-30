@@ -5,9 +5,11 @@
 from __future__ import annotations
 
 import re
+from html import unescape
+from types import SimpleNamespace
 
 from brewdoc._html_runtime import LexborHTMLParser
-from brewdoc._htmltree import _children
+from brewdoc._htmltree import _BLOCKS as _TEXT_BLOCKS, _EXCLUDED, _children, _declared_state
 from brewdoc.common import BrewdocError
 
 _DEPTH_LIMIT = 256
@@ -135,3 +137,112 @@ def _check_depth(html: str) -> None:
     # Later checks leave out what a template holds, so a page near the element limit is measured here.
     if doubted or skipped and (skipped + deepest > _PARSER_DEPTH or html.count("<") > _ELEMENT_LIMIT // 2):
         _measure(html)
+
+
+# No text of a page: what conversion leaves out, what a field holds, and drawings.
+_SILENT = _EXCLUDED - {"head"} | _RAW - {"title", "xmp"} | {"select", "datalist", "button", "input", "canvas", "svg", "math"}
+_LINE_ENDS = _BLOCKS | _TEXT_BLOCKS | _ROWS | {"tr", "table", "caption", "br", "hr", "title", "option", "body", *(
+    "h%d" % level for level in range(1, 7))}
+_SCOPES = _CELLS - {"tr"} - _ROWS | {"table", "template", "caption"}  # An end tag inside closes nothing outside.
+_MAY_HIDE = re.compile(r"hidden|style", re.I)
+_ATTRIBUTE = re.compile(r"""([^ \t\n\f\r/>=][^ \t\n\f\r/>=]*+)(?:[ \t\n\f\r]*+=[ \t\n\f\r]*+
+    (?:"([^"]*+)"|'([^']*+)'|([^ \t\n\f\r>"'][^ \t\n\f\r>]*+)))?+""", re.X)
+_SPACES = str.maketrans("\t\n\f\r", "    ")
+
+
+def _raw_end(name: str, html: str, position: int) -> re.Match | None:
+    """Find the end tag of an element whose content is no markup."""
+    return re.compile("</%s(?=[ \t\n\f\r/>])" % name, re.I).search(html, position)
+
+
+def _markup_end(html: str, mark: re.Match) -> re.Match | None:
+    """Find the end of a comment, tag or declaration, or None if the page ends inside."""
+    return (_ATTRIBUTES.match if mark[3] else (_COMMENT_END if mark[1] else _TAG_END).search)(html, mark.end())
+
+
+def _unfinished_script(html: str) -> int:
+    """Return where the page ends inside a script, else its length."""
+    if html.lower().rfind("<script") <= html.lower().rfind("</script"):
+        return len(html)
+    position = 0
+    while (mark := _MARK.search(html, position)) and (end := _markup_end(html, mark)):
+        position, name = end.end(), (mark[3] or "").lower()
+        if name in _RAW and not mark[2]:
+            if (end := _raw_end(name, html, position)) is None:
+                return mark.start() if name == "script" else len(html)
+            position = end.start()
+    return len(html)
+
+
+def _hides(name: str, tag: str) -> bool:
+    """Tell whether a start tag hides what its element holds."""
+    if name in _SILENT:
+        return True
+    if name != "dialog" and not _MAY_HIDE.search(tag):
+        return False
+    attributes = {}
+    for key, *values in _ATTRIBUTE.findall(tag, len(name) + 1):
+        attributes.setdefault(key.lower(), unescape("".join(values)))
+    return _declared_state(SimpleNamespace(tag=name, attributes=attributes))[0] != "visible"
+
+
+def _flat_text(html: str, scripting: bool = False) -> str:
+    """Return the text of a page that is too deep to parse, a line for each block, without scripts, hidden parts and fields.
+    One pass without a tree: `open_at` holds the places of each open element, so no tag searches the whole stack."""
+    parts, stack, open_at, position, hidden = [], [], {}, 0, _NOWHERE  # `hidden`: place of the outermost hidden element
+
+    def close(index: int) -> None:
+        """Close the element at this place and all inside it."""
+        while len(stack) > index:
+            open_at[stack.pop()].pop()
+
+    def last(names) -> int:
+        """Return the place of the innermost open element with one of these names, or -1."""
+        return max((open_at[name][-1] for name in names if open_at.get(name)), default=-1)
+
+    while mark := _MARK.search(html, position):
+        if hidden == _NOWHERE:
+            text = html[position:mark.start()]
+            parts.append(text if open_at.get("pre") else text.translate(_SPACES))
+        if (end := _markup_end(html, mark)) is None:
+            break
+        position, name = end.end(), (mark[3] or "").lower()
+        if not name:
+            continue
+        if mark[2]:
+            index = last((name,))
+            if index >= 0 and (name in _CELLS or name == "table" or index > last(_SCOPES)) and (
+                    index >= hidden or hidden == _NOWHERE or name in _BLOCKS or name in _CELLS or name == "table"):
+                close(index)
+        else:
+            if hidden != _NOWHERE and name in _CLOSES:
+                targets, inner = _CLOSES[name]
+                index = last(targets)
+                if index >= 0 and len(stack) - index <= 8 and inner.issuperset(stack[index + 1:]):
+                    close(index)
+            if len(stack) <= hidden:
+                hidden = _NOWHERE
+            tag = html[mark.start():position]
+            drawing = name in ("svg", "math") or last(("svg", "math")) >= 0
+            if name not in _VOID and not (drawing and tag.endswith("/>")):
+                if hidden == _NOWHERE and (_hides(name, tag) or scripting and name == "noscript"):
+                    hidden = len(stack)
+                open_at.setdefault(name, []).append(len(stack))
+                stack.append(name)
+            if name in _RAW and not drawing:
+                end = _raw_end(name, html, position)
+                if hidden == _NOWHERE:
+                    parts.append(html[position:end.start() if end else len(html)])
+                if end is None:
+                    position = len(html)
+                    break
+                position = end.start()
+        if len(stack) <= hidden:
+            hidden = _NOWHERE
+        if hidden == _NOWHERE:
+            parts.append("\n" if name in _LINE_ENDS else " " if name in ("td", "th") else "")
+    else:
+        if hidden == _NOWHERE:
+            parts.append(html[position:])
+    lines = (" ".join(line.split()) for line in unescape("".join(parts)).split("\n"))
+    return "".join(line + "\n" for line in lines if line)

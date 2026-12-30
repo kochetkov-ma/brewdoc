@@ -97,7 +97,7 @@ After 12 seconds of real time from the start of the call, or half of `--timeout`
 - `resource_encoding_unsupported`: A loaded file is binary, or not UTF-8 without a header that names its encoding
 - `csp_policy_unsupported`: BrewDoc ignores the page's `Content-Security-Policy`
 - `ephemeral_storage_only`: Browser storage was used
-- `browser_function_unavailable`: A script waited for a `Worker` or `indexedDB`, or loaded a `FontFace`, not just tested for them. These always fail. `first_cause` names it if nothing else failed
+- `browser_function_unavailable`: A script used a `Worker`, `indexedDB` or `FontFace`, not just tested for it. These always fail
 - `inline_style_only`: Of computed styles only an element's own are known
 - `page_redirect_not_followed`: A script opened an address and BrewDoc [stayed](web.md#redirects)
 - `scroll_loading_limited`: An endless list stopped after five more parts
@@ -107,9 +107,9 @@ After 12 seconds of real time from the start of the call, or half of `--timeout`
 - `page_cut`: Long `data:` addresses were cut
 - `stylesheet_unavailable`: `--fetch-css` could not use the style sheets
 - `javascript_unavailable`, `engine_stopped`: The engine is missing or failed
-- `login_page`, `notice_only`, `captcha`, `labels_only`: All that the page shows
+- `login_page`, `notice_only`, `captcha`, `labels_only`, `plain_text_only`: All that the page shows
 - `redirect_stopped`: The redirect failed
-- `http_status_error`, `charset_guessed`, `headers_contradict`: Error status, uncertain charset, wrong type label
+- `http_status_error`, `charset_guessed`, `headers_contradict`, `page_cut`, `option_not_applied`: Error status, uncertain charset, wrong headers, cut, option ignored
 - `javascript_required`: Only the summary for search engines
 - `initial_html_…_fallback`: The original page was converted. [Names](#what-happens-when-something-fails) say why
 

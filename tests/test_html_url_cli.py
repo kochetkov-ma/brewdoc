@@ -207,21 +207,3 @@ def test_url_cli_renders_standard_links_or_omits_destinations_with_exact_receipt
     assert (code, rendering_stdout(captured.out), captured.err, calls, rendering_bytes(out.read_bytes()), actual[2]) == (
         0, json.dumps(expected, ensure_ascii=True, sort_keys=True) + "\n", "", [URL], document.encode("utf-8"), document,
     ), "URL HTML must carry standard links, or omit only destinations with --no-links"
-
-
-def test_url_document_with_no_links_refuses_at_options_after_classification(tmp_path, monkeypatch, capsys):
-    # GIVEN a PDF response requested with --no-links
-    url = "https://example.com/files/report"
-    body = pdf_bytes(tmp_path)
-    calls = serve(htmlurl, monkeypatch, {url: ok((("Content-Type", "application/pdf"),), body)})
-    response = {"entity_bytes": len(body), "entity_sha256": sha256(body),
-                "body_bytes": len(body), "body_sha256": sha256(body)}
-    expected = dict(refused(ROUTES[".pdf"], url, url, "options", None, final_url=url, response=response,
-                            http_status=200, render_js="auto"), **because("--no-links is an HTML-only option"))
-    assert calls == [], "acquisition starts without a request"
-    # WHEN the CLI acquires the document URL
-    code = cli.main(["--url", url, "--no-links"])
-    # THEN the detected PDF route refuses at options with the HTML-only message
-    assert (code, calls, capsys.readouterr().out) == (
-        1, [url], json.dumps(expected, ensure_ascii=True, sort_keys=True) + "\n",
-    ), "--no-links with a document URL must refuse at options with the detected route"

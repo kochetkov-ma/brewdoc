@@ -70,7 +70,7 @@ Tables in `.odt` and `.odp`:
 |-|-:|
 | File size | 32 MiB |
 | Elements | 200,000 |
-| Nesting levels | 256 |
+| Nesting levels. A web page above this or another HTML limit gives only its text, `partial` with `plain_text_only` | 256 |
 | One attribute | 1 MiB |
 | Visible text | 32 MiB |
 | Cells in all tables | 100,000 |
@@ -106,7 +106,7 @@ Tables in `.odt` and `.odp`:
 
 | Limit | Value |
 |-|-:|
-| One web page or data answer | 8 MiB |
+| One web page (cut there, `partial` with `page_cut`) or data answer | 8 MiB |
 | One script or module | 24 MiB |
 | One document | 32 MiB |
 | All answers, also broken ones. As much again for answers to POST | 32 MiB |

@@ -300,17 +300,29 @@ def test_page_without_text_refuses_and_keeps_the_output(monkeypatch, tmp_path, h
         b"previous", [START]), "an empty page must not look like a converted one"
 
 
-def test_page_nested_too_deeply_refuses_with_the_reason_of_the_converter(monkeypatch):
+def test_page_nested_too_deeply_prints_its_bare_text(monkeypatch):
     # GIVEN pages with more nested elements than conversion allows, without and with text
     results = []
     # WHEN URL acquisition converts them
-    for text in ("", "<p>Fares</p>"):
-        wire(monkeypatch, {START: page_hop("<div>" * 300 + text)})
-        code, receipt, _markdown = htmlurl._run_url(START, render_js=None)
-        results.append((code, receipt["reason"], receipt["hint"], receipt["acquisition"]["refusal_stage"]))
-    # THEN the limit is named, whether or not there is text
-    assert results == [(1, "HTML depth limit exceeded: 256", "The page or document is too large to convert completely.",
-                        "conversion")] * 2, "trying again later cannot help"
+    silent = ("<p hidden>SECRET<p>Fares &amp; times<div style='display: none'>SECRET<b>SECRET</b></div><script>SECRET</script>"
+              "<style>SECRET</style><textarea>SECRET</textarea><input value=SECRET><!-- SECRET --><select><option>SECRET</select>")
+    for levels, text in ((300, ""), (300, silent), (3000, silent)):
+        wire(monkeypatch, {START: page_hop("<div>" * levels + text)})
+        code, receipt, markdown = htmlurl._run_url(START, render_js=None, body_only=True)
+        results.append((code, receipt["reason"] if code else [error["category"] for error in receipt["acquisition"]["errors"]], markdown))
+    # THEN a page without text names the limit, and of the others only what a reader sees is printed
+    assert results == [(1, "HTML depth limit exceeded: 256", ""), *[(0, ["plain_text_only"], "Fares & times\n")] * 2], \
+        "a deep page must print neither nothing nor what it hides"
+
+
+def test_bare_text_of_hostile_markup_takes_linear_time():
+    # GIVEN 2 MB of markup that a rescan per tag would make quadratic, behind 600 open elements
+    units, text = ("<b>", "</b>", "<!--", "<b><i></b>", "<li><dd>", "<p hidden>", "</div><div>", "<table><tr><td>", "<a href='"), []
+    started = time.process_time()
+    # WHEN each is read as bare text
+    text = [_htmldepth._flat_text("<p>Fares</p>" + "<div>" * 600 + unit * (2_000_000 // len(unit))) for unit in units]
+    # THEN the text before it stays, in a time that only one pass allows
+    assert (text, time.process_time() - started < 30) == (["Fares\n"] * len(units), True), "each tag may be read once"
 
 
 DEEP_PAGES = """
@@ -323,12 +335,12 @@ for unit in sys.argv[2:]:
     htmlurl._request = lambda url, *_args, **_options: {
         "status": 200, "headers": (("Content-Type", "text/html"),), "body": page.encode(), "entity": page.encode()}
     out.write_text(page)
-    print(unit, htmlurl._run_url("https://site.test/", render_js=None)[1]["reason"],
+    print(unit, htmlurl._run_url("https://site.test/", render_js=None, body_only=True)[2].strip(),
           service.run(out, out.with_suffix(".md"))[1]["reason"].rpartition(": HTML ")[2], sep="|", flush=True)
 """
 
 
-def test_pages_of_endless_nesting_refuse_at_once_instead_of_ending_the_process(tmp_path):
+def test_pages_of_endless_nesting_give_bare_text_at_once_instead_of_ending_the_process(tmp_path):
     # GIVEN pages of 100,000 open elements: some made the native parser take minutes, templates broke its stack
     units = ["<template>", "<div>", "<span>", "<b>", "<table><tr><td>", "<svg><g>", "<noscript>", "<ul><li>", "<dl><dd>",
              "<div><blockquote><ol><li><details>", "<svg><title><template>", "<!--><template>",
@@ -336,9 +348,9 @@ def test_pages_of_endless_nesting_refuse_at_once_instead_of_ending_the_process(t
     # WHEN one process of its own converts each as online page and as local file
     done = subprocess.run([sys.executable, "-c", DEEP_PAGES, str(tmp_path), *units], capture_output=True, text=True,
                           timeout=60)
-    # THEN the process survives, and every page is refused by the limit of the converter
+    # THEN the process survives, the page prints its text, and the file is refused by the limit of the converter
     assert (done.returncode, done.stdout.splitlines()) == (
-        0, ["%s|HTML depth limit exceeded: 256|HTML depth limit exceeded: 256" % unit for unit in units]), done.stderr
+        0, ["%s|Fares|HTML depth limit exceeded: 256" % unit for unit in units]), done.stderr
 
 
 def test_too_deep_state_of_a_page_before_its_last_one_is_only_left_out(monkeypatch):
@@ -358,9 +370,10 @@ def test_too_deep_state_of_a_page_before_its_last_one_is_only_left_out(monkeypat
     for earlier in ({"fullest": deep}, {}):
         played(monkeypatch, deep["html"], **earlier)
         refused.append(htmlurl._run_url(START, render_js="auto", body_only=True))
-    # THEN the good page is converted, the quota leaves only the empty page, and without a usable state the limit is named
+    # THEN the good page is converted, the quota leaves only the empty page, and without another state its bare text stays
     assert [(code, receipt["reason"], markdown) for code, receipt, markdown in (ended, limited, *refused)] == [
-        (0, CONVERTED, TEXT), (1, JS_SHELL, ""), *[(1, "HTML depth limit exceeded: 256", "")] * 2], \
+        (0, CONVERTED, TEXT), (1, JS_SHELL, ""), *[(0, "text passed through without normalization. Partial page capture. Some content may be missing.",
+                                              "The ferry leaves at 9.\n")] * 2], \
         "a state that cannot be parsed must neither refuse the page nor replace it"
 
 
@@ -1026,7 +1039,6 @@ def test_page_that_scripts_open_after_they_spent_a_limit_is_refused_with_their_c
     shell = "<div id=root></div><script>Promise.allSettled([%s].map(u=>fetch(u))).then(()=>{location='/docs/next'})</script>"
     large = markup("<p>The ferry leaves at 9.</p>" + " " * 3000)
     scripts = "A script of the page caused this. Use --render-js never to read the page without its scripts."
-    size = "Web pages may have 8 MiB and documents 32 MiB. Download the file and convert it from disk."
 
     def limited(name, limit, loads):
         """Return reason, hint and first cause under one small limit."""
@@ -1042,11 +1054,10 @@ def test_page_that_scripts_open_after_they_spent_a_limit_is_refused_with_their_c
 
     table = {
         "requests": ("_REQUEST_LIMIT", 3, "'/1','/2','/3'", ("URL request count limit exceeded: 3", scripts, spent("requests"))),
-        "bytes": ("_AGGREGATE_LIMIT", 5000, "'/data'", ("URL aggregate byte limit exceeded: 5000", scripts, spent("bytes"))),
-        "size of the page itself": ("_BODY_LIMIT", 2800, "'/data'", ("URL response byte limit exceeded: 2800", size, None))}
+        "bytes": ("_AGGREGATE_LIMIT", 5000, "'/data'", ("URL aggregate byte limit exceeded: 5000", scripts, spent("bytes")))}
     # WHEN plain URL conversion follows each
     found, expected = outcomes(table, limited)
-    # THEN a limit of the whole call names its scripts, and a page that is too large names itself
+    # THEN a limit of the whole call names its scripts
     assert found == expected, "the reader must learn what to change"
 
 

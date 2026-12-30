@@ -76,7 +76,7 @@ A page with little text needs the last, or the second and an inline script openi
 
 ## When a page is refused
 
-BrewDoc prints every page that shows something. A login, error status, notice or stopped script gives exit code 0, `partial` and the cause in `errors`. On a page with an error status, scripts run only at 404.
+BrewDoc prints every page that shows something. A login, error status, notice, cut page or stopped script gives exit code 0, `partial` and the cause in `errors`. On a page with an error status, scripts run only at 404.
 
 | `reason` starts with | Cause | What to do |
 |---|---|---|
@@ -88,7 +88,7 @@ BrewDoc prints every page that shows something. A login, error status, notice or
 | `URL HTTP status refused: 404` | An error status without any text | Check the address |
 | `URL page has no readable text, only a captcha` | As it says | Save it in your browser and convert it |
 | `URL page content was not produced by the bounded JavaScript engine` | The page needs a real browser | Same |
-| `URL document format not recognized`, `URL content type refused` | Neither text nor a supported format | Check the address |
+| `URL document format not recognized`, `URL content type refused` | No text or supported format | Check the address |
 | `URL page has no readable text without its scripts` | The scripts did not run | Try `--render-js always` |
 | `URL page has no readable text`, nothing after it | Not even a label, or its scripts fail here | Open it in a browser |
 | `URL request count limit exceeded`, `URL aggregate byte limit exceeded`, `JavaScript limit or safety rule stopped the page` | The scripts break a limit or a safety rule | Add `--render-js never` |

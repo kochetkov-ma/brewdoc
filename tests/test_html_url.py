@@ -788,21 +788,22 @@ def test_document_runs_no_script_in_any_mode(htmlurl, monkeypatch, tmp_path, mod
     ), "documents must skip the engine and say so in the receipt"
 
 
-def test_url_document_with_article_refuses_at_options_after_classification(htmlurl, monkeypatch, tmp_path):
-    # GIVEN a PDF response requested in article mode
-    url = "https://example.com/files/report"
-    body = pdf_bytes(tmp_path)
-    calls = serve(htmlurl, monkeypatch, {url: ok((("Content-Type", "application/pdf"),), body)})
-    response = {"entity_bytes": len(body), "entity_sha256": sha256(body),
-                "body_bytes": len(body), "body_sha256": sha256(body)}
-    assert calls == [], "acquisition starts without a request"
-    # WHEN URL acquisition classifies the document
-    result = htmlurl._run_url(url, article=True)
-    # THEN article mode refuses with the trusted option message under the PDF route
-    assert (result, calls) == ((1, dict(
-        refused(ROUTES[".pdf"], url, url, "options", None, final_url=url, response=response, http_status=200),
-        **because("--article is an HTML-only option")), ""), [url]), \
-        "--article with a document URL must refuse at options with the detected route"
+def test_url_document_ignores_the_options_of_web_pages(htmlurl, monkeypatch, tmp_path):
+    # GIVEN a PDF, a text answer and the two options that only web pages have
+    url, pages = "https://example.com/files/report", {
+        "pdf": (("application/pdf", pdf_bytes(tmp_path)), ".pdf"), "json": (("application/json", b'{"fare": 25}'), ".txt")}
+    plain, results = {}, {}
+    # WHEN URL acquisition converts each without and with them
+    for name, ((media, body), _suffix) in pages.items():
+        serve(htmlurl, monkeypatch, {url: ok((("Content-Type", media),), body)})
+        plain[name] = htmlurl._run_url(url, body_only=True)[2]
+        for option in ({"article": True}, {"links": False}):
+            code, receipt, markdown = htmlurl._run_url(url, body_only=True, **option)
+            results[name, *option] = (code, receipt["route"], receipt["acquisition"]["errors"], markdown)
+    # THEN the text is the same, and the receipt names the ignored option
+    assert results == {(name, option): (0, ROUTES[suffix].name, [{"category": "option_not_applied", "resource_url": url}], plain[name])
+                       for name, (_answer, suffix) in pages.items() for option in ("article", "links")}, \
+        "an option that does not apply must not cost the text"
 
 
 def test_url_text_transcoded_past_the_document_cap_refuses_at_resource(htmlurl, monkeypatch):
