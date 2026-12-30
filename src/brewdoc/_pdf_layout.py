@@ -45,6 +45,7 @@ MIN_REGION = 4.0         # a band thinner than this holds no line
 MIN_RULE_COLUMNS = 4     # a rule cut into fewer pieces is an underline, not a column grid
 GRID_ROW_COLUMNS = 3     # a row filling this many columns is using the grid
 GRID_ROW_SHARE = 3       # and one row in this many must, or the band is prose beside a rule
+MAX_RISE = 2 / 3         # in sizes of the larger sign: small text further over or under it is a label
 TABLE_CAPTION_RE = re.compile(r"^\s*table\s+\d+", re.I)
 MATH_FONT_RE = re.compile(r"(?:CMMI|CMSY|CMEX)B?\d*|Symbol(?:MT)?")
 PAGE_NUMBER_RE = re.compile(r"^(?:page\s+)?\d+(?:\s*(?:of|/)\s*\d+)?$", re.I)
@@ -101,16 +102,22 @@ def _with_scripts(chars, band, *, preserve_unicode: bool) -> list:
             continue
         for word in extract_words(_spaced(line["chars"], spaces), y_tolerance=2 * max(c["size"] for c in line["chars"]),
                                   return_chars=True, **WORD_GAP):
-            text, plain = "", [c for c in word["chars"] if c["_source_index"] not in marks]
-            for unit, index in _script_units(word["chars"], marks):
-                if index in marks:
+            text, plain, own = "", [c for c in word["chars"] if c["_source_index"] not in marks], dict(marks)
+            for kind, run in groupby(word["chars"], key=lambda c: marks.get(c["_source_index"], ("",))[0]):
+                first, *rest = run
+                base = min(plain or [first], key=lambda c: abs(c["x0"] - first["x0"]))
+                if kind in ("sub", "super") and abs(first["bottom"] - base["bottom"]) > MAX_RISE * base["size"]:
+                    for char in (first, *rest):
+                        del own[char["_source_index"]]
+            for unit, index in _script_units(word["chars"], own):
+                if index in own:
                     # ASCII notation is longer, so it must take its room before the columns are laid out.
                     unit = unit if preserve_unicode else _ascii_notation(unit, text[-1:])
                     first = next(c for c in word["chars"] if c["_source_index"] == index)
                     base = min(plain or [first], key=lambda c: abs(c["x0"] - first["x0"]))
                     written[index] = {"text": " " * text.endswith(" ") + unit, "top": base["top"], "bottom": base["bottom"]}
                 text += unit
-            gone.update(c["_source_index"] for c in word["chars"] if c["_source_index"] in marks)
+            gone.update(c["_source_index"] for c in word["chars"] if c["_source_index"] in own)
     return [dict(c, **written.get(c["_source_index"], {})) for c in chars if c["_source_index"] in written or c["_source_index"] not in gone]
 
 

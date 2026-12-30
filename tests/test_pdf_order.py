@@ -63,6 +63,9 @@ RAISED_ROWS = ["Harbour                 2023         2024          2025", "Alder
 RAISED_ASCII = ["Harbour                 2023         2024          2025", "Alder                   11.0^1       12.4          13.1^2",
                 "Birch                   10^(-6)      7.5           8.25", "CO_2                    3.5          4.5           5.5"]
 
+LANES = rows([[line] for line in LEFT] + [["Lane", "control", "", "total"], [], ["Alder", "90", "89", "87"], ["Birch", "4", "5", "6"]], (60, 230, 330, 430))
+LANES += selfcheck._text_op(236.8, 613.1, "0.25ng", 7) + selfcheck._text_op(430, 613.1, "2ug", 7) + placed(((230, 605), "+"), ((270, 605), "-"))
+
 LEVEL = {
     "chart above its caption": (placed(*DRAWN, ((60, 606), CAPTION)), [
         "```", "40", "       Alder", "30", "             Birch", "20", "10", "    2019  2020 2021", "```", CAPTION]),
@@ -72,6 +75,9 @@ LEVEL = {
         "```", "40                 80", "       Alder", "30                 70", "             Birch", "20                 60", "10                 50",
         "    2019  2020 2021", "```"]),
     "table with raised marks below prose": (RAISED, ["```", *LEFT, *RAISED_ROWS, "```"]),
+    "small label over the sign of its lane": (LANES, [
+        "```", *LEFT, "Lane                    control                    total", "                         0.25ng                    2ug",
+        "                        +    -", "Alder                   90           89            87", "Birch                   4            5             6", "```"]),
     "table without rules": (rows(FIGURES, (60, 230, 330, 430)), [" ".join(line) for line in FIGURES]),
     "labels and values": (rows(DETAILS, (60, 300)), [" ".join(line) for line in DETAILS]),
     "columns of prose": (rows(SIDES, (60, 300)), [*JOINED_LEFT, *JOINED_RIGHT]),
