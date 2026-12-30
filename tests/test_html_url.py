@@ -926,7 +926,7 @@ def test_url_refusal_reports_its_real_stage_and_redacted_failing_url(htmlurl, mo
         "credentials": ({SECRET_URL: moved("https://user:pw@example.com/")}, ("redirect", target, SECRET_SHOWN, 1, 302, 0)),
         "no location": ({SECRET_URL: {"status": 302, "headers": (), "entity": b"", "body": b""}},
                         ("redirect", target, SECRET_SHOWN, 1, 302, 0)),
-        "downgrade": ({SECRET_URL: moved("http://example.com/plain")},
+        "downgrade": ({SECRET_URL: moved("http://other.example/plain")},
                       ("redirect", "URL HTTPS downgrade refused", SECRET_SHOWN, 1, 302, 0)),
         "missing page behind a redirect": (
             {SECRET_URL: moved("/next"), site + "next": dict(ok((HTML_TYPE,), b""), status=404)},
@@ -1009,7 +1009,7 @@ def test_sub_request_refusal_keeps_the_main_document_status_and_redirect_count(h
     script = "https://example.com/app.js"
     body = b"<html><body><p>article</p></body></html>"
     calls = serve(htmlurl, monkeypatch, {url: moved("/page"), page: ok((HTML_TYPE,), body),
-                                         script: moved("http://example.com/app.js")})
+                                         script: moved("http://other.example/app.js")})
     monkeypatch.setattr(htmljs, "_check_runtime", lambda **options: None)
     monkeypatch.setattr(htmljs, "render", lambda source, final_url, fetch, *args, **options: fetch(
         {"kind": "script", "url": script}))

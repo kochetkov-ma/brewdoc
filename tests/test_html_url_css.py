@@ -44,7 +44,7 @@ def test_url_css_uses_final_base_and_one_guarded_get_per_sheet(monkeypatch, caps
 
 MORE = "https://example.com/more.css?key=private"
 UNUSABLE = {
-    "foreign": moved("https://third.example/app.css"), "downgrade": moved("http://example.com/styles.css"),
+    "foreign": moved("https://third.example/app.css"), "downgrade": moved("http://third.example/styles.css"),
     "mime": ok((("Content-Type", "text/plain"),), RULE), "encoding": ok(CSS, b"\xff"), "oversize": ok(CSS, b" " * 65537),
     "import": ok(CSS, b"@import '/never.css';" + RULE), "missing": ok(CSS, RULE) | {"status": 404},
 }

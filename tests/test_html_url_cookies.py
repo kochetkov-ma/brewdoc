@@ -461,7 +461,7 @@ def test_answer_and_failure_list_each_request_and_leave_the_jar_of_the_page_alon
     permit = typed(b"text/plain", body=b"yes", headers=(NAMED[0], "Access-Control-Allow-Headers: X-Client"))
     server, jar = Server(monkeypatch, {
         OWN + "/a": away("/b", "a=2"), OWN + "/b": typed(b"text/plain", "b=1", "gone=; Max-Age=0", body=b"four"),
-        OWN + "/c": away("http://site.test/", "c=1"), ("OPTIONS", OTHER + "/d"): permit,
+        OWN + "/c": away("http://plain.test/", "c=1"), ("OPTIONS", OTHER + "/d"): permit,
         OTHER + "/d": raw(b"x" * 700, NAMED[0], "Content-Length: 900", "Connection: close", length=False),
         OWN + "/e": typed(b"text/plain", "e=1", body=b"saved")}), _urlcookie.CookieJar(OWN + "/")
     jar.write("a=1")

@@ -26,6 +26,7 @@ TEXT = "The ferry leaves at 9.\n"
 FOLLOW = '<a href="next">If you are not redirected automatically, follow this link</a>'
 CONVERTED = "html rendered: 1 chapters, 0 tables, 1 text regions, 0 column splits"
 REPEATED, PRIVATE = "URL redirect repeated", "URL private or special-use destination refused"
+DOWNGRADE = "URL HTTPS downgrade refused"
 
 
 def stub(content, body=FOLLOW, head=""):
@@ -91,7 +92,7 @@ def test_client_redirect_passes_every_check_of_an_http_redirect(monkeypatch, tmp
     refused, generic = "URL redirect target refused", "URL captcha or bot challenge refused: generic (HTTP 200)"
     metadata, forward = "https://169.254.169.254/latest", stub("0; url=next")
     table = {
-        "downgrade": ({START: stub("0; url=http://site.test/plain")}, ("redirect", "URL HTTPS downgrade refused", 0, [START])),
+        "downgrade": ({START: stub("0; url=http://other.test/plain")}, ("redirect", DOWNGRADE, 0, [START])),
         "loopback": ({START: stub("0; url=https://127.0.0.1/admin")}, ("dns", PRIVATE, 1, [START, "https://127.0.0.1/admin"])),
         "private name": ({START: stub("0; url=https://intranet.test/")}, ("dns", PRIVATE, 1, [START, "https://intranet.test/"])),
         "redirect after it": ({START: forward, NEXT: moved(metadata)}, ("dns", PRIVATE, 2, [START, NEXT, metadata])),
@@ -152,8 +153,10 @@ def test_client_redirects_chain_inside_the_shared_limit_with_every_check(monkeyp
         "to itself by HTTP": ({START: forward, NEXT: moved("/docs/next")}, (1, "redirect", REPEATED, 1, [START, NEXT])),
         "second hop private": ({START: forward, NEXT: stub("0; url=https://10.0.0.1/")},
                                (1, "dns", PRIVATE, 2, [START, NEXT, "https://10.0.0.1/"])),
-        "second hop downgrade": ({START: forward, NEXT: stub("0; url=http://site.test/docs/third")},
-                                 (1, "redirect", "URL HTTPS downgrade refused", 1, [START, NEXT])),
+        "second hop downgrade": ({START: forward, NEXT: stub("0; url=http://other.test/docs/third")},
+                                 (1, "redirect", DOWNGRADE, 1, [START, NEXT])),
+        "second hop upgraded": ({START: forward, NEXT: stub("0; url=http://site.test/docs/third"), THIRD: page_hop(STORY)},
+                                (0, None, CONVERTED, 2, [START, NEXT, THIRD])),
         "second page has text": ({START: forward, NEXT: stub("0; url=third", STORY + "<p>%s</p>" % ("x" * 300))}, (
             0, None, CONVERTED.replace("1 text", "2 text"), 1, [START, NEXT]))}
     # WHEN URL acquisition follows each chain
@@ -164,13 +167,18 @@ def test_client_redirects_chain_inside_the_shared_limit_with_every_check(monkeyp
 
 def test_http_redirects_never_ask_for_an_address_again(monkeypatch):
     # GIVEN HTTP redirects whose targets differ from an earlier address in one part or in none
-    plain, query = "http://site.test/docs/", START + "?page=2"
+    plain, query, lower = "http://site.test/docs/", START + "?page=2", moved("http://site.test/docs/next")
     table = {
         "to itself": (START, {START: moved("/docs/")}, (1, "redirect", REPEATED, 0, [START])),
         "back to the start": (START, {START: moved("next"), NEXT: moved("/docs/")}, (1, "redirect", REPEATED, 1, [START, NEXT])),
         "another fragment": (START, {START: moved("#top")}, (1, "redirect", REPEATED, 0, [START])),
         "another query": (START, {START: moved("?page=2"), query: page_hop(STORY)}, (0, None, CONVERTED, 1, [START, query])),
-        "https instead of http": (plain, {plain: moved(START), START: page_hop(STORY)}, (0, None, CONVERTED, 1, [plain, START]))}
+        "https instead of http": (plain, {plain: moved(START), START: page_hop(STORY)}, (0, None, CONVERTED, 1, [plain, START])),
+        "same host upgraded": (START, {START: lower, NEXT: page_hop(STORY)}, (0, None, CONVERTED, 1, [START, NEXT])),
+        "upgrade to itself": (START, {START: moved(plain + "#top")}, (1, "redirect", DOWNGRADE, 0, [START])),
+        "upgrade to itself from http": (plain, {plain: moved(START), START: moved(plain)}, (1, "redirect", DOWNGRADE, 1, [plain, START])),
+        "upgrade loop": (START, {START: lower, NEXT: moved(plain)}, (1, "redirect", REPEATED, 1, [START, NEXT])),
+        "www host refused": (START, {START: moved("http://www.site.test/docs/")}, (1, "redirect", DOWNGRADE, 0, [START]))}
     # WHEN URL acquisition follows each
     found, expected = outcomes(table, lambda start, pages: followed(monkeypatch, start, pages))
     # THEN a repeated address refuses before its second request and a different one converts
@@ -428,8 +436,8 @@ def test_script_that_leaves_a_nearly_empty_page_is_followed_inside_its_site(monk
             0, None, CONVERTED, 2, [START, APP, NEXT, "https://other.test/story"])),
         "to a private address by HTTP from an empty page": ({START: leaving("go()"), NEXT: moved("https://intranet.test/")}, (
             1, "dns", PRIVATE, 2, [START, APP, NEXT, "https://intranet.test/"])),
-        "to plain HTTP": ({START: leaving("location='http://site.test/docs/next'")}, (
-            1, "no_readable_text", OPENS + "http://site.test", 0, [START, APP])),
+        "to plain HTTP": ({START: leaving("location='http://site.test/docs/next'"), NEXT: story},
+                          (0, None, CONVERTED, 1, [START, APP, NEXT])),
         "too long": ({START: leaving("onload=()=>{document.body.innerHTML='<p>The ferry leaves at 9.</p>';location='/'+'a'.repeat(9e6)}")}, (
             0, None, CONVERTED + PARTIAL, 0, [START, APP])),
         "eleven stubs": (stubs | {START: leaving("location='/0'")}, (

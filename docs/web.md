@@ -50,7 +50,7 @@ The address may point to any [supported format](formats/README.md). The type com
 
 BrewDoc follows up to 10 redirects, script steps and reloads included: by the server or by a page that only forwards within 5 seconds. It refuses:
 
-- a step from `https` to `http`
+- a step from `https` to `http`, except on the same host: there BrewDoc asks by `https`
 - a repeated address, unless the server changed its cookies since the last visit and no page forwarded in between
 
 **A script opens another address** (`location.href = …`). BrewDoc follows if scheme and host stay the same (`www.` aside) and the page shows only one of:
