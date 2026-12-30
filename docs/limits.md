@@ -105,29 +105,29 @@ Tables in `.odt` and `.odp`:
 |---|---:|
 | One web page, script or data answer | 8 MiB |
 | One document | 32 MiB |
-| All answers, also broken ones; for POST as much again | 32 MiB |
+| All answers, also broken ones. Answers to POST have the same limit of their own | 32 MiB |
 | Headers and chunk sizes of one answer | 256 KiB |
 | Headers of one request of a script | 16 KiB |
 | Requests, with CORS questions | 300 |
 | Beside these, [POSTs](web-script-reference.md#post-requests) with CORS questions | 75 |
 | Data of one such POST | 1 MiB |
-| Wait for a POST, at most 1/6 of the total wait, for all 1/3 | 5 s |
+| Wait for one POST, or a sixth of `--timeout` if that is less. All POSTs together get a third | 5 s |
 | Redirects | 10 |
 | Cookies held at once. One more drops the oldest | 100 |
-| Bytes of one cookie. A larger one is lost | 4,096 |
+| Bytes of one cookie, name and value. A larger one is ignored | 4,096 |
 | Style sheets with `--fetch-css`, together | 64 KiB |
 | Time to connect | 10 s |
 | Total wait, changed with `--timeout` | 30 s |
 
-[Unused files loaded ahead](web-javascript.md#files-loaded-ahead) do not count.
+[Files loaded ahead](web-javascript.md#files-loaded-ahead) that no script uses do not count.
 
-A POST above a limit fails alone, like request 301. After 32 MiB a GET refuses the page. After the time, [the page stays as it is](web-javascript.md#what-happens-when-something-fails).
+A POST above a limit fails alone, and so does request 301 of a script. A GET above 32 MiB in total refuses the page. When the time is over, [the page stays as it is](web-javascript.md#what-happens-when-something-fails).
 
 ## Scripts
 
 | Limit | Value |
 |---|---:|
-| Time for scripts, without POSTs | 12 s, or half of `--timeout` |
+| Time for scripts, the smaller value. Waiting for POSTs does not count | 12 s, or half of `--timeout` |
 | Processor time of one step of page code, or of reading its result | 2 s |
 | Processor time of the engine process (scripts: 40 s) | 45 s |
 | Page after its scripts, and any text that they hand over at once | 8 MiB |
@@ -140,13 +140,13 @@ A POST above a limit fails alone, like request 301. After 32 MiB a GET refuses t
 | Stored keys | 200 |
 | Stored text | 1 MiB |
 
-Each message is its own step. An endless chain ends at 50,000 or when the time for scripts ends.
+Each message is a step of its own. An endless chain of messages ends at 50,000, or when the time for scripts is over.
 
-A huge built-in call, such as a giant sort, outlasts the 2 s. The total wait or the 45 s leave the page as loaded. On Windows the 45 s refuse it.
+The 2 s cannot stop one huge built-in call, such as a giant sort. It runs until the total wait or the 45 s are over, and you get the page as loaded. On Windows the page is refused after the 45 s.
 
-If a container with less memory kills the engine, BrewDoc refuses the page.
+In a container with too little memory the system can kill the engine. BrewDoc then refuses the page.
 
-Only the last 1,000 cookie writes between two requests count, at most 1 MiB.
+Of the cookies that scripts write between two requests, the last 1,000 count, up to 1 MiB.
 
 ## Inspection report
 

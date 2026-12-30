@@ -71,7 +71,7 @@ body content outside the selected article or main subtree and navigation inside 
 ## What is lost
 
 - Scripts and everything they would add. BrewDoc never runs scripts of a local file.
-- Style sheets. Only styles written on an element itself count, such as `display:none`.
+- Style sheets. Only styles written on an element itself count, such as `display:none`. With `--url` also [some rules for `display`](../web-javascript.md#hidden-text-and-style-sheets).
 - Page menus, headers, footers and side columns outside the main content. A header with the page's `<h1>` stays.
 - Form fields and their values. Labels, useful button texts and the checkboxes of task lists stay.
 - Drawings (SVG) apart from their text, canvas, audio, video and embedded pages.
@@ -81,7 +81,7 @@ body content outside the selected article or main subtree and navigation inside 
 Where a browser shows something that BrewDoc leaves out, a space keeps the text around it apart:
 
 - Hidden text that is still visible (`aria-hidden`), form fields, embedded pages, video and audio with controls: between numbers and between words, so `Week 2•10 hours` prints `Week 2 10 hours`. A single `.`, `,` or `:` without a blank beside it stays between two digits, as in `$19.99`.
-- Pictures without a description, drawings, empty icons and text with `visibility:hidden`: only beside a number. A word with an icon inside stays whole.
+- Pictures without a description, drawings, empty elements with `aria-hidden`, such as icons, and text with `visibility:hidden`: only beside a number. A word with an icon inside stays whole. An empty icon without `aria-hidden` leaves nothing.
 - What takes no room in a browser, such as `hidden` or `display:none`, leaves nothing: `12<span hidden>x</span>7` prints `127`.
 
 ## Limits

@@ -9,19 +9,18 @@ When scripts run: [Scripts on web pages](web-javascript.md).
 | Scripts | Classic scripts, modules, static and dynamic imports, import maps. Modules need a JavaScript media type. Classic scripts run with others too, but not as image, audio, video, CSV, HTML page or with `nosniff` |
 | Page | Reading and changing elements, events (at most 64 inside each other), custom elements, open shadow roots with slots, also those from the server (`shadowrootmode`), `MutationObserver`, `DOMContentLoaded`, `load`, `document.doctype`, handlers written as attributes, such as `onload` |
 | Forms and tables | Fields, also those tied by `form="id"`, rows and their events. Form checks know `required` and messages of the page. Scripts find the `tbody` that browsers add to a table, and markup after `</body>` inside the body |
-| Built-ins | Scripts may change built-in functions, as polyfills do. BrewDoc's own reading, reports and requests stay as they are. `window` is the global object. `RegExp.$1` to `$9` work if a script contains `RegExp.$` or `RegExp["$`, in an imported module from the next task on. `querySelector`, `className` and number and date formats overwrite them |
+| Built-ins | Scripts may change built-in functions, as polyfills do. BrewDoc's own reading, reports and requests stay as they are. `window` is the global object |
+| `RegExp.$1` to `$9` | Work if a script contains `RegExp.$` or `RegExp["$`. In an imported module they work only in later tasks, such as timers. Unlike in browsers, calls such as `querySelector` and `className`, and formats of numbers and dates, change them |
 | Visibility | `IntersectionObserver` reports every shown element as visible, and again when its list grew above it, at most five times on a page |
 | Time | Promises, `setTimeout`, `setInterval`, `requestAnimationFrame`, `requestIdleCallback` |
 | Network | `fetch` and `XMLHttpRequest` with GET, HEAD and [POST](#post-requests). Answers as text, JSON, bytes, `Blob` or document. [Rules](#requests-of-scripts) |
-| Address | `location.hash`, `history.pushState`, `history.replaceState` (a state above 1 MiB throws a `DataCloneError`), steps back and forward inside the page, `URL` as in browsers, `<base>` |
+| Address | `location.hash`, `history.pushState`, `history.replaceState` (a state above 1 MiB throws a `DataCloneError`), steps back and forward inside the page, `URL` as in browsers, `<base>`. A script that sets `location.search` or `location.pathname` [is not followed](web.md#redirects) |
 | Data | `TextEncoder`, `TextDecoder` for UTF-8, `structuredClone`, `MessageChannel` and `postMessage` (each message is its own task, in the order sent), `Blob`, `File`, `FileReader`, `FormData`, streams, also of an answer, SHA-1, SHA-256, SHA-384 and SHA-512 in `crypto.subtle`. `Math.random`, `crypto.getRandomValues` and `randomUUID` with a fixed sequence |
-| Language | `Intl` and `toLocaleString` for English and UTC, with short numbers such as `1.2K`, money, percent, units, ranges, plurals, lists, `2 days ago` and common names of countries and languages. [Other languages](#other-languages) get neutral forms. `Intl.Locale` splits valid names as browsers do, but `maximize` knows the region only for English. Without a time zone `toLocaleString` prints dates in that of your computer |
+| Language | `Intl` and `toLocaleString` for English and UTC, with short numbers such as `1.2K`, money, percent, units, ranges, plurals, lists, `2 days ago` and common names of countries and languages. [Other languages](#other-languages) get neutral forms. `Intl.Locale` splits valid names as browsers do, but `maximize` knows the region only for English. Without a time zone `toLocaleString` prints dates in that of your computer, `Intl` in UTC |
 | Storage | `localStorage` and `sessionStorage`, empty at the start, gone at the end |
 | Screen | A fixed size of 1,280 × 768 pixels, `matchMedia` for screen and width |
 | Cookies | `document.cookie`, for the time of [one call](#cookies) |
 | Browser name | `navigator.userAgent` is the [name that servers see](web.md#the-name-that-sites-see) |
-
-Of 60 chosen files of [web-platform-tests](https://github.com/web-platform-tests/wpt), 50 give a result, with 295 of 575 checks passed.
 
 `XPathEvaluator` answers only the question that htmx asks.
 
@@ -37,13 +36,13 @@ Of 60 chosen files of [web-platform-tests](https://github.com/web-platform-tests
 
 ## Functions that always fail
 
-These fail as if switched off in a browser: `indexedDB`, `Worker`, `WebSocket`, `EventSource`, loading a `FontFace`, playing audio or video, notifications, windows and dialogs. The [first cause](web-javascript.md#the-first-cause) names them.
+These fail as if switched off in a browser: `indexedDB`, `Worker`, `WebSocket`, `EventSource`, loading a `FontFace`, playing audio or video, notifications, windows and dialogs. The [first cause](web-javascript.md#the-first-cause) names a `WebSocket`, `EventSource` or `FontFace`, and a `Worker` or `indexedDB` whose answer a script awaits. The receipt does not name the others.
 
 **Not supported:** clicks of a user, frames, closed shadow roots, logins.
 
 ## Other languages
 
-Numbers, percent and common currencies look as in browsers in 26 languages: Chinese, Croatian, Czech, Danish, Dutch, English, Finnish, French, German, Greek, Hungarian, Indonesian, Italian, Japanese, Korean, Norwegian, Polish, Portuguese, Romanian, Russian, Slovak, Spanish, Swedish, Turkish, Ukrainian and Vietnamese. Single dates of Australia, Britain, Canada and New Zealand in usual forms look as in browsers. Others:
+Numbers, percent and common currencies look as in browsers in 26 languages: Chinese, Croatian, Czech, Danish, Dutch, English, Finnish, French, German, Greek, Hungarian, Indonesian, Italian, Japanese, Korean, Norwegian, Polish, Portuguese, Romanian, Russian, Slovak, Spanish, Swedish, Turkish, Ukrainian and Vietnamese. Single dates of Australia, Britain, Canada and New Zealand in usual forms look as in browsers. All other formats:
 
 | A script formats | You get |
 |---|---|
@@ -52,7 +51,7 @@ Numbers, percent and common currencies look as in browsers in 26 languages: Chin
 | A time in another zone | The time in UTC, labelled `UTC` |
 | Words, such as a month alone or `3 days ago` | English words. Lists without `and` |
 
-For these and number ranges in another language, the capture is `partial`, `errors` names the kind of format and `first_cause` the function. Whole numbers below 1,000 and plurals of 23 other languages are correct and unmarked.
+For these and number ranges in another language, the capture is `partial`, `errors` names the kind of format and `first_cause` the function. Not marked, because they are correct: whole numbers below 1,000 in languages that write them as English does, and plurals of 23 languages.
 
 ## Requests of scripts
 
@@ -112,16 +111,16 @@ They go only to the site of the page: its host without `www.`, and hosts below i
 | `credentials: 'omit'`, CORS questions, other sites | None sent, none kept |
 
 - `document.cookie` reads and writes them, except `HttpOnly` ones. The next request that is not [loaded ahead](web-javascript.md#files-loaded-ahead) carries what a script wrote.
-- A page that a script opens does not get what scripts wrote or files set.
-- BrewDoc refuses bot checks that it knows, keeps no proof of a passed one, such as `cf_clearance`, and never returns to a page that led on by itself, or to one before it. An unknown check can pass unnoticed.
+- A page that a script opens gets the cookies of earlier pages, but not those that scripts wrote or files set.
+- BrewDoc refuses bot checks that it knows and keeps no proof of a passed one, such as `cf_clearance`. If a page leads on by itself, BrewDoc never returns to it or to one before it, because bot checks work that way. An unknown check can pass unnoticed.
 - Cookies of Google's tags, such as `_ga`, are dropped: they change links in every run.
 - The receipt counts them. Only `reload_cookie` holds a name, none a value.
 
 ## A page that only sets a cookie
 
-Some servers first send an empty page whose only script sets a fixed cookie and reloads. BrewDoc knows a few forms of it, runs none, but loads the address again with it. One form also counts [beside text](web.md#redirects).
+Some servers first send an empty page whose only script sets a fixed cookie and reloads. BrewDoc knows a few fixed forms of this script. It does not run them, but sets the cookie and loads the address again. One form also works on a page [with text](web.md#redirects).
 
 - Once per run, counted as a redirect. `--no-render-js` switches it off.
-- The cookie goes only to that host, also for scripts and data.
+- The cookie goes only to that host, also with requests for scripts and data.
 
 Up: [Websites](web.md) · Next: [Scripts on web pages](web-javascript.md) · [Limits](limits.md)

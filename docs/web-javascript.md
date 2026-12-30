@@ -29,7 +29,7 @@ By default and with `--render-js auto` one of these is enough:
 - Short page: The main section has under 300 characters, an empty `div`, list, section or table with an `id` or `class`, and a script file that is no known tracker. Or it has under 1,000 characters and a loading text or a part marked `aria-busy="true"`. Or the page has under ten words, no number, and an inline script that opens an address.
 - Page with little text: The main section has under 400 characters, or under 1,500 and ten such empty places, the page under 20,000 and 10,000 tags (`<` in its HTML), and such a script file.
 
-To the last two kinds scripts can only add text. New text of a short page replaces its `<noscript>` text, a page with little text keeps it. Known trackers are asked only on their own site. If a script's server is silent, both wait up to [12 seconds](#when-the-capture-ends), not with `--no-render-js`.
+On a short page and a page with little text, scripts can only add text. New text of a short page replaces its `<noscript>` text, a page with little text keeps it. Known trackers get no request, except on their own site. If a script's server does not answer, both kinds wait up to [12 seconds](#when-the-capture-ends). `--no-render-js` avoids this.
 
 - A short page is kept as loaded if words, links, table cells or numbers disappear, unless it had under ten words, no number, and gets 20 times as many: `partial`. If nothing changes and nothing still loads, it is `static`.
 - A page with little text changes only if all words stay, each number in its paragraph or row, and new text comes, not just a button, login, error or cookie notice. Else it is `static`, also if a script leads away, except from a list of links. `errors` or `first_cause` names what failed.
@@ -48,8 +48,8 @@ If a page looks complete but loads more later, the [first cause](#the-first-caus
 While a page waits for a script file or data, BrewDoc loads in parallel what it needs next: script files found together, requests that scripts have made, and files that links name with `modulepreload` or `preload` for a script. Scripts still run in order.
 
 - At most 12 load at once, 6 per scheme and host. Up to 32 may wait until a script asks for them, 16 named only by links. At 32 MiB of answers this pauses.
-- Those no script asks for do not count in the [300 requests](limits.md#web-addresses), but add at most as many. Their POSTs count in `sent`.
-- As in browsers, they lack cookies that an earlier file or script of the batch sets.
+- Files that no script asks for do not count toward the [300 requests](limits.md#web-addresses). There can be up to 300 of them. A POST sent ahead counts in `sent` of the [receipt](receipt.md#web-addresses).
+- As in browsers, a request sent ahead lacks cookies that an earlier file or script sets only after that.
 - Other module imports and style sheets load one after another.
 
 ## When the capture ends
@@ -59,7 +59,7 @@ Scripts are done when no request is open, no script waits and no timer is due wi
 - A timer is known to fill an empty or `Loading…` container: up to 12 seconds of page time.
 - The main section shows nothing but headings, buttons and a loading label, or an empty container with an `id` or `class`: up to 3 seconds of page time, or 100 timers.
 
-Animation frames and intervals of up to 100 ms run for up to 3 seconds of page time or 100 timers, but not into a timer due in more than 500 ms.
+Animation frames and intervals of up to 100 ms run for up to 3 seconds of page time or 100 timers, but stop before a timer that is due in more than 500 ms.
 
 After 200 timers, BrewDoc looks for a state with more text only every tenth timer and before requests, so it may miss brief text.
 
@@ -67,7 +67,7 @@ If nothing is left or failed, the capture is `settled`, otherwise `partial`.
 
 **Page time** is a clock of its own: 100 ms for the start and each request, a little for script work. When idle it jumps to the next timer, so a busy computer does not decide which timers run. `Date` starts at the real date in your time zone.
 
-After 12 seconds of real time or half of a shorter `--timeout`, plus up to a third of `--timeout` for POSTs, BrewDoc takes the page as it is, as `partial`, or `static` with little text and nothing new.
+After 12 seconds of real time, or half of `--timeout` if that is less, plus up to a third of `--timeout` for POSTs, BrewDoc takes the page as it is, as `partial`, or `static` with little text and nothing new.
 
 ## Why a capture is partial
 
@@ -75,12 +75,12 @@ After 12 seconds of real time or half of a shorter `--timeout`, plus up to a thi
 
 - The page has a content security policy, in the header `Content-Security-Policy` or its HTML. BrewDoc ignores it.
 - A script uses `localStorage` or `sessionStorage`, or asks for computed styles.
-- A script waits for the answer of a worker or a database, or loads a font. A mere test does not count.
+- A script opens a `WebSocket` or `EventSource`, loads a font, or waits for the answer of a worker or a database. A mere test for these functions does not count.
 - A module imports another file. BrewDoc cannot see its end. Then `pending.modules` is `null`.
 - A script opens another address, or an endless list was stopped after five more parts.
 - A visible text still says only `Loading` or `Please wait`, also in German, French, Spanish, Portuguese or Russian. If scripts never started or added nothing, it counts in a main section under 1,000 characters.
 - On a short page a part of the main section is still marked `aria-busy="true"`.
-- Something is left: a timer due in over 500 ms (900 ms is enough), a repeating timer after its first tick, an animation frame or an open promise. `errors` can be empty, `pending` shows the rest.
+- Something is left: a timer due in over 500 ms, a repeating timer after its first tick, an animation frame or an open promise. `errors` can be empty, `pending` shows the rest.
 
 `errors` in the [receipt](receipt.md#web-addresses) names each problem as `category`:
 
@@ -101,7 +101,7 @@ After 12 seconds of real time or half of a shorter `--timeout`, plus up to a thi
 - `page_redirect_not_followed`: A script opened an address (`location.href = …`) and BrewDoc [stayed](web.md#redirects)
 - `scroll_loading_limited`: An endless list was stopped after five more parts
 - `format_language_unsupported`, `format_time_zone_unsupported`, `format_option_unsupported`: BrewDoc lacks [a format](web-script-reference.md#other-languages) that a script used
-- `content_not_confirmed`: On a short page scripts failed or removed text, so it stays as loaded, or a part is `aria-busy`. Or all text is for screen readers. Or an empty page lost its text again. Or it [replaced readable words](web.md#redirects) or its next page was worse
+- `content_not_confirmed`: This may not be the right text. Scripts of a short page failed or removed text, a part of it is still `aria-busy`, all text is for screen readers, or an empty page lost its text again. Or the page [replaced readable words](web.md#redirects), or led to a worse one
 - `capture_timeout`: The time for scripts was over
 - `stylesheet_unavailable`: `--fetch-css` could not use the style sheets
 - `javascript_unavailable`: The engine is missing
@@ -198,7 +198,7 @@ With neither you get what the scripts show. Otherwise:
 - Less, but new text beside an error message: the scripted page wins. Titles, code and lines about the problem or cookies do not count.
 - Less, and no error message: the scripted page wins if it is `settled` or shows a new number. A mere `Loading…` or up to three buttons never win.
 
-Of text for screen readers and the summary, the longer stays when the scripts show a login, error, cookie notice or demand for another browser of up to 400 words. Such text also stays if they show under 300 characters without its words. A Chinese or Japanese sign counts as two.
+Some pages hold only text for screen readers. This text or the summary, whichever is longer, stays if the scripts show a login, error, cookie notice or demand for another browser of up to 400 words. It also stays if they show under 300 characters and not all of its words. A Chinese or Japanese sign counts as two characters.
 
 If scripts show only the following, you get the summary, else a refusal:
 
