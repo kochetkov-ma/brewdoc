@@ -375,6 +375,9 @@ def test_page_limits_stop_a_page_under_their_own_name():
         'clearing-an-ignored-timer': changed % (fill % 1001 + 'clearTimeout(all[1000]);document.body.append(" "+new Set(all).size);' + write),
         'ignored-interval-and-frame': changed % (fill % 1000 + 'setInterval(()=>document.body.append(" tick"),0);'
                                                  'requestAnimationFrame(()=>document.body.append(" frame"))'),
+        'request-limits-beside-full-timers': changed % (fill % 1000 + 'for(let i=0;i<200;i++)AbortSignal.timeout(10000);'
+                                                        'new IntersectionObserver(()=>document.body.append(" seen"))'
+                                                        '.observe(document.querySelector("p"))'),
         'observer-beside-full-timers': changed % (fill % 1001 + 'new IntersectionObserver(()=>document.body.append(" seen"))'
                                                   '.observe(document.querySelector("p"))'),
     }
@@ -398,6 +401,7 @@ def test_page_limits_stop_a_page_under_their_own_name():
         'cleared-then-room': ('changed late', 'partial', 1, {**IDLE, 'timers': 999}, None),
         'clearing-an-ignored-timer': ('changed 1001', 'partial', 0, full, surplus),
         'ignored-interval-and-frame': ('changed', 'partial', 0, full, surplus),
+        'request-limits-beside-full-timers': ('changed seen', 'partial', 1, full, surplus),
         'observer-beside-full-timers': ('changed seen', 'partial', 1, full, surplus)}, 'too many timers must cost only the surplus ones'
 
 

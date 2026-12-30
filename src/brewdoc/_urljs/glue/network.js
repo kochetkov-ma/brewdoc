@@ -37,7 +37,7 @@
     static abort(reason) { const signal = new AbortSignal(); stop(signal, reason); return signal; }
     static timeout(delay) {
       const signal = new AbortSignal();
-      setTimer(() => stop(signal, new DOMException('signal timed out', 'TimeoutError')), delay);
+      setTimer(() => stop(signal, new DOMException('signal timed out', 'TimeoutError')), delay, false, [], false, 0);
       return signal;
     }
     static any(signals) {

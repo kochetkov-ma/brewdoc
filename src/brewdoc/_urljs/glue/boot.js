@@ -325,7 +325,7 @@
         if (this.readyState !== 1) throw new TypeError('XHR not opened');
         if (['GET', 'HEAD'].includes(String(this.method).toUpperCase())) body = null;  // As in browsers, none is sent.
         this.controller = new AbortController();
-        const timeout = this.timeout > 0 ? setTimer(() => { this.timedOut = true; this.abort(); }, this.timeout) : null;
+        const timeout = this.timeout > 0 ? setTimer(() => { this.timedOut = true; this.abort(); }, this.timeout, false, [], false, 0) : null;
         const responseText = promiseThen(
           fetch(this.#url, { method: this.method, headers: this.headers, signal: this.controller.signal,
             credentials: this.withCredentials ? 'include' : 'same-origin', body }, this.#base), response => {

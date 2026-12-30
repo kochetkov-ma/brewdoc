@@ -9,7 +9,8 @@
       callback = () => evaluate(code);
     }
     // A surplus timer gets a number and never runs. 100 more places keep our own timers alive, which show lazy content.
-    if (timers.size >= WAITING_TIMER_LIMIT + (page ? 0 : 100)) { ignoredTimers = 1; note('limit', 'timers', nowhere('')); return nextId++; }
+    // Time limits that a page sets on requests have `page` 0: they count as its timers, but it cannot clear them by number.
+    if (timers.size >= WAITING_TIMER_LIMIT + (page === false ? 100 : 0)) { ignoredTimers = 1; note('limit', 'timers', nowhere('')); return nextId++; }
     const id = nextId++;
     const milliseconds = least(greatest(asNumber(delay) || 0, 0), 2147483647);
     const targets = hostList();
