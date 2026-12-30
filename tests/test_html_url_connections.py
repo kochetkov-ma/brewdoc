@@ -14,6 +14,7 @@ import ssl
 import subprocess
 import sys
 import threading
+import time
 import types
 import weakref
 from concurrent.futures import ThreadPoolExecutor
@@ -197,6 +198,27 @@ def test_one_capture_reuses_only_a_connection_that_is_certainly_free(monkeypatch
     # THEN each request is sent once, on a free connection or a new one
     assert found == {name: (*expected, True) for name, (_answers, _urls, *expected) in REUSE.items()}, \
         "reuse must neither repeat a request nor trust a used connection"
+
+
+def test_page_with_repeated_framing_headers_neither_waits_nor_shares_its_connection(monkeypatch):
+    # GIVEN servers that keep connections open and state length or chunks twice
+    page, results = b"<h1>Tea</h1><p>Fee: 25 EUR</p>", {}
+    chunks, size = b"%x\r\n%s\r\n0\r\n\r\n" % (len(page), page), len(page)
+    answers = {"same length": (["Content-Length: %d, %d" % (size, size)], page), "chunks": (["Transfer-Encoding: chunked"] * 2, chunks),
+               "other length": (["Content-Length: %d" % size, "Content-Length: 900"], page)}
+    # WHEN one capture reads each page and then a file of the same host
+    for name, (framing, body) in answers.items():
+        raw = "\r\n".join(["HTTP/1.1 200 OK", "Content-Type: text/html", *framing, "", ""]).encode() + body
+        server = Server(monkeypatch, {A + "/": raw})
+        budget, started = htmlurl._new_budget(htmlurl._Connections()), time.monotonic()
+        text = htmlurl._fetch(A + "/", deadline=started + 10, budget=budget)["body"]
+        quick = time.monotonic() - started < 5
+        htmlurl._fetch(A + "/1", deadline=started + 10, budget=budget, kind="api")
+        results[name] = (text, quick, sorted(note for note, _url in budget["notes"]), [number for number, *_ in server.seen])
+        budget["connections"].close()
+    # THEN the text arrives long before the time limit, and doubtful bytes reach no other answer
+    assert results == {"same length": (page, True, [], [1, 2]), "chunks": (page, True, ["headers_contradict"], [1, 2]),
+                       "other length": (page, True, ["headers_contradict"], [1, 2])}, "framing must cost neither time nor certainty"
 
 
 HINTS = b"HTTP/1.1 103 Early Hints\r\nLink: </a.css>; rel=preload\r\nContent-Length: 0\r\n\r\n"

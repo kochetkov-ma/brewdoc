@@ -36,7 +36,7 @@ import truststore
 from brewdoc.common import BrewdocError, _joined_url
 from brewdoc._compound import read_compound
 from brewdoc._standalone import child_command
-from brewdoc._htmldepth import _flat_text, _unfinished_script
+from brewdoc._htmldepth import _certain_end, _flat_text, _open_number, _shallow
 from brewdoc._html_encoding import (_CONTROL, _ENCODINGS, _REFUSED_LABELS, _codec, _decode_anyway, _decode_bytes, _fitting_label,
                                      _label, _shifted, _utf16_text)
 from brewdoc._inspection_common import InspectionContext
@@ -87,6 +87,7 @@ _IDLE_LIMIT = 6  # Free connections kept per scheme and host.
 _LOAD_LIMIT, _HOST_LOAD_LIMIT = 12, 6
 _WAIT_SLICE = 0.25  # Windows ends no longer wait for a lock on Ctrl-C.
 _ROOM_SLICE = 0.05  # Between two tries to get a thread or process.
+_QUIET_SECONDS = 1.0  # After the smallest of several lengths, for a page that may be longer.
 _UNPACK_SECONDS = 5.0  # For a page whose transfer took all the time.
 _CUT_PAGE_LIMIT = 6 * 1048576  # Of a page that grew above its limit when its addresses were completed.
 _END_SECONDS = 1.0  # For loads that were cut.
@@ -553,18 +554,21 @@ def _page_framing(response, headers: tuple[tuple[str, str], ...], flaws: dict) -
     packings = [packing.lower() for packing in packings]
     if not _CODINGS.keys() >= {*packings}:
         raise _error("URL content encoding refused", "encoding")
-    transfer = {coding.lower() for coding in transfer}
+    repeated, transfer = len(transfer) > 1, {coding.lower() for coding in transfer}
     if transfer - {"chunked", "identity"}:
         raise _error("URL response framing refused", "bytes", URLPolicyError)
+    if response.status in (204, 304):  # Without a body, whatever the headers say.
+        return packings, set()
     if "chunked" in transfer:
         if not response.chunked:
-            response.chunked, response.chunk_left = True, None
-        if lengths:
+            response.chunked, response.chunk_left, response.length = True, None, None
+        if lengths or repeated:
             flaws["headers_contradict"] = True
         return packings, set()
     known = {int(length) for length in lengths if re.fullmatch(r"[0-9]{1,18}", length)}
-    if (len(known) > 1 or not all(re.fullmatch(r"[0-9]{1,18}", length) for length in lengths)) and response.status not in (204, 304):
+    if len(known) > 1 or not all(re.fullmatch(r"[0-9]{1,18}", length) for length in lengths):
         flaws["headers_contradict"] = True
+    if len(lengths) > 1 or flaws:  # Python knows no length then, and would wait for the end of the connection.
         response.length, response.will_close = max(known, default=None), True
     return packings, known
 
@@ -579,9 +583,10 @@ def _transfer_error(exc: Exception, stage: str, deadline: float) -> BrewdocError
 
 
 def _read_response(response, deadline: float, limit: int | None = None, *, text: bool = False,
-                   load: _Load | None = None, flaws: dict | None = None) -> tuple[bytes, bytes]:
+                   load: _Load | None = None, flaws: dict | None = None, stream=None) -> tuple[bytes, bytes]:
     """Bound transferred and inflated entity bytes while enforcing response framing. `text` expects no packed file.
-    `load` waits while the page holds too much. `flaws` is for a page: it gets what is wrong, and what came is returned."""
+    `load` waits while the page holds too much. `flaws` is for a page: it gets what is wrong, and what came is returned.
+    Of several lengths the smallest may be right: then `stream` waits only shortly for more."""
     limit = _BODY_LIMIT if limit is None else limit
     if load:
         load.check()  # Headers that a cut ended look complete.
@@ -611,7 +616,14 @@ def _read_response(response, deadline: float, limit: int | None = None, *, text:
             if load:
                 load.grant()
             # `read` takes a negative chunk size as "all there is" and loses what came before a break.
-            chunk = response.read1(min(65536, limit + 1 - size))
+            if ending := stream and len(lengths) > 1 and size >= min(lengths):
+                stream.settimeout(min(_remaining(deadline), _QUIET_SECONDS))
+            try:
+                chunk = response.read1(min(65536, limit + 1 - size))
+            except TimeoutError:
+                if not ending:
+                    raise
+                break
             if not chunk:
                 break
             size += received.write(chunk)
@@ -732,7 +744,7 @@ def _request_once(url: str, deadline: float, accept: str, origin: str | None = N
         document = accept == _ACCEPT["html"] and len(types) == 1 and _MEDIA.get(types[0], ".html") != ".html"
         flaws = {} if accept == _ACCEPT["html"] else None
         entity, content = _read_response(response, deadline, _AGGREGATE_LIMIT if document else limit,
-                                         text=accept != _ACCEPT["html"], load=load, **({} if flaws is None else {"flaws": flaws}))
+                                         text=accept != _ACCEPT["html"], load=load, **({} if flaws is None else {"flaws": flaws, "stream": stream}))
         if not flaws:
             _remaining(deadline)
         if kept and not flaws and response.status >= 200 and not response.will_close:  # After 1xx the real answer still follows.
@@ -930,27 +942,31 @@ def _runs_scripts(headers: tuple[tuple[str, str], ...]) -> bool:
 
 
 def _kept_part(body: bytes, headers: tuple[tuple[str, str], ...], url: str, cut: BrewdocError) -> bytes:
-    """Return a page or text that broke off without its last, half word, tag or script. Half a document is refused."""
+    """Return a page or text that broke off without its last, half word, number, tag or script. Half a document is refused."""
     if b"\0" in body[:1024]:
-        body = body[:len(body) & ~1]  # UTF-16
+        body, coding = body[:len(body) & ~1], "utf-16-be" if body[:1] in (b"\xfe", b"\0") else "utf-16-le"
     else:
-        decoder = codecs.getincrementaldecoder("utf-8")()
+        decoder, coding = codecs.getincrementaldecoder("utf-8")(), "utf-8"
         try:
             decoder.decode(body)
             body = body[:len(body) - len(decoder.getstate()[0])]
         except UnicodeDecodeError:  # Half a letter of another charset would make it a wrong guess.
-            body = body.rstrip(bytes(range(128, 256)))
-        near = max(0, len(body) - 1024)
-        body = body[:max(body.rfind(end, near) + 1 for end in (b">", b" ", b"\n", b"\t")) or len(body)]
+            body, coding = body.rstrip(bytes(range(128, 256))), "latin-1"
+    text = body.decode(coding, "surrogatepass")
+    near = max(0, len(text) - 512)
+    text = text[:max(text.rfind(end, near) + 1 for end in "> \n\t") or len(text)]
     try:
-        suffix = _media_suffix(body, headers, url)[0]
+        suffix = _media_suffix(text.encode(coding, "surrogatepass"), headers, url)[0]
     except BrewdocError:
         suffix = None
     if suffix == ".html":
-        body = body[:_unfinished_script(body.decode("latin-1"))]
-    if suffix not in _TEXT or not body.strip():
+        text = text[:_certain_end(text)]
+    elif suffix in _TEXT:
+        line = text.rfind("\n") + 1
+        text = text[:line + _open_number(text[line:])[1]]
+    if suffix not in _TEXT or not text.strip("\ufeff \t\r\n"):
         raise cut
-    return body
+    return text.encode(coding, "surrogatepass")
 
 
 def _bounded(html: str) -> str:
@@ -1861,17 +1877,19 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
         ending, suffix = suffix, ".html"  # A page may have led to a document that cannot be printed.
         before = acquisition | {"errors": [*acquisition["errors"]]}
         pages, owners, sound, flat, less = budget["pages"], {}, [], [], {}
+        over = re.match("HTML .* limit exceeded|URL snapshot byte limit", reason) is not None
         for owner in pages:
             for state in owner["states"]:
                 shorter = state
                 if reason == "URL snapshot byte limit exceeded" and len(state.html) > _CUT_PAGE_LIMIT:
                     html = state.html[:_CUT_PAGE_LIMIT]
                     html = html[:html.rfind(">") + 1]
-                    shorter = replace(state, html=html[:_unfinished_script(html)])
+                    shorter = replace(state, html=html[:_certain_end(html)])
                     less[id(shorter)] = state
+                elif over or _too_deep(state.html):
+                    shorter = replace(state, html=_shallow(state.html))
                 owners[id(state)] = owners[id(shorter)] = owner
                 (flat if _too_deep(shorter.html) else sound).append(shorter)
-        over = re.match("HTML .* limit exceeded|URL snapshot byte limit", reason) is not None
         tried, limited = set(), False  # `limited`: whether conversion of the last state was above a limit.
 
         def texts() -> Iterator[tuple[State, bytes, str, str, str]]:

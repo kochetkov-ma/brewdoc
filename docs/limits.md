@@ -70,7 +70,7 @@ Tables in `.odt` and `.odp`:
 |-|-:|
 | File size | 32 MiB |
 | Elements | 200,000 |
-| Nesting levels. A web page above this or another HTML limit gives only its text, `partial` with `plain_text_only` | 256 |
+| Nesting levels. A deeper web page loses plain containers, `partial`. If that is not enough or above another HTML limit, only its text: `plain_text_only` | 256 |
 | One attribute | 1 MiB |
 | Visible text | 32 MiB |
 | Cells in all tables | 100,000 |

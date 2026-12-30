@@ -87,25 +87,25 @@ After 12 seconds of real time from the start of the call, or half of `--timeout`
 
 - `script_execution_failed`: A script stopped with an error
 - `javascript_callback_failed`: So did a timer or event function
-- `unhandled_promise_rejection`: A promise failed, unhandled by the page
+- `unhandled_promise_rejection`: A promise failed, unhandled
 - `promise_completion_unobservable`: A page with its own `Promise` still waits, or a request failed or added no text, and nothing else is known
 - `script_resource_failed`: A script file did not load
 - `ancillary_transport_failed`: A request failed or its answer was refused
 - `cors_denied`: Another site forbids the request
-- `request_options_unsupported`: A method, body or option of a request is [not allowed](web-script-reference.md#requests-of-scripts), like POST with `--no-allow-post`
+- `request_options_unsupported`: A method, body or option is [not allowed](web-script-reference.md#requests-of-scripts), like POST with `--no-allow-post`
 - `request_headers_unsupported`: A request had a refused header
 - `resource_encoding_unsupported`: A loaded file is binary, or not UTF-8 without a header that names its encoding
 - `csp_policy_unsupported`: BrewDoc ignores the page's `Content-Security-Policy`
 - `ephemeral_storage_only`: Browser storage was used
-- `browser_function_unavailable`: A script used a `Worker`, `indexedDB` or `FontFace`, not just tested for it. These always fail
-- `inline_style_only`: Of computed styles only an element's own are known
+- `browser_function_unavailable`: A script used a `Worker`, `indexedDB` or `FontFace`, not just tested for it. These always fail. `first_cause` names it if nothing else failed
+- `inline_style_only`: Only an element's own styles are known
 - `page_redirect_not_followed`: A script opened an address and BrewDoc [stayed](web.md#redirects)
 - `scroll_loading_limited`: An endless list stopped after five more parts
 - `format_language_unsupported`, `format_time_zone_unsupported`, `format_option_unsupported`: BrewDoc lacks [a format](web-script-reference.md#other-languages) that a script used
-- `content_not_confirmed`: This may not be the right text. Scripts of a short page failed or removed text, a part of it is still `aria-busy`, all text is for screen readers, or an empty page lost its text again. Or the page [replaced readable words](web.md#redirects), or led to a worse one
+- `content_not_confirmed`: May be the wrong text. Scripts of a short page failed or removed text, a part of it is still `aria-busy`, all text is for screen readers, or an empty page lost its text again. Or the page was nested too deeply, [replaced readable words](web.md#redirects), or led to a worse one
 - `capture_timeout`: Time over
 - `page_cut`: Long `data:` addresses were cut
-- `stylesheet_unavailable`: `--fetch-css` could not use the style sheets
+- `stylesheet_unavailable`: `--fetch-css` failed
 - `javascript_unavailable`, `engine_stopped`: The engine is missing or failed
 - `login_page`, `notice_only`, `captcha`, `labels_only`, `plain_text_only`: All that the page shows
 - `redirect_stopped`: The redirect failed
@@ -146,7 +146,7 @@ Any other is the failed step, like `dns`.
 | Event | Result |
 |---|---|
 | One script has an error | The others run. `partial` |
-| A script file or data request fails or is above 300, or a data answer is above 8 MiB | The page continues without it. `partial` |
+| A script file or data request fails or is above 300, or a data answer is above 8 MiB | The page goes on. `partial` |
 | A page limit is reached: script size, promise jobs and messages, storage, memory, nesting | The original page, or of an empty one an earlier state. `partial` |
 | More than 1,000 timers wait | Those above never run. If the page then lost text, you get the original. `partial` |
 | Time is over, or an 801st timer is due | The page as it is, on a slow computer the last saved state, or the original page if the engine does not answer. `partial` |

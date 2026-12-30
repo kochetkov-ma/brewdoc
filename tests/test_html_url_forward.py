@@ -311,16 +311,38 @@ def test_page_nested_too_deeply_prints_its_bare_text(monkeypatch):
         code, receipt, markdown = htmlurl._run_url(START, render_js=None, body_only=True)
         results.append((code, receipt["reason"] if code else [error["category"] for error in receipt["acquisition"]["errors"]], markdown))
     # THEN a page without text names the limit, and of the others only what a reader sees is printed
-    assert results == [(1, "HTML depth limit exceeded: 256", ""), *[(0, ["plain_text_only"], "Fares & times\n")] * 2], \
+    assert results == [(1, "HTML depth limit exceeded: 256", ""), *[(0, ["content_not_confirmed"], "Fares & times\n")] * 2], \
         "a deep page must print neither nothing nor what it hides"
+
+
+def test_page_nested_too_deeply_keeps_values_and_hidden_parts(monkeypatch):
+    # GIVEN markup that bare text would turn into other values, behind 300 plain containers, and the same behind 300 lists
+    texts = {"10<sup>6</sup> units": "10⁶ units", "12<input>30": "12 30", "<del>25</del>19": "~~25~~19",
+             "<div>12</div><div>30</div>": "12\n\n30", "<table><tr><th>Tea<th>Fee<tr><td>12<td>300</table>":
+             "| Tea | Fee |\n| --- | --- |\n| 12 | 300 |", "<span hidden><p>A</span>SECRET": "", "<p><button>Buy</button>": "Buy",
+             "<script><!--<script></script>SECRET--></script>ok": "ok"}
+    found, bare = {}, {}
+    # WHEN URL acquisition converts them
+    for text in texts:
+        for opened, results in (("<div>", found), ("<ul><li>", bare)):
+            wire(monkeypatch, {START: page_hop("<p>Go</p>" + opened * 300 + text)})
+            _code, receipt, markdown = htmlurl._run_url(START, render_js=None, body_only=True)
+            results[text] = ([error["category"] for error in receipt["acquisition"]["errors"]], markdown.removeprefix("Go").strip())
+    # THEN the first print as usual, and bare text joins no numbers and shows nothing hidden
+    assert found == {text: (["content_not_confirmed"], markdown) for text, markdown in texts.items()}, "depth changes no value"
+    assert bare == {text: (["plain_text_only"], plain) for text, plain in zip(texts, (
+        "10 6 units", "12 30", "25 19", "12\n30", "Tea\nFee\n12\n300", "", "", "ok"))}, "bare text must not lie"
 
 
 def test_bare_text_of_hostile_markup_takes_linear_time():
     # GIVEN 2 MB of markup that a rescan per tag would make quadratic, behind 600 open elements
-    units, text = ("<b>", "</b>", "<!--", "<b><i></b>", "<li><dd>", "<p hidden>", "</div><div>", "<table><tr><td>", "<a href='"), []
+    units, text = ("<b>", "</span>", "</b>", "<!--", "<b><i></b>", "<li><dd>", "<p hidden>", "</div><div>", "<table><tr><td>", "<a href='"), []
     started = time.process_time()
     # WHEN each is read as bare text
     text = [_htmldepth._flat_text("<p>Fares</p>" + "<div>" * 600 + unit * (2_000_000 // len(unit))) for unit in units]
+    for unit in (*units, "1 ", "&nbsp;", "<script><!--<script></script>"):
+        page = "<div>" * 600 + unit * (2_000_000 // len(unit))
+        _htmldepth._certain_end(page), _htmldepth._shallow(page)
     # THEN the text before it stays, in a time that only one pass allows
     assert (text, time.process_time() - started < 30) == (["Fares\n"] * len(units), True), "each tag may be read once"
 
