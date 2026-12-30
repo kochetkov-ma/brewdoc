@@ -13,7 +13,7 @@ BrewDoc uses the network only for `--url`. Output: [web pages](formats/html.md),
 
 ## Pages that need scripts
 
-**Pages that build their content with scripts often fail.** On 20 that we know BrewDoc 0.14.0 found 67 of 112 facts, nothing on 6, [Lightpanda](https://github.com/lightpanda-io/browser) with `--wait-until networkidle` all 112. [Live test](benchmarks.md#which-tool-finds-the-facts-on-live-web-pages)
+**Pages that build their content with scripts often fail.** On 20 that we know 0.16.0 found [90 of 112 facts](../benchmarks/results/0.16.0/README.md), nothing on 3, [Lightpanda](https://github.com/lightpanda-io/browser) [all 112](benchmarks.md#which-tool-finds-the-facts-on-live-web-pages).
 
 | Option | What happens |
 |---|---|

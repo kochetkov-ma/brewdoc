@@ -1,6 +1,6 @@
 # Results
 
-BrewDoc against twelve other local tools, also where BrewDoc loses. Live pages ran 0.14.0 and 0.15.0, all other comparisons with tools 0.12.0.
+BrewDoc against twelve other local tools, also where BrewDoc loses. Live pages ran 0.14.0 and 0.16.0, all other comparisons with tools 0.12.0.
 
 **Bold** marks the best value, and 1.000 is perfect.
 
@@ -88,7 +88,7 @@ In 20 whole PDF documents of [AgentDocBench](https://github.com/SylphxAI/anymd/t
 
 **On 60 script pages drawn by lot and hidden from the developer, a candidate of 0.14.0 finds 128 of 300 facts, 0.13.0 113.** [No proof](../benchmarks/results/0.14.0/sealed-script-pages/README.md) of a gain: 3 pages better, 0 worse, all one platform that we knew.
 
-**0.15.0 ran on eleven live pages that its changes aim at: no general rate.** On six BrewDoc finds 18 of 31 facts with `--allow-post`, 5 without, Lightpanda 28. On the others 12 of 25 without it, 0.14.0 none, Lightpanda 23. [Four stay at 0](../benchmarks/results/0.15.0/README.md).
+**On 48 known pages where facts were missing, 0.16.0 finds 150 of 244, 0.15.1 50.** 11 still give nothing. No fact is lost on 142 known pages. On the 20 script pages below it finds 90 of 112, on another day and computer. [All pages](../benchmarks/results/0.16.0/README.md)
 
 | Facts found | Static, of 109 | Mixed, of 112 | Script, of 112 |
 |---|---:|---:|---:|
