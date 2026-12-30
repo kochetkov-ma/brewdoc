@@ -137,7 +137,7 @@ Tables in `.odt` and `.odp`:
 | Stack for several thousand nested calls. A deeper one gets a `RangeError`, as in browsers | 8 MiB |
 | Promise jobs and messages. Each message is its own step | 50,000 |
 | Timers that ran | 600 |
-| Timers waiting at the same time | 400 |
+| Timers waiting at the same time | 1,000 |
 | Stored keys | 200 |
 | Stored text | 1 MiB |
 

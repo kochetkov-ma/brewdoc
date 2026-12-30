@@ -141,7 +141,8 @@ Any other `category` is the step that refused, like `dns` or `resource`.
 |---|---|
 | One script has an error | The others run. `partial` |
 | A script file or data request fails or is above 300, or a data answer is above 8 MiB | The page continues without it. `partial` |
-| A page limit is reached: script size, waiting timers, promise jobs and messages, storage, memory, nesting | The original page, or of an empty one an earlier state. `partial` |
+| A page limit is reached: script size, promise jobs and messages, storage, memory, nesting | The original page, or of an empty one an earlier state. `partial` |
+| More than 1,000 timers wait | Those above never run. `partial` |
 | Time is over, or a 601st timer is due | The page as it is, on a slow computer the last saved state, or the original page if the engine does not answer. `partial` |
 | A script clears the content it should fill | The original page. `partial` |
 | Scripts fill an empty page, but it ends with less than a third of that text and only `Loading…`, a [notice](#pages-that-start-empty) or nothing. Or they stop at a limit | The earlier state with the most text. `partial` with `content_not_confirmed` |
@@ -166,7 +167,6 @@ The others mean the original page, because:
 
 - `initial_html_timeout_fallback`: The engine did not answer in time
 - `initial_html_heap_fallback`: Scripts used up their memory, or gave BrewDoc over 8 MiB of text at once
-- `initial_html_timer_fallback`: Too many timers waited
 - `initial_html_job_fallback`: Too many promise jobs or messages
 - `initial_html_storage_fallback`: Scripts stored too much
 - `initial_html_script_size_fallback`: Its scripts are too large

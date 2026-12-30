@@ -184,8 +184,8 @@ def test_native_worker_sends_the_post_of_a_page_unless_forbidden(monkeypatch, ca
 
 @pytest.mark.parametrize("fault,expected", [
     ('document.write("x".repeat(8*1024*1024+1))', (1, "refused", "javascript", None, "", True)),
-    ("for(let n=0;n<401;n++)setTimeout(()=>{},10000)",
-     (0, "partial", None, "initial_html_timer_fallback", "Loading...\n", False)),
+    ('for(let n=0;n<201;n++)localStorage.setItem(n,"")',
+     (0, "partial", None, "initial_html_storage_fallback", "Loading...\n", False)),
 ], ids=["hard-violation", "page-limit"])
 def test_native_worker_reaps_a_runaway_script_after_a_caught_fault(monkeypatch, tmp_path, fault, expected):
     # GIVEN a script that catches a hard violation or a page limit and then spins forever

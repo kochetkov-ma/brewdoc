@@ -50,11 +50,10 @@ def raising(error):
 
 
 LOADING = '<main id="app">Loading...</main><script>document.getElementById("app").innerHTML="<p>Fares</p>"</script>%s'
-LABELS = {"storage": "initial_html_storage_fallback", "timers": "initial_html_timer_fallback",
-          "jobs": "initial_html_job_fallback", "script_size": "initial_html_script_size_fallback"}
+LABELS = {"storage": "initial_html_storage_fallback", "jobs": "initial_html_job_fallback",
+          "script_size": "initial_html_script_size_fallback"}
 STOPS = {
     "storage-article": ("storage", ARTICLE, "always", (0, True, "partial", None, 1)),
-    "timers-shell-default": ("timers", SHELL, "implicit", (0, True, "partial", None, 1)),
     "jobs-shell-auto": ("jobs", SHELL, "auto", (0, True, "partial", None, 1)),
     "size-shell-default": ("script_size", SHELL, "implicit", (0, True, "partial", None, 1)),
     "storage-loading-text": ("storage", LOADING, "implicit", (1, False, "refused", "javascript_required", 0)),
@@ -62,7 +61,7 @@ STOPS = {
 
 
 def test_page_quota_keeps_only_acquired_html_that_has_content(monkeypatch, runtime):
-    # GIVEN pages whose scripts reach one of the four quotas of decision D34
+    # GIVEN pages whose scripts reach one of the three quotas of decision D34
     assert dict(QUOTA_LABELS) == LABELS, "a new partial result needs its own reviewed entry"
     results = {}
     # WHEN URL acquisition runs their scripts
