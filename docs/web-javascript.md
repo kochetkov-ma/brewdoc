@@ -39,6 +39,7 @@ A captcha is refused before any script runs:
 
 - The address of a captcha service counts only if a script or frame loads it. Beside a box such as `.g-recaptcha` any counts.
 - A reCAPTCHA that only rates a visit (`render=<site key>`, no box) does not count if the page, before or after its scripts, has at least 200 characters and does not ask if you are a robot.
+- An empty page with only the reCAPTCHA library and a script file of its own is judged after its scripts.
 
 Some [login pages](web.md#when-a-page-is-refused) are refused too. An article or footer about enabling JavaScript makes no page empty.
 

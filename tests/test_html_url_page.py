@@ -8,13 +8,14 @@ import time
 
 import pytest
 
-from brewdoc import _urlpage, htmltext
+from brewdoc import _urlpage, htmltext, htmlurl
 from brewdoc._urlpage import (_client_redirect, _embedded_snapshot, _lacks_text, _no_text_refusal, _page_check, _page_parts,
                               _script_gain, _script_redirect, _snapshot)
 from brewdoc.common import BrewdocError
+from table_contract import outcomes
 from test_html import supported_html
 from test_html_url import (AIRBNB_DATA, AIRBNB_SHELL, ARTICLE, AWS_WAF_GOKU, BROWSER_CHECK, BUNKERWEB_ARTICLE, BUNKERWEB_LINK, CLOUDFLARE,
-                           HN_SHELL, LOGIN_FORM, PAGE, PROSE, SMALL_PAGE, SMARTCAPTCHA, aws_waf)
+                           HN_SHELL, LOGIN_FORM, PAGE, PROSE, SMALL_PAGE, SMARTCAPTCHA, aws_waf, page_hop, played, serve)
 
 pytestmark = supported_html
 
@@ -784,6 +785,8 @@ def test_full_receipt_keeps_every_entry_about_the_whole_page():
 
 
 SETTINGS = "<main><h1>Explore projects</h1><p>42 projects match.</p></main><script>window.gon={address:'%s'}</script>"
+LIBRARY = '<script async src="https://www.google.com/recaptcha/api.js"></script>'
+OWN = '<script src="/app.js"></script>'
 FRAME = '<h1>One moment</h1><p>Confirm that you are human.</p><iframe src="%s"></iframe>'
 
 
@@ -827,16 +830,53 @@ FRAME = '<h1>One moment</h1><p>Confirm that you are human.</p><iframe src="%s"><
                  id="cloudflare-watching-an-ordinary-page"),
     pytest.param("recaptcha", FRAME % "https://www.google.com/recaptcha/api2/anchor?k=1"
                  + '<script src="https://www.google.com/recaptcha/api.js?render=6LcA"></script>', id="recaptcha-score-and-frame"),
+    pytest.param("shell", LIBRARY + OWN, id="empty-page-with-the-library-and-its-own-script"),
+    pytest.param("recaptcha", LIBRARY, id="empty-page-with-the-library-alone"),
+    pytest.param("recaptcha", LIBRARY + OWN + '<iframe hidden src="https://www.google.com/recaptcha/api2/anchor?k=1"></iframe>',
+                 id="empty-page-with-the-library-and-a-frame"),
+    pytest.param("recaptcha", LIBRARY + OWN + '<div class="g-recaptcha"></div>', id="empty-page-with-the-library-and-a-box"),
+    pytest.param("recaptcha", "<title>Confirm that you are human</title></head>" + LIBRARY + OWN, id="empty-page-with-the-library-and-a-robot-title"),
+    pytest.param("recaptcha", LIBRARY + OWN + "<noscript>Confirm that you are not a robot</noscript>",
+                 id="empty-page-with-the-library-and-a-robot-fallback"),
+    pytest.param("recaptcha", LIBRARY + '<script src="https://www.googletagmanager.com/gtm.js"></script>',
+                 id="empty-page-with-the-library-and-only-a-tracker-beside"),
+    pytest.param("recaptcha", LIBRARY + OWN + "<p>Welcome</p>", id="library-and-one-word-of-text"),
+    pytest.param("recaptcha", LIBRARY + OWN + '<script src="https://challenges.cloudflare.com/turnstile/v0/api.js"></script>',
+                 id="empty-page-with-the-library-and-turnstile-too"),
+    pytest.param("recaptcha", LIBRARY + OWN + '<script>window._cf_chl_opt={cType:"managed"}</script>',
+                 id="empty-page-with-the-library-and-a-cloudflare-mark"),
 ])
 def test_only_the_address_of_a_script_or_frame_names_a_captcha(decision, body):
     # GIVEN a short page with a captcha address in its settings, a link, a script or a frame
     started = time.thread_time()
     # WHEN it is checked
-    found = _page_check("<html><body>%s</body></html>" % body, PAGE, (), render_js="auto").kind
+    head, _end, body = body.rpartition("</head>")
+    found = _page_check("<html><head>%s</head><body>%s</body></html>" % (head, body), PAGE, (), render_js="auto").kind
     spent = time.thread_time() - started
     # THEN only an address that the page loads counts
     assert found == decision, "a captcha address in plain text must not refuse a readable page, and a loaded one must"
     assert spent < 0.5, "a page must not outlast its deadline in the check"
+
+
+def test_empty_page_with_the_recaptcha_library_is_judged_after_its_scripts(monkeypatch):
+    # GIVEN an empty page that links the library and a script of its own, and what that made of it
+    text = "<main><p>%s</p></main>" % ("We sell pears and plums. " * 60)
+    refused = (1, "URL captcha or bot challenge refused: recaptcha (HTTP 200)")
+    table = {"filled": ("auto", text, (0, "We sell pears and plums. " * 59 + "We sell pears and plums.\n")),
+             "still empty": ("auto", "", refused), "asks for the box": ("auto", '<div class="g-recaptcha"></div>', refused),
+             "asks in words": ("auto", "<p>Confirm that you are not a robot</p>", refused), "scripts off": (None, text, refused)}
+
+    def convert(mode, added):
+        """Return the exit code and the text or refusal."""
+        serve(htmlurl, monkeypatch, {PAGE: page_hop("<html><body>%s</body></html>" % (LIBRARY + OWN))})
+        played(monkeypatch, "<html><body>%s</body></html>" % (LIBRARY + OWN + added))
+        code, receipt, markdown = htmlurl._run_url(PAGE, render_js=mode, body_only=True)
+        return code, markdown or receipt["reason"]
+
+    # WHEN each is converted
+    found, expected = outcomes(table, convert)
+    # THEN only a page that its scripts filled converts
+    assert found == expected, "the library alone may start scripts, but never open a page that shows nothing or a check"
 
 
 @pytest.mark.parametrize("starts,body", [

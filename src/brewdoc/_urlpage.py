@@ -1083,6 +1083,7 @@ def _decide_page(html: str, url: str, headers: tuple[tuple[str, str], ...], *, b
     scripts = parser.css("script")
     # Without a box, a captcha counts only by an address that the page loads, never by its settings, links or text.
     loaded, rated, box = _loaded_captchas(parser, lowered)
+    framed = any(_names_captcha(frame.attributes["src"] or "") for frame in parser.css("iframe[src], frame[src]"))
     noise = _url_visibility(parser, html, checking=True, sheets=sheets, scripting=scripting,
                             base=_page_base(parser, url) if sheets else None)
     if auto and scripts:
@@ -1159,11 +1160,14 @@ def _decide_page(html: str, url: str, headers: tuple[tuple[str, str], ...], *, b
             node.text(separator=" ") for node in body.css("h1, h2")[:_NODE_LIMIT])) is not None
         # Additional startup hints must never exempt a page from challenge checks.
         shell = own_scripts and (notice or empty_root) and not (box and before is not None and visible < _SHELL_TEXT_LIMIT)
-        found = (name for name, markers in _WEAK_CHALLENGES.items()
+        found = [name for name, markers in _WEAK_CHALLENGES.items()
                  if any(marker in (notices if name == "generic" else loaded if marker in _CAPTCHA_HOSTS else code)
-                        for marker in markers if not (shell and marker in _CAPTCHA_HOSTS)))
-        if challenge := next(found, None):
-            return decided(challenge)
+                        for marker in markers if not (shell and marker in _CAPTCHA_HOSTS))]
+        if found:
+            # An empty page may load the library for a form that its own scripts bring. They cannot pass a check.
+            library = (found == ["recaptcha"] and not visible and linked and before is None
+                       and not box and not framed and not _ROBOT_QUESTION.search(title + "\n" + fallback))
+            return decided("shell" if library else found[0])
         if rated and not shell and (visible < _SHELL_TEXT_LIMIT or _ROBOT_QUESTION.search(text)):
             # Its own scripts may still fill the page. Without them, or after them, nothing but the check is left.
             return decided("shell" if linked and before is None else "recaptcha")
