@@ -47,6 +47,15 @@
     get name() { return this.#name; }
     get lastModified() { return this.#lastModified; }
   }
+  // Nobody chooses a file here, so every list is empty. Upload forms look for the name before they start.
+  class FileList {
+    constructor() { throw new NativeTypeError('Illegal constructor'); }
+    get length() { return 0; }
+    item() { return null; }
+    [Symbol.iterator]() { return [].values(); }
+    get [kindTag]() { return 'FileList'; }
+  }
+  const noFiles = create(FileList.prototype);
   class FileReader extends DOMEventTarget {
     readyState = 0; result = null; error = null;
     onloadstart = null; onprogress = null; onload = null; onabort = null; onerror = null; onloadend = null;  // zone.js looks for them.
@@ -196,7 +205,7 @@
   function installKinds() {
     const expose = (name, value) => defineProperty(hostGlobal, name, { value, configurable: true, writable: true });
     const nothing = () => {}, selection = new Selection(), secure = route.protocol === 'https:';
-    for (const [name, value] of entries({ ...eventKinds, DOMRect, DOMRectReadOnly, DOMPoint, File, FileReader, FormData, WebSocket, EventSource,
+    for (const [name, value] of entries({ ...eventKinds, DOMRect, DOMRectReadOnly, DOMPoint, File, FileList, FileReader, FormData, WebSocket, EventSource,
       BroadcastChannel, Notification, XMLSerializer, XPathEvaluator, CSS, Selection, Animation, KeyframeEffect, HTMLCollection: NodeList, DOMTokenList, Range,
       getSelection: () => selection, alert: nothing, confirm: () => false, prompt: () => null, open: () => null, print: nothing,
       focus: nothing, blur: nothing, stop: nothing, close: nothing, reportError: reason => { fail(reason); },

@@ -231,6 +231,11 @@ NAMES = {
     "file-reader": ("const r=new FileReader(),seen=['onload','onerror','onloadend','onprogress'].map(name=>name in r);"
         "for(const type of ['loadstart','progress','load','loadend'])r['on'+type]=e=>{seen.push(e.type,e.loaded);if(type==='loadend')out([...seen,r.result])};"
         "r.readAsText(new Blob(['hi']))", [True, True, True, True, "loadstart", 0, "progress", 2, "load", 2, "loadend", 2, "hi"]),
+    # Dropzone looks for the names and gives back no object if one is missing.
+    "file-list": ("const field=type=>Object.assign(document.createElement('input'),{type}),f=field('file'),list=f.files,made=()=>{try{return new FileList()}catch(e){return e.name}};"
+        "out([!!(window.File&&window.FileReader&&window.FileList&&window.Blob&&window.FormData),list instanceof FileList,list===f.files,list.length,list.item(0),typeof list[0],"
+        "[...list],Array.from(list),Object.prototype.toString.call(list),field('text').files,made()])",
+        [True, True, True, 0, None, "undefined", [], [], "[object FileList]", None, "TypeError"]),
     "focus-state": ("const p=document.querySelector('p');out([':focus',':hover, :focus',':focus-visible'].map(s=>p.matches(s)))", [False] * 3),
 }
 STOCK = "const seen=[],stock=(target,options)=>target.dispatchEvent(new Event('stock',options));"

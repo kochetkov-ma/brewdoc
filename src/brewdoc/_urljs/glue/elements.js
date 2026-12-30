@@ -171,7 +171,7 @@
   reflect(HTMLInputElement, { min: 'min', max: 'max', step: 'step', pattern: 'pattern', accept: 'accept', autocomplete: 'autocomplete' });
   accessor(HTMLInputElement, 'valueAsNumber', function () { return this.value === '' ? NaN : asNumber(this.value); },
     function (value) { this.value = asString(value); });
-  reader(HTMLInputElement, 'files', function () { return lowerCase(this.type ?? '') === 'file' ? new NodeList() : null; });
+  reader(HTMLInputElement, 'files', function () { return lowerCase(this.type ?? '') === 'file' ? noFiles : null; });
   reader(HTMLSelectElement, 'selectedOptions', function () { return NodeList.from(optionsOf(this)).filter(option => option.selected); });
   reader(HTMLSelectElement, 'length', function () { return optionsOf(this).length; });
   reader(HTMLSelectElement, 'type', function () { return this.multiple ? 'select-multiple' : 'select-one'; });
