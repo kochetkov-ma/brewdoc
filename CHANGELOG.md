@@ -6,7 +6,7 @@ Changes for users, newest first. Versions from 0.9.1 on link to notes and downlo
 
 `--url` keeps cookies during one call and loads files in parallel, so it reads more pages that need scripts.
 
-**On 48 known pages where facts were missing, it finds 150 of 244, 0.15.1 50.** 11 of them still give nothing. No fact is lost on 142 known pages. Expect less on others. We claim no gain in speed. [Live test](benchmarks/results/0.16.0/README.md)
+**On 48 known pages where facts were missing, it finds 150 of 244, 0.15.1 50.** 11 of them still give nothing. By our rule none of 142 known pages lost a fact. Expect less on others. We claim no gain in speed. [Live test](benchmarks/results/0.16.0/README.md)
 
 **First: what BrewDoc sends has changed**
 

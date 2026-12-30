@@ -8,7 +8,7 @@ scenarios, 120 live pages, seven historical controls and a repeat of the
 from the independent sample. See the [offline capture instructions](../websites/README.md).
 
 The [0.16.0 live test](0.16.0/README.md) compares 0.16.0 with 0.15.1 on 142 live pages, five loads each or more. On the 48 that were
-incomplete before it finds 150 of 244 facts, 0.15.1 finds 50. No fact is lost. We know all these pages, so no general rate follows.
+incomplete before it finds 150 of 244 facts, 0.15.1 finds 50. By our rule no page lost a fact. We know all these pages, so no general rate follows.
 
 The [0.15.0 live test](0.15.0/README.md) shows eleven pages at which the changes in 0.15.0 aim, six of them with
 `--allow-post`. Four stay at 0 facts. We know all eleven, so no general rate follows.

@@ -15,6 +15,7 @@
 | Without a list of facts | 27 | | | | | |
 
 "Before" means one earlier load of each page with 0.15.0 and `--allow-post`. The columns with versions add up the median of each page.
+After ten loads the lower of the two middle fact counts is used.
 
 **On the 20 script pages of our [comparison with other tools](../../../docs/benchmarks.md#which-tool-finds-the-facts-on-live-web-pages)
 0.16.0 finds 90 of 112 facts, 0.15.1 finds 80.** Three give nothing: `duolingo.com`, `khanacademy.org` and `addons.mozilla.org`. The other tools ran
@@ -59,6 +60,9 @@ on another day, computer and network, so their numbers compare only roughly. The
 | `anilist.co` | - | - | - | 0 of 5 | 5 of 5 |
 | `app.uniswap.org` | - | - | - | 0 of 5 | 5 of 5 |
 
+`k74app.com`: 0.15.1 stopped at its time limit of 12 seconds and took the page for a reCAPTCHA check. 0.16.0 reads its content. It answered
+no check and sent no POST.
+
 ## Pages that still fail
 
 - **Seven pages answer with a bot check**, and both versions refuse them in every load: `khanacademy.org`, `addons.mozilla.org`,
@@ -74,11 +78,13 @@ Our rule counts these as equal. In single loads 0.16.0 did worse on three of the
 - `lonelyplanet.com`: 4 instead of 6 facts in 3 of 10 loads. 0.15.1 found 6 in all ten.
 - `ebi.ac.uk`: no fact in 3 of 10 loads, once because the time ran out. With 0.15.1 it was 1 of 10.
 - `clinicaltrials.gov`: a bot check in 5 of 10 loads, with 0.15.1 in 3.
-- `goodreads.com` refused both versions in 5 of 10 loads. So its median is 0 for both.
+
+`goodreads.com` refused both versions in 5 of 10 loads. So its median is 0 for both.
 
 ## Pages without a list of facts
 
-We compared the words of 27 pages. `anilist.co` and `app.uniswap.org` give text only with 0.16.0, `artifacthub.io` gives 19 more words.
+We compared the words of 27 pages. `anilist.co` and `app.uniswap.org` give text only with 0.16.0, `artifacthub.io` gives 19 more words
+and lost one, "loading".
 `docsify.js.org` lost 10 words and won 8: all belong to an advertisement that changes between loads. The other 23 show no
 difference by our rule.
 
@@ -117,6 +123,6 @@ brewdoc --url https://www.ted.com/talks/sir_ken_robinson_do_schools_kill_creativ
 
 Pages change, so other numbers are likely.
 
-[results.json](results.json) has every load: facts found by number, words, first cause, seconds and load of the computer. `old` is 0.15.1, `new`
-is 0.16.0. The facts themselves were fixed before: pages `sealed-…` in the [sealed results](../0.14.0/sealed-script-pages/results.json), pages
+[results.json](results.json) has every load as one row: facts found by number, words, first cause, seconds and load of the computer. `load_columns`
+names the values of a row. `old` is 0.15.1, `new` is 0.16.0. The facts themselves were fixed before: pages `sealed-…` in the [sealed results](../0.14.0/sealed-script-pages/results.json), pages
 `mixed-…` and `script-…` in [live-pages.json](../../competitors/live-pages.json). The files here hold no text of a page. The receipts are not public.
