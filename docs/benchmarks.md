@@ -39,11 +39,11 @@ BrewDoc against twelve other local tools, also where it loses. Live pages ran 0.
 | Xberg 1.5.5 | 0.903 | 0.018 | 0.009 | 30 of 30 |
 | Docling 2.159.1 | 0.860 | 0.011 | 0.011 | 30 of 30 |
 
-30 public files that nobody at BrewDoc had opened before. **BrewDoc failed on one with an internal error**, fixed before the release, but the numbers include it. 0.11.0 read all 30, with 0.866, 0.052 and 0.071.
+30 public files that nobody at BrewDoc had opened. **BrewDoc failed on one with an internal error**, fixed before the release, but the numbers include it. 0.11.0 read all 30, with 0.866, 0.052 and 0.071.
 
 BrewDoc is also last for added numbers, those that Poppler does not find: 0.121, with the failed file counted as 1. Docling with AI models hit the memory limit on 19 files.
 
-Two files where Poppler finds no text do not count in the averages, by a rule added after the download. **This is no ranking:** Poppler's text is not the correct answer, a tool that reads columns better can score lower. [How we chose the files](../benchmarks/competitors/sealed/RULES.md)
+The averages leave out two files where Poppler finds no text, by a rule added after the download. **This is no ranking:** Poppler's text is not the correct answer, a tool that reads columns better can score lower. [How we chose the files](../benchmarks/competitors/sealed/RULES.md)
 
 ## Which files can each tool read?
 
@@ -62,7 +62,7 @@ In 20 whole PDF documents of [AgentDocBench](https://github.com/SylphxAI/anymd/t
 
 ## Which tool finds the main text of a saved web page?
 
-**Trafilatura has the best F1.** With default output it has 0.885, BrewDoc 0.741.
+**Trafilatura leads this table in F1.** With default output it has 0.885, BrewDoc 0.741.
 
 | Tool | F1 | Precision | Recall |
 |-|-:|-:|-:|
@@ -72,7 +72,7 @@ In 20 whole PDF documents of [AgentDocBench](https://github.com/SylphxAI/anymd/t
 | webclaw 0.7.11 | 0.806 | 0.755 | 0.941 |
 | Crawl4AI 0.9.6 | 0.775 | 0.692 | 0.953 |
 
-366 of the 511 pages of [WCXB](https://github.com/Murrough-Foley/web-content-extraction-benchmark) (CC BY 4.0) that its author held out. 139 are also in its development part, and 6 have no reference text. The author also wrote rs-trafilatura.
+366 of the 511 pages of [WCXB](https://github.com/Murrough-Foley/web-content-extraction-benchmark) (CC BY 4.0) that its author held out. 139 are also in its development part, 6 have no reference text. The author also wrote rs-trafilatura.
 
 | 0.12.1 → 0.13.0 → 0.14.0 | F1 | Precision | Recall | Pages that silently lost over half |
 |-|-:|-:|-:|-:|
@@ -106,7 +106,7 @@ We loaded 20 public pages of each kind from GitHub's data centre, which some sit
 
 ## Can a small language model work with it?
 
-**It answers more from BrewDoc's Markdown than from MarkItDown's.**
+**It answers more questions from BrewDoc's Markdown than from MarkItDown's.**
 
 | Task, three times each | Correct | 95% range |
 |-|-:|-:|

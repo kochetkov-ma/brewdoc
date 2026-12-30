@@ -14,7 +14,7 @@ The values themselves are allowed. MiB means 1,048,576 bytes, KiB 1,024.
 
 ## PDF
 
-| Limit for one page | Value |
+| Limit for one page or table | Value |
 |-|-:|
 | Unpacked data held at a time, without pictures | 64 MiB |
 | Form fields printed | 3,000 |

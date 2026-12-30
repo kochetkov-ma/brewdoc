@@ -30,7 +30,7 @@ By default and with `--render-js auto` one of these is enough:
 - Short page: The main section has under 300 characters, an empty `div`, list, section or table with an `id` or `class`, and a script file that is no known tracker. Or it has under 1,000 characters and a loading text or a part marked `aria-busy="true"`. Or the page has under ten words, no number, and an inline script that opens an address: with a script file or module it has little text.
 - Page with little text: It is not short, the main section has under 400 characters, or under 1,500 and ten such empty places, the page under 20,000 and 10,000 tags (`<` in its HTML), and such a script file.
 
-On these two kinds scripts can only add text. New text of a short page replaces its `<noscript>` text, a page with little text keeps it, unless it names JavaScript without a number or mail address. Known trackers get no request from these pages, except on their own site. If a script's server does not answer, both kinds wait up to [12 seconds](#when-the-capture-ends), plus up to a third of `--timeout` for POSTs. `--no-render-js` avoids this.
+On the last two kinds scripts can only add text. New text of a short page replaces its `<noscript>` text, a page with little text keeps it, unless it names JavaScript without a number or mail address. Known trackers get no request from these pages, except on their own site. If a script's server does not answer, both kinds wait up to [12 seconds](#when-the-capture-ends), plus up to a third of `--timeout` for POSTs. `--no-render-js` avoids this.
 
 - A short page is kept as loaded if words, links, table cells or numbers disappear, unless it had under ten words, no number, and gets 20 times as many: `partial`. If nothing changes or still loads, it is `static`.
 - A page with little text changes only if all words stay, each number in its paragraph or row, and new text comes, not just a button, login, error or cookie notice. Else it is `static`, also if a script leads away and BrewDoc [stays](web.md#redirects). `errors` or `first_cause` names what failed.
@@ -76,6 +76,7 @@ After 12 seconds of real time from the start of the call, or half of `--timeout`
 `partial` warns, but proves no loss. Once scripts ran, one problem in `errors`, listed below, or one of these is enough, unless a page with little text gets nothing new (`static`):
 
 - A script opens a `WebSocket` or `EventSource`. A mere test for them does not count.
+- A page sent the same POST again after its answer.
 - A module imports another file. BrewDoc cannot see its end: `pending.modules` is `null`.
 - A visible text still says only `Loading` or `Please wait`, also in German, French, Spanish, Portuguese or Russian. If scripts never started or added nothing, it counts in a main section under 1,000 characters.
 - On a short page a part of the main section is still marked `aria-busy="true"`.
