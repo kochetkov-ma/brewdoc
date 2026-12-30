@@ -1,0 +1,1207 @@
+{
+ "docx/libreoffice-negative-cell-margin-twips.docx": {
+  "artifacts": [],
+  "file_ok": true,
+  "markdown_schema": "brewdoc.markdown/2",
+  "rc": 0,
+  "receipt_schema": "brewdoc.receipt/1",
+  "route": "doc",
+  "tables": 1,
+  "text_regions": 0,
+  "unit_keys": [
+   "chapter/000001"
+  ],
+  "unit_kind": "chapter",
+  "units": 1
+ },
+ "docx/poi-ThreeColHead.docx": {
+  "artifacts": [],
+  "file_ok": true,
+  "markdown_schema": "brewdoc.markdown/2",
+  "rc": 0,
+  "receipt_schema": "brewdoc.receipt/1",
+  "route": "doc",
+  "tables": 0,
+  "text_regions": 4,
+  "unit_keys": [
+   "chapter/000001",
+   "chapter/000002"
+  ],
+  "unit_kind": "chapter",
+  "units": 2
+ },
+ "docx/poi-deep-table-cell.docx": {
+  "artifacts": [],
+  "file_ok": true,
+  "markdown_schema": "brewdoc.markdown/2",
+  "rc": 0,
+  "receipt_schema": "brewdoc.receipt/1",
+  "route": "doc",
+  "tables": 1,
+  "text_regions": 0,
+  "unit_keys": [
+   "chapter/000001"
+  ],
+  "unit_kind": "chapter",
+  "units": 1
+ },
+ "docx/poi-table-alignment.docx": {
+  "artifacts": [],
+  "file_ok": true,
+  "markdown_schema": "brewdoc.markdown/2",
+  "rc": 0,
+  "receipt_schema": "brewdoc.receipt/1",
+  "route": "doc",
+  "tables": 6,
+  "text_regions": 0,
+  "unit_keys": [
+   "chapter/000001"
+  ],
+  "unit_kind": "chapter",
+  "units": 1
+ },
+ "docx/tika-testWORD.docx": {
+  "artifacts": [],
+  "file_ok": true,
+  "markdown_schema": "brewdoc.markdown/2",
+  "rc": 0,
+  "receipt_schema": "brewdoc.receipt/1",
+  "route": "doc",
+  "tables": 1,
+  "text_regions": 12,
+  "unit_keys": [
+   "chapter/000001",
+   "chapter/000002"
+  ],
+  "unit_kind": "chapter",
+  "units": 2
+ },
+ "docx/tika-testWORD_various.docx": {
+  "artifacts": [],
+  "file_ok": true,
+  "markdown_schema": "brewdoc.markdown/2",
+  "rc": 0,
+  "receipt_schema": "brewdoc.receipt/1",
+  "route": "doc",
+  "tables": 1,
+  "text_regions": 30,
+  "unit_keys": [
+   "chapter/000001"
+  ],
+  "unit_kind": "chapter",
+  "units": 1
+ },
+ "eml/tika-testGroupWiseEml.eml": {
+  "artifacts": [],
+  "file_ok": true,
+  "markdown_schema": "brewdoc.markdown/2",
+  "rc": 0,
+  "receipt_schema": "brewdoc.receipt/1",
+  "route": "eml",
+  "tables": 0,
+  "text_regions": 3,
+  "unit_keys": [
+   "chapter/000001"
+  ],
+  "unit_kind": "chapter",
+  "units": 1
+ },
+ "eml/tika-testRFC822_dkim.eml": {
+  "artifacts": [],
+  "file_ok": true,
+  "markdown_schema": "brewdoc.markdown/2",
+  "rc": 0,
+  "receipt_schema": "brewdoc.receipt/1",
+  "route": "eml",
+  "tables": 0,
+  "text_regions": 2,
+  "unit_keys": [
+   "chapter/000001"
+  ],
+  "unit_kind": "chapter",
+  "units": 1
+ },
+ "eml/tika-testRFC822_multipart_attachments.eml": {
+  "artifacts": [],
+  "file_ok": true,
+  "markdown_schema": "brewdoc.markdown/2",
+  "rc": 0,
+  "receipt_schema": "brewdoc.receipt/1",
+  "route": "eml",
+  "tables": 0,
+  "text_regions": 3,
+  "unit_keys": [
+   "chapter/000001"
+  ],
+  "unit_kind": "chapter",
+  "units": 1
+ },
+ "epub/epubcheck-minimal.epub": {
+  "accepted_output": {
+   "markdown_sha256": "afb39eebeb1bac41a30c32cb1725281da4a8a86acbbf307fadf98f70cb715217",
+   "markdown_utf8_bytes": 1998,
+   "normalization": "receipt.out=null; Markdown bytes unchanged",
+   "receipt": {
+    "artifacts": [],
+    "broken_ligature_words": 0,
+    "columns_split": 0,
+    "dropped": {
+     "cid_survivors": 0,
+     "control_chars": 0,
+     "ligatures": 0,
+     "nbsp": 0,
+     "non_ascii_replaced": 0,
+     "page_numbers": 0,
+     "pua_glyphs": 0,
+     "running_heads": 0,
+     "soft_hyphens": 0
+    },
+    "file_ok": true,
+    "markdown_schema": "brewdoc.markdown/2",
+    "not_carried": [
+     "CSS, layout, pagination and font rendering",
+     "scripts, form controls except task list checkboxes, and active media",
+     "text styling and layout inside code and formulas",
+     "image pixels, images without alt text and graphical SVG content",
+     "navigation semantics beyond declared TOC hierarchy"
+    ],
+    "out": null,
+    "reason": "epub rendered: 1 chapters, 0 tables, 2 text regions, 0 column splits",
+    "receipt_schema": "brewdoc.receipt/1",
+    "route": "epub",
+    "source": "epubcheck-minimal.epub",
+    "tables": 0,
+    "text_regions": 2,
+    "unit_keys": [
+     "chapter/000001"
+    ],
+    "unit_kind": "chapter",
+    "units": 1
+   },
+   "review_reference": "benchmarks/README.md#epub-acceptance",
+   "review_scope": "complete source and output review",
+   "source_sha256": "6f446b9fbb00ce78f27d73c5693b5d6d3d0001d179c2266ae15dd7fe690e3677"
+  },
+  "artifacts": [],
+  "file_ok": true,
+  "markdown_schema": "brewdoc.markdown/2",
+  "rc": 0,
+  "receipt_schema": "brewdoc.receipt/1",
+  "route": "epub",
+  "tables": 0,
+  "text_regions": 2,
+  "unit_keys": [
+   "chapter/000001"
+  ],
+  "unit_kind": "chapter",
+  "units": 1
+ },
+ "epub/standardebooks-herland.epub": {
+  "accepted_output": {
+   "markdown_sha256": "f1c93121c05cafd8cb7d392824d8f35095a3b72fa65a34dee1586e3738a533cb",
+   "markdown_utf8_bytes": 316868,
+   "normalization": "receipt.out=null; Markdown bytes unchanged",
+   "receipt": {
+    "artifacts": [],
+    "broken_ligature_words": 0,
+    "columns_split": 0,
+    "dropped": {
+     "cid_survivors": 0,
+     "control_chars": 0,
+     "ligatures": 0,
+     "nbsp": 0,
+     "non_ascii_replaced": 0,
+     "page_numbers": 0,
+     "pua_glyphs": 0,
+     "running_heads": 0,
+     "soft_hyphens": 0
+    },
+    "file_ok": true,
+    "markdown_schema": "brewdoc.markdown/2",
+    "not_carried": [
+     "CSS, layout, pagination and font rendering",
+     "scripts, form controls except task list checkboxes, and active media",
+     "text styling and layout inside code and formulas",
+     "image pixels, images without alt text and graphical SVG content",
+     "navigation semantics beyond declared TOC hierarchy"
+    ],
+    "out": null,
+    "reason": "epub rendered: 16 chapters, 0 tables, 1428 text regions, 0 column splits",
+    "receipt_schema": "brewdoc.receipt/1",
+    "route": "epub",
+    "source": "standardebooks-herland.epub",
+    "tables": 0,
+    "text_regions": 1428,
+    "unit_keys": [
+     "chapter/000001",
+     "chapter/000002",
+     "chapter/000003",
+     "chapter/000004",
+     "chapter/000005",
+     "chapter/000006",
+     "chapter/000007",
+     "chapter/000008",
+     "chapter/000009",
+     "chapter/000010",
+     "chapter/000011",
+     "chapter/000012",
+     "chapter/000013",
+     "chapter/000014",
+     "chapter/000015",
+     "chapter/000016"
+    ],
+    "unit_kind": "chapter",
+    "units": 16
+   },
+   "review_reference": "benchmarks/README.md#epub-acceptance",
+   "review_scope": "all 16 spine units and navigation; full front/back matter; sampled chapter 1, 6 and 12 paragraphs and chapter 6 verse",
+   "source_sha256": "b830ce4d1d20e79387462b90c5a1e7c6b47dbb22d6c710d1ab488fe21d4747d7"
+  },
+  "artifacts": [],
+  "file_ok": true,
+  "markdown_schema": "brewdoc.markdown/2",
+  "rc": 0,
+  "receipt_schema": "brewdoc.receipt/1",
+  "route": "epub",
+  "tables": 0,
+  "text_regions": 1428,
+  "unit_keys": [
+   "chapter/000001",
+   "chapter/000002",
+   "chapter/000003",
+   "chapter/000004",
+   "chapter/000005",
+   "chapter/000006",
+   "chapter/000007",
+   "chapter/000008",
+   "chapter/000009",
+   "chapter/000010",
+   "chapter/000011",
+   "chapter/000012",
+   "chapter/000013",
+   "chapter/000014",
+   "chapter/000015",
+   "chapter/000016"
+  ],
+  "unit_kind": "chapter",
+  "units": 16
+ },
+ "html/apache-httpd-allowmethods.html": {
+  "artifacts": [],
+  "file_ok": true,
+  "markdown_schema": "brewdoc.markdown/2",
+  "rc": 0,
+  "receipt_schema": "brewdoc.receipt/1",
+  "route": "html",
+  "tables": 2,
+  "text_regions": 25,
+  "unit_keys": [
+   "chapter/000001"
+  ],
+  "unit_kind": "chapter",
+  "units": 1
+ },
+ "html/mdn-document-structure.html": {
+  "artifacts": [],
+  "file_ok": true,
+  "markdown_schema": "brewdoc.markdown/2",
+  "rc": 0,
+  "receipt_schema": "brewdoc.receipt/1",
+  "route": "html",
+  "tables": 0,
+  "text_regions": 15,
+  "unit_keys": [
+   "chapter/000001"
+  ],
+  "unit_kind": "chapter",
+  "units": 1
+ },
+ "html/mdn-first-form-styled.html": {
+  "artifacts": [],
+  "file_ok": true,
+  "markdown_schema": "brewdoc.markdown/2",
+  "rc": 0,
+  "receipt_schema": "brewdoc.receipt/1",
+  "route": "html",
+  "tables": 0,
+  "text_regions": 4,
+  "unit_keys": [
+   "chapter/000001"
+  ],
+  "unit_kind": "chapter",
+  "units": 1
+ },
+ "html/mdn-flexbox0.html": {
+  "artifacts": [],
+  "file_ok": true,
+  "markdown_schema": "brewdoc.markdown/2",
+  "rc": 0,
+  "receipt_schema": "brewdoc.receipt/1",
+  "route": "html",
+  "tables": 0,
+  "text_regions": 8,
+  "unit_keys": [
+   "chapter/000001"
+  ],
+  "unit_kind": "chapter",
+  "units": 1
+ },
+ "html/mdn-items-sold-headers.html": {
+  "artifacts": [],
+  "file_ok": true,
+  "markdown_schema": "brewdoc.markdown/2",
+  "rc": 0,
+  "receipt_schema": "brewdoc.receipt/1",
+  "route": "html",
+  "tables": 1,
+  "text_regions": 2,
+  "unit_keys": [
+   "chapter/000001"
+  ],
+  "unit_kind": "chapter",
+  "units": 1
+ },
+ "html/mdn-planets-data.html": {
+  "artifacts": [],
+  "file_ok": true,
+  "markdown_schema": "brewdoc.markdown/2",
+  "rc": 0,
+  "receipt_schema": "brewdoc.receipt/1",
+  "route": "html",
+  "tables": 1,
+  "text_regions": 2,
+  "unit_keys": [
+   "chapter/000001"
+  ],
+  "unit_kind": "chapter",
+  "units": 1
+ },
+ "html/mdn-timetable-caption.html": {
+  "artifacts": [],
+  "file_ok": true,
+  "markdown_schema": "brewdoc.markdown/2",
+  "rc": 0,
+  "receipt_schema": "brewdoc.receipt/1",
+  "route": "html",
+  "tables": 1,
+  "text_regions": 2,
+  "unit_keys": [
+   "chapter/000001"
+  ],
+  "unit_kind": "chapter",
+  "units": 1
+ },
+ "md/calamine-README.md": {
+  "artifacts": [],
+  "file_ok": true,
+  "markdown_schema": "brewdoc.markdown/passthrough/1",
+  "rc": 0,
+  "receipt_schema": "brewdoc.receipt/1",
+  "route": "text",
+  "tables": 0,
+  "text_regions": 0,
+  "unit_keys": [],
+  "unit_kind": "none",
+  "units": 0
+ },
+ "md/pdfplumber-README.md": {
+  "artifacts": [],
+  "file_ok": true,
+  "markdown_schema": "brewdoc.markdown/passthrough/1",
+  "rc": 0,
+  "receipt_schema": "brewdoc.receipt/1",
+  "route": "text",
+  "tables": 0,
+  "text_regions": 0,
+  "unit_keys": [],
+  "unit_kind": "none",
+  "units": 0
+ },
+ "odp/docling-odf_presentation_01.odp": {
+  "artifacts": [],
+  "file_ok": true,
+  "markdown_schema": "brewdoc.markdown/2",
+  "rc": 0,
+  "receipt_schema": "brewdoc.receipt/1",
+  "route": "odp",
+  "tables": 1,
+  "text_regions": 26,
+  "unit_keys": [
+   "slide/000001",
+   "slide/000002",
+   "slide/000003"
+  ],
+  "unit_kind": "slide",
+  "units": 3
+ },
+ "odp/tika-testMasterFooter.odp": {
+  "file_ok": false,
+  "rc": 1,
+  "receipt_schema": "brewdoc.receipt/1",
+  "route": "odp",
+  "tables": 0,
+  "text_regions": 0,
+  "unit_kind": "slide",
+  "units": 0
+ },
+ "odp/tika-testODPMacro.odp": {
+  "file_ok": false,
+  "rc": 1,
+  "receipt_schema": "brewdoc.receipt/1",
+  "route": "odp",
+  "tables": 0,
+  "text_regions": 0,
+  "unit_kind": "slide",
+  "units": 0
+ },
+ "ods/calamine-any_sheets.ods": {
+  "artifacts": [],
+  "file_ok": true,
+  "markdown_schema": "brewdoc.markdown/2",
+  "rc": 0,
+  "receipt_schema": "brewdoc.receipt/1",
+  "route": "sheet",
+  "tables": 1,
+  "text_regions": 0,
+  "unit_keys": [
+   "sheet/000001",
+   "sheet/000002",
+   "sheet/000003",
+   "sheet/000004"
+  ],
+  "unit_kind": "sheet",
+  "units": 4
+ },
+ "ods/calamine-date.ods": {
+  "artifacts": [],
+  "file_ok": true,
+  "markdown_schema": "brewdoc.markdown/2",
+  "rc": 0,
+  "receipt_schema": "brewdoc.receipt/1",
+  "route": "sheet",
+  "tables": 1,
+  "text_regions": 0,
+  "unit_keys": [
+   "sheet/000001"
+  ],
+  "unit_kind": "sheet",
+  "units": 1
+ },
+ "ods/calamine-issues.ods": {
+  "artifacts": [],
+  "file_ok": true,
+  "markdown_schema": "brewdoc.markdown/2",
+  "rc": 0,
+  "receipt_schema": "brewdoc.receipt/1",
+  "route": "sheet",
+  "tables": 6,
+  "text_regions": 0,
+  "unit_keys": [
+   "sheet/000001",
+   "sheet/000002",
+   "sheet/000003",
+   "sheet/000004",
+   "sheet/000005",
+   "sheet/000006"
+  ],
+  "unit_kind": "sheet",
+  "units": 6
+ },
+ "ods/calamine-merged_cells.ods": {
+  "artifacts": [],
+  "file_ok": true,
+  "markdown_schema": "brewdoc.markdown/2",
+  "rc": 0,
+  "receipt_schema": "brewdoc.receipt/1",
+  "route": "sheet",
+  "tables": 1,
+  "text_regions": 0,
+  "unit_keys": [
+   "sheet/000001"
+  ],
+  "unit_kind": "sheet",
+  "units": 1
+ },
+ "ods/calamine-special_cells.ods": {
+  "artifacts": [],
+  "file_ok": true,
+  "markdown_schema": "brewdoc.markdown/2",
+  "rc": 0,
+  "receipt_schema": "brewdoc.receipt/1",
+  "route": "sheet",
+  "tables": 1,
+  "text_regions": 0,
+  "unit_keys": [
+   "sheet/000001"
+  ],
+  "unit_kind": "sheet",
+  "units": 1
+ },
+ "odt/tika-testODFwithOOo3.odt": {
+  "artifacts": [],
+  "file_ok": true,
+  "markdown_schema": "brewdoc.markdown/2",
+  "rc": 0,
+  "receipt_schema": "brewdoc.receipt/1",
+  "route": "odt",
+  "tables": 0,
+  "text_regions": 13,
+  "unit_keys": [
+   "chapter/000001"
+  ],
+  "unit_kind": "chapter",
+  "units": 1
+ },
+ "odt/tika-testODTStyles2.odt": {
+  "artifacts": [],
+  "file_ok": true,
+  "markdown_schema": "brewdoc.markdown/2",
+  "rc": 0,
+  "receipt_schema": "brewdoc.receipt/1",
+  "route": "odt",
+  "tables": 1,
+  "text_regions": 8,
+  "unit_keys": [
+   "chapter/000001"
+  ],
+  "unit_kind": "chapter",
+  "units": 1
+ },
+ "odt/tika-testOpenOffice2.odt": {
+  "artifacts": [],
+  "file_ok": true,
+  "markdown_schema": "brewdoc.markdown/2",
+  "rc": 0,
+  "receipt_schema": "brewdoc.receipt/1",
+  "route": "odt",
+  "tables": 0,
+  "text_regions": 1,
+  "unit_keys": [
+   "chapter/000001"
+  ],
+  "unit_kind": "chapter",
+  "units": 1
+ },
+ "pdf/arxiv-2302.13971v1.pdf": {
+  "artifacts": [],
+  "file_ok": true,
+  "markdown_schema": "brewdoc.markdown/2",
+  "rc": 0,
+  "receipt_schema": "brewdoc.receipt/1",
+  "route": "pdf",
+  "tables": 15,
+  "text_regions": 90,
+  "unit_keys": [
+   "page/000001",
+   "page/000002",
+   "page/000003",
+   "page/000004",
+   "page/000005",
+   "page/000006",
+   "page/000007",
+   "page/000008",
+   "page/000009",
+   "page/000010",
+   "page/000011",
+   "page/000012",
+   "page/000013",
+   "page/000014",
+   "page/000015",
+   "page/000016",
+   "page/000017",
+   "page/000018",
+   "page/000019",
+   "page/000020",
+   "page/000021",
+   "page/000022",
+   "page/000023",
+   "page/000024",
+   "page/000025",
+   "page/000026",
+   "page/000027"
+  ],
+  "unit_kind": "page",
+  "units": 27
+ },
+ "pdf/arxiv-2305.18290v3.pdf": {
+  "artifacts": [],
+  "file_ok": true,
+  "markdown_schema": "brewdoc.markdown/2",
+  "rc": 0,
+  "receipt_schema": "brewdoc.receipt/1",
+  "route": "pdf",
+  "tables": 3,
+  "text_regions": 156,
+  "unit_keys": [
+   "page/000001",
+   "page/000002",
+   "page/000003",
+   "page/000004",
+   "page/000005",
+   "page/000006",
+   "page/000007",
+   "page/000008",
+   "page/000009",
+   "page/000010",
+   "page/000011",
+   "page/000012",
+   "page/000013",
+   "page/000014",
+   "page/000015",
+   "page/000016",
+   "page/000017",
+   "page/000018",
+   "page/000019",
+   "page/000020",
+   "page/000021",
+   "page/000022",
+   "page/000023",
+   "page/000024",
+   "page/000025",
+   "page/000026",
+   "page/000027"
+  ],
+  "unit_kind": "page",
+  "units": 27
+ },
+ "pdf/arxiv-2402.00838v4.pdf": {
+  "artifacts": [],
+  "file_ok": true,
+  "markdown_schema": "brewdoc.markdown/2",
+  "rc": 0,
+  "receipt_schema": "brewdoc.receipt/1",
+  "route": "pdf",
+  "tables": 8,
+  "text_regions": 76,
+  "unit_keys": [
+   "page/000001",
+   "page/000002",
+   "page/000003",
+   "page/000004",
+   "page/000005",
+   "page/000006",
+   "page/000007",
+   "page/000008",
+   "page/000009",
+   "page/000010",
+   "page/000011",
+   "page/000012",
+   "page/000013",
+   "page/000014",
+   "page/000015",
+   "page/000016",
+   "page/000017",
+   "page/000018",
+   "page/000019",
+   "page/000020",
+   "page/000021"
+  ],
+  "unit_kind": "page",
+  "units": 21
+ },
+ "pdf/eia-steo-table1.pdf": {
+  "artifacts": [],
+  "file_ok": true,
+  "markdown_schema": "brewdoc.markdown/2",
+  "rc": 0,
+  "receipt_schema": "brewdoc.receipt/1",
+  "route": "pdf",
+  "tables": 1,
+  "text_regions": 2,
+  "unit_keys": [
+   "page/000001"
+  ],
+  "unit_kind": "page",
+  "units": 1
+ },
+ "pdf/fbi-nics-background-checks-2015-11.pdf": {
+  "artifacts": [],
+  "file_ok": true,
+  "markdown_schema": "brewdoc.markdown/2",
+  "rc": 0,
+  "receipt_schema": "brewdoc.receipt/1",
+  "route": "pdf",
+  "tables": 1,
+  "text_regions": 2,
+  "unit_keys": [
+   "page/000001"
+  ],
+  "unit_kind": "page",
+  "units": 1
+ },
+ "pdf/federal-register-2020-17221.pdf": {
+  "artifacts": [],
+  "file_ok": true,
+  "markdown_schema": "brewdoc.markdown/2",
+  "rc": 0,
+  "receipt_schema": "brewdoc.receipt/1",
+  "route": "pdf",
+  "tables": 2,
+  "text_regions": 99,
+  "unit_keys": [
+   "page/000001",
+   "page/000002",
+   "page/000003",
+   "page/000004",
+   "page/000005",
+   "page/000006",
+   "page/000007",
+   "page/000008",
+   "page/000009",
+   "page/000010",
+   "page/000011",
+   "page/000012",
+   "page/000013",
+   "page/000014",
+   "page/000015"
+  ],
+  "unit_kind": "page",
+  "units": 15
+ },
+ "pdf/nist-sp800-145.pdf": {
+  "artifacts": [],
+  "file_ok": true,
+  "markdown_schema": "brewdoc.markdown/2",
+  "rc": 0,
+  "receipt_schema": "brewdoc.receipt/1",
+  "route": "pdf",
+  "tables": 1,
+  "text_regions": 25,
+  "unit_keys": [
+   "page/000001",
+   "page/000002",
+   "page/000003",
+   "page/000004",
+   "page/000005",
+   "page/000006",
+   "page/000007"
+  ],
+  "unit_kind": "page",
+  "units": 7
+ },
+ "pdf/us-patent-223898-scan.pdf": {
+  "file_ok": false,
+  "rc": 1,
+  "receipt_schema": "brewdoc.receipt/1",
+  "route": "pdf",
+  "tables": 0,
+  "text_regions": 0,
+  "unit_kind": "page",
+  "units": 0
+ },
+ "pdf/us-senate-expenditures.pdf": {
+  "artifacts": [],
+  "file_ok": true,
+  "markdown_schema": "brewdoc.markdown/2",
+  "rc": 0,
+  "receipt_schema": "brewdoc.receipt/1",
+  "route": "pdf",
+  "tables": 1,
+  "text_regions": 0,
+  "unit_keys": [
+   "page/000001"
+  ],
+  "unit_kind": "page",
+  "units": 1
+ },
+ "pptx/poi-table_test.pptx": {
+  "artifacts": [],
+  "file_ok": true,
+  "markdown_schema": "brewdoc.markdown/2",
+  "rc": 0,
+  "receipt_schema": "brewdoc.receipt/1",
+  "route": "presentation",
+  "tables": 1,
+  "text_regions": 0,
+  "unit_keys": [
+   "slide/000001"
+  ],
+  "unit_kind": "slide",
+  "units": 1
+ },
+ "pptx/poi-testPPT.pptx": {
+  "artifacts": [],
+  "file_ok": true,
+  "markdown_schema": "brewdoc.markdown/2",
+  "rc": 0,
+  "receipt_schema": "brewdoc.receipt/1",
+  "route": "presentation",
+  "tables": 0,
+  "text_regions": 3,
+  "unit_keys": [
+   "slide/000001",
+   "slide/000002",
+   "slide/000003"
+  ],
+  "unit_kind": "slide",
+  "units": 3
+ },
+ "pptx/python-pptx-test.pptx": {
+  "artifacts": [],
+  "file_ok": true,
+  "markdown_schema": "brewdoc.markdown/2",
+  "rc": 0,
+  "receipt_schema": "brewdoc.receipt/1",
+  "route": "presentation",
+  "tables": 0,
+  "text_regions": 1,
+  "unit_keys": [
+   "slide/000001"
+  ],
+  "unit_kind": "slide",
+  "units": 1
+ },
+ "pptx/tika-testPPT_various2.pptx": {
+  "artifacts": [],
+  "file_ok": true,
+  "markdown_schema": "brewdoc.markdown/2",
+  "rc": 0,
+  "receipt_schema": "brewdoc.receipt/1",
+  "route": "presentation",
+  "tables": 1,
+  "text_regions": 14,
+  "unit_keys": [
+   "slide/000001",
+   "slide/000002",
+   "slide/000003",
+   "slide/000004",
+   "slide/000005",
+   "slide/000006",
+   "slide/000007",
+   "slide/000008",
+   "slide/000009",
+   "slide/000010"
+  ],
+  "unit_kind": "slide",
+  "units": 10
+ },
+ "txt/nasa-giss-global-temperature-index.txt": {
+  "artifacts": [],
+  "file_ok": true,
+  "markdown_schema": "brewdoc.markdown/passthrough/1",
+  "rc": 0,
+  "receipt_schema": "brewdoc.receipt/1",
+  "route": "text",
+  "tables": 0,
+  "text_regions": 0,
+  "unit_keys": [],
+  "unit_kind": "none",
+  "units": 0
+ },
+ "txt/noaa-ghcn-daily-readme.txt": {
+  "artifacts": [],
+  "file_ok": true,
+  "markdown_schema": "brewdoc.markdown/passthrough/1",
+  "rc": 0,
+  "receipt_schema": "brewdoc.receipt/1",
+  "route": "text",
+  "tables": 0,
+  "text_regions": 0,
+  "unit_keys": [],
+  "unit_kind": "none",
+  "units": 0
+ },
+ "xls/calamine-any_sheets.xls": {
+  "artifacts": [],
+  "file_ok": true,
+  "markdown_schema": "brewdoc.markdown/2",
+  "rc": 0,
+  "receipt_schema": "brewdoc.receipt/1",
+  "route": "sheet",
+  "tables": 1,
+  "text_regions": 0,
+  "unit_keys": [
+   "sheet/000001",
+   "sheet/000002",
+   "sheet/000003",
+   "sheet/000004"
+  ],
+  "unit_kind": "sheet",
+  "units": 4
+ },
+ "xls/calamine-date.xls": {
+  "artifacts": [],
+  "file_ok": true,
+  "markdown_schema": "brewdoc.markdown/2",
+  "rc": 0,
+  "receipt_schema": "brewdoc.receipt/1",
+  "route": "sheet",
+  "tables": 1,
+  "text_regions": 0,
+  "unit_keys": [
+   "sheet/000001"
+  ],
+  "unit_kind": "sheet",
+  "units": 1
+ },
+ "xls/calamine-merge_cells.xls": {
+  "artifacts": [],
+  "file_ok": true,
+  "markdown_schema": "brewdoc.markdown/2",
+  "rc": 0,
+  "receipt_schema": "brewdoc.receipt/1",
+  "route": "sheet",
+  "tables": 1,
+  "text_regions": 0,
+  "unit_keys": [
+   "sheet/000001"
+  ],
+  "unit_kind": "sheet",
+  "units": 1
+ },
+ "xls/calamine-xls_formula.xls": {
+  "artifacts": [],
+  "file_ok": true,
+  "markdown_schema": "brewdoc.markdown/2",
+  "rc": 0,
+  "receipt_schema": "brewdoc.receipt/1",
+  "route": "sheet",
+  "tables": 2,
+  "text_regions": 0,
+  "unit_keys": [
+   "sheet/000001",
+   "sheet/000002"
+  ],
+  "unit_kind": "sheet",
+  "units": 2
+ },
+ "xls/census-st-est00int-01.xls": {
+  "artifacts": [],
+  "file_ok": true,
+  "markdown_schema": "brewdoc.markdown/2",
+  "rc": 0,
+  "receipt_schema": "brewdoc.receipt/1",
+  "route": "sheet",
+  "tables": 1,
+  "text_regions": 0,
+  "unit_keys": [
+   "sheet/000001"
+  ],
+  "unit_kind": "sheet",
+  "units": 1
+ },
+ "xlsb/calamine-date.xlsb": {
+  "artifacts": [],
+  "file_ok": true,
+  "markdown_schema": "brewdoc.markdown/2",
+  "rc": 0,
+  "receipt_schema": "brewdoc.receipt/1",
+  "route": "sheet",
+  "tables": 1,
+  "text_regions": 0,
+  "unit_keys": [
+   "sheet/000001"
+  ],
+  "unit_kind": "sheet",
+  "units": 1
+ },
+ "xlsb/calamine-issue127.xlsb": {
+  "artifacts": [],
+  "file_ok": true,
+  "markdown_schema": "brewdoc.markdown/2",
+  "rc": 0,
+  "receipt_schema": "brewdoc.receipt/1",
+  "route": "sheet",
+  "tables": 0,
+  "text_regions": 0,
+  "unit_keys": [
+   "sheet/000001",
+   "sheet/000002",
+   "sheet/000003",
+   "sheet/000004",
+   "sheet/000005",
+   "sheet/000006",
+   "sheet/000007",
+   "sheet/000008"
+  ],
+  "unit_kind": "sheet",
+  "units": 8
+ },
+ "xlsb/calamine-issues.xlsb": {
+  "artifacts": [
+   {
+    "availability": "available",
+    "byte_size": 17920,
+    "count": 1,
+    "key": "vba/project/000001",
+    "kind": "vba-project",
+    "location": "#brewdoc-metadata",
+    "media_type": "application/vnd.ms-office.vbaProject",
+    "out": null,
+    "sha256": "d4d33fa604e2072a9a4828c116e0b4b28984ea7d4ebfa9ead6f85685dc20ac2c"
+   }
+  ],
+  "file_ok": true,
+  "markdown_schema": "brewdoc.markdown/2",
+  "rc": 0,
+  "receipt_schema": "brewdoc.receipt/1",
+  "route": "sheet",
+  "tables": 6,
+  "text_regions": 0,
+  "unit_keys": [
+   "sheet/000001",
+   "sheet/000002",
+   "sheet/000003",
+   "sheet/000004",
+   "sheet/000005",
+   "sheet/000006"
+  ],
+  "unit_kind": "sheet",
+  "units": 6
+ },
+ "xlsm/calamine-issue221.xlsm": {
+  "artifacts": [],
+  "file_ok": true,
+  "markdown_schema": "brewdoc.markdown/2",
+  "rc": 0,
+  "receipt_schema": "brewdoc.receipt/1",
+  "route": "sheet",
+  "tables": 1,
+  "text_regions": 0,
+  "unit_keys": [
+   "sheet/000001"
+  ],
+  "unit_kind": "sheet",
+  "units": 1
+ },
+ "xlsm/calamine-issue3.xlsm": {
+  "artifacts": [],
+  "file_ok": true,
+  "markdown_schema": "brewdoc.markdown/2",
+  "rc": 0,
+  "receipt_schema": "brewdoc.receipt/1",
+  "route": "sheet",
+  "tables": 1,
+  "text_regions": 0,
+  "unit_keys": [
+   "sheet/000001",
+   "sheet/000002",
+   "sheet/000003"
+  ],
+  "unit_kind": "sheet",
+  "units": 3
+ },
+ "xlsm/calamine-vba.xlsm": {
+  "artifacts": [
+   {
+    "availability": "available",
+    "byte_size": 15360,
+    "count": 1,
+    "key": "vba/project/000001",
+    "kind": "vba-project",
+    "location": "#brewdoc-metadata",
+    "media_type": "application/vnd.ms-office.vbaProject",
+    "out": null,
+    "sha256": "35c41ef85ec3a2076a5324159db6fa1b9a6c2ba0bf9b52ac7cf61ebddd9ebae8"
+   }
+  ],
+  "file_ok": true,
+  "markdown_schema": "brewdoc.markdown/2",
+  "rc": 0,
+  "receipt_schema": "brewdoc.receipt/1",
+  "route": "sheet",
+  "tables": 0,
+  "text_regions": 0,
+  "unit_keys": [
+   "sheet/000001",
+   "sheet/000002",
+   "sheet/000003"
+  ],
+  "unit_kind": "sheet",
+  "units": 3
+ },
+ "xlsx/calamine-any_sheets.xlsx": {
+  "artifacts": [],
+  "file_ok": true,
+  "markdown_schema": "brewdoc.markdown/2",
+  "rc": 0,
+  "receipt_schema": "brewdoc.receipt/1",
+  "route": "sheet",
+  "tables": 1,
+  "text_regions": 0,
+  "unit_keys": [
+   "sheet/000001",
+   "sheet/000002",
+   "sheet/000003",
+   "sheet/000004"
+  ],
+  "unit_kind": "sheet",
+  "units": 4
+ },
+ "xlsx/calamine-date.xlsx": {
+  "artifacts": [],
+  "file_ok": true,
+  "markdown_schema": "brewdoc.markdown/2",
+  "rc": 0,
+  "receipt_schema": "brewdoc.receipt/1",
+  "route": "sheet",
+  "tables": 1,
+  "text_regions": 0,
+  "unit_keys": [
+   "sheet/000001"
+  ],
+  "unit_kind": "sheet",
+  "units": 1
+ },
+ "xlsx/calamine-inventory-table.xlsx": {
+  "artifacts": [],
+  "file_ok": true,
+  "markdown_schema": "brewdoc.markdown/2",
+  "rc": 0,
+  "receipt_schema": "brewdoc.receipt/1",
+  "route": "sheet",
+  "tables": 1,
+  "text_regions": 0,
+  "unit_keys": [
+   "sheet/000001"
+  ],
+  "unit_kind": "sheet",
+  "units": 1
+ },
+ "xlsx/calamine-merge_cells.xlsx": {
+  "artifacts": [],
+  "file_ok": true,
+  "markdown_schema": "brewdoc.markdown/2",
+  "rc": 0,
+  "receipt_schema": "brewdoc.receipt/1",
+  "route": "sheet",
+  "tables": 1,
+  "text_regions": 0,
+  "unit_keys": [
+   "sheet/000001"
+  ],
+  "unit_kind": "sheet",
+  "units": 1
+ },
+ "xlsx/calamine-temperature-table.xlsx": {
+  "artifacts": [],
+  "file_ok": true,
+  "markdown_schema": "brewdoc.markdown/2",
+  "rc": 0,
+  "receipt_schema": "brewdoc.receipt/1",
+  "route": "sheet",
+  "tables": 2,
+  "text_regions": 0,
+  "unit_keys": [
+   "sheet/000001",
+   "sheet/000002"
+  ],
+  "unit_kind": "sheet",
+  "units": 2
+ },
+ "xlsx/census-NST-EST2024-POP.xlsx": {
+  "artifacts": [],
+  "file_ok": true,
+  "markdown_schema": "brewdoc.markdown/2",
+  "rc": 0,
+  "receipt_schema": "brewdoc.receipt/1",
+  "route": "sheet",
+  "tables": 1,
+  "text_regions": 0,
+  "unit_keys": [
+   "sheet/000001"
+  ],
+  "unit_kind": "sheet",
+  "units": 1
+ }
+}

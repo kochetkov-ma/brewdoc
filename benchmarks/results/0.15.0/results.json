@@ -1,0 +1,2172 @@
+{
+ "started": "2026-12-28T23:48:30Z",
+ "last_load_started": "2026-12-28T23:58:56Z",
+ "loads": 66,
+ "computer": {
+  "os": "macOS-27.3-arm64-arm-64bit-Mach-O",
+  "machine": "arm64",
+  "cores": 16
+ },
+ "values": {
+  "new": "source of commit d008525, plain --url",
+  "new+post": "the same with --allow-post",
+  "old": "public 0.14.0, plain --url",
+  "lightpanda": "control browser"
+ },
+ "commands": {
+  "new, old": "brewdoc --url URL --body-only --out page.md",
+  "new+post": "the same with --allow-post",
+  "lightpanda": "lightpanda fetch --dump markdown --wait-until networkidle --wait-ms 30000 --wait-script true URL"
+ },
+ "builds": {
+  "new": {
+   "commit": "d008525",
+   "wheel": "brewdoc-0.14.0-py3-none-any.whl",
+   "wheel_sha256": "cb2fcf963201b48b554781e8249e932e1f52dfc367588d4637c70576f9f832e3",
+   "version_text": "0.14.0",
+   "user_agent": "Mozilla/5.0 (compatible; BrewDoc/0.14)",
+   "packages": [
+    "brewdoc @ dist/brewdoc-0.14.0-py3-none-any.whl",
+    "cffi==2.1.1",
+    "charset-normalizer==3.5.3",
+    "cryptography==51.0.1",
+    "pdfminer-six==20260107",
+    "pycparser==3.12",
+    "python-calamine==0.11.0",
+    "quickjs-ng==0.18.0.2",
+    "selectolax==1.0.2",
+    "truststore==0.10.5"
+   ]
+  },
+  "old": {
+   "packages": [
+    "brewdoc==0.14.0",
+    "cffi==2.1.1",
+    "charset-normalizer==3.5.3",
+    "cryptography==51.0.1",
+    "pdfminer-six==20260107",
+    "pycparser==3.12",
+    "python-calamine==0.11.0",
+    "quickjs-ng==0.18.0.2",
+    "selectolax==1.0.2",
+    "truststore==0.10.5"
+   ]
+  },
+  "lightpanda": {
+   "version": "1.0.10",
+   "binary_sha256": "68b8f089e02bbf41d7b884f29f6191ff3bc7e64fcdca1505ffba078e060b1ade"
+  }
+ },
+ "sources": {
+  "benchmarks/competitors/live-pages.json": "0b88491fa01c981332eff81be2c1b38d7dc53c366408dd907247d45c0617dc78",
+  "benchmarks/results/0.14.0/sealed-script-pages/results.json": "fe33fb0080ace43d25f43544cf0696bbfa87b0ad437432b4ec07f7433ecd8a49"
+ },
+ "time_limit_rule": "yes: the receipt names the time limit; possible: 12 seconds or more with open work, another first cause; Lightpanda: 30 seconds of waiting or a stop by limit_run.py",
+ "pages": [
+  {
+   "page": "Open Targets",
+   "id": "script-126-platform.opentargets.org",
+   "url": "https://platform.opentargets.org/target/ENSG00000157764",
+   "group": "flag",
+   "facts_all": 6,
+   "loads": {
+    "new": [
+     {
+      "turn": 1,
+      "utc": "2026-12-28T23:48:56Z",
+      "exit": 1,
+      "capture_status": "refused",
+      "first_cause": {
+       "kind": "request_method",
+       "name": "POST",
+       "script_host": "platform.opentargets.org",
+       "script_line": 4173
+      },
+      "facts_found": [],
+      "facts": 0,
+      "words": 0,
+      "seconds": 3.7,
+      "load": [
+       14.8,
+       14.2
+      ],
+      "load_16_or_more": false,
+      "ended_at_time_limit": "no",
+      "post": null,
+      "reload_cookie": null
+     },
+     {
+      "turn": 4,
+      "utc": "2026-12-28T23:55:06Z",
+      "exit": 1,
+      "capture_status": "refused",
+      "first_cause": {
+       "kind": "request_method",
+       "name": "POST",
+       "script_host": "platform.opentargets.org",
+       "script_line": 4173
+      },
+      "facts_found": [],
+      "facts": 0,
+      "words": 0,
+      "seconds": 3.5,
+      "load": [
+       45.5,
+       42.8
+      ],
+      "load_16_or_more": true,
+      "ended_at_time_limit": "no",
+      "post": null,
+      "reload_cookie": null
+     }
+    ],
+    "new+post": [
+     {
+      "turn": 2,
+      "utc": "2026-12-28T23:50:24Z",
+      "exit": 1,
+      "capture_status": "refused",
+      "first_cause": {
+       "kind": "limit",
+       "name": "jobs",
+       "script_host": null,
+       "script_line": null
+      },
+      "facts_found": [],
+      "facts": 0,
+      "words": 0,
+      "seconds": 6.1,
+      "load": [
+       18.4,
+       16.5
+      ],
+      "load_16_or_more": true,
+      "ended_at_time_limit": "no",
+      "post": {
+       "destinations": [
+        {
+         "host": "api.2612.platform.opentargets.org",
+         "path": "/graphql"
+        }
+       ],
+       "not_sent": 0,
+       "sent": 2
+      },
+      "reload_cookie": null
+     },
+     {
+      "turn": 5,
+      "utc": "2026-12-28T23:56:44Z",
+      "exit": 1,
+      "capture_status": "refused",
+      "first_cause": {
+       "kind": "limit",
+       "name": "jobs",
+       "script_host": null,
+       "script_line": null
+      },
+      "facts_found": [],
+      "facts": 0,
+      "words": 0,
+      "seconds": 6.1,
+      "load": [
+       27.6,
+       28.5
+      ],
+      "load_16_or_more": true,
+      "ended_at_time_limit": "no",
+      "post": {
+       "destinations": [
+        {
+         "host": "api.2612.platform.opentargets.org",
+         "path": "/graphql"
+        }
+       ],
+       "not_sent": 0,
+       "sent": 2
+      },
+      "reload_cookie": null
+     }
+    ],
+    "lightpanda": [
+     {
+      "turn": 3,
+      "utc": "2026-12-28T23:52:31Z",
+      "exit": 0,
+      "capture_status": null,
+      "first_cause": null,
+      "facts_found": [
+       1,
+       2,
+       3,
+       4,
+       5,
+       6
+      ],
+      "facts": 6,
+      "words": 2277,
+      "seconds": 4.6,
+      "load": [
+       113.8,
+       107.0
+      ],
+      "load_16_or_more": true,
+      "ended_at_time_limit": "no",
+      "post": null,
+      "reload_cookie": null
+     },
+     {
+      "turn": 6,
+      "utc": "2026-12-28T23:58:27Z",
+      "exit": 0,
+      "capture_status": null,
+      "first_cause": null,
+      "facts_found": [
+       1,
+       2,
+       3,
+       4,
+       5,
+       6
+      ],
+      "facts": 6,
+      "words": 2277,
+      "seconds": 2.9,
+      "load": [
+       30.0,
+       30.8
+      ],
+      "load_16_or_more": true,
+      "ended_at_time_limit": "no",
+      "post": null,
+      "reload_cookie": null
+     }
+    ]
+   }
+  },
+  {
+   "page": "ECR gallery",
+   "id": "script-041-gallery.ecr.aws",
+   "url": "https://gallery.ecr.aws/docker/library/alpine",
+   "group": "flag",
+   "facts_all": 4,
+   "loads": {
+    "new": [
+     {
+      "turn": 1,
+      "utc": "2026-12-28T23:49:32Z",
+      "exit": 1,
+      "capture_status": "refused",
+      "first_cause": {
+       "kind": "request_method",
+       "name": "POST",
+       "script_host": "gallery.ecr.aws",
+       "script_line": 3
+      },
+      "facts_found": [],
+      "facts": 0,
+      "words": 0,
+      "seconds": 4.9,
+      "load": [
+       12.1,
+       11.8
+      ],
+      "load_16_or_more": false,
+      "ended_at_time_limit": "no",
+      "post": null,
+      "reload_cookie": null
+     },
+     {
+      "turn": 4,
+      "utc": "2026-12-28T23:54:38Z",
+      "exit": 1,
+      "capture_status": "refused",
+      "first_cause": {
+       "kind": "request_method",
+       "name": "POST",
+       "script_host": "gallery.ecr.aws",
+       "script_line": 3
+      },
+      "facts_found": [],
+      "facts": 0,
+      "words": 0,
+      "seconds": 4.4,
+      "load": [
+       62.6,
+       61.7
+      ],
+      "load_16_or_more": true,
+      "ended_at_time_limit": "no",
+      "post": null,
+      "reload_cookie": null
+     }
+    ],
+    "new+post": [
+     {
+      "turn": 2,
+      "utc": "2026-12-28T23:50:42Z",
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": null,
+      "facts_found": [
+       1,
+       2,
+       3,
+       4
+      ],
+      "facts": 4,
+      "words": 248,
+      "seconds": 12.3,
+      "load": [
+       15.2,
+       42.4
+      ],
+      "load_16_or_more": true,
+      "ended_at_time_limit": "possible",
+      "post": {
+       "destinations": [
+        {
+         "host": "api.us-east-1.gallery.ecr.aws",
+         "path": "/getRepositoryCatalogData"
+        },
+        {
+         "host": "api.us-east-1.gallery.ecr.aws",
+         "path": "/getRegistryCatalogData"
+        },
+        {
+         "host": "api.us-east-1.gallery.ecr.aws",
+         "path": "/describeImageTags"
+        },
+        {
+         "host": "api.us-east-1.gallery.ecr.aws",
+         "path": "/getChildImages"
+        }
+       ],
+       "not_sent": 0,
+       "sent": 6
+      },
+      "reload_cookie": null
+     },
+     {
+      "turn": 5,
+      "utc": "2026-12-28T23:57:23Z",
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": null,
+      "facts_found": [
+       1,
+       2,
+       3,
+       4
+      ],
+      "facts": 4,
+      "words": 248,
+      "seconds": 10.4,
+      "load": [
+       32.5,
+       33.2
+      ],
+      "load_16_or_more": true,
+      "ended_at_time_limit": "no",
+      "post": {
+       "destinations": [
+        {
+         "host": "api.us-east-1.gallery.ecr.aws",
+         "path": "/getRepositoryCatalogData"
+        },
+        {
+         "host": "api.us-east-1.gallery.ecr.aws",
+         "path": "/getRegistryCatalogData"
+        },
+        {
+         "host": "api.us-east-1.gallery.ecr.aws",
+         "path": "/describeImageTags"
+        },
+        {
+         "host": "api.us-east-1.gallery.ecr.aws",
+         "path": "/getChildImages"
+        }
+       ],
+       "not_sent": 0,
+       "sent": 6
+      },
+      "reload_cookie": null
+     }
+    ],
+    "lightpanda": [
+     {
+      "turn": 3,
+      "utc": "2026-12-28T23:53:35Z",
+      "exit": 0,
+      "capture_status": null,
+      "first_cause": null,
+      "facts_found": [
+       1,
+       2,
+       3,
+       4
+      ],
+      "facts": 4,
+      "words": 338,
+      "seconds": 3.5,
+      "load": [
+       46.9,
+       46.9
+      ],
+      "load_16_or_more": true,
+      "ended_at_time_limit": "no",
+      "post": null,
+      "reload_cookie": null
+     },
+     {
+      "turn": 6,
+      "utc": "2026-12-28T23:58:33Z",
+      "exit": 0,
+      "capture_status": null,
+      "first_cause": null,
+      "facts_found": [
+       1,
+       2,
+       3,
+       4
+      ],
+      "facts": 4,
+      "words": 338,
+      "seconds": 3.7,
+      "load": [
+       30.8,
+       31.4
+      ],
+      "load_16_or_more": true,
+      "ended_at_time_limit": "no",
+      "post": null,
+      "reload_cookie": null
+     }
+    ]
+   }
+  },
+  {
+   "page": "GitLab",
+   "id": "script-103-gitlab.com",
+   "url": "https://gitlab.com/gitlab-org/gitlab-runner",
+   "group": "flag",
+   "facts_all": 6,
+   "loads": {
+    "new": [
+     {
+      "turn": 1,
+      "utc": "2026-12-28T23:49:28Z",
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": {
+       "kind": "request_method",
+       "name": "POST",
+       "script_host": "gitlab.com",
+       "script_line": 40
+      },
+      "facts_found": [
+       1,
+       3
+      ],
+      "facts": 2,
+      "words": 337,
+      "seconds": 4.2,
+      "load": [
+       12.5,
+       12.1
+      ],
+      "load_16_or_more": false,
+      "ended_at_time_limit": "no",
+      "post": null,
+      "reload_cookie": null
+     },
+     {
+      "turn": 4,
+      "utc": "2026-12-28T23:55:13Z",
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": {
+       "kind": "request_method",
+       "name": "POST",
+       "script_host": "gitlab.com",
+       "script_line": 40
+      },
+      "facts_found": [
+       1,
+       3
+      ],
+      "facts": 2,
+      "words": 337,
+      "seconds": 7.1,
+      "load": [
+       42.8,
+       37.5
+      ],
+      "load_16_or_more": true,
+      "ended_at_time_limit": "no",
+      "post": null,
+      "reload_cookie": null
+     }
+    ],
+    "new+post": [
+     {
+      "turn": 2,
+      "utc": "2026-12-28T23:51:50Z",
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": {
+       "kind": "script_error",
+       "name": "other",
+       "script_host": "gitlab.com",
+       "script_line": 1
+      },
+      "facts_found": [
+       1,
+       2,
+       3,
+       4,
+       5,
+       6
+      ],
+      "facts": 6,
+      "words": 1777,
+      "seconds": 12.1,
+      "load": [
+       180.3,
+       168.8
+      ],
+      "load_16_or_more": true,
+      "ended_at_time_limit": "possible",
+      "post": {
+       "destinations": [
+        {
+         "host": "gitlab.com",
+         "path": "/api/graphql"
+        },
+        {
+         "host": "new-sentry.gitlab.net",
+         "path": "/api/4/envelope/"
+        }
+       ],
+       "not_sent": 0,
+       "sent": 11
+      },
+      "reload_cookie": null
+     },
+     {
+      "turn": 5,
+      "utc": "2026-12-28T23:57:06Z",
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": {
+       "kind": "script_error",
+       "name": "other",
+       "script_host": "gitlab.com",
+       "script_line": 1
+      },
+      "facts_found": [
+       1,
+       2,
+       3,
+       4,
+       5,
+       6
+      ],
+      "facts": 6,
+      "words": 1777,
+      "seconds": 9.6,
+      "load": [
+       33.5,
+       32.2
+      ],
+      "load_16_or_more": true,
+      "ended_at_time_limit": "no",
+      "post": {
+       "destinations": [
+        {
+         "host": "gitlab.com",
+         "path": "/api/graphql"
+        },
+        {
+         "host": "new-sentry.gitlab.net",
+         "path": "/api/4/envelope/"
+        }
+       ],
+       "not_sent": 0,
+       "sent": 11
+      },
+      "reload_cookie": null
+     }
+    ],
+    "lightpanda": [
+     {
+      "turn": 3,
+      "utc": "2026-12-28T23:53:02Z",
+      "exit": 0,
+      "capture_status": null,
+      "first_cause": null,
+      "facts_found": [
+       1,
+       2,
+       3,
+       4,
+       5,
+       6
+      ],
+      "facts": 6,
+      "words": 1805,
+      "seconds": 2.2,
+      "load": [
+       74.9,
+       74.9
+      ],
+      "load_16_or_more": true,
+      "ended_at_time_limit": "no",
+      "post": null,
+      "reload_cookie": null
+     },
+     {
+      "turn": 6,
+      "utc": "2026-12-28T23:58:54Z",
+      "exit": 0,
+      "capture_status": null,
+      "first_cause": null,
+      "facts_found": [
+       1,
+       2,
+       3,
+       4,
+       5,
+       6
+      ],
+      "facts": 6,
+      "words": 1805,
+      "seconds": 2.3,
+      "load": [
+       31.2,
+       30.3
+      ],
+      "load_16_or_more": true,
+      "ended_at_time_limit": "no",
+      "post": null,
+      "reload_cookie": null
+     }
+    ]
+   }
+  },
+  {
+   "page": "GOFO",
+   "id": "sealed-56",
+   "url": "https://www.gofo.com/us/resources/news/GOFO+statement+on+peak+season+service?utm_source=website&utm_medium=notification_bar&utm_campaign=peak_season_statement_202612&utm_content=20261214_en_us",
+   "group": "flag",
+   "facts_all": 5,
+   "loads": {
+    "new": [
+     {
+      "turn": 1,
+      "utc": "2026-12-28T23:49:02Z",
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": {
+       "kind": "request_method",
+       "name": "POST",
+       "script_host": "www.gofo.com",
+       "script_line": 3
+      },
+      "facts_found": [
+       1,
+       4,
+       5
+      ],
+      "facts": 3,
+      "words": 151,
+      "seconds": 4.5,
+      "load": [
+       14.2,
+       13.8
+      ],
+      "load_16_or_more": false,
+      "ended_at_time_limit": "no",
+      "post": null,
+      "reload_cookie": null
+     },
+     {
+      "turn": 4,
+      "utc": "2026-12-28T23:55:09Z",
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": {
+       "kind": "request_method",
+       "name": "POST",
+       "script_host": "www.gofo.com",
+       "script_line": 3
+      },
+      "facts_found": [
+       1,
+       4,
+       5
+      ],
+      "facts": 3,
+      "words": 151,
+      "seconds": 3.9,
+      "load": [
+       42.8,
+       42.8
+      ],
+      "load_16_or_more": true,
+      "ended_at_time_limit": "no",
+      "post": null,
+      "reload_cookie": null
+     }
+    ],
+    "new+post": [
+     {
+      "turn": 2,
+      "utc": "2026-12-28T23:50:06Z",
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": null,
+      "facts_found": [
+       1,
+       4,
+       5
+      ],
+      "facts": 3,
+      "words": 1181,
+      "seconds": 4.6,
+      "load": [
+       17.8,
+       20.7
+      ],
+      "load_16_or_more": true,
+      "ended_at_time_limit": "no",
+      "post": {
+       "destinations": [
+        {
+         "host": "www.gofo.com",
+         "path": "/us/cnee-api/consignee/news/getNewDetailByContentTitle"
+        }
+       ],
+       "not_sent": 0,
+       "sent": 1
+      },
+      "reload_cookie": null
+     },
+     {
+      "turn": 5,
+      "utc": "2026-12-28T23:56:13Z",
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": null,
+      "facts_found": [
+       1,
+       4,
+       5
+      ],
+      "facts": 3,
+      "words": 1181,
+      "seconds": 4.0,
+      "load": [
+       23.7,
+       22.5
+      ],
+      "load_16_or_more": true,
+      "ended_at_time_limit": "no",
+      "post": {
+       "destinations": [
+        {
+         "host": "www.gofo.com",
+         "path": "/us/cnee-api/consignee/news/getNewDetailByContentTitle"
+        }
+       ],
+       "not_sent": 0,
+       "sent": 1
+      },
+      "reload_cookie": null
+     }
+    ],
+    "lightpanda": [
+     {
+      "turn": 3,
+      "utc": "2026-12-28T23:52:35Z",
+      "exit": 0,
+      "capture_status": null,
+      "first_cause": null,
+      "facts_found": [
+       1,
+       4,
+       5
+      ],
+      "facts": 3,
+      "words": 2078,
+      "seconds": 2.6,
+      "load": [
+       107.0,
+       107.0
+      ],
+      "load_16_or_more": true,
+      "ended_at_time_limit": "no",
+      "post": null,
+      "reload_cookie": null
+     },
+     {
+      "turn": 6,
+      "utc": "2026-12-28T23:58:41Z",
+      "exit": 0,
+      "capture_status": null,
+      "first_cause": null,
+      "facts_found": [
+       1,
+       4,
+       5
+      ],
+      "facts": 3,
+      "words": 2078,
+      "seconds": 2.9,
+      "load": [
+       31.7,
+       32.1
+      ],
+      "load_16_or_more": true,
+      "ended_at_time_limit": "no",
+      "post": null,
+      "reload_cookie": null
+     }
+    ]
+   }
+  },
+  {
+   "page": "gperya",
+   "id": "sealed-28",
+   "url": "https://gperya.com/",
+   "group": "flag",
+   "facts_all": 5,
+   "loads": {
+    "new": [
+     {
+      "turn": 1,
+      "utc": "2026-12-28T23:48:59Z",
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": {
+       "kind": "request_method",
+       "name": "POST",
+       "script_host": "gperya.com",
+       "script_line": 2
+      },
+      "facts_found": [],
+      "facts": 0,
+      "words": 36,
+      "seconds": 2.6,
+      "load": [
+       14.2,
+       14.2
+      ],
+      "load_16_or_more": false,
+      "ended_at_time_limit": "no",
+      "post": null,
+      "reload_cookie": null
+     },
+     {
+      "turn": 4,
+      "utc": "2026-12-28T23:54:43Z",
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": {
+       "kind": "request_method",
+       "name": "POST",
+       "script_host": "gperya.com",
+       "script_line": 2
+      },
+      "facts_found": [],
+      "facts": 0,
+      "words": 36,
+      "seconds": 2.8,
+      "load": [
+       61.7,
+       57.8
+      ],
+      "load_16_or_more": true,
+      "ended_at_time_limit": "no",
+      "post": null,
+      "reload_cookie": null
+     }
+    ],
+    "new+post": [
+     {
+      "turn": 2,
+      "utc": "2026-12-28T23:50:55Z",
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": {
+       "kind": "limit",
+       "name": "time",
+       "script_host": null,
+       "script_line": null
+      },
+      "facts_found": [
+       1,
+       2,
+       3,
+       4,
+       5
+      ],
+      "facts": 5,
+      "words": 376,
+      "seconds": 32.7,
+      "load": [
+       42.4,
+       139.8
+      ],
+      "load_16_or_more": true,
+      "ended_at_time_limit": "yes",
+      "post": {
+       "destinations": [
+        {
+         "host": "game-srv-01.slllot.com",
+         "path": "/prod-api-2/app/v1/anonymous/lobbyTips"
+        },
+        {
+         "host": "game-srv-01.slllot.com",
+         "path": "/prod-api-2/app/v1/anonymous/preLogin2"
+        },
+        {
+         "host": "game-srv-01.slllot.com",
+         "path": "/prod-api-2/app/v1/anonymous/appConfig"
+        }
+       ],
+       "not_sent": 0,
+       "sent": 4
+      },
+      "reload_cookie": null
+     },
+     {
+      "turn": 5,
+      "utc": "2026-12-28T23:56:36Z",
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": {
+       "kind": "limit",
+       "name": "storage",
+       "script_host": null,
+       "script_line": null
+      },
+      "facts_found": [
+       1,
+       2,
+       3,
+       4,
+       5
+      ],
+      "facts": 5,
+      "words": 376,
+      "seconds": 8.8,
+      "load": [
+       26.1,
+       27.6
+      ],
+      "load_16_or_more": true,
+      "ended_at_time_limit": "no",
+      "post": {
+       "destinations": [
+        {
+         "host": "game-srv-01.slllot.com",
+         "path": "/prod-api-2/app/v1/anonymous/lobbyTips"
+        },
+        {
+         "host": "game-srv-01.slllot.com",
+         "path": "/prod-api-2/app/v1/anonymous/preLogin2"
+        },
+        {
+         "host": "game-srv-01.slllot.com",
+         "path": "/prod-api-2/app/v1/anonymous/appConfig"
+        },
+        {
+         "host": "game-srv-01.slllot.com",
+         "path": "/prod-api-2/app/v1/anonymous/appTheme"
+        },
+        {
+         "host": "game-srv-01.slllot.com",
+         "path": "/prod-api-2/app/v1/getActivityIds"
+        }
+       ],
+       "not_sent": 0,
+       "sent": 6
+      },
+      "reload_cookie": null
+     }
+    ],
+    "lightpanda": [
+     {
+      "turn": 3,
+      "utc": "2026-12-28T23:52:28Z",
+      "exit": 0,
+      "capture_status": null,
+      "first_cause": null,
+      "facts_found": [
+       1,
+       2,
+       3,
+       4,
+       5
+      ],
+      "facts": 5,
+      "words": 407,
+      "seconds": 3.2,
+      "load": [
+       117.8,
+       113.8
+      ],
+      "load_16_or_more": true,
+      "ended_at_time_limit": "no",
+      "post": null,
+      "reload_cookie": null
+     },
+     {
+      "turn": 6,
+      "utc": "2026-12-28T23:58:47Z",
+      "exit": 0,
+      "capture_status": null,
+      "first_cause": null,
+      "facts_found": [
+       1,
+       2,
+       3,
+       4,
+       5
+      ],
+      "facts": 5,
+      "words": 410,
+      "seconds": 4.0,
+      "load": [
+       32.1,
+       31.2
+      ],
+      "load_16_or_more": true,
+      "ended_at_time_limit": "no",
+      "post": null,
+      "reload_cookie": null
+     }
+    ]
+   }
+  },
+  {
+   "page": "vnu.edu.ua",
+   "id": "sealed-49",
+   "url": "https://vnu.edu.ua/",
+   "group": "flag",
+   "facts_all": 5,
+   "loads": {
+    "new": [
+     {
+      "turn": 1,
+      "utc": "2026-12-28T23:48:30Z",
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": {
+       "kind": "request_method",
+       "name": "POST",
+       "script_host": "vnu.edu.ua",
+       "script_line": 1
+      },
+      "facts_found": [],
+      "facts": 0,
+      "words": 20,
+      "seconds": 13.6,
+      "load": [
+       14.0,
+       16.4
+      ],
+      "load_16_or_more": true,
+      "ended_at_time_limit": "possible",
+      "post": null,
+      "reload_cookie": null
+     },
+     {
+      "turn": 4,
+      "utc": "2026-12-28T23:54:51Z",
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": {
+       "kind": "request_method",
+       "name": "POST",
+       "script_host": "vnu.edu.ua",
+       "script_line": 1
+      },
+      "facts_found": [],
+      "facts": 0,
+      "words": 29,
+      "seconds": 12.2,
+      "load": [
+       54.0,
+       48.2
+      ],
+      "load_16_or_more": true,
+      "ended_at_time_limit": "possible",
+      "post": null,
+      "reload_cookie": null
+     }
+    ],
+    "new+post": [
+     {
+      "turn": 2,
+      "utc": "2026-12-28T23:50:30Z",
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": {
+       "kind": "limit",
+       "name": "time",
+       "script_host": null,
+       "script_line": null
+      },
+      "facts_found": [],
+      "facts": 0,
+      "words": 20,
+      "seconds": 12.7,
+      "load": [
+       16.5,
+       15.2
+      ],
+      "load_16_or_more": true,
+      "ended_at_time_limit": "yes",
+      "post": {
+       "destinations": [
+        {
+         "host": "vnu.stage-back.ms1-wishdesk.com",
+         "path": "/uk/graphql"
+        }
+       ],
+       "not_sent": 0,
+       "sent": 3
+      },
+      "reload_cookie": null
+     },
+     {
+      "turn": 5,
+      "utc": "2026-12-28T23:56:17Z",
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": {
+       "kind": "limit",
+       "name": "time",
+       "script_host": null,
+       "script_line": null
+      },
+      "facts_found": [],
+      "facts": 0,
+      "words": 20,
+      "seconds": 12.7,
+      "load": [
+       22.5,
+       25.1
+      ],
+      "load_16_or_more": true,
+      "ended_at_time_limit": "yes",
+      "post": {
+       "destinations": [
+        {
+         "host": "vnu.stage-back.ms1-wishdesk.com",
+         "path": "/uk/graphql"
+        }
+       ],
+       "not_sent": 0,
+       "sent": 1
+      },
+      "reload_cookie": null
+     }
+    ],
+    "lightpanda": [
+     {
+      "turn": 3,
+      "utc": "2026-12-28T23:53:18Z",
+      "exit": 0,
+      "capture_status": null,
+      "first_cause": null,
+      "facts_found": [
+       1,
+       3,
+       4,
+       5
+      ],
+      "facts": 4,
+      "words": 1152,
+      "seconds": 8.4,
+      "load": [
+       61.2,
+       53.8
+      ],
+      "load_16_or_more": true,
+      "ended_at_time_limit": "no",
+      "post": null,
+      "reload_cookie": null
+     },
+     {
+      "turn": 6,
+      "utc": "2026-12-28T23:58:56Z",
+      "exit": 0,
+      "capture_status": null,
+      "first_cause": null,
+      "facts_found": [
+       1,
+       3,
+       4,
+       5
+      ],
+      "facts": 4,
+      "words": 1152,
+      "seconds": 7.4,
+      "load": [
+       30.3,
+       28.4
+      ],
+      "load_16_or_more": true,
+      "ended_at_time_limit": "no",
+      "post": null,
+      "reload_cookie": null
+     }
+    ]
+   }
+  },
+  {
+   "page": "www.jackpotcity.co.za",
+   "id": "sealed-04",
+   "url": "https://www.jackpotcity.co.za/",
+   "group": "sealed",
+   "facts_all": 5,
+   "loads": {
+    "old": [
+     {
+      "turn": 2,
+      "utc": "2026-12-28T23:51:37Z",
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": {
+       "kind": "limit",
+       "name": "timers",
+       "script_host": null,
+       "script_line": null
+      },
+      "facts_found": [],
+      "facts": 0,
+      "words": 173,
+      "seconds": 12.2,
+      "load": [
+       169.4,
+       180.3
+      ],
+      "load_16_or_more": true,
+      "ended_at_time_limit": "no",
+      "post": null,
+      "reload_cookie": null
+     },
+     {
+      "turn": 4,
+      "utc": "2026-12-28T23:54:45Z",
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": {
+       "kind": "limit",
+       "name": "timers",
+       "script_host": null,
+       "script_line": null
+      },
+      "facts_found": [],
+      "facts": 0,
+      "words": 173,
+      "seconds": 5.6,
+      "load": [
+       57.8,
+       54.0
+      ],
+      "load_16_or_more": true,
+      "ended_at_time_limit": "no",
+      "post": null,
+      "reload_cookie": null
+     }
+    ],
+    "new": [
+     {
+      "turn": 1,
+      "utc": "2026-12-28T23:49:06Z",
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": {
+       "kind": "limit",
+       "name": "jobs",
+       "script_host": null,
+       "script_line": null
+      },
+      "facts_found": [
+       3,
+       4,
+       5
+      ],
+      "facts": 3,
+      "words": 1562,
+      "seconds": 10.6,
+      "load": [
+       13.8,
+       13.2
+      ],
+      "load_16_or_more": false,
+      "ended_at_time_limit": "no",
+      "post": null,
+      "reload_cookie": null
+     },
+     {
+      "turn": 5,
+      "utc": "2026-12-28T23:57:15Z",
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": {
+       "kind": "limit",
+       "name": "jobs",
+       "script_host": null,
+       "script_line": null
+      },
+      "facts_found": [
+       3,
+       4,
+       5
+      ],
+      "facts": 3,
+      "words": 1562,
+      "seconds": 6.3,
+      "load": [
+       32.2,
+       32.5
+      ],
+      "load_16_or_more": true,
+      "ended_at_time_limit": "no",
+      "post": null,
+      "reload_cookie": null
+     }
+    ],
+    "lightpanda": [
+     {
+      "turn": 3,
+      "utc": "2026-12-28T23:53:26Z",
+      "exit": 0,
+      "capture_status": null,
+      "first_cause": null,
+      "facts_found": [
+       1,
+       2,
+       3,
+       4,
+       5
+      ],
+      "facts": 5,
+      "words": 2792,
+      "seconds": 3.6,
+      "load": [
+       53.8,
+       50.2
+      ],
+      "load_16_or_more": true,
+      "ended_at_time_limit": "no",
+      "post": null,
+      "reload_cookie": null
+     },
+     {
+      "turn": 6,
+      "utc": "2026-12-28T23:58:51Z",
+      "exit": 0,
+      "capture_status": null,
+      "first_cause": null,
+      "facts_found": [
+       1,
+       2,
+       3,
+       4,
+       5
+      ],
+      "facts": 5,
+      "words": 2792,
+      "seconds": 2.4,
+      "load": [
+       31.2,
+       31.2
+      ],
+      "load_16_or_more": true,
+      "ended_at_time_limit": "no",
+      "post": null,
+      "reload_cookie": null
+     }
+    ]
+   }
+  },
+  {
+   "page": "www.asoview.com",
+   "id": "sealed-10",
+   "url": "https://www.asoview.com/",
+   "group": "sealed",
+   "facts_all": 5,
+   "loads": {
+    "old": [
+     {
+      "turn": 2,
+      "utc": "2026-12-28T23:49:56Z",
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": {
+       "kind": "limit",
+       "name": "timers",
+       "script_host": null,
+       "script_line": null
+      },
+      "facts_found": [],
+      "facts": 0,
+      "words": 19,
+      "seconds": 3.2,
+      "load": [
+       13.4,
+       13.4
+      ],
+      "load_16_or_more": false,
+      "ended_at_time_limit": "no",
+      "post": null,
+      "reload_cookie": null
+     },
+     {
+      "turn": 4,
+      "utc": "2026-12-28T23:55:20Z",
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": {
+       "kind": "limit",
+       "name": "timers",
+       "script_host": null,
+       "script_line": null
+      },
+      "facts_found": [],
+      "facts": 0,
+      "words": 19,
+      "seconds": 4.2,
+      "load": [
+       37.5,
+       35.3
+      ],
+      "load_16_or_more": true,
+      "ended_at_time_limit": "no",
+      "post": null,
+      "reload_cookie": null
+     }
+    ],
+    "new": [
+     {
+      "turn": 1,
+      "utc": "2026-12-28T23:48:43Z",
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": {
+       "kind": "request_method",
+       "name": "POST",
+       "script_host": "www.asoview.com",
+       "script_line": 1
+      },
+      "facts_found": [],
+      "facts": 0,
+      "words": 53,
+      "seconds": 12.4,
+      "load": [
+       16.4,
+       14.8
+      ],
+      "load_16_or_more": true,
+      "ended_at_time_limit": "possible",
+      "post": null,
+      "reload_cookie": null
+     },
+     {
+      "turn": 5,
+      "utc": "2026-12-28T23:56:50Z",
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": {
+       "kind": "limit",
+       "name": "jobs",
+       "script_host": null,
+       "script_line": null
+      },
+      "facts_found": [],
+      "facts": 0,
+      "words": 46,
+      "seconds": 11.3,
+      "load": [
+       28.5,
+       30.3
+      ],
+      "load_16_or_more": true,
+      "ended_at_time_limit": "no",
+      "post": null,
+      "reload_cookie": null
+     }
+    ],
+    "lightpanda": [
+     {
+      "turn": 3,
+      "utc": "2026-12-28T23:53:12Z",
+      "exit": 0,
+      "capture_status": null,
+      "first_cause": null,
+      "facts_found": [
+       3,
+       4,
+       5
+      ],
+      "facts": 3,
+      "words": 797,
+      "seconds": 5.5,
+      "load": [
+       65.6,
+       61.2
+      ],
+      "load_16_or_more": true,
+      "ended_at_time_limit": "no",
+      "post": null,
+      "reload_cookie": null
+     },
+     {
+      "turn": 6,
+      "utc": "2026-12-28T23:58:37Z",
+      "exit": 0,
+      "capture_status": null,
+      "first_cause": null,
+      "facts_found": [
+       3,
+       4,
+       5
+      ],
+      "facts": 3,
+      "words": 975,
+      "seconds": 4.4,
+      "load": [
+       31.4,
+       31.7
+      ],
+      "load_16_or_more": true,
+      "ended_at_time_limit": "no",
+      "post": null,
+      "reload_cookie": null
+     }
+    ]
+   }
+  },
+  {
+   "page": "www.escapefromtarkov.com",
+   "id": "sealed-11",
+   "url": "https://www.escapefromtarkov.com/expansions/arena",
+   "group": "sealed",
+   "facts_all": 5,
+   "loads": {
+    "old": [
+     {
+      "turn": 2,
+      "utc": "2026-12-28T23:51:28Z",
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": {
+       "kind": "limit",
+       "name": "timers",
+       "script_host": null,
+       "script_line": null
+      },
+      "facts_found": [],
+      "facts": 0,
+      "words": 0,
+      "seconds": 8.0,
+      "load": [
+       139.8,
+       169.4
+      ],
+      "load_16_or_more": true,
+      "ended_at_time_limit": "no",
+      "post": null,
+      "reload_cookie": null
+     },
+     {
+      "turn": 4,
+      "utc": "2026-12-28T23:55:03Z",
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": {
+       "kind": "limit",
+       "name": "timers",
+       "script_host": null,
+       "script_line": null
+      },
+      "facts_found": [],
+      "facts": 0,
+      "words": 0,
+      "seconds": 2.5,
+      "load": [
+       48.2,
+       45.5
+      ],
+      "load_16_or_more": true,
+      "ended_at_time_limit": "no",
+      "post": null,
+      "reload_cookie": null
+     }
+    ],
+    "new": [
+     {
+      "turn": 1,
+      "utc": "2026-12-28T23:49:22Z",
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": {
+       "kind": "browser_function",
+       "name": "XPathResult",
+       "script_host": "top-fwz1.mail.ru",
+       "script_line": 5
+      },
+      "facts_found": [
+       2,
+       3,
+       4,
+       5
+      ],
+      "facts": 4,
+      "words": 295,
+      "seconds": 5.5,
+      "load": [
+       12.7,
+       12.5
+      ],
+      "load_16_or_more": false,
+      "ended_at_time_limit": "no",
+      "post": null,
+      "reload_cookie": null
+     },
+     {
+      "turn": 5,
+      "utc": "2026-12-28T23:56:30Z",
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": {
+       "kind": "browser_function",
+       "name": "XPathResult",
+       "script_host": "top-fwz1.mail.ru",
+       "script_line": 5
+      },
+      "facts_found": [
+       2,
+       3,
+       4,
+       5
+      ],
+      "facts": 4,
+      "words": 295,
+      "seconds": 5.5,
+      "load": [
+       25.1,
+       26.1
+      ],
+      "load_16_or_more": true,
+      "ended_at_time_limit": "no",
+      "post": null,
+      "reload_cookie": null
+     }
+    ],
+    "lightpanda": [
+     {
+      "turn": 3,
+      "utc": "2026-12-28T23:53:04Z",
+      "exit": 0,
+      "capture_status": null,
+      "first_cause": null,
+      "facts_found": [
+       1,
+       2,
+       3,
+       4,
+       5
+      ],
+      "facts": 5,
+      "words": 367,
+      "seconds": 2.9,
+      "load": [
+       74.9,
+       70.5
+      ],
+      "load_16_or_more": true,
+      "ended_at_time_limit": "no",
+      "post": null,
+      "reload_cookie": null
+     },
+     {
+      "turn": 6,
+      "utc": "2026-12-28T23:58:44Z",
+      "exit": 0,
+      "capture_status": null,
+      "first_cause": null,
+      "facts_found": [
+       1,
+       2,
+       3,
+       4,
+       5
+      ],
+      "facts": 5,
+      "words": 367,
+      "seconds": 2.9,
+      "load": [
+       32.1,
+       32.1
+      ],
+      "load_16_or_more": true,
+      "ended_at_time_limit": "no",
+      "post": null,
+      "reload_cookie": null
+     }
+    ]
+   }
+  },
+  {
+   "page": "llibre.ru",
+   "id": "sealed-48",
+   "url": "https://llibre.ru/sovremennye/lastockino-gnezdo",
+   "group": "sealed",
+   "facts_all": 5,
+   "loads": {
+    "old": [
+     {
+      "turn": 2,
+      "utc": "2026-12-28T23:50:22Z",
+      "exit": 1,
+      "capture_status": "refused",
+      "first_cause": {
+       "kind": "scripts_not_started",
+       "name": "other",
+       "script_host": null,
+       "script_line": null
+      },
+      "facts_found": [],
+      "facts": 0,
+      "words": 0,
+      "seconds": 1.2,
+      "load": [
+       18.4,
+       18.4
+      ],
+      "load_16_or_more": true,
+      "ended_at_time_limit": "no",
+      "post": null,
+      "reload_cookie": null
+     },
+     {
+      "turn": 4,
+      "utc": "2026-12-28T23:54:12Z",
+      "exit": 1,
+      "capture_status": "refused",
+      "first_cause": {
+       "kind": "scripts_not_started",
+       "name": "other",
+       "script_host": null,
+       "script_line": null
+      },
+      "facts_found": [],
+      "facts": 0,
+      "words": 0,
+      "seconds": 0.9,
+      "load": [
+       61.3,
+       61.3
+      ],
+      "load_16_or_more": true,
+      "ended_at_time_limit": "no",
+      "post": null,
+      "reload_cookie": null
+     }
+    ],
+    "new": [
+     {
+      "turn": 1,
+      "utc": "2026-12-28T23:49:21Z",
+      "exit": 0,
+      "capture_status": "static",
+      "first_cause": {
+       "kind": "scripts_not_started",
+       "name": "other",
+       "script_host": null,
+       "script_line": null
+      },
+      "facts_found": [
+       1,
+       2,
+       3,
+       4,
+       5
+      ],
+      "facts": 5,
+      "words": 295,
+      "seconds": 1.2,
+      "load": [
+       12.7,
+       12.7
+      ],
+      "load_16_or_more": false,
+      "ended_at_time_limit": "no",
+      "post": null,
+      "reload_cookie": "beget"
+     },
+     {
+      "turn": 5,
+      "utc": "2026-12-28T23:57:22Z",
+      "exit": 0,
+      "capture_status": "static",
+      "first_cause": {
+       "kind": "scripts_not_started",
+       "name": "other",
+       "script_host": null,
+       "script_line": null
+      },
+      "facts_found": [
+       1,
+       2,
+       3,
+       4,
+       5
+      ],
+      "facts": 5,
+      "words": 295,
+      "seconds": 1.1,
+      "load": [
+       32.5,
+       32.5
+      ],
+      "load_16_or_more": true,
+      "ended_at_time_limit": "no",
+      "post": null,
+      "reload_cookie": "beget"
+     }
+    ],
+    "lightpanda": [
+     {
+      "turn": 3,
+      "utc": "2026-12-28T23:53:07Z",
+      "exit": 0,
+      "capture_status": null,
+      "first_cause": null,
+      "facts_found": [
+       1,
+       2,
+       3,
+       4,
+       5
+      ],
+      "facts": 5,
+      "words": 339,
+      "seconds": 5.7,
+      "load": [
+       70.5,
+       65.6
+      ],
+      "load_16_or_more": true,
+      "ended_at_time_limit": "no",
+      "post": null,
+      "reload_cookie": null
+     },
+     {
+      "turn": 6,
+      "utc": "2026-12-28T23:58:23Z",
+      "exit": 0,
+      "capture_status": null,
+      "first_cause": null,
+      "facts_found": [
+       1,
+       2,
+       3,
+       4,
+       5
+      ],
+      "facts": 5,
+      "words": 341,
+      "seconds": 4.2,
+      "load": [
+       30.5,
+       30.0
+      ],
+      "load_16_or_more": true,
+      "ended_at_time_limit": "no",
+      "post": null,
+      "reload_cookie": null
+     }
+    ]
+   }
+  },
+  {
+   "page": "viettel.vn",
+   "id": "sealed-53",
+   "url": "https://viettel.vn/vx/tin-tuc/",
+   "group": "sealed",
+   "facts_all": 5,
+   "loads": {
+    "old": [
+     {
+      "turn": 2,
+      "utc": "2026-12-28T23:51:36Z",
+      "exit": 1,
+      "capture_status": "refused",
+      "first_cause": {
+       "kind": "scripts_not_started",
+       "name": "other",
+       "script_host": null,
+       "script_line": null
+      },
+      "facts_found": [],
+      "facts": 0,
+      "words": 0,
+      "seconds": 1.8,
+      "load": [
+       169.4,
+       169.4
+      ],
+      "load_16_or_more": true,
+      "ended_at_time_limit": "no",
+      "post": null,
+      "reload_cookie": null
+     },
+     {
+      "turn": 4,
+      "utc": "2026-12-28T23:55:25Z",
+      "exit": 1,
+      "capture_status": "refused",
+      "first_cause": {
+       "kind": "scripts_not_started",
+       "name": "other",
+       "script_host": null,
+       "script_line": null
+      },
+      "facts_found": [],
+      "facts": 0,
+      "words": 0,
+      "seconds": 1.2,
+      "load": [
+       35.3,
+       35.3
+      ],
+      "load_16_or_more": true,
+      "ended_at_time_limit": "no",
+      "post": null,
+      "reload_cookie": null
+     }
+    ],
+    "new": [
+     {
+      "turn": 1,
+      "utc": "2026-12-28T23:49:17Z",
+      "exit": 1,
+      "capture_status": "refused",
+      "first_cause": {
+       "kind": "script_error",
+       "name": "other",
+       "script_host": "viettel.vn",
+       "script_line": null
+      },
+      "facts_found": [],
+      "facts": 0,
+      "words": 0,
+      "seconds": 4.2,
+      "load": [
+       13.2,
+       12.7
+      ],
+      "load_16_or_more": false,
+      "ended_at_time_limit": "no",
+      "post": null,
+      "reload_cookie": "D1N"
+     },
+     {
+      "turn": 5,
+      "utc": "2026-12-28T23:57:02Z",
+      "exit": 1,
+      "capture_status": "refused",
+      "first_cause": {
+       "kind": "script_error",
+       "name": "other",
+       "script_host": "viettel.vn",
+       "script_line": null
+      },
+      "facts_found": [],
+      "facts": 0,
+      "words": 0,
+      "seconds": 4.0,
+      "load": [
+       30.3,
+       33.5
+      ],
+      "load_16_or_more": true,
+      "ended_at_time_limit": "no",
+      "post": null,
+      "reload_cookie": "D1N"
+     }
+    ],
+    "lightpanda": [
+     {
+      "turn": 3,
+      "utc": "2026-12-28T23:53:30Z",
+      "exit": 0,
+      "capture_status": null,
+      "first_cause": null,
+      "facts_found": [
+       1,
+       2,
+       3,
+       4,
+       5
+      ],
+      "facts": 5,
+      "words": 925,
+      "seconds": 4.7,
+      "load": [
+       50.2,
+       46.9
+      ],
+      "load_16_or_more": true,
+      "ended_at_time_limit": "no",
+      "post": null,
+      "reload_cookie": null
+     },
+     {
+      "turn": 6,
+      "utc": "2026-12-28T23:58:06Z",
+      "exit": 0,
+      "capture_status": null,
+      "first_cause": null,
+      "facts_found": [
+       1,
+       2,
+       3,
+       4,
+       5
+      ],
+      "facts": 5,
+      "words": 925,
+      "seconds": 4.6,
+      "load": [
+       29.1,
+       29.6
+      ],
+      "load_16_or_more": true,
+      "ended_at_time_limit": "no",
+      "post": null,
+      "reload_cookie": null
+     }
+    ]
+   }
+  }
+ ],
+ "recordings": {
+  "note": "no network, no --allow-post, scripts up to 120 seconds; the recordings are not public",
+  "load_1_minute": {
+   "0.14.0": {
+    "first": 55.1,
+    "least": 55.1,
+    "most": 88.8
+   },
+   "d008525": {
+    "first": 21.6,
+    "least": 18.2,
+    "most": 25.5
+   }
+  },
+  "sets": {
+   "known": {
+    "pages": 73,
+    "facts_all": 333,
+    "facts_0.14.0": 271,
+    "facts_d008525": 271,
+    "changed": []
+   },
+   "sealed": {
+    "pages": 60,
+    "facts_all": 300,
+    "facts_0.14.0": 155,
+    "facts_d008525": 162,
+    "changed": [
+     {
+      "page": "48",
+      "facts_found_0.14.0": [],
+      "facts_found_d008525": [
+       1,
+       2,
+       3,
+       4,
+       5
+      ]
+     },
+     {
+      "page": "53",
+      "facts_found_0.14.0": [],
+      "facts_found_d008525": [
+       4,
+       5
+      ]
+     }
+    ]
+   },
+   "repaired": {
+    "pages": 60,
+    "facts_all": 300,
+    "facts_0.14.0": 153,
+    "facts_d008525": 174,
+    "changed": [
+     {
+      "page": "10",
+      "facts_found_0.14.0": [],
+      "facts_found_d008525": [
+       1,
+       2,
+       3,
+       4,
+       5
+      ]
+     },
+     {
+      "page": "11",
+      "facts_found_0.14.0": [],
+      "facts_found_d008525": [
+       2,
+       3,
+       4,
+       5
+      ]
+     },
+     {
+      "page": "47",
+      "facts_found_0.14.0": [],
+      "facts_found_d008525": [
+       1,
+       2,
+       3,
+       4,
+       5
+      ]
+     },
+     {
+      "page": "48",
+      "facts_found_0.14.0": [],
+      "facts_found_d008525": [
+       1,
+       2,
+       3,
+       4,
+       5
+      ]
+     },
+     {
+      "page": "53",
+      "facts_found_0.14.0": [],
+      "facts_found_d008525": [
+       4,
+       5
+      ]
+     }
+    ]
+   }
+  }
+ }
+}

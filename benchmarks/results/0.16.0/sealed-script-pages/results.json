@@ -1,0 +1,3747 @@
+{
+ "rules": "benchmarks/websites/sealed-script-pages.md",
+ "verdict": "gain proved",
+ "total": {"pages": 60, "facts": 297, "0.15.1": 155, "0.16.0": 187, "better": 8, "worse": 0, "p": 0.0078},
+ "classes": {
+  "angular": {"pages": 7, "facts": 35, "0.15.1": 13, "0.16.0": 14, "better": 1, "worse": 0},
+  "other": {"pages": 16, "facts": 79, "0.15.1": 41, "0.16.0": 56, "better": 3, "worse": 0},
+  "react": {"pages": 20, "facts": 98, "0.15.1": 43, "0.16.0": 54, "better": 3, "worse": 0},
+  "vue": {"pages": 15, "facts": 75, "0.15.1": 53, "0.16.0": 58, "better": 1, "worse": 0},
+  "web-components": {"pages": 2, "facts": 10, "0.15.1": 5, "0.16.0": 5, "better": 0, "worse": 0}
+ },
+ "opened": "2026-12-30T10:46:11Z",
+ "complete": "2026-12-30T11:16:05Z",
+ "archive_sha256": "d9804ee26a0b0ab724ad5d6f155d9d47625823a41308a1dcadc08ff5ca65d379",
+ "versions": [
+  {
+   "version": "0.15.1",
+   "wheel_sha256": "61b22c2d447b105bc88f550ba42d842a7d1d9f47bdae049643534934594c27f7",
+   "python": "3.12.16",
+   "packages": [
+    "brewdoc==0.15.1",
+    "cffi==2.1.1",
+    "charset-normalizer==3.5.3",
+    "cryptography==51.0.1",
+    "pdfminer.six==20260107",
+    "pycparser==3.12",
+    "python-calamine==0.11.0",
+    "quickjs-ng==0.18.0.2",
+    "selectolax==1.0.2",
+    "truststore==0.10.5"
+   ]
+  },
+  {
+   "version": "0.16.0",
+   "wheel_sha256": "1f284f71c7f38fd7826cc2d5200dca8832f8167264b36a7171c53b994b4c8356",
+   "python": "3.12.16",
+   "packages": [
+    "brewdoc==0.16.0",
+    "cffi==2.1.1",
+    "charset-normalizer==3.5.3",
+    "cryptography==51.0.1",
+    "pdfminer.six==20260107",
+    "pycparser==3.12",
+    "python-calamine==0.11.0",
+    "quickjs-ng==0.18.0.2",
+    "selectolax==1.0.2",
+    "truststore==0.10.5"
+   ],
+   "commit": "7842c21f3d0e4103f53004cc2800c3d9a47a68f1"
+  }
+ ],
+ "browser": "Chromium 161.0.8219.4",
+ "computer": {"kind": "Apple M4 Max, 16 cores, macOS", "load_min": 3.2, "load_max": 42.7, "loads_of_pages": 366},
+ "pages": [
+  {
+   "page": "01",
+   "address": "https://nsfas.org.za/",
+   "class": "other",
+   "site_type": "education",
+   "english": true,
+   "language_mark": "en-US",
+   "facts": [
+    "Tap a highlighted province to zoom in. Each dot is a drive.",
+    "NSFAS never charges a fee to apply",
+    "Failure to upload the requested documents within the allocated period will result in your application being marked as incomplete and it will not be considered for funding.",
+    "Welcome remarks by the Acting Chairperson of the NSFAS Board on NSFAS 2027 applications launch",
+    "Radio 702 – NSFAS extends the deadline for applications to January 21, 2022"
+   ],
+   "use": "counted",
+   "best": {"0.15.1": 0, "0.16.0": 0, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.15.1": [
+     {
+      "facts_found": [],
+      "computer_load": 10.2,
+      "exit": 0,
+      "capture_status": "static",
+      "first_cause": "scripts_not_started other"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 12.7,
+      "exit": 0,
+      "capture_status": "static",
+      "first_cause": "scripts_not_started other"
+     }
+    ],
+    "0.16.0": [
+     {
+      "facts_found": [],
+      "computer_load": 9.3,
+      "exit": 0,
+      "capture_status": "static",
+      "first_cause": "scripts_not_started other"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 9.6,
+      "exit": 0,
+      "capture_status": "static",
+      "first_cause": "scripts_not_started other"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 10.8},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 12.4}
+    ]
+   },
+   "words_also_in_browser": 0.82
+  },
+  {
+   "page": "02",
+   "address": "https://balance-x.com/",
+   "class": "react",
+   "site_type": "software",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "Your deals, verified supply, and delivery reporting in one place.",
+    "See every bid on your inventory. Demand depth, price detail, and exactly who is competing for each impression.",
+    "We built Balance because the open market stopped rewarding good inventory. Verification is not a feature we bolt on. It is the reason the results hold up.",
+    "Expandables, takeovers, and rich media engineered to command the whole screen instead of the corner of it.",
+    "Stop paying for impressions nobody sees"
+   ],
+   "use": "counted",
+   "best": {"0.15.1": 5, "0.16.0": 5, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.15.1": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.4,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": ""
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 13.2,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": ""
+     }
+    ],
+    "0.16.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.5,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "browser_function indexedDB"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 12.8,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "browser_function indexedDB"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.7},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 11.3}
+    ]
+   },
+   "words_also_in_browser": 0.88
+  },
+  {
+   "page": "03",
+   "address": "https://lnk.lt/straipsniai/lietuvoje/pabodo-iprastos-ekskursijos-kviecia-i-arestine/414985",
+   "class": "angular",
+   "site_type": "media",
+   "english": false,
+   "language_mark": "lt",
+   "facts": [
+    "2026 m. gruodžio 30 d. 07:01",
+    "Ekskursijos metu lankytojams pasakojama, kokį kelią tekdavo nueiti sulaikytiesiems nuo jų pristatymo į Kretingos policijos komisariatą iki uždarymo kamerose.",
+    "Nors sulaikytiesiems tekdavo gyventi ankštose patalpose, tris kartus per dieną tiekiamu maistu jie nesiskųsdavo.",
+    "Panašių netradicinių ekskursijų Kretingoje rengiama ir daugiau.",
+    "Prieš dešimtmetį Kretingoje būdavo surengiama apie 10 ekskursijų per metus, o dabar – apie 500."
+   ],
+   "use": "counted",
+   "best": {"0.15.1": 0, "0.16.0": 0, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.15.1": [
+     {
+      "facts_found": [],
+      "computer_load": 7.6,
+      "exit": 1,
+      "capture_status": "refused",
+      "first_cause": "URL page has no readable text (browser_function URL)"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 13.2,
+      "exit": 1,
+      "capture_status": "refused",
+      "first_cause": "URL page has no readable text (browser_function URL)"
+     }
+    ],
+    "0.16.0": [
+     {
+      "facts_found": [],
+      "computer_load": 6.9,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "browser_function URL"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 10.7,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "browser_function URL"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 6.1},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 13.5}
+    ]
+   },
+   "words_also_in_browser": 1.0
+  },
+  {
+   "page": "04",
+   "address": "https://e.gov.ph/",
+   "class": "react",
+   "site_type": "government",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "Hours spent waiting in government offices for simple transactions.",
+    "One platform connecting national and local government services in a single, intuitive app.",
+    "Securely store and access your government-issued IDs in one digital wallet.",
+    "Fully compliant with the Data Privacy Act of 2012 and NPC regulations.",
+    "What government services are available?"
+   ],
+   "use": "counted",
+   "best": {"0.15.1": 5, "0.16.0": 5, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.15.1": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 42.7,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "csp_policy_unsupported"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 9.6,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "csp_policy_unsupported"
+     }
+    ],
+    "0.16.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.9,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "csp_policy_unsupported"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 10.5,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "csp_policy_unsupported"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 11.5},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 9.4}
+    ]
+   },
+   "words_also_in_browser": 0.9
+  },
+  {
+   "page": "05",
+   "address": "https://external-secrets.io/",
+   "class": "other",
+   "site_type": "software",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "What is the goal of External Secrets Operator?",
+    "For a complete reference of the API types please refer to our API Reference.",
+    "Bi-weekly Development Meeting every odd week at 8:00 PM Berlin Time on Wednesday (agenda, jitsi call)",
+    "This project was kicked off by",
+    "It was also maintained and developed by the following companies:"
+   ],
+   "use": "counted",
+   "best": {"0.15.1": 0, "0.16.0": 5, "browser": 5},
+   "result": "better",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.15.1": [
+     {
+      "facts_found": [],
+      "computer_load": 6.3,
+      "exit": 0,
+      "capture_status": "static",
+      "first_cause": "scripts_not_started other"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 8.4,
+      "exit": 0,
+      "capture_status": "static",
+      "first_cause": "scripts_not_started other"
+     }
+    ],
+    "0.16.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 6.0,
+      "exit": 0,
+      "capture_status": "static",
+      "first_cause": "scripts_not_started other"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 8.9,
+      "exit": 0,
+      "capture_status": "static",
+      "first_cause": "scripts_not_started other"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 5.9},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 8.4}
+    ]
+   },
+   "words_also_in_browser": 0.7
+  },
+  {
+   "page": "06",
+   "address": "https://deb-online.live/",
+   "class": "web-components",
+   "site_type": "games",
+   "english": true,
+   "language_mark": "de",
+   "facts": [
+    "BEV - U13 Knaben Bayernliga · Platzierungsrunde I",
+    "DEB - U20 (DNL) · DNL Testspiele",
+    "NEV - Regionalliga Nordost · Regionalliga Nordost",
+    "DEB - Oberliga · Süd · No. 2 vs No. 3",
+    "DEL U15 CUP DEL U15 Cup 2026"
+   ],
+   "use": "counted",
+   "best": {"0.15.1": 5, "0.16.0": 5, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.15.1": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 5.9,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "browser_function Intl.DateTimeFormat"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 9.9,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "browser_function Intl.DateTimeFormat"
+     }
+    ],
+    "0.16.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 6.0,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "browser_function Intl.DateTimeFormat"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 8.9,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "browser_function Intl.DateTimeFormat"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 6.0},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 9.9}
+    ]
+   },
+   "words_also_in_browser": 0.72
+  },
+  {
+   "page": "07",
+   "address": "https://www.printos.com/start/",
+   "class": "vue",
+   "site_type": "software",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "Thousands of users are connecting to PrintOS every day to monitor their production, manage their jobs, and collaborate with partners and colleagues while discovering new opportunities for growth.",
+    "Expand your business into new profitable areas, with new ideas and easily integrate tools to unleash your business potential",
+    "Enjoy absolute control over your print operations from virtually anywhere, at any time, from any device.",
+    "See how one solution can streamline your business from orders to shipments.",
+    "Access digital value-added content and open up to new market segments"
+   ],
+   "use": "counted",
+   "best": {"0.15.1": 0, "0.16.0": 0, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.15.1": [
+     {
+      "facts_found": [],
+      "computer_load": 5.6,
+      "exit": 1,
+      "capture_status": "refused",
+      "first_cause": "URL page content was not produced by the bounded JavaScript engine (browser_function indexedDB)"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 8.1,
+      "exit": 1,
+      "capture_status": "refused",
+      "first_cause": "URL page content was not produced by the bounded JavaScript engine (browser_function indexedDB)"
+     }
+    ],
+    "0.16.0": [
+     {
+      "facts_found": [],
+      "computer_load": 4.7,
+      "exit": 1,
+      "capture_status": "refused",
+      "first_cause": "URL page content was not produced by the bounded JavaScript engine (browser_function indexedDB)"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 8.9,
+      "exit": 1,
+      "capture_status": "refused",
+      "first_cause": "URL page content was not produced by the bounded JavaScript engine (browser_function indexedDB)"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 5.6},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 8.7}
+    ]
+   },
+   "words_also_in_browser": null
+  },
+  {
+   "page": "08",
+   "address": "https://hurelax.com/",
+   "class": "vue",
+   "site_type": "games",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "Tap, match, and clear tiles to solve puzzles and enjoy a satisfying tile-matching journey!",
+    "Play anytime, anywhere with a collection of fun offline games!",
+    "Sharpen your mind with number puzzles that combine logic, calculation, and fun!",
+    "Ever wondered how our games came to life? In our new series, we dive into the creative process behind our games.",
+    "Explore a Galaxy of Games."
+   ],
+   "use": "counted",
+   "best": {"0.15.1": 5, "0.16.0": 5, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.15.1": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 9.5,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 5.7,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     }
+    ],
+    "0.16.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 9.6,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 5.4,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 10.2},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 5.3}
+    ]
+   },
+   "words_also_in_browser": 1.0
+  },
+  {
+   "page": "09",
+   "address": "https://www.wordtracker.com/",
+   "class": "react",
+   "site_type": "software",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "Enter a keyword or a domain",
+    "Find related keywords for any seed. Use it to write stronger content that ranks better and drives more traffic to your domain.",
+    "Our Domain tool allows you to find the keywords driving traffic to any domain. See rank, clicks and more.",
+    "If you want more traffic to your site or want to better understand what your market is looking for you should explore Wordtracker."
+   ],
+   "use": "counted",
+   "best": {"0.15.1": 0, "0.16.0": 0, "browser": 4},
+   "result": "equal",
+   "refused_by_the_site": ["0.15.1", "0.16.0"],
+   "loads": {
+    "0.15.1": [
+     {
+      "facts_found": [],
+      "computer_load": 7.6,
+      "exit": 1,
+      "capture_status": "refused",
+      "first_cause": "URL captcha or bot challenge refused: recaptcha (HTTP 200) (scripts_not_started other)"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 5.3,
+      "exit": 1,
+      "capture_status": "refused",
+      "first_cause": "URL captcha or bot challenge refused: recaptcha (HTTP 200) (scripts_not_started other)"
+     }
+    ],
+    "0.16.0": [
+     {
+      "facts_found": [],
+      "computer_load": 7.3,
+      "exit": 1,
+      "capture_status": "refused",
+      "first_cause": "URL captcha or bot challenge refused: recaptcha (HTTP 200) (scripts_not_started other)"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 5.4,
+      "exit": 1,
+      "capture_status": "refused",
+      "first_cause": "URL captcha or bot challenge refused: recaptcha (HTTP 200) (scripts_not_started other)"
+     }
+    ],
+    "browser": [{"facts_found": [1, 2, 3, 4], "computer_load": 6.5}, {"facts_found": [1, 2, 3, 4], "computer_load": 5.4}]
+   },
+   "words_also_in_browser": null
+  },
+  {
+   "page": "10",
+   "address": "https://www.ird.gov.hk/eng/index.htm",
+   "class": "other",
+   "site_type": "games",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "Inland Revenue Department Notice: Pay promptly as tax is falling due",
+    "(Press Release - December 11, 2026)",
+    "Hong Kong's tax pacts with Jordan, Maldives and Rwanda come into force",
+    "Government welcomes passage of Inland Revenue (Amendment) (Preferential Tax Regimes ...",
+    "(Press Release - December 7, 2026)"
+   ],
+   "use": "counted",
+   "best": {"0.15.1": 0, "0.16.0": 0, "browser": 4},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.15.1": [
+     {
+      "facts_found": [],
+      "computer_load": 5.0,
+      "exit": 1,
+      "capture_status": "refused",
+      "first_cause": "URL page has no readable text without its scripts (scripts_not_started other)"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 9.0,
+      "exit": 1,
+      "capture_status": "refused",
+      "first_cause": "URL page has no readable text without its scripts (scripts_not_started other)"
+     }
+    ],
+    "0.16.0": [
+     {
+      "facts_found": [],
+      "computer_load": 5.1,
+      "exit": 1,
+      "capture_status": "refused",
+      "first_cause": "URL page has no readable text without its scripts (scripts_not_started other)"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 7.6,
+      "exit": 1,
+      "capture_status": "refused",
+      "first_cause": "URL page has no readable text without its scripts (scripts_not_started other)"
+     }
+    ],
+    "browser": [{"facts_found": [1, 2, 3, 4], "computer_load": 5.3}, {"facts_found": [1, 2, 3, 4], "computer_load": 8.6}]
+   },
+   "words_also_in_browser": null
+  },
+  {
+   "page": "11",
+   "address": "https://www.sugarlabs.org/",
+   "class": "react",
+   "site_type": "games",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "Bringing interactive, meaningful experiences that make education exciting and impactful.",
+    "Get a taste of Sugar with Sugarizer, which opens in your browser with no installation.",
+    "Compose and share your ideas",
+    "Here you can play games that challenge your memory!"
+   ],
+   "use": "counted",
+   "best": {"0.15.1": 3, "0.16.0": 3, "browser": 4},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.15.1": [
+     {
+      "facts_found": [1, 2, 3],
+      "computer_load": 8.2,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     },
+     {
+      "facts_found": [1, 2, 3],
+      "computer_load": 5.1,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     }
+    ],
+    "0.16.0": [
+     {
+      "facts_found": [1, 2, 3],
+      "computer_load": 7.8,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     },
+     {
+      "facts_found": [1, 2, 3],
+      "computer_load": 5.7,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     }
+    ],
+    "browser": [{"facts_found": [1, 2, 3, 4], "computer_load": 9.6}, {"facts_found": [1, 2, 3, 4], "computer_load": 8.1}]
+   },
+   "words_also_in_browser": 0.98
+  },
+  {
+   "page": "12",
+   "address": "https://www.bancocredicoop.coop/personas/contacto",
+   "class": "other",
+   "site_type": "finance",
+   "english": false,
+   "language_mark": "",
+   "facts": [
+    "Estos son nuestros números de teléfonos y correos electrónicos.",
+    "- Asistencia técnica, funcional y comercial sobre la integración, alcance y utilización de las APIs del Banco Credicoop disponibles para empresas.",
+    "Cabal Responde / Denuncias por extravío Cabal Crédito y Débito",
+    "Desde el interior del país: 0810 - 999 - 5700",
+    "Departamento Calidad de Servicio: 0800 222 8080"
+   ],
+   "use": "counted",
+   "best": {"0.15.1": 0, "0.16.0": 5, "browser": 5},
+   "result": "better",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.15.1": [
+     {
+      "facts_found": [],
+      "computer_load": 5.3,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 5.6,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     }
+    ],
+    "0.16.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 5.6,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 5.5,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 6.6},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 5.4}
+    ]
+   },
+   "words_also_in_browser": 1.0
+  },
+  {
+   "page": "13",
+   "address": "https://phonebookrecoveries.live/",
+   "class": "react",
+   "site_type": "other",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "Merge and annotate PDFs in just a few taps—combine files, then highlight, underline, or edit with ease.",
+    "From tackling work projects to acing your studies and organizing your life, our feature-rich app unlocks new levels of productivity and creativity wherever you are.",
+    "Trusted by millions of users worldwide.",
+    "Are you also looking for an efficient PDF tool to help manage PDF files in your phone?PDF File Reader makes work tasks simple!",
+    "Not only a translation tool, but also a new experience of communication!"
+   ],
+   "use": "counted",
+   "best": {"0.15.1": 0, "0.16.0": 0, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.15.1": [
+     {
+      "facts_found": [],
+      "computer_load": 7.5,
+      "exit": 1,
+      "capture_status": "refused",
+      "first_cause": "URL page content was not produced by the bounded JavaScript engine (limit script_size)"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 5.5,
+      "exit": 1,
+      "capture_status": "refused",
+      "first_cause": "URL page content was not produced by the bounded JavaScript engine (limit script_size)"
+     }
+    ],
+    "0.16.0": [
+     {
+      "facts_found": [],
+      "computer_load": 9.9,
+      "exit": 1,
+      "capture_status": "refused",
+      "first_cause": "URL page content was not produced by the bounded JavaScript engine (limit script_size)"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 5.6,
+      "exit": 1,
+      "capture_status": "refused",
+      "first_cause": "URL page content was not produced by the bounded JavaScript engine (limit script_size)"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 9.0},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 5.7}
+    ]
+   },
+   "words_also_in_browser": null
+  },
+  {
+   "page": "14",
+   "address": "https://www.mosaiquefm.net/ar/recherche",
+   "class": "react",
+   "site_type": "media",
+   "english": false,
+   "language_mark": "ar",
+   "facts": [
+    "ترامب: الانقسام الداخلي في أمريكا يمنح إيران أملا",
+    "وزارة الدفاع: توفير نقل مجاني للعسكريين بالقطاع الجنوبي وتوجه لتعميمه",
+    "البرلمان: لجنة تناقش شروط الترشح للانتخابات التشريعية وتقليص التزكيات",
+    "وزارة الدفاع: توفير نقل مجاني للعسكريين بالقطاع الجنوبي ...",
+    "وزير الشؤون الاجتماعية: التونسيون بالخارج قاطرة للتنمية في ..."
+   ],
+   "use": "fell out",
+   "best": {"0.15.1": 0, "0.16.0": 0, "browser": 0},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.15.1": [
+     {
+      "facts_found": [],
+      "computer_load": 9.5,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 5.4,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     }
+    ],
+    "0.16.0": [
+     {
+      "facts_found": [],
+      "computer_load": 10.2,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 6.2,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     }
+    ],
+    "browser": [{"facts_found": [], "computer_load": 10.2}, {"facts_found": [], "computer_load": 6.7}]
+   },
+   "words_also_in_browser": 0.98
+  },
+  {
+   "page": "15",
+   "address": "https://premiumkino.de/kontakt/kino-programmabruf-per-api",
+   "class": "angular",
+   "site_type": "software",
+   "english": false,
+   "language_mark": "de",
+   "facts": [
+    "BERLIN | ASTOR Film Lounge Berlin",
+    "HAMBURG | ASTOR Film Lounge HafenCity Hamburg",
+    "HANNOVER | ASTOR Grand Cinema Hannover",
+    "MÜNCHEN | ASTOR Film Lounge im ARRI München",
+    "Vielen Dank für Ihre Geduld!"
+   ],
+   "use": "counted",
+   "best": {"0.15.1": 0, "0.16.0": 0, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.15.1": [
+     {
+      "facts_found": [],
+      "computer_load": 6.5,
+      "exit": 1,
+      "capture_status": "refused",
+      "first_cause": "URL page content was not produced by the bounded JavaScript engine (script_error other)"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 8.1,
+      "exit": 1,
+      "capture_status": "refused",
+      "first_cause": "URL page content was not produced by the bounded JavaScript engine (script_error other)"
+     }
+    ],
+    "0.16.0": [
+     {
+      "facts_found": [],
+      "computer_load": 6.3,
+      "exit": 1,
+      "capture_status": "refused",
+      "first_cause": "URL page content was not produced by the bounded JavaScript engine (script_error other)"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 8.6,
+      "exit": 1,
+      "capture_status": "refused",
+      "first_cause": "URL page content was not produced by the bounded JavaScript engine (script_error other)"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 6.2},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 7.6}
+    ]
+   },
+   "words_also_in_browser": null
+  },
+  {
+   "page": "16",
+   "address": "https://picks.my/en_v2/list.html",
+   "class": "other",
+   "site_type": "health",
+   "english": true,
+   "language_mark": "ko",
+   "facts": [
+    "Topsail Beach With Dogs: Where to Stay and What to Do",
+    "100 Out of 100... A Perfect Score for GTA 6 ⭐10",
+    "'Major climate-GDP study under review after facing challenge'",
+    "Brain-training hacks promise to prevent cognitive decline - here's what the science says",
+    "A Rainy Night with a Little Kitten"
+   ],
+   "use": "counted",
+   "best": {"0.15.1": 5, "0.16.0": 5, "browser": 4},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.15.1": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 5.6,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "limit jobs"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 7.6,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "browser_function navigator.serviceWorker"
+     }
+    ],
+    "0.16.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 6.3,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "browser_function navigator.serviceWorker"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 8.1,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "browser_function navigator.serviceWorker"
+     }
+    ],
+    "browser": [{"facts_found": [1, 2, 3, 5], "computer_load": 6.0}, {"facts_found": [1, 2, 3, 5], "computer_load": 7.3}]
+   },
+   "words_also_in_browser": 0.97
+  },
+  {
+   "page": "17",
+   "address": "https://www.weimaqi.net/www/2016/",
+   "class": "vue",
+   "site_type": "software",
+   "english": false,
+   "language_mark": "",
+   "facts": ["礼品库存、订单记录一键查询，尽收眼底", "套餐设置，其中特色反扫扣款仅需设置指定金额", "平台广告分成，为您带来更多收入", "商家微信、短信或网页中", "每个商家都可以设置关注公众号赠币等营销活动，"],
+   "use": "counted",
+   "best": {"0.15.1": 5, "0.16.0": 5, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.15.1": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 6.3,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "inline_style_only"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 8.8,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "inline_style_only"
+     }
+    ],
+    "0.16.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 6.2,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "inline_style_only"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 9.4,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "inline_style_only"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 6.9},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 10.0}
+    ]
+   },
+   "words_also_in_browser": 0.83
+  },
+  {
+   "page": "18",
+   "address": "https://ambessabet.com/",
+   "class": "angular",
+   "site_type": "games",
+   "english": false,
+   "language_mark": "en",
+   "facts": [
+    "Inter Milan V Sassuolo Calcio",
+    "Deportivo La Coruna V Rayo Vallecano",
+    "AS Roma V Hellas Verona",
+    "Bodo-Glimt V Atletico Madrid",
+    "Real Sociedad V FC Viktoria Plzen"
+   ],
+   "use": "counted",
+   "best": {"0.15.1": 5, "0.16.0": 5, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.15.1": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 8.0,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 8.7,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     }
+    ],
+    "0.16.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 7.6,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 8.4,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 6.1},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 9.0}
+    ]
+   },
+   "words_also_in_browser": 0.96
+  },
+  {
+   "page": "19",
+   "address": "https://www.sellpy.se/checkout/cart",
+   "class": "react",
+   "site_type": "other",
+   "english": false,
+   "language_mark": "sv-SE",
+   "facts": [
+    "Få 10% rabatt på din första order med kod SELLPY10",
+    "Köp och sälj second hand enkelt hos Sellpy",
+    "Sök bland miljontals kvalitetssäkrade varor med 30 dagars returrätt!",
+    "Puder, Poudre De Beauté Éclat Soleil 02",
+    "Jag har köpt en vara"
+   ],
+   "use": "counted",
+   "best": {"0.15.1": 0, "0.16.0": 0, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.15.1": [
+     {
+      "facts_found": [],
+      "computer_load": 5.3,
+      "exit": 1,
+      "capture_status": "refused",
+      "first_cause": "URL page content was not produced by the bounded JavaScript engine (limit time)"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 9.9,
+      "exit": 1,
+      "capture_status": "refused",
+      "first_cause": "URL page content was not produced by the bounded JavaScript engine (limit time)"
+     }
+    ],
+    "0.16.0": [
+     {
+      "facts_found": [],
+      "computer_load": 5.7,
+      "exit": 1,
+      "capture_status": "refused",
+      "first_cause": "URL page content was not produced by the bounded JavaScript engine (limit time)"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 9.4,
+      "exit": 1,
+      "capture_status": "refused",
+      "first_cause": "URL page content was not produced by the bounded JavaScript engine (limit time)"
+     }
+    ],
+    "browser": [{"facts_found": [1, 2, 3, 5], "computer_load": 5.1}, {"facts_found": [1, 2, 3, 4, 5], "computer_load": 10.0}]
+   },
+   "words_also_in_browser": null
+  },
+  {
+   "page": "20",
+   "address": "https://winna.com/promotions/vip-transfer",
+   "class": "react",
+   "site_type": "games",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "Casino, sports, exclusive Originals and rewards. All in one place.",
+    "Couldn't load providers. Please try again later.",
+    "View All Winna's Choice",
+    "Couldn't load this section. Please try again later.",
+    "Earn tickets by playing - every 500 XP earned gets you one step closer."
+   ],
+   "use": "counted",
+   "best": {"0.15.1": 0, "0.16.0": 1, "browser": 5},
+   "result": "better",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.15.1": [
+     {
+      "facts_found": [],
+      "computer_load": 9.5,
+      "exit": 1,
+      "capture_status": "refused",
+      "first_cause": "URL request count limit exceeded: 150 (limit requests)"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 10.4,
+      "exit": 1,
+      "capture_status": "refused",
+      "first_cause": "URL request count limit exceeded: 150 (limit requests)"
+     }
+    ],
+    "0.16.0": [
+     {
+      "facts_found": [1],
+      "computer_load": 10.8,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "browser_function WebSocket"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 10.2,
+      "exit": 1,
+      "capture_status": "refused",
+      "first_cause": "URL captcha or bot challenge refused: cloudflare (HTTP 200) (browser_function WebSocket)"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 9.1},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 12.7}
+    ]
+   },
+   "words_also_in_browser": 0.98
+  },
+  {
+   "page": "21",
+   "address": "https://www.hkjc.com/responsible-gambling/ch/index",
+   "class": "react",
+   "site_type": "health",
+   "english": false,
+   "language_mark": "en",
+   "facts": [
+    "馬會世界盃有節制博彩宣傳活動...",
+    "馬會與內地體育彩票中心分享有節制博彩...",
+    "馬會致力於各投注處推廣輔導治療服務...",
+    "精神科醫生鼓勵青少年培育健康心理...",
+    "星期二、三、五：上午十時至晚上十時"
+   ],
+   "use": "counted",
+   "best": {"0.15.1": 0, "0.16.0": 5, "browser": 5},
+   "result": "better",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.15.1": [
+     {"facts_found": [], "computer_load": 6.1, "exit": 0, "capture_status": "settled", "first_cause": ""},
+     {"facts_found": [], "computer_load": 8.9, "exit": 0, "capture_status": "settled", "first_cause": ""}
+    ],
+    "0.16.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 6.2,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 9.0,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 6.0},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 9.2}
+    ]
+   },
+   "words_also_in_browser": 1.0
+  },
+  {
+   "page": "22",
+   "address": "https://banrisul.com.br/",
+   "class": "other",
+   "site_type": "finance",
+   "english": false,
+   "language_mark": "pt-br",
+   "facts": [
+    "Uma conta completa, com as facilidades do app Banrisul.",
+    "Descontos exclusivos em restaurantes, bares e cafeterias",
+    "Localize o autoatendimento mais próximo >>",
+    "Conecte todas as suas contas e cartões no app Banrisul e tenha o controle da sua vida financeira em um só lugar.",
+    "Fique por dentro das últimas notícias:"
+   ],
+   "use": "counted",
+   "best": {"0.15.1": 5, "0.16.0": 5, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.15.1": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.7,
+      "exit": 0,
+      "capture_status": "static",
+      "first_cause": "scripts_not_started other"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 5.4,
+      "exit": 0,
+      "capture_status": "static",
+      "first_cause": "scripts_not_started other"
+     }
+    ],
+    "0.16.0": [
+     {
+      "facts_found": [],
+      "computer_load": 5.4,
+      "exit": 1,
+      "capture_status": "refused",
+      "first_cause": "URL deadline exceeded (timeout)"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 5.5,
+      "exit": 0,
+      "capture_status": "static",
+      "first_cause": "scripts_not_started other"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.6},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 5.7}
+    ]
+   },
+   "words_also_in_browser": 0.91
+  },
+  {
+   "page": "23",
+   "address": "https://www.mgtv.com/i/account/c_protocol",
+   "class": "vue",
+   "site_type": "media",
+   "english": false,
+   "language_mark": "zh-CN",
+   "facts": [
+    "3. 内容浏览/播放功能",
+    "检测光线以调整屏幕亮度",
+    "2.与我们履行法律法规规定的义务相关的；",
+    "7.用户自行向社会公众公开的个人信息；",
+    "2.已满十四周岁未满十八周岁的未成年人应在自己与监护人共同明确同意和监护人指导下提交个人信息。"
+   ],
+   "use": "counted",
+   "best": {"0.15.1": 0, "0.16.0": 5, "browser": 5},
+   "result": "better",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.15.1": [
+     {
+      "facts_found": [],
+      "computer_load": 5.5,
+      "exit": 1,
+      "capture_status": "refused",
+      "first_cause": "URL page content was not produced by the bounded JavaScript engine (script_error other)"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 9.4,
+      "exit": 1,
+      "capture_status": "refused",
+      "first_cause": "URL page content was not produced by the bounded JavaScript engine (script_error other)"
+     }
+    ],
+    "0.16.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 6.8,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "browser_function indexedDB"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 10.1,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "browser_function indexedDB"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.6},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 12.4}
+    ]
+   },
+   "words_also_in_browser": 0.99
+  },
+  {
+   "page": "24",
+   "address": "https://glennbeck.com/read/articles/glenn-becks-statement-on-cuba-strikes",
+   "class": "react",
+   "site_type": "news",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "You CAN Overcome Bullying, And THIS Is How",
+    "The Lie That’s Making Men Feel Overwhelmed",
+    "I'm Not The Only One Who Experienced This…",
+    "This really happened: Obama ate a dog",
+    "Available On-Demand - Rumors of War 3: Target U.S."
+   ],
+   "use": "counted",
+   "best": {"0.15.1": 0, "0.16.0": 0, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.15.1": [
+     {
+      "facts_found": [],
+      "computer_load": 5.6,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 9.0,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     }
+    ],
+    "0.16.0": [
+     {
+      "facts_found": [],
+      "computer_load": 5.6,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 8.4,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 6.8},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 8.9}
+    ]
+   },
+   "words_also_in_browser": 0.5
+  },
+  {
+   "page": "25",
+   "address": "https://www.idea.ai/ai-video-generator/create",
+   "class": "react",
+   "site_type": "media",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "Try for free (€0.00)",
+    "Up to 45 seconds, 1080p",
+    "Describe what you want to see",
+    "One sentence is enough. Add a start frame or a character if you have one.",
+    "Describe your video — type @ to tag images and audio"
+   ],
+   "use": "counted",
+   "best": {"0.15.1": 0, "0.16.0": 0, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.15.1": [
+     {
+      "facts_found": [],
+      "computer_load": 4.9,
+      "exit": 1,
+      "capture_status": "refused",
+      "first_cause": "URL request count limit exceeded: 150 (limit requests)"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 10.4,
+      "exit": 1,
+      "capture_status": "refused",
+      "first_cause": "URL request count limit exceeded: 150 (limit requests)"
+     }
+    ],
+    "0.16.0": [
+     {
+      "facts_found": [],
+      "computer_load": 5.6,
+      "exit": 1,
+      "capture_status": "refused",
+      "first_cause": "URL page content was not produced by the bounded JavaScript engine (limit time)"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 8.1,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 5.3},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 9.0}
+    ]
+   },
+   "words_also_in_browser": 0.0
+  },
+  {
+   "page": "26",
+   "address": "https://qortal.org/",
+   "class": "react",
+   "site_type": "community",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "Most digital tools begin with an organization that owns the servers, identity system, and rules. Qortal begins with independently operated nodes, locally controlled accounts, signed transactions, and a shared protocol.",
+    "Use a registered Qortal name as a human-readable identity and publishing namespace controlled by its account.",
+    "Access Q-Chat, Q-Apps, publishing, wallets, and network tools through the primary interface.",
+    "The Android interface for accessing Qortal from a mobile device, maintained in the official qortal-mobile repository.",
+    "Open Qortal Hub through a public node without installing software. Useful for discovery; dependent on infrastructure operated by someone else."
+   ],
+   "use": "counted",
+   "best": {"0.15.1": 5, "0.16.0": 5, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.15.1": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 5.9,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 5.1,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     }
+    ],
+    "0.16.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 6.2,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 5.3,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 6.0},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 5.6}
+    ]
+   },
+   "words_also_in_browser": 0.98
+  },
+  {
+   "page": "27",
+   "address": "https://payezez.com/",
+   "class": "vue",
+   "site_type": "community",
+   "english": true,
+   "language_mark": "zh-CN",
+   "facts": [
+    "Making digital payments within reach for every Filipino business, big or small.",
+    "To empower unserved and underserved micro and small entrepreneurs by building a nationwide agent network capable of processing bills payment, cash-in, and other essential digital payment transactions.",
+    "We focus on empowering local entrepreneurs to become financial service providers in their own communities.",
+    "As a licensed OPS, we ensure all transactions meet the highest standards of security and regulatory compliance.",
+    "Ready to bring digital payments to your community?"
+   ],
+   "use": "counted",
+   "best": {"0.15.1": 5, "0.16.0": 5, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.15.1": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 6.1,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": ""
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 8.6,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": ""
+     }
+    ],
+    "0.16.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 5.9,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": ""
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 9.5,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": ""
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 6.0},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 8.1}
+    ]
+   },
+   "words_also_in_browser": 0.99
+  },
+  {
+   "page": "28",
+   "address": "https://firesend.download/blog/file-sharing-tips",
+   "class": "react",
+   "site_type": "software",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "1. Use Encrypted File Sharing Services",
+    "4. Limit Access to Trusted Recipients",
+    "Enable 2FA on all accounts that offer it, especially those related to file sharing and email. This simple step can prevent the vast majority of unauthorized access attempts.",
+    "Many file sharing services provide activity logs that show who has accessed your files. Review these logs regularly to identify any suspicious activity.",
+    "Yes, local network sharing keeps your data within your network without exposing it to the internet. Services like FireSend are designed for secure local sharing."
+   ],
+   "use": "counted",
+   "best": {"0.15.1": 5, "0.16.0": 5, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.15.1": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 7.3,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "csp_policy_unsupported"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 10.5,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "csp_policy_unsupported"
+     }
+    ],
+    "0.16.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 9.0,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "csp_policy_unsupported"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 10.4,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "csp_policy_unsupported"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 8.2},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 11.0}
+    ]
+   },
+   "words_also_in_browser": 1.0
+  },
+  {
+   "page": "29",
+   "address": "https://worldofwarships.com/en/news/",
+   "class": "vue",
+   "site_type": "community",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "Keep the celebrations sailing with Santa's Gift containers, Commander Henry Frostwood, and British battleship Lodestar among the rewards.",
+    "Santa's Gift containers are raining down on our Twitch and Discord. Here's how to catch them all!",
+    "A new offer awaits in the Armory, bringing together content from various updates and events throughout the year at a great price!",
+    "There are 151 ships on Santa's list this year, and some of his presents come wrapped twice.",
+    "Allegory’s new pen, actually made of wood from the deck of the battleship, is now available—and you can win one free!"
+   ],
+   "use": "counted",
+   "best": {"0.15.1": 5, "0.16.0": 5, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.15.1": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 5.3,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 8.6,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     }
+    ],
+    "0.16.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 42.7,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 9.5,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 5.3},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 10.1}
+    ]
+   },
+   "words_also_in_browser": 0.78
+  },
+  {
+   "page": "30",
+   "address": "https://51.la/more-tools/meta-generator",
+   "class": "vue",
+   "site_type": "company",
+   "english": false,
+   "language_mark": "zh-CN",
+   "facts": [
+    "在线 Meta 标签生成工具，可按照需求自定义网页 head 区域的元信息。",
+    "右侧将实时生成对应的 Meta 标签代码，包含 Open Graph 社交分享标签。",
+    "点击「复制代码」，将生成结果粘贴到网页 <head> 标签内即可使用。",
+    "51.la 灵雀应用监控",
+    "Copyright © 2002-2026 广州有啦网络科技有限公司"
+   ],
+   "use": "counted",
+   "best": {"0.15.1": 5, "0.16.0": 5, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.15.1": [
+     {
+      "facts_found": [4, 5],
+      "computer_load": 6.2,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "limit time"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 13.2,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     }
+    ],
+    "0.16.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 6.3,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ancillary_transport_failed"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 10.7,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ancillary_transport_failed"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 6.0},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 13.5}
+    ]
+   },
+   "words_also_in_browser": 0.94
+  },
+  {
+   "page": "31",
+   "address": "https://claveunica.gob.cl/",
+   "class": "vue",
+   "site_type": "company",
+   "english": false,
+   "language_mark": "es",
+   "facts": [
+    "La misma clave para todos tus trámites, estés donde estés",
+    "Pasos para obtener o reactivar ClaveÚnica",
+    "Solicita un código de activación a través de la atención presencial del Registro Civil.",
+    "Una vez activada podrás acceder a cientos de trámites y servicios en línea del Estado, de manera fácil y segura.",
+    "Si no recuerdas tu contraseña y tienes tu correo electrónico registrado, recupera tu ClaveÚnica de forma online."
+   ],
+   "use": "counted",
+   "best": {"0.15.1": 5, "0.16.0": 5, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.15.1": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 7.5,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "request_header user-agent"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 6.7,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "request_header user-agent"
+     }
+    ],
+    "0.16.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 9.9,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "csp_policy_unsupported"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 5.4,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "csp_policy_unsupported"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 8.5},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 6.2}
+    ]
+   },
+   "words_also_in_browser": 1.0
+  },
+  {
+   "page": "32",
+   "address": "https://www.lina.co.kr/company/about",
+   "class": "vue",
+   "site_type": "media",
+   "english": false,
+   "language_mark": "ko",
+   "facts": [
+    "국내 생명보험 업계 최고의 텔레마케팅 영업 판매 조직을 보유하고 있는 라이나생명은 800여명의 임직원과 함께 개별 고객의 요구(needs)에 적합한 상품과 서비스를 제공하기 위해 끊임없이 노력하고 있습니다.",
+    "10 만 건당 6.8 건",
+    "라이나생명은 다양한 기업과 제휴관계를 통해",
+    "13개 은행 및 증권사의 모바일 앱을 통해서도",
+    "2024년 현재 12개 은행, 1개 증권사와 제휴하여 혁신적이며 고객의 니즈를 충족시키는 상품을 제공하고 있으며, 13개 은행 및 증권사의 모바일 앱을 통해서도 라이나생명의 방카슈랑스 상품을 가입하실 수 있습니다."
+   ],
+   "use": "counted",
+   "best": {"0.15.1": 0, "0.16.0": 0, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.15.1": [
+     {
+      "facts_found": [],
+      "computer_load": 6.5,
+      "exit": 1,
+      "capture_status": "refused",
+      "first_cause": "URL page content was not produced by the bounded JavaScript engine (script_error other)"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 9.4,
+      "exit": 1,
+      "capture_status": "refused",
+      "first_cause": "URL page content was not produced by the bounded JavaScript engine (script_error other)"
+     }
+    ],
+    "0.16.0": [
+     {
+      "facts_found": [],
+      "computer_load": 6.0,
+      "exit": 1,
+      "capture_status": "refused",
+      "first_cause": "URL page content was not produced by the bounded JavaScript engine (limit timers)"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 9.9,
+      "exit": 1,
+      "capture_status": "refused",
+      "first_cause": "URL page content was not produced by the bounded JavaScript engine (limit timers)"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 8.0},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 9.2}
+    ]
+   },
+   "words_also_in_browser": null
+  },
+  {
+   "page": "33",
+   "address": "https://chocolateplatform.com/",
+   "class": "react",
+   "site_type": "software",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "End-to-end programmatic video advertising intelligence for publishers and advertisers.",
+    "Multi-layer RTB engine processing 20B+ monthly auctions with sub-millisecond response times and 100% server-side execution.",
+    "Comprehensive platform management for publishers, advertisers, inventory rules, and performance — all in one place.",
+    "Server manages all bidding without impacting page load or user experience.",
+    "Mobile App · Mobile Web · Desktop · CTV"
+   ],
+   "use": "counted",
+   "best": {"0.15.1": 5, "0.16.0": 5, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.15.1": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 10.2,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": ""
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 13.5,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": ""
+     }
+    ],
+    "0.16.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 9.6,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": ""
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 13.2,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": ""
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 9.0},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 12.7}
+    ]
+   },
+   "words_also_in_browser": 0.97
+  },
+  {
+   "page": "34",
+   "address": "https://www.dmlottery.com/",
+   "class": "vue",
+   "site_type": "company",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "Buy lottery tickets online to the biggest lotteries in the world offering huge jackpot prizes that you can win when you play online lottery.",
+    "Domrey Meas makes playing the world's largest lotteries easy and fun.",
+    "After each piece of equipment is sold, the dealer can get the corresponding commission, and Domrey Meas Company's commission is the highest in the current Cambodian market.",
+    "Buy international lottery tickets online using any of the payment methods available on Domrey Meas Play now and win big!",
+    "If you have any questions or queries our helpful support team will be more than happy to assist."
+   ],
+   "use": "counted",
+   "best": {"0.15.1": 5, "0.16.0": 5, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.15.1": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 5.3,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ancillary_transport_failed"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 7.6,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ancillary_transport_failed"
+     }
+    ],
+    "0.16.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 5.6,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ancillary_transport_failed"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 8.4,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ancillary_transport_failed"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 5.1},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 8.1}
+    ]
+   },
+   "words_also_in_browser": 0.98
+  },
+  {
+   "page": "35",
+   "address": "https://shopeefood.vn/ho-chi-minh/fresh",
+   "class": "other",
+   "site_type": "shop",
+   "english": false,
+   "language_mark": "",
+   "facts": [
+    "và trải nghiệm tốt hơn",
+    "Món Ngon Tiện Lợi Miễn Phí Ship",
+    "Tèobokki Store - Nguyên Liệu Nấu Món Hàn",
+    "Đơn hàng của bạn sẽ được bảo quản như thế nào?",
+    "ShopeeFood Fresh - Đi chợ online gói gọn trong bàn tay"
+   ],
+   "use": "counted",
+   "best": {"0.15.1": 0, "0.16.0": 0, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.15.1": [
+     {
+      "facts_found": [],
+      "computer_load": 5.3,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 5.6,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     }
+    ],
+    "0.16.0": [
+     {
+      "facts_found": [],
+      "computer_load": 4.7,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 5.7,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 5.4},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 5.5}
+    ]
+   },
+   "words_also_in_browser": 0.58
+  },
+  {
+   "page": "36",
+   "address": "https://babu88q.com/reward/rewardStore",
+   "class": "vue",
+   "site_type": "games",
+   "english": false,
+   "language_mark": "en",
+   "facts": ["আমার প্রোফাইল", "হুইল অফ ফরচুন", "বেটিং পাসস্তর 0", "পুরস্কার-এ যান", "নিবন্ধন করুন"],
+   "use": "counted",
+   "best": {"0.15.1": 3, "0.16.0": 3, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.15.1": [
+     {
+      "facts_found": [1, 2, 3],
+      "computer_load": 6.0,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     },
+     {
+      "facts_found": [1, 2, 3],
+      "computer_load": 7.9,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     }
+    ],
+    "0.16.0": [
+     {
+      "facts_found": [1, 2, 3],
+      "computer_load": 6.0,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     },
+     {
+      "facts_found": [1, 2, 3],
+      "computer_load": 8.8,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 5.9},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 6.8}
+    ]
+   },
+   "words_also_in_browser": 0.73
+  },
+  {
+   "page": "37",
+   "address": "https://www.toolsvilla.com/",
+   "class": "angular",
+   "site_type": "company",
+   "english": false,
+   "language_mark": "en",
+   "facts": [
+    "Dairy Equipment & Supplies, Poultry Equipment & Supplies,",
+    "Pest Control, Cleaning Equipment & Machines,",
+    "Disposable Cutlery, Picks & Skewers, Cups, Straws & Beverage Supplies,",
+    "Buffet & Catering Equipment, Display Counters,",
+    "Diagonistic & Maintainance Tools, Vehicle Lifting & Engine Hoist,"
+   ],
+   "use": "counted",
+   "best": {"0.15.1": 0, "0.16.0": 0, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.15.1": [
+     {
+      "facts_found": [],
+      "computer_load": 5.4,
+      "exit": 1,
+      "capture_status": "refused",
+      "first_cause": "URL page content was not produced by the bounded JavaScript engine (limit timers)"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 8.1,
+      "exit": 1,
+      "capture_status": "refused",
+      "first_cause": "URL page content was not produced by the bounded JavaScript engine (limit timers)"
+     }
+    ],
+    "0.16.0": [
+     {
+      "facts_found": [],
+      "computer_load": 6.2,
+      "exit": 1,
+      "capture_status": "refused",
+      "first_cause": "URL page content was not produced by the bounded JavaScript engine (limit timers)"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 4.8,
+      "exit": 1,
+      "capture_status": "refused",
+      "first_cause": "URL page content was not produced by the bounded JavaScript engine (limit timers)"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 5.9},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 6.8}
+    ]
+   },
+   "words_also_in_browser": null
+  },
+  {
+   "page": "38",
+   "address": "https://www.hollandandbarrett.com/shop/highlights/offers/",
+   "class": "react",
+   "site_type": "shop",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "For Women Food Supplement 30 Capsules",
+    "Calcium Magnesium Vitamin D & Zinc 240 Tablets",
+    "Organic Turmeric with Organic Black Pepper & Ginger 120 Capsules",
+    "Collagen UCII T2 40mg 30 Capsules",
+    "Collect points with every purchase and we will convert them into money off vouchers."
+   ],
+   "use": "counted",
+   "best": {"0.15.1": 0, "0.16.0": 0, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.15.1": [
+     {
+      "facts_found": [],
+      "computer_load": 8.0,
+      "exit": 1,
+      "capture_status": "refused",
+      "first_cause": "URL page content was not produced by the bounded JavaScript engine (limit timers)"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 5.7,
+      "exit": 1,
+      "capture_status": "refused",
+      "first_cause": "URL page content was not produced by the bounded JavaScript engine (limit timers)"
+     }
+    ],
+    "0.16.0": [
+     {
+      "facts_found": [],
+      "computer_load": 7.6,
+      "exit": 1,
+      "capture_status": "refused",
+      "first_cause": "URL page content was not produced by the bounded JavaScript engine (limit timers)"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 5.1,
+      "exit": 1,
+      "capture_status": "refused",
+      "first_cause": "URL page content was not produced by the bounded JavaScript engine (limit timers)"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 7.1},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 5.5}
+    ]
+   },
+   "words_also_in_browser": null
+  },
+  {
+   "page": "39",
+   "address": "https://www.jbhifi.co.nz/blogs/latest-tech",
+   "class": "react",
+   "site_type": "shop",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "Your new iPhone called. It wants accessories.",
+    "Laser Cotton Candy/Fairy Floss Maker (Red)",
+    "The Hottest New Tech Gifts This Christmas!",
+    "Coaching right when you need it.",
+    "Ninja Creami Deluxe 11-in-1 Ice Cream and Frozen Treat Maker"
+   ],
+   "use": "counted",
+   "best": {"0.15.1": 0, "0.16.0": 0, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.15.1": [
+     {
+      "facts_found": [],
+      "computer_load": 4.7,
+      "exit": 0,
+      "capture_status": "static",
+      "first_cause": "scripts_not_started other"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 9.0,
+      "exit": 0,
+      "capture_status": "static",
+      "first_cause": "scripts_not_started other"
+     }
+    ],
+    "0.16.0": [
+     {
+      "facts_found": [],
+      "computer_load": 4.7,
+      "exit": 0,
+      "capture_status": "static",
+      "first_cause": "script_error other"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 9.6,
+      "exit": 0,
+      "capture_status": "static",
+      "first_cause": "script_error other"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.7},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 10.5}
+    ]
+   },
+   "words_also_in_browser": 0.27
+  },
+  {
+   "page": "40",
+   "address": "https://www.disa.mil/",
+   "class": "web-components",
+   "site_type": "company",
+   "english": true,
+   "language_mark": "en-US",
+   "facts": [
+    "Speed, scope, scale critical to delivering integrated capabilities for joint force",
+    "Aimed at ensuring digital dominance and preventing communication failures.",
+    "From analytics and testing to collaboration services, we connect and protect the warfighter in cyberspace.",
+    "View our acquisition opportunities document where you'll find insight into current solicitations. This resource can help you identify active business opportunities with DISA.",
+    "Our strategic plan aligns the agency's priorities with the Department of War's goals and objectives for global operations through fiscal years 2025 to 2029."
+   ],
+   "use": "counted",
+   "best": {"0.15.1": 0, "0.16.0": 0, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.15.1": [
+     {
+      "facts_found": [],
+      "computer_load": 5.6,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 5.6,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     }
+    ],
+    "0.16.0": [
+     {
+      "facts_found": [],
+      "computer_load": 8.7,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 5.1,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 6.0},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 5.4}
+    ]
+   },
+   "words_also_in_browser": 0.1
+  },
+  {
+   "page": "41",
+   "address": "https://keralavisionisp.com/",
+   "class": "react",
+   "site_type": "community",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "including cars and scooters. Available for new subscribers & existing users who renew or extend subscription.",
+    "Post FUP Speed 10 Mbps",
+    "Guaranteed Speeds and a Reliable Connection",
+    "Step into the next-generation connectivity with Kerala Vision! Enjoy ultra-fast broadband, limitless entertainment, and unparalleled customer service. Stay connected, entertained, and empowered with Kerala Vision!",
+    "How to get a new broadband connection?"
+   ],
+   "use": "counted",
+   "best": {"0.15.1": 5, "0.16.0": 5, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.15.1": [
+     {
+      "facts_found": [2, 3, 4],
+      "computer_load": 42.7,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "limit time"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 12.7,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     }
+    ],
+    "0.16.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 9.1,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 13.2,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 5.5},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 12.8}
+    ]
+   },
+   "words_also_in_browser": 0.97
+  },
+  {
+   "page": "42",
+   "address": "https://www.artillex-studios.com/",
+   "class": "vue",
+   "site_type": "community",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "What is Artillex Studios about?",
+    "We are committed to releasing new products and also keeping our existing projects up to date.",
+    "Participate in giveaways and earn premium licenses.",
+    "Convert text into a variant using the small caps font.",
+    "Powerful Tools at Zero Cost"
+   ],
+   "use": "counted",
+   "best": {"0.15.1": 5, "0.16.0": 5, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.15.1": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 6.2,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 8.5,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     }
+    ],
+    "0.16.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 5.6,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 5.1,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 5.5},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 10.0}
+    ]
+   },
+   "words_also_in_browser": 1.0
+  },
+  {
+   "page": "43",
+   "address": "https://freepdfreaderzone.live/",
+   "class": "react",
+   "site_type": "health",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "From health to productivity, we offer a suite of tools designed to simplify your routine.",
+    "A family of intuitive apps that work together in the background—simplifying your tasks, organizing your moments, and quietly enhancing each day without ever demanding your attention.",
+    "Hourly Forecast - Stay informed about daily updates and plan your trip with confidence.",
+    "Behind the Tools: Our Team",
+    "A bunch of nerdy developers and designers just want to make your day easier."
+   ],
+   "use": "counted",
+   "best": {"0.15.1": 5, "0.16.0": 5, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.15.1": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 5.7,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": ""
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 5.4,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": ""
+     }
+    ],
+    "0.16.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 5.9,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": ""
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 5.4,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": ""
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 6.2},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 5.4}
+    ]
+   },
+   "words_also_in_browser": 0.84
+  },
+  {
+   "page": "44",
+   "address": "https://www.registrucentras.lt/p/gestu-kalba",
+   "class": "react",
+   "site_type": "education",
+   "english": false,
+   "language_mark": "lt",
+   "facts": [
+    "Elektroniniu paštu info@registrucentras.lt galima pateikti prašymus ir dokumentus.",
+    "• neatlygintinai peržiūrėti Jums ar Jūsų įmonei nuosavybės teise priklausančio turto sąrašą;",
+    "• įsigyti juridinio asmens finansines ataskaitas ir kitų kartu su jomis pateiktų dokumentų elektronines kopijas;",
+    "• pranešti apie pageidavimo pasinaudoti atpirkimo teise atšaukimą;",
+    "• neatlygintinai atlikti paiešką pagal adresą ir įsigyti išrašą iš Adresų registro."
+   ],
+   "use": "counted",
+   "best": {"0.15.1": 0, "0.16.0": 0, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.15.1": [
+     {
+      "facts_found": [],
+      "computer_load": 5.6,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "request_header authorization"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 8.1,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "request_header authorization"
+     }
+    ],
+    "0.16.0": [
+     {
+      "facts_found": [],
+      "computer_load": 5.1,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "request_header authorization"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 7.3,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "request_header authorization"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 5.9},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 7.6}
+    ]
+   },
+   "words_also_in_browser": 0.28
+  },
+  {
+   "page": "45",
+   "address": "https://habby.com/",
+   "class": "other",
+   "site_type": "games",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "The Abyssal Rift's seal has shattered, Monsters surge from the depths. Guardian, rally your heroes and defend the world's last order!",
+    "Experience Roguelike 2.0, Be Your Own Hero! Extremely Immersive Gameplay, Extremely Challenging Fun!",
+    "Love capybaras so much you want to play as one? Get ready to embark on a whimsical adventure with a bunch of furry, roguelike adventure RPG!",
+    "As a human warrior with unlimited potential, you and other survivors will have to pick up your weapons and battle these evil and dangerous zombies!",
+    "Easy to play, hard to master. This unique hit is a reinvention of classic gameplay bringing a casual touch to roguelike games on mobile."
+   ],
+   "use": "counted",
+   "best": {"0.15.1": 5, "0.16.0": 5, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.15.1": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 7.5,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 6.3,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     }
+    ],
+    "0.16.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 6.9,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 5.1,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 7.6},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 10.0}
+    ]
+   },
+   "words_also_in_browser": 0.96
+  },
+  {
+   "page": "46",
+   "address": "https://uteq.edu.ec/es/mapa-del-sitio",
+   "class": "react",
+   "site_type": "education",
+   "english": false,
+   "language_mark": "es",
+   "facts": [
+    "Asistencia tecnológica a organizaciones de grupos de atención prioritaria en la zona de influencia de la UTEQ",
+    "Estrategias de marketing en organizaciones del sector no financiero de la economía popular y solidaria del cantón Quevedo y su zona de influencia.",
+    "Implementación de iluminación pública mediante el uso de energías alternativas para el beneficio de comunidades en situación de vulnerabilidad del cantón Quevedo",
+    "Programa de desarrollo lingüístico: promoviendo la adquisición del inglés en la comunidad infantil del cantón Quevedo",
+    "Transferencia tecnológica en el sector ganadero: inseminación artificial en bovinos para productores pecuarios de la provincia de Los Ríos 2022 - 2024"
+   ],
+   "use": "counted",
+   "best": {"0.15.1": 0, "0.16.0": 5, "browser": 5},
+   "result": "better",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.15.1": [
+     {"facts_found": [], "computer_load": 7.3, "exit": 0, "capture_status": "partial", "first_cause": "limit heap"},
+     {"facts_found": [], "computer_load": 9.5, "exit": 0, "capture_status": "partial", "first_cause": "limit heap"}
+    ],
+    "0.16.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 8.7,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "limit timers"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 7.6,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "limit timers"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 8.2},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 9.0}
+    ]
+   },
+   "words_also_in_browser": 0.92
+  },
+  {
+   "page": "47",
+   "address": "https://yeahmobi.com/",
+   "class": "other",
+   "site_type": "news",
+   "english": true,
+   "language_mark": "en-US",
+   "facts": [
+    "We are committed to providing you with Global Integrated Digital Marketing Services.",
+    "We help overseas clients choose the most suitable local media for localized promotion and marketing activities, dedicated to assisting overseas enterprises to expand.",
+    "We work globally and provide high-quality influencers on all social media platforms to help brands design and execute influencer marketing campaigns.",
+    "With advanced technology, we’re committed to providing a transparent and safe marketplace by offering detailed analytics, and providing a trusted experience for our clients.",
+    "We have formed a global business setup with high industry sensitivity, professional ads delivery process, service system, well-known brand endorsement, and strong capital flow support."
+   ],
+   "use": "counted",
+   "best": {"0.15.1": 1, "0.16.0": 1, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.15.1": [
+     {
+      "facts_found": [1],
+      "computer_load": 7.9,
+      "exit": 0,
+      "capture_status": "static",
+      "first_cause": "scripts_not_started other"
+     },
+     {
+      "facts_found": [1],
+      "computer_load": 10.1,
+      "exit": 0,
+      "capture_status": "static",
+      "first_cause": "scripts_not_started other"
+     }
+    ],
+    "0.16.0": [
+     {
+      "facts_found": [1],
+      "computer_load": 7.5,
+      "exit": 0,
+      "capture_status": "static",
+      "first_cause": "scripts_not_started other"
+     },
+     {
+      "facts_found": [1],
+      "computer_load": 10.7,
+      "exit": 0,
+      "capture_status": "static",
+      "first_cause": "scripts_not_started other"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 9.9},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 12.4}
+    ]
+   },
+   "words_also_in_browser": 0.59
+  },
+  {
+   "page": "48",
+   "address": "https://www.cr.gov.hk/en/special/enews/subscription.htm?email",
+   "class": "other",
+   "site_type": "news",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "OPT-OUT FROM DIRECT MARKETING",
+    "sending you updates on the Companies Registry's services and new initiatives, and legislative changes to the Companies Ordinance;",
+    "facilitating communications between you and the Companies Registry.",
+    "email to crcsd@cr.gov.hk; or",
+    "I have read and agreed to the Terms and Conditions."
+   ],
+   "use": "counted",
+   "best": {"0.15.1": 0, "0.16.0": 5, "browser": 5},
+   "result": "better",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.15.1": [
+     {
+      "facts_found": [],
+      "computer_load": 6.0,
+      "exit": 0,
+      "capture_status": "static",
+      "first_cause": "scripts_not_started other"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 8.1,
+      "exit": 0,
+      "capture_status": "static",
+      "first_cause": "scripts_not_started other"
+     }
+    ],
+    "0.16.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 5.9,
+      "exit": 0,
+      "capture_status": "static",
+      "first_cause": "scripts_not_started other"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 7.0,
+      "exit": 0,
+      "capture_status": "static",
+      "first_cause": "scripts_not_started other"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 6.2},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 8.4}
+    ]
+   },
+   "words_also_in_browser": 0.99
+  },
+  {
+   "page": "49",
+   "address": "https://swipeversed.com/",
+   "class": "other",
+   "site_type": "finance",
+   "english": true,
+   "language_mark": "",
+   "facts": [
+    "Understanding How Travel Insurance Manages Emergency Situations",
+    "Understanding Blood Pressure Numbers: An Educational Insight",
+    "Understanding How Mortgages Operate: A Thorough Educational Guide",
+    "Exploring the Educational Benefits of Group Study for Enhanced Learning",
+    "Understanding the Mechanics Behind GPS Locating Your Position"
+   ],
+   "use": "counted",
+   "best": {"0.15.1": 5, "0.16.0": 5, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.15.1": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 5.1,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": ""
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 6.6,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": ""
+     }
+    ],
+    "0.16.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 5.3,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": ""
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 5.8,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": ""
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 5.4},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 6.7}
+    ]
+   },
+   "words_also_in_browser": 1.0
+  },
+  {
+   "page": "50",
+   "address": "https://alqurans.com/",
+   "class": "other",
+   "site_type": "media",
+   "english": false,
+   "language_mark": "",
+   "facts": [
+    "Al-Imran - আল ইমরান",
+    "Al-Ahzab - আল আহযাব",
+    "Al-Hadid - আল হাদীদ",
+    "At-Takwir - আত-তাকভীর",
+    "Al-Humaza - হুমাযাহ"
+   ],
+   "use": "counted",
+   "best": {"0.15.1": 5, "0.16.0": 5, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.15.1": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 10.2,
+      "exit": 0,
+      "capture_status": "static",
+      "first_cause": "scripts_not_started other"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 8.6,
+      "exit": 0,
+      "capture_status": "static",
+      "first_cause": "scripts_not_started other"
+     }
+    ],
+    "0.16.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 9.0,
+      "exit": 0,
+      "capture_status": "static",
+      "first_cause": "scripts_not_started other"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 9.6,
+      "exit": 0,
+      "capture_status": "static",
+      "first_cause": "scripts_not_started other"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 10.8},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 11.0}
+    ]
+   },
+   "words_also_in_browser": 1.0
+  },
+  {
+   "page": "51",
+   "address": "https://houwei-tech.com/",
+   "class": "vue",
+   "site_type": "media",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "Smart pet cameras with scheduled/remote feeding – enjoy smart pet parenting",
+    "Support children's growth – let smart tech assist family education",
+    "Video data is encrypted using the AES256 enterprise-level encryption standard, which is more effective in preventing data breaches compared to the mainstream 128-bit encryption.",
+    "Houwei Tech: Leading Security Video Surveillance into the AOV 3.0 Era",
+    "Headquarters Address: 3F, No.9 Shenzhou Road, Huangpu District, Guangzhou, Guangdong"
+   ],
+   "use": "counted",
+   "best": {"0.15.1": 5, "0.16.0": 5, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.15.1": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 5.9,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 8.9,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     }
+    ],
+    "0.16.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 6.0,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 9.0,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 6.0},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 9.2}
+    ]
+   },
+   "words_also_in_browser": 0.98
+  },
+  {
+   "page": "52",
+   "address": "https://cinematicket.org/home/cinema",
+   "class": "angular",
+   "site_type": "other",
+   "english": false,
+   "language_mark": "fa",
+   "facts": [
+    "اتوبان شهید همت غرب، اتوبان شهید خرازی، بازار بزرگ ایران",
+    "جنت آباد مرکزی – بلوار آبشناسان- کند روری رجب صلاحی – مجتمع تجاری نیایش- طبقه ششم",
+    "خیابان ولیعصر، بزرگراه هاشمی رفسنجانی (نیایش)، روبروی بزرگراه کردستان",
+    "فلکه اول صادقیه - مجتمع زیما مال - طبقه ۶",
+    "ابتدای خیابان آزادی، ابتدای خیابان استاد معین، مجتمع تجاری معین مال"
+   ],
+   "use": "counted",
+   "best": {"0.15.1": 0, "0.16.0": 0, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.15.1": [
+     {
+      "facts_found": [],
+      "computer_load": 7.8,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 5.4,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     }
+    ],
+    "0.16.0": [
+     {
+      "facts_found": [],
+      "computer_load": 10.8,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "browser_function indexedDB"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 10.7,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 8.5},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 8.5}
+    ]
+   },
+   "words_also_in_browser": 0.89
+  },
+  {
+   "page": "53",
+   "address": "https://banco.bradesco/",
+   "class": "other",
+   "site_type": "finance",
+   "english": false,
+   "language_mark": "PT-BR",
+   "facts": [
+    "Você ainda não fez nenhuma busca",
+    "Contrate on-line, mesmo sem conta-corrente",
+    "Peça seu cartão sem anuidade",
+    "Produtos e serviços pra agilizar seu dia a dia",
+    "Confira algumas das soluções que preparamos pra você"
+   ],
+   "use": "counted",
+   "best": {"0.15.1": 5, "0.16.0": 5, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.15.1": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 6.9,
+      "exit": 0,
+      "capture_status": "static",
+      "first_cause": "scripts_not_started other"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 8.1,
+      "exit": 0,
+      "capture_status": "static",
+      "first_cause": "scripts_not_started other"
+     }
+    ],
+    "0.16.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 8.0,
+      "exit": 0,
+      "capture_status": "static",
+      "first_cause": "scripts_not_started other"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 8.8,
+      "exit": 0,
+      "capture_status": "static",
+      "first_cause": "scripts_not_started other"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 7.5},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 10.0}
+    ]
+   },
+   "words_also_in_browser": 0.78
+  },
+  {
+   "page": "54",
+   "address": "https://meetyouintl.com/home/agreement.html?locale=en-US",
+   "class": "other",
+   "site_type": "health",
+   "english": true,
+   "language_mark": "en-US",
+   "facts": [
+    "2.1.1 Removing the copyright information of MeetYou;",
+    "2.1.12 Spreading rumors, publishing harmful or false information, and impersonating others to post untruthful or misleading contents;",
+    "Daily Health Knowledge: The home page provides daily health information on topics such as birth control, contraception, and menstrual health.",
+    "You can check the status of your subscription and unsubscribe in the following ways:",
+    "1. It is a fundamental policy of Meetyou to protect the privacy of users."
+   ],
+   "use": "counted",
+   "best": {"0.15.1": 5, "0.16.0": 5, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.15.1": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 9.9,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": ""
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 9.9,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": ""
+     }
+    ],
+    "0.16.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 9.0,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": ""
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 9.9,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": ""
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 7.9},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 10.0}
+    ]
+   },
+   "words_also_in_browser": 0.99
+  },
+  {
+   "page": "55",
+   "address": "https://www.facer.io/watchface/DzyKWwSYTt?watchModel=gw5blue",
+   "class": "other",
+   "site_type": "community",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "Get this face on Facer",
+    "Use this face on your Mac. Download Facer Desktop Clock",
+    "Published on Oct 15, 2023",
+    "© 2023 Smurfs. All rights reserved."
+   ],
+   "use": "counted",
+   "best": {"0.15.1": 0, "0.16.0": 0, "browser": 4},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.15.1": [
+     {
+      "facts_found": [],
+      "computer_load": 5.9,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 6.7,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     }
+    ],
+    "0.16.0": [
+     {
+      "facts_found": [],
+      "computer_load": 6.2,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 5.4,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     }
+    ],
+    "browser": [{"facts_found": [1, 2, 3, 4], "computer_load": 6.1}, {"facts_found": [1, 2, 3, 4], "computer_load": 5.8}]
+   },
+   "words_also_in_browser": 0.0
+  },
+  {
+   "page": "56",
+   "address": "https://www.zx2c4.com/",
+   "class": "other",
+   "site_type": "media",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "iOS and macOS apps for WireGuard",
+    "Example basic C hashtable for 32-byte key",
+    "A high performance network visualization framework.",
+    "Playing with lack of copy_from_user in Linux's sendmsg.",
+    "Simple Qt two-way client/server direct ip chat."
+   ],
+   "use": "counted",
+   "best": {"0.15.1": 5, "0.16.0": 5, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.15.1": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.7,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "inline_style_only"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 9.0,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     }
+    ],
+    "0.16.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.6,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "inline_style_only"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 9.5,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "inline_style_only"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 5.1},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 10.1}
+    ]
+   },
+   "words_also_in_browser": 0.71
+  },
+  {
+   "page": "57",
+   "address": "https://www.myteamspeak.com/addons/L2FkZG9ucy8xYWQ3NTNjOC1iYmMzLTRmOTYtYjRhNy03MjYyYmI1OWEwMjU=",
+   "class": "angular",
+   "site_type": "documentation",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "AutoMute will let you choose, if you want to join servers muted. It will automaticly mute your mic and your speakers when you join a server.",
+    "Choose to get muted on all Servers or specific Servers",
+    "[line about a private person, removed]",
+    "Initial Release of the Plugin",
+    "Version 1.1.6 (18.06.2019):"
+   ],
+   "use": "counted",
+   "best": {"0.15.1": 5, "0.16.0": 5, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.15.1": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.9,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "csp_policy_unsupported"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 10.2,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "csp_policy_unsupported"
+     }
+    ],
+    "0.16.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 14.9,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "csp_policy_unsupported"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 10.5,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "csp_policy_unsupported"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 9.1},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 11.0}
+    ]
+   },
+   "words_also_in_browser": 0.99
+  },
+  {
+   "page": "58",
+   "address": "https://www.delhivery.com/solutions/b2b-enterprises",
+   "class": "vue",
+   "site_type": "company",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "Bringing efficiency, speed, precision and reliability to enterprises using an integrated warehousing and transportation network",
+    "Warehousing tightly integrated with transportation network for best TATs",
+    "API based integration with client ERP systems for data push/pull/sync",
+    "Provide a more reliable order-to-delivery promise to consumers",
+    "Delhivery is committed to safeguarding the confidentiality, integrity and availability of all physical and electronic information assets of the organization."
+   ],
+   "use": "counted",
+   "best": {"0.15.1": 5, "0.16.0": 5, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.15.1": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 6.1,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "limit heap"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 8.4,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "limit heap"
+     }
+    ],
+    "0.16.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 7.3,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 9.0,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 6.5},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 8.9}
+    ]
+   },
+   "words_also_in_browser": 0.99
+  },
+  {
+   "page": "59",
+   "address": "https://dramascript.net/pages/quiz.html?id=billionaire_003",
+   "class": "vue",
+   "site_type": "finance",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "On day one, he tosses you a Black Card and says, 'Buy whatever you want. Don't bother me.'",
+    "Buy the company that recently fired you, and fire the boss.",
+    "Buy a rival mafia's casino just to cause him trouble.",
+    "3 SECONDS! He gets drunk, pins you against the wall, and growls: 'Break the contract. Be my real wife.'",
+    "Flip him over and pin HIM against the wall."
+   ],
+   "use": "counted",
+   "best": {"0.15.1": 0, "0.16.0": 0, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.15.1": [
+     {
+      "facts_found": [],
+      "computer_load": 6.0,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "content_not_confirmed"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 9.0,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "content_not_confirmed"
+     }
+    ],
+    "0.16.0": [
+     {
+      "facts_found": [],
+      "computer_load": 5.9,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "content_not_confirmed"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 10.4,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "content_not_confirmed"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 6.0},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 11.0}
+    ]
+   },
+   "words_also_in_browser": 0.17
+  },
+  {
+   "page": "60",
+   "address": "https://guidely.in/pdf-courses-dashboard/home",
+   "class": "angular",
+   "site_type": "finance",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "Get Weekly 4 set Test",
+    "Topic-wise + Section-wise + Exam-wise Bundle PDF Courses",
+    "[line about a private person, removed]",
+    "[line about a private person, removed]",
+    "All our Faculty members are High Experienced. They have helped thousands of students crack various Banking & Government Exams."
+   ],
+   "use": "counted",
+   "best": {"0.15.1": 3, "0.16.0": 4, "browser": 4},
+   "result": "better",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.15.1": [
+     {
+      "facts_found": [5],
+      "computer_load": 7.3,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     },
+     {
+      "facts_found": [1, 2, 5],
+      "computer_load": 8.1,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     }
+    ],
+    "0.16.0": [
+     {
+      "facts_found": [1, 2, 3, 5],
+      "computer_load": 6.5,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     },
+     {
+      "facts_found": [1, 2, 3, 5],
+      "computer_load": 9.6,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "limit timers"
+     }
+    ],
+    "browser": [{"facts_found": [1, 2, 3, 5], "computer_load": 6.2}, {"facts_found": [1, 2, 3, 5], "computer_load": 10.1}]
+   },
+   "words_also_in_browser": 0.98
+  },
+  {
+   "page": "61",
+   "address": "https://www.trongrid.io/changeLog/v1-12-1",
+   "class": "other",
+   "site_type": "software",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "v1.12.1 | Announcement date: 2026-11-30",
+    "TronGrid v1.12.1: Account suspensions for bypassing API quotas",
+    "TronGrid has identified and suspended accounts used to bypass free API quotas through bulk registration.",
+    "Request a higher quota or an account review",
+    "If your application needs a higher quota, email business@trongrid.io from your registered email address. Describe your use case and the limits you need."
+   ],
+   "use": "reserve, never loaded"
+  },
+  {
+   "page": "62",
+   "address": "https://eagllwin.com/",
+   "class": "vue",
+   "site_type": "software",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "Attract the most active users to discover your business. Eagllwin offers the most powerful targeting capabilities for marketers to reach and influence customers and prospects on the mobile screen.",
+    "Collect leads for your business or brand.(Telephone consulting, sending SMS, etc.)",
+    "High-quality content with immersive experience.",
+    "For advertisers who are looking for app promotion.",
+    "How to start your campaign？"
+   ],
+   "use": "reserve, never loaded"
+  },
+  {
+   "page": "63",
+   "address": "https://ayetstudios.com/products/offerwall",
+   "class": "react",
+   "site_type": "software",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "Talk to an Account Manager",
+    "The user works through the chosen activity (for example, progressing in a game) and earns rewards at each milestone.",
+    "Boost Ad Revenue and Retention",
+    "Users get a taste of locked features through offers, and over time, many users opt to pay for premium content.",
+    "Simple integration and great UX for your web and mobile applications via web offerwall link or SDK integration."
+   ],
+   "use": "counted",
+   "best": {"0.15.1": 5, "0.16.0": 5, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.15.1": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 3.8,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "csp_policy_unsupported"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.2,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "csp_policy_unsupported"
+     }
+    ],
+    "0.16.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 3.4,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "csp_policy_unsupported"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 3.7,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "csp_policy_unsupported"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.3},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 3.4}
+    ]
+   },
+   "words_also_in_browser": 0.98
+  },
+  {
+   "page": "64",
+   "address": "https://meetlist.io/",
+   "class": "react",
+   "site_type": "shop",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "We continuously work to improve and add new features for you, so that you can focus on what matters during your meetings.",
+    "Tired of not having the right info handy when you need it? You can access the details from all your devices.",
+    "Remove ads and popups to enter a distraction-free zone.",
+    "Do you share or sell my data to third parties?"
+   ],
+   "use": "reserve, never loaded"
+  },
+  {
+   "page": "65",
+   "address": "https://www.germaniasport.hr/hr/casino",
+   "class": "vue",
+   "site_type": "games",
+   "english": false,
+   "language_mark": "hr",
+   "facts": [
+    "40 Bulky Fruits Golden Coins Link",
+    "40 Lucky King Extreme Bell Link",
+    "Diamond Link™ Mighty Santa: Boarded Up",
+    "Uvjete koje je potrebno ispuniti za svaku misiju",
+    "2.000.000 eura svaki mjesec!"
+   ],
+   "use": "reserve, never loaded"
+  },
+  {
+   "page": "66",
+   "address": "https://www.eintracht.de/",
+   "class": "angular",
+   "site_type": "games",
+   "english": false,
+   "language_mark": "de",
+   "facts": [
+    "Saisonstart mit historischen Bestmarken, Dreierpacker Ebnoutalib, Hummel holt Silber, Büchele trifft von der Eckfahne, Kolbe sammelt Sympathiepunkte und der Transfersommer in der Hochphase. Das war der August.",
+    "Der Vorstandsvorsitzende Axel Hellmann spricht über die sportliche Entwicklung, die Debatte über ein neues Stadion, das Europa-League-Finale 2027 und formuliert seine Wünsche für das neue Jahr.",
+    "Weihnachtsansprache von Präsident Mathias Beck",
+    "Letztes Spiel des Jahres, letzte Pressekonferenz nach der Partie in Leverkusen mit Adi Hütter und Carles Martinez."
+   ],
+   "use": "reserve, never loaded"
+  },
+  {
+   "page": "67",
+   "address": "https://www.metatft.com/",
+   "class": "react",
+   "site_type": "games",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "Up to date for Patch 19.2b",
+    "Data is refreshed every few minutes and updated for any b-patches, so we'll always be up to date on the latest meta trends.",
+    "Check out the top performing comps in the current meta...",
+    "Download the MetaTFT App on Overwolf to get a bunch more tools and analytics right in your game. The ultimate TFT companion app.",
+    "Join our Discord to interact with the MetaTFT community. Suggest new features, share strategies, get help and show off your climb."
+   ],
+   "use": "reserve, never loaded"
+  },
+  {
+   "page": "68",
+   "address": "https://locationshare.pro/",
+   "class": "react",
+   "site_type": "health",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "From health to productivity, we offer a suite of tools designed to simplify your routine.",
+    "A family of intuitive apps that work together in the background—simplifying your tasks, organizing your moments, and quietly enhancing each day without ever demanding your attention.",
+    "Hourly Forecast - Stay informed about daily updates and plan your trip with confidence.",
+    "Behind the Tools: Our Team",
+    "A bunch of nerdy developers and designers just want to make your day easier."
+   ],
+   "use": "reserve, never loaded"
+  },
+  {
+   "page": "69",
+   "address": "https://www.cambridgescholars.com/product/9781036405755",
+   "class": "react",
+   "site_type": "company",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "[line about a private person, removed]",
+    "Rocks, Structures and Geodynamics in the Geospace of the Kola Superdeep Borehole",
+    "The Biomechanics of Head Injury in Vehicle Collision",
+    "The Mechanics of Smart Nanocomposite Sandwich Structures",
+    "[line about a private person, removed]"
+   ],
+   "use": "reserve, never loaded"
+  },
+  {
+   "page": "70",
+   "address": "https://www.francetravail.fr/accueil/",
+   "class": "react",
+   "site_type": "shop",
+   "english": false,
+   "language_mark": "fr",
+   "facts": [
+    "du 28/12/2026 au 15/01/2027",
+    "Accéder à l’espace Employeur ou Particulier Employeur.",
+    "Chaque année, des jeunes femmes découvrent que les métiers de l’industrie correspondent à leurs envies, à leurs talents ...",
+    "Le Salon du Travail & Mobilité professionnelle revient",
+    "Bénéficiaire de l’ASS ou de l’allocation du CEJ ? Vous pouvez obtenir une aide pour la prise en charge de vos dépenses d..."
+   ],
+   "use": "reserve, never loaded"
+  },
+  {
+   "page": "71",
+   "address": "https://thewire.in/category/politics/all",
+   "class": "other",
+   "site_type": "news",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "India Calls US Strike on Cuba 'Deeply Concerning', Refrains from Condemnation as BRICS Partners Slam Washington",
+    "Government Approved 214 Proposals to Use Forest Land for Mining Over the Past Five Years",
+    "'India Does Not Need Graveyards, They Will Go To Pakistan': Adityanath",
+    "29 December 2026 | 10:57 am",
+    "Be a Part of the Movement"
+   ],
+   "use": "reserve, never loaded"
+  },
+  {
+   "page": "72",
+   "address": "https://www.caudjlab.com/",
+   "class": "other",
+   "site_type": "news",
+   "english": false,
+   "language_mark": "zh-cn",
+   "facts": ["2026/12/15 10:07:33", "2026/12/15 10:06:27", "2026/8/17 16:25:21", "快递公司推荐使用顺丰、京东。 请务必将本系统生成的6位送检码随病料邮寄。"],
+   "use": "reserve, never loaded"
+  },
+  {
+   "page": "73",
+   "address": "https://lawin60pro.net/",
+   "class": "vue",
+   "site_type": "news",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "The Slip-and-Fall That Cost Walmart $7.5 Million. What You Should Know.",
+    "Texting and T-Boned Proving Distraction with Cell Phone Records.",
+    "Unsolicited Packages From Amazon The FTC Says You Can Keep Them.",
+    "Undercover Cops Don't Have to Tell You They're Cops.",
+    "Hearsay Evidence Sometimes, It's Actually Allowed in Court."
+   ],
+   "use": "reserve, never loaded"
+  },
+  {
+   "page": "74",
+   "address": "https://forensic-architecture.org/programme/exhibitions/fractured-lifeworlds",
+   "class": "vue",
+   "site_type": "finance",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "Fractured Lifeworlds is an investigation into that inheritance.",
+    "[line about a private person, removed]",
+    "[line about a private person, removed]",
+    "Lüderitz, ǃNamiǂNûs, ǁKharas region, Namibia",
+    "Tsau||Khaeb, Great Namaqualand (Namibia)"
+   ],
+   "use": "reserve, never loaded"
+  },
+  {
+   "page": "75",
+   "address": "https://www.ruby-lang.org/",
+   "class": "other",
+   "site_type": "community",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "Rich gems support all kinds of development.",
+    "Author of \"The Pragmatic Programmer\"",
+    "[line about a private person, removed]",
+    "Ruby 3.4.13 has been released.",
+    "[line about a private person, removed]"
+   ],
+   "use": "reserve, never loaded"
+  }
+ ]
+}

@@ -1,0 +1,8399 @@
+{
+ "part": "live",
+ "utc": "2026-12-22T21:19:36+00:00",
+ "platform": "macOS-15.8.3-arm64-arm-64bit",
+ "revision": "039778eafd723e637cf4ff0ca1292496ba05d17d",
+ "changed_files": [],
+ "python": {
+  "pinned": "3.12.16",
+  "environments": {
+   "anydoc": "3.12.16",
+   "brewdoc-0.11.0": "3.12.16",
+   "brewdoc-0.12.0": "3.12.16",
+   "crawl4ai": "3.12.16",
+   "docling": "3.12.16",
+   "lightpanda": "3.12.16",
+   "liteparse": "3.12.16",
+   "markitdown": "3.12.16",
+   "pymupdf4llm": "3.12.16",
+   "scorer": "3.13.13",
+   "trafilatura": "3.12.16",
+   "xberg": "3.12.16"
+  },
+  "runner": "3.12.16"
+ },
+ "node": "v24.24.0",
+ "limits": {
+  "seconds": 60,
+  "megabytes": {
+   "brewdoc-url@0.12.0": 2000,
+   "brewdoc-url@0.11.0": 2000,
+   "trafilatura": 2000,
+   "defuddle": 2000,
+   "webclaw": 2000,
+   "lightpanda": 2000,
+   "lightpanda-wait": 2000,
+   "crawl4ai": 4000,
+   "crawl4ai-wait": 4000
+  }
+ },
+ "sizes": {
+  "trafilatura": {
+   "python": "3.12.16",
+   "installed_bytes": 28165609,
+   "model_bytes": 0
+  },
+  "lightpanda": {
+   "python": "3.12.16",
+   "installed_bytes": 92538650,
+   "model_bytes": 0
+  },
+  "crawl4ai": {
+   "python": "3.12.16",
+   "installed_bytes": 1211139901,
+   "model_bytes": 0
+  },
+  "brewdoc@0.12.0": {
+   "python": "3.12.16",
+   "installed_bytes": 36310045,
+   "model_bytes": 0,
+   "wheel_sha256": "126de7e5d3d6ba21bf6bc229dbff43098f921bbf5203de92755ad9c418d42f27",
+   "packages": [
+    "brewdoc==0.12.0",
+    "cffi==2.1.1",
+    "charset-normalizer==3.5.3",
+    "cryptography==51.0.1",
+    "pdfminer-six==20260107",
+    "pycparser==3.12",
+    "python-calamine==0.11.0",
+    "quickjs-ng==0.18.0.2",
+    "selectolax==1.0.2",
+    "truststore==0.10.5"
+   ]
+  },
+  "brewdoc@0.11.0": {
+   "python": "3.12.16",
+   "installed_bytes": 56754101,
+   "model_bytes": 0,
+   "packages": [
+    "brewdoc==0.11.0",
+    "cffi==2.1.1",
+    "charset-normalizer==3.5.3",
+    "cryptography==51.0.1",
+    "pdfminer-six==20260107",
+    "pdfplumber==0.11.11",
+    "pillow==13.0.0",
+    "pycparser==3.12",
+    "pypdfium2==5.16.0",
+    "python-calamine==0.11.0",
+    "quickjs-ng==0.18.0.2",
+    "selectolax==1.0.2",
+    "truststore==0.10.5"
+   ]
+  },
+  "defuddle": {
+   "python": null,
+   "installed_bytes": 11979209,
+   "model_bytes": 0
+  },
+  "webclaw": {
+   "python": null,
+   "installed_bytes": 25943200,
+   "model_bytes": 0
+  }
+ },
+ "settings": {
+  "brewdoc-url@0.12.0": {
+   "tool": "brewdoc",
+   "kind": "with --body-only",
+   "shown": "brewdoc --url URL --body-only --out OUT.md",
+   "command": [
+    "{brewdoc}",
+    "-I",
+    "-m",
+    "brewdoc.cli",
+    "--url",
+    "{url}",
+    "--body-only",
+    "--out",
+    "{out}"
+   ],
+   "version": "0.12.0"
+  },
+  "brewdoc-url@0.11.0": {
+   "tool": "brewdoc",
+   "kind": "with --body-only",
+   "shown": "brewdoc --url URL --body-only --out OUT.md",
+   "command": [
+    "{brewdoc}",
+    "-I",
+    "-m",
+    "brewdoc.cli",
+    "--url",
+    "{url}",
+    "--body-only",
+    "--out",
+    "{out}"
+   ],
+   "version": "0.11.0"
+  },
+  "trafilatura": {
+   "tool": "trafilatura",
+   "kind": "default",
+   "shown": "trafilatura --markdown -u URL",
+   "command": [
+    "{work}/venvs/trafilatura/bin/trafilatura",
+    "--markdown",
+    "-u",
+    "{url}"
+   ],
+   "version": "2.4.0"
+  },
+  "defuddle": {
+   "tool": "defuddle",
+   "kind": "default",
+   "shown": "defuddle parse URL --markdown",
+   "command": [
+    "{node}",
+    "{work}/node/defuddle/node_modules/defuddle/dist/cli.js",
+    "parse",
+    "{url}",
+    "--markdown"
+   ],
+   "version": "0.19.13"
+  },
+  "webclaw": {
+   "tool": "webclaw",
+   "kind": "default",
+   "shown": "webclaw URL --format markdown",
+   "command": [
+    "{work}/bin/webclaw",
+    "{url}",
+    "--format",
+    "markdown"
+   ],
+   "note": ". The release binary has no browser support",
+   "version": "0.7.11"
+  },
+  "lightpanda": {
+   "tool": "lightpanda",
+   "kind": "default",
+   "shown": "lightpanda fetch --dump markdown URL",
+   "command": [
+    "{work}/venvs/lightpanda/bin/lightpanda",
+    "fetch",
+    "--dump",
+    "markdown",
+    "{url}"
+   ],
+   "version": "1.0.10"
+  },
+  "lightpanda-wait": {
+   "tool": "lightpanda",
+   "kind": "waits for a quiet network",
+   "shown": "lightpanda fetch --dump markdown --wait-until networkidle --wait-script true --wait-ms 30000 URL",
+   "command": [
+    "{work}/venvs/lightpanda/bin/lightpanda",
+    "fetch",
+    "--dump",
+    "markdown",
+    "--wait-until",
+    "networkidle",
+    "--wait-ms",
+    "30000",
+    "--wait-script",
+    "true",
+    "{url}"
+   ],
+   "version": "1.0.10"
+  },
+  "crawl4ai": {
+   "tool": "crawl4ai",
+   "kind": "default",
+   "memory_mb": 4000,
+   "shown": "crwl URL -o markdown",
+   "command": [
+    "{work}/venvs/crawl4ai/bin/crwl",
+    "{url}",
+    "-o",
+    "markdown"
+   ],
+   "version": "0.9.6"
+  },
+  "crawl4ai-wait": {
+   "tool": "crawl4ai",
+   "kind": "waits for a quiet network",
+   "memory_mb": 4000,
+   "shown": "crwl URL -c wait_until=networkidle -o markdown",
+   "command": [
+    "{work}/venvs/crawl4ai/bin/crwl",
+    "{url}",
+    "-c",
+    "wait_until=networkidle",
+    "-o",
+    "markdown"
+   ],
+   "version": "0.9.6"
+  }
+ },
+ "problems": [],
+ "quiet": false,
+ "busy_blocks": [
+  84,
+  120
+ ],
+ "loads": [
+  0.89404296875,
+  2.97802734375
+ ],
+ "outcomes": {
+  "brewdoc-url@0.12.0": {
+   "all": {
+    "success": 91,
+    "refused": 29
+   },
+   "mixed": {
+    "success": 40
+   },
+   "script": {
+    "refused": 29,
+    "success": 11
+   },
+   "static": {
+    "success": 40
+   },
+   "url": {
+    "success": 91,
+    "refused": 29
+   }
+  },
+  "brewdoc-url@0.11.0": {
+   "all": {
+    "success": 82,
+    "empty": 14,
+    "refused": 24
+   },
+   "mixed": {
+    "success": 38,
+    "empty": 2
+   },
+   "script": {
+    "refused": 24,
+    "empty": 12,
+    "success": 4
+   },
+   "static": {
+    "success": 40
+   },
+   "url": {
+    "success": 82,
+    "empty": 14,
+    "refused": 24
+   }
+  },
+  "trafilatura": {
+   "all": {
+    "refused": 3,
+    "success": 100,
+    "empty": 16,
+    "limit: time": 1
+   },
+   "mixed": {
+    "refused": 3,
+    "success": 36,
+    "limit: time": 1
+   },
+   "script": {
+    "success": 24,
+    "empty": 16
+   },
+   "static": {
+    "success": 40
+   },
+   "url": {
+    "refused": 3,
+    "success": 100,
+    "empty": 16,
+    "limit: time": 1
+   }
+  },
+  "defuddle": {
+   "all": {
+    "success": 84,
+    "refused": 36
+   },
+   "mixed": {
+    "success": 36,
+    "refused": 4
+   },
+   "script": {
+    "refused": 28,
+    "success": 12
+   },
+   "static": {
+    "success": 36,
+    "refused": 4
+   },
+   "url": {
+    "success": 84,
+    "refused": 36
+   }
+  },
+  "webclaw": {
+   "all": {
+    "success": 96,
+    "refused": 24
+   },
+   "mixed": {
+    "success": 40
+   },
+   "script": {
+    "success": 20,
+    "refused": 20
+   },
+   "static": {
+    "success": 36,
+    "refused": 4
+   },
+   "url": {
+    "success": 96,
+    "refused": 24
+   }
+  },
+  "lightpanda": {
+   "all": {
+    "success": 109,
+    "refused": 1,
+    "empty": 10
+   },
+   "mixed": {
+    "success": 39,
+    "refused": 1
+   },
+   "script": {
+    "success": 30,
+    "empty": 10
+   },
+   "static": {
+    "success": 40
+   },
+   "url": {
+    "success": 109,
+    "refused": 1,
+    "empty": 10
+   }
+  },
+  "lightpanda-wait": {
+   "all": {
+    "success": 120
+   },
+   "mixed": {
+    "success": 40
+   },
+   "script": {
+    "success": 40
+   },
+   "static": {
+    "success": 40
+   },
+   "url": {
+    "success": 120
+   }
+  },
+  "crawl4ai": {
+   "all": {
+    "success": 110,
+    "empty": 10
+   },
+   "mixed": {
+    "success": 40
+   },
+   "script": {
+    "success": 30,
+    "empty": 10
+   },
+   "static": {
+    "success": 40
+   },
+   "url": {
+    "success": 110,
+    "empty": 10
+   }
+  },
+  "crawl4ai-wait": {
+   "all": {
+    "success": 105,
+    "limit: time": 13,
+    "empty": 2
+   },
+   "mixed": {
+    "success": 33,
+    "limit: time": 7
+   },
+   "script": {
+    "success": 35,
+    "limit: time": 3,
+    "empty": 2
+   },
+   "static": {
+    "success": 37,
+    "limit: time": 3
+   },
+   "url": {
+    "success": 105,
+    "limit: time": 13,
+    "empty": 2
+   }
+  }
+ },
+ "cost": {
+  "brewdoc-url@0.12.0": {
+   "all": {
+    "captures": 91,
+    "median_bytes": 10558,
+    "median_readable_bytes": 10558,
+    "max_bytes": 168164
+   },
+   "mixed": {
+    "captures": 40,
+    "median_bytes": 8890.5,
+    "median_readable_bytes": 8890.5,
+    "max_bytes": 114659
+   },
+   "script": {
+    "captures": 11,
+    "median_bytes": 829,
+    "median_readable_bytes": 829,
+    "max_bytes": 1721
+   },
+   "static": {
+    "captures": 40,
+    "median_bytes": 18688.0,
+    "median_readable_bytes": 18688.0,
+    "max_bytes": 168164
+   }
+  },
+  "brewdoc-url@0.11.0": {
+   "all": {
+    "captures": 82,
+    "median_bytes": 1162003.0,
+    "median_readable_bytes": 12229.0,
+    "max_bytes": 9250268
+   },
+   "mixed": {
+    "captures": 38,
+    "median_bytes": 1840655.0,
+    "median_readable_bytes": 9418.0,
+    "max_bytes": 9250268
+   },
+   "script": {
+    "captures": 4,
+    "median_bytes": 55255.0,
+    "median_readable_bytes": 894.0,
+    "max_bytes": 104343
+   },
+   "static": {
+    "captures": 40,
+    "median_bytes": 901038.0,
+    "median_readable_bytes": 19452.0,
+    "max_bytes": 3784192
+   }
+  },
+  "trafilatura": {
+   "all": {
+    "captures": 100,
+    "median_bytes": 2860.5,
+    "median_readable_bytes": 2860.5,
+    "max_bytes": 118890
+   },
+   "mixed": {
+    "captures": 36,
+    "median_bytes": 2217.0,
+    "median_readable_bytes": 2217.0,
+    "max_bytes": 92331
+   },
+   "script": {
+    "captures": 24,
+    "median_bytes": 150.5,
+    "median_readable_bytes": 150.5,
+    "max_bytes": 642
+   },
+   "static": {
+    "captures": 40,
+    "median_bytes": 11989.5,
+    "median_readable_bytes": 11989.5,
+    "max_bytes": 118890
+   }
+  },
+  "defuddle": {
+   "all": {
+    "captures": 84,
+    "median_bytes": 4681.5,
+    "median_readable_bytes": 4681.5,
+    "max_bytes": 131164
+   },
+   "mixed": {
+    "captures": 36,
+    "median_bytes": 4046.0,
+    "median_readable_bytes": 4046.0,
+    "max_bytes": 10814
+   },
+   "script": {
+    "captures": 12,
+    "median_bytes": 212.0,
+    "median_readable_bytes": 212.0,
+    "max_bytes": 1208
+   },
+   "static": {
+    "captures": 36,
+    "median_bytes": 13943.0,
+    "median_readable_bytes": 13943.0,
+    "max_bytes": 131164
+   }
+  },
+  "webclaw": {
+   "all": {
+    "captures": 96,
+    "median_bytes": 11794.0,
+    "median_readable_bytes": 11794.0,
+    "max_bytes": 1164456
+   },
+   "mixed": {
+    "captures": 40,
+    "median_bytes": 11826.0,
+    "median_readable_bytes": 11826.0,
+    "max_bytes": 1164456
+   },
+   "script": {
+    "captures": 20,
+    "median_bytes": 90.5,
+    "median_readable_bytes": 90.5,
+    "max_bytes": 695
+   },
+   "static": {
+    "captures": 36,
+    "median_bytes": 24178.5,
+    "median_readable_bytes": 24178.5,
+    "max_bytes": 163612
+   }
+  },
+  "lightpanda": {
+   "all": {
+    "captures": 109,
+    "median_bytes": 12167,
+    "median_readable_bytes": 12167,
+    "max_bytes": 169257
+   },
+   "mixed": {
+    "captures": 39,
+    "median_bytes": 16668,
+    "median_readable_bytes": 16668,
+    "max_bytes": 85414
+   },
+   "script": {
+    "captures": 30,
+    "median_bytes": 1093.0,
+    "median_readable_bytes": 1093.0,
+    "max_bytes": 8519
+   },
+   "static": {
+    "captures": 40,
+    "median_bytes": 24214.0,
+    "median_readable_bytes": 24214.0,
+    "max_bytes": 169257
+   }
+  },
+  "lightpanda-wait": {
+   "all": {
+    "captures": 120,
+    "median_bytes": 19810.0,
+    "median_readable_bytes": 19810.0,
+    "max_bytes": 442510
+   },
+   "mixed": {
+    "captures": 40,
+    "median_bytes": 19810.0,
+    "median_readable_bytes": 19810.0,
+    "max_bytes": 129893
+   },
+   "script": {
+    "captures": 40,
+    "median_bytes": 15632.0,
+    "median_readable_bytes": 15632.0,
+    "max_bytes": 442510
+   },
+   "static": {
+    "captures": 40,
+    "median_bytes": 24214.0,
+    "median_readable_bytes": 24214.0,
+    "max_bytes": 169257
+   }
+  },
+  "crawl4ai": {
+   "all": {
+    "captures": 110,
+    "median_bytes": 14992.0,
+    "median_readable_bytes": 14992.0,
+    "max_bytes": 169178
+   },
+   "mixed": {
+    "captures": 40,
+    "median_bytes": 18788.5,
+    "median_readable_bytes": 18788.5,
+    "max_bytes": 119045
+   },
+   "script": {
+    "captures": 30,
+    "median_bytes": 5284.0,
+    "median_readable_bytes": 5284.0,
+    "max_bytes": 14760
+   },
+   "static": {
+    "captures": 40,
+    "median_bytes": 30824.5,
+    "median_readable_bytes": 30824.5,
+    "max_bytes": 169178
+   }
+  },
+  "crawl4ai-wait": {
+   "all": {
+    "captures": 105,
+    "median_bytes": 22674,
+    "median_readable_bytes": 22674,
+    "max_bytes": 442188
+   },
+   "mixed": {
+    "captures": 33,
+    "median_bytes": 18826,
+    "median_readable_bytes": 18826,
+    "max_bytes": 124264
+   },
+   "script": {
+    "captures": 35,
+    "median_bytes": 17300,
+    "median_readable_bytes": 17300,
+    "max_bytes": 442188
+   },
+   "static": {
+    "captures": 37,
+    "median_bytes": 29177,
+    "median_readable_bytes": 29177,
+    "max_bytes": 169178
+   }
+  }
+ },
+ "live": {
+  "totals": {
+   "brewdoc-url@0.12.0": {
+    "static": [
+     109,
+     109
+    ],
+    "mixed": [
+     103,
+     112
+    ],
+    "script": [
+     4,
+     112
+    ],
+    "script-only": [
+     3,
+     113
+    ]
+   },
+   "brewdoc-url@0.11.0": {
+    "static": [
+     109,
+     109
+    ],
+    "mixed": [
+     98,
+     112
+    ],
+    "script": [
+     4,
+     112
+    ],
+    "script-only": [
+     3,
+     113
+    ]
+   },
+   "trafilatura": {
+    "static": [
+     93,
+     109
+    ],
+    "mixed": [
+     66,
+     112
+    ],
+    "script": [
+     2,
+     112
+    ],
+    "script-only": [
+     0,
+     113
+    ]
+   },
+   "defuddle": {
+    "static": [
+     89,
+     109
+    ],
+    "mixed": [
+     65,
+     112
+    ],
+    "script": [
+     1,
+     112
+    ],
+    "script-only": [
+     0,
+     113
+    ]
+   },
+   "webclaw": {
+    "static": [
+     95,
+     109
+    ],
+    "mixed": [
+     104,
+     112
+    ],
+    "script": [
+     1,
+     112
+    ],
+    "script-only": [
+     4,
+     113
+    ]
+   },
+   "lightpanda": {
+    "static": [
+     109,
+     109
+    ],
+    "mixed": [
+     102,
+     112
+    ],
+    "script": [
+     17,
+     112
+    ],
+    "script-only": [
+     18,
+     113
+    ]
+   },
+   "lightpanda-wait": {
+    "static": [
+     109,
+     109
+    ],
+    "mixed": [
+     108,
+     112
+    ],
+    "script": [
+     112,
+     112
+    ],
+    "script-only": [
+     113,
+     113
+    ]
+   },
+   "crawl4ai": {
+    "static": [
+     103,
+     109
+    ],
+    "mixed": [
+     105,
+     112
+    ],
+    "script": [
+     18,
+     112
+    ],
+    "script-only": [
+     19,
+     113
+    ]
+   },
+   "crawl4ai-wait": {
+    "static": [
+     97,
+     109
+    ],
+    "mixed": [
+     95,
+     112
+    ],
+    "script": [
+     100,
+     112
+    ],
+    "script-only": [
+     101,
+     113
+    ]
+   }
+  },
+  "pages": {
+   "brewdoc-url@0.12.0": {
+    "mixed-055-scratch.mit.edu": {
+     "facts": 5,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "Helping kids everywhere create what they imagine"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "mixed-056-archive.org": {
+     "facts": 7,
+     "of": 7,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-079-jsfiddle.net": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-080-tailwindcss.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-082-vite.dev": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-086-supabase.com": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-087-notion.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-088-goodreads.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-089-rottentomatoes.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-090-letterboxd.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-092-coursera.org": {
+     "facts": 4,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "Build machine learning models in Python using popular machine learning libraries NumPy and scikit-learn"
+      ],
+      [
+       "This Specialization is taught by Andrew Ng",
+       "an AI visionary who has led critical research at Stanford University"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "mixed-094-ted.com": {
+     "facts": 2,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "Author, educator"
+      ],
+      [
+       "championing a radical rethink of how our school systems cultivate creativity"
+      ],
+      [
+       "You, Your Child, and School: Navigate Your Way to the Best Education"
+      ],
+      [
+       "acknowledge multiple types of intelligence"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "mixed-095-play.google.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-096-apps.apple.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-098-flathub.org": {
+     "facts": 5,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "Available Architectures:",
+       "x86_64",
+       "aarch64"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "mixed-106-aws.amazon.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-107-bbcgoodfood.com": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-109-store.steampowered.com": {
+     "facts": 5,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "RELEASE DATE:",
+       "10 Oct, 2007"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "mixed-119-lonelyplanet.com": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-129-uniqlo.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "script-036-docs.swift.org": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "refused",
+     "missing": [
+      [
+       "Work with common kinds of data and write basic syntax"
+      ],
+      [
+       "for integers",
+       "Double",
+       "for floating-point values"
+      ],
+      [
+       "uses 32 bits and",
+       "Double",
+       "uses 64 bits"
+      ],
+      [
+       "Prints \"The status code is 200\""
+      ],
+      [
+       "Tuples are particularly useful as the return values of functions"
+      ],
+      [
+       "If you need to guarantee that a service never unexpectedly stops, incorporate fault tolerance"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-037-search.opentofu.org": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "Utility provider that supports the use of randomness within Terraform configurations"
+      ],
+      [
+       "License",
+       "MPL-2.0"
+      ],
+      [
+       "This is a logical provider, which means that it works entirely within Terraform's logic"
+      ],
+      [
+       "Even with these resources, it is advisable to keep the use of randomness"
+      ],
+      [
+       "resource \"random_id\" \"server\" {"
+      ],
+      [
+       "command can be used to produce a new result on the next run"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-038-open-vsx.org": {
+     "facts": 0,
+     "of": 5,
+     "outcome": "success",
+     "missing": [
+      [
+       "Language Support for Java(TM) by Red Hat"
+      ],
+      [
+       "java.import.gradle.version",
+       "Use Gradle from the specific version if the Gradle wrapper is missing or disabled"
+      ],
+      [
+       "java.configuration.maven.globalSettings",
+       "Path to Maven\u2019s global settings.xml"
+      ],
+      [
+       "java.jdt.ls.appcds.enabled",
+       "Enable Java AppCDS (Application Class Data Sharing) for improvements to extension activation"
+      ],
+      [
+       "Semantic Highlighting",
+       "fixes numerous syntax highlighting issues with the default Java Textmate grammar"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-041-gallery.ecr.aws": {
+     "facts": 0,
+     "of": 4,
+     "outcome": "success",
+     "missing": [
+      [
+       "A minimal Docker image based on Alpine Linux with a complete package index and only 5 MB in size!"
+      ],
+      [
+       "linux/arm/v6",
+       "linux/arm/v7",
+       "linux/arm64/v8",
+       "linux/386",
+       "linux/ppc64le"
+      ],
+      [
+       "docker pull public.ecr.aws/docker/library/alpine:latest"
+      ],
+      [
+       "Docker",
+       "[Docker Official Images]"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-042-cve.org": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "refused",
+     "missing": [
+      [
+       "CNA:",
+       "Apache Software Foundation"
+      ],
+      [
+       "Published:",
+       "2021-12-10"
+      ],
+      [
+       "Apache Log4j2 2.0-beta9 through 2.15.0 (excluding security releases 2.12.2, 2.12.3, and 2.3.1)"
+      ],
+      [
+       "kb.cert.org: VU#930724"
+      ],
+      [
+       "https://cert-portal.siemens.com/productcert/pdf/ssa-661247.pdf"
+      ],
+      [
+       "https://www.oracle.com/security-alerts/cpujan2022.html"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-045-uniprot.org": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "refused",
+     "missing": [
+      [
+       "Hemoglobin subunit beta",
+       "Gene",
+       "HBB"
+      ],
+      [
+       "Amino acids",
+       "147"
+      ],
+      [
+       "Involved in oxygen transport from the lung to the various peripheral tissues"
+      ],
+      [
+       "VAR_002873",
+       "12",
+       "in Windsor; O2 affinity up; unstable"
+      ],
+      [
+       "VAR_003025",
+       "103",
+       "in Beth Israel; O2 affinity down; unstable"
+      ],
+      [
+       "DQ126293",
+       "AAZ39768.1",
+       "Genomic DNA"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-054-framatube.org": {
+     "facts": 1,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "Framasoft is a non-profit that promotes and spreads free culture in general"
+      ],
+      [
+       "Please do not ask some accounts on Framatube.org, this is a private instance!"
+      ],
+      [
+       "Merci de ne pas nous demander de vous ouvrir un compte sur Framatube !"
+      ],
+      [
+       "Public registration on our platform is not allowed"
+      ],
+      [
+       "This platform is compatible with Mastodon, Lemmy, Misskey and other services from the Fediverse"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-057-deps.dev": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "refused",
+     "missing": [
+      [
+       "This package has no requirements"
+      ],
+      [
+       "LICENSES",
+       "MIT"
+      ],
+      [
+       "This package has no dependencies"
+      ],
+      [
+       "React is a JavaScript library for building user interfaces"
+      ],
+      [
+       "command or download the attestations bundle from NPM and use the"
+      ],
+      [
+       "The library for web and native user interfaces"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-059-lookup.icann.org": {
+     "facts": 0,
+     "of": 4,
+     "outcome": "refused",
+     "missing": [
+      [
+       "Registration data lookup tool",
+       "Enter a domain name or an Internet number resource"
+      ],
+      [
+       "Nonpublic gTLD Registration Data",
+       "We recommend you use the Lookup Tool first"
+      ],
+      [
+       "The RDRS is intended for use by those with a legitimate interest in nonpublic data"
+      ],
+      [
+       "WHOIS failover lookup results are shown to help users obtain information about domain name registration records"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-060-fakestoreapi.com": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "refused",
+     "missing": [
+      [
+       "A free fake API for testing and prototyping e-commerce applications"
+      ],
+      [
+       "E-mail:",
+       "support@fakestoreapi.com"
+      ],
+      [
+       "Retrieve a list of all available products"
+      ],
+      [
+       "Product updated successfully",
+       "Bad request"
+      ],
+      [
+       "Update an existing cart by ID"
+      ],
+      [
+       "User updated successfully"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-064-diariodarepublica.pt": {
+     "facts": 0,
+     "of": 5,
+     "outcome": "refused",
+     "missing": [
+      [
+       "Artigo 1.\u00ba",
+       "Portugal \u00e9 uma Rep\u00fablica soberana, baseada na dignidade da pessoa humana"
+      ],
+      [
+       "Artigo 2.\u00ba",
+       "A Rep\u00fablica Portuguesa \u00e9 um Estado de direito democr\u00e1tico"
+      ],
+      [
+       "Artigo 71.\u00ba",
+       "Cidad\u00e3os portadores de defici\u00eancia"
+      ],
+      [
+       "Autorizar o Presidente da Rep\u00fablica a declarar a guerra e a fazer paz"
+      ],
+      [
+       "Artigo 246.\u00ba",
+       "A junta de freguesia \u00e9 o \u00f3rg\u00e3o executivo colegial da freguesia"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-067-duolingo.com": {
+     "facts": 0,
+     "of": 5,
+     "outcome": "refused",
+     "missing": [
+      [
+       "Develop the best education in the world and make it universally available"
+      ],
+      [
+       "Duolingo Math",
+       "Duolingo\u2019s Math course makes learning easy as pi(e)"
+      ],
+      [
+       "Duolingo Chess",
+       "Duolingo\u2019s Chess course will have you thinking five moves ahead"
+      ],
+      [
+       "Press inquiries or media requests:",
+       "press@duolingo.com"
+      ],
+      [
+       "Investor inquiries or shareholder matters:",
+       "ir@duolingo.com"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-070-kaggle.com": {
+     "facts": 3,
+     "of": 5,
+     "outcome": "success",
+     "missing": [
+      [
+       "5.1",
+       "3.5",
+       "1.4",
+       "0.2",
+       "Iris-setosa"
+      ],
+      [
+       "5.4",
+       "3.9",
+       "1.7",
+       "0.4",
+       "Iris-setosa"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-073-webstatus.dev": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "refused",
+     "missing": [
+      [
+       "Widely available",
+       "since 2017-10-17"
+      ],
+      [
+       "CSS grid is a two-dimensional layout system, which lays content out in rows and columns"
+      ],
+      [
+       "Safari",
+       "Available since 2017-03-27 in version 10.1"
+      ],
+      [
+       "Edge",
+       "Available since 2017-10-17 in version 16"
+      ],
+      [
+       "This chart displays the number of Web Platform Tests that are available to measure the support of this feature"
+      ],
+      [
+       "This chart displays the percentage of page loads that include this feature"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-074-reactome.org": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "refused",
+     "missing": [
+      [
+       "Stable identifier",
+       "R-HSA-109581"
+      ],
+      [
+       "GO biological process",
+       "apoptotic process (GO:0006915)"
+      ],
+      [
+       "Apoptosis is a distinct form of cell death that is functionally and morphologically different from necrosis"
+      ],
+      [
+       "The Bcl-2 inhibitable or intrinsic pathway of apoptosis is a stress-inducible"
+      ],
+      [
+       "Caspase activation via extrinsic apoptotic signalling pathway"
+      ],
+      [
+       "Kerr JF",
+       "1972",
+       "Br J Cancer"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-093-khanacademy.org": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "refused",
+     "missing": [
+      [
+       "Algebra 1",
+       "17 UNITS"
+      ],
+      [
+       "UNIT 8",
+       "Functions"
+      ],
+      [
+       "UNIT 12",
+       "Exponential growth & decay"
+      ],
+      [
+       "Evaluating expressions with two variables: fractions & decimals"
+      ],
+      [
+       "Writing systems of inequalities word problem"
+      ],
+      [
+       "Factoring perfect squares: negative common factor"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-097-addons.mozilla.org": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "refused",
+     "missing": [
+      [
+       "by",
+       "Raymond Hill"
+      ],
+      [
+       "it's a wide-spectrum content blocker with CPU and memory efficiency as a primary feature"
+      ],
+      [
+       "Peter Lowe's Ad server list (ads and tracking)"
+      ],
+      [
+       "point-and-click to block JavaScript locally or globally"
+      ],
+      [
+       "Open source with public license (GPLv3)"
+      ],
+      [
+       "License",
+       "GNU General Public License v3.0 only"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-103-gitlab.com": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "refused",
+     "missing": [
+      [
+       "GitLab Runner is the open source project that is used to run your CI/CD jobs and send the results back to GitLab"
+      ],
+      [
+       "GitLab CI is the open-source continuous integration service included with GitLab that coordinates the testing"
+      ],
+      [
+       "Created on",
+       "April 27, 2015"
+      ],
+      [
+       "This is the repository of the official GitLab Runner written in Go"
+      ],
+      [
+       "The old name of this project was GitLab CI Multi Runner"
+      ],
+      [
+       "2014 - 2015",
+       "Kamil Trzci\u0144ski"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-125-ebi.ac.uk": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "Short name",
+       "Prot_kinase_dom"
+      ],
+      [
+       "Protein kinase-like domain superfamily",
+       "IPR011009"
+      ],
+      [
+       "This entry represents the protein kinase domain containing the catalytic function of protein kinases"
+      ],
+      [
+       "a glycine-rich stretch of residues in the vicinity of a lysine residue"
+      ],
+      [
+       "Protein kinase function is evolutionarily conserved from Escherichia coli to human"
+      ],
+      [
+       "ATP binding",
+       "GO:0005524"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-126-platform.opentargets.org": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "refused",
+     "missing": [
+      [
+       "B-Raf proto-oncogene, serine/threonine kinase"
+      ],
+      [
+       "Protein kinase involved in the transduction of mitogenic signals from the cell membrane to the nucleus"
+      ],
+      [
+       "Canonical transcript:",
+       "GRCh38",
+       "Chr7: 140730665-140924929"
+      ],
+      [
+       "Investigational and approved drugs for BRAF curated from clinical trial records and post-marketing package inserts"
+      ],
+      [
+       "Gene Essentiality assessment for BRAF obtained through CRISPR loss-of-function screens"
+      ],
+      [
+       "Role of BRAF in essential alterations in cell physiology that dictate malignant growth"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "static-001-man.openbsd.org": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-002-plato.stanford.edu": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-003-mathworld.wolfram.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-004-nginx.org": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-006-law.cornell.edu": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-007-legislation.gov.uk": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-008-who.int": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-009-home.cern": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-012-postfix.org": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-013-jma.go.jp": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-014-boe.es": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-015-nist.gov": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-018-weather.gov": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-019-gutenberg.org": {
+     "facts": 7,
+     "of": 7,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-020-paulgraham.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-022-datatracker.ietf.org": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-023-flask.palletsprojects.com": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-025-service-public.fr": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-026-tldp.org": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-028-oeis.org": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    }
+   },
+   "brewdoc-url@0.11.0": {
+    "mixed-055-scratch.mit.edu": {
+     "facts": 5,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "Helping kids everywhere create what they imagine"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "mixed-056-archive.org": {
+     "facts": 7,
+     "of": 7,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-079-jsfiddle.net": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-080-tailwindcss.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-082-vite.dev": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-086-supabase.com": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-087-notion.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-088-goodreads.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-089-rottentomatoes.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-090-letterboxd.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-092-coursera.org": {
+     "facts": 4,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "Build machine learning models in Python using popular machine learning libraries NumPy and scikit-learn"
+      ],
+      [
+       "This Specialization is taught by Andrew Ng",
+       "an AI visionary who has led critical research at Stanford University"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "mixed-094-ted.com": {
+     "facts": 2,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "Author, educator"
+      ],
+      [
+       "championing a radical rethink of how our school systems cultivate creativity"
+      ],
+      [
+       "You, Your Child, and School: Navigate Your Way to the Best Education"
+      ],
+      [
+       "acknowledge multiple types of intelligence"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "mixed-095-play.google.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-096-apps.apple.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-098-flathub.org": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "empty",
+     "missing": [
+      [
+       "developed by",
+       "VideoLAN et al."
+      ],
+      [
+       "plays most multimedia files as well as DVDs, Audio CDs, VCDs, and various streaming protocols"
+      ],
+      [
+       "MakeMKV plugin for VLC",
+       "Provides MakeMKV features for direct Blu-ray playback in VLC"
+      ],
+      [
+       "FDK-AAC Encoding Plugin for VLC",
+       "Provides better AAC encoding and HE profiles support"
+      ],
+      [
+       "VLC plugin that allows to pause/play a video by clicking on the video image"
+      ],
+      [
+       "Available Architectures:",
+       "x86_64",
+       "aarch64"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "mixed-106-aws.amazon.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-107-bbcgoodfood.com": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-109-store.steampowered.com": {
+     "facts": 5,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "RELEASE DATE:",
+       "10 Oct, 2007"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "mixed-119-lonelyplanet.com": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-129-uniqlo.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "script-036-docs.swift.org": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "refused",
+     "missing": [
+      [
+       "Work with common kinds of data and write basic syntax"
+      ],
+      [
+       "for integers",
+       "Double",
+       "for floating-point values"
+      ],
+      [
+       "uses 32 bits and",
+       "Double",
+       "uses 64 bits"
+      ],
+      [
+       "Prints \"The status code is 200\""
+      ],
+      [
+       "Tuples are particularly useful as the return values of functions"
+      ],
+      [
+       "If you need to guarantee that a service never unexpectedly stops, incorporate fault tolerance"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-037-search.opentofu.org": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "refused",
+     "missing": [
+      [
+       "Utility provider that supports the use of randomness within Terraform configurations"
+      ],
+      [
+       "License",
+       "MPL-2.0"
+      ],
+      [
+       "This is a logical provider, which means that it works entirely within Terraform's logic"
+      ],
+      [
+       "Even with these resources, it is advisable to keep the use of randomness"
+      ],
+      [
+       "resource \"random_id\" \"server\" {"
+      ],
+      [
+       "command can be used to produce a new result on the next run"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-038-open-vsx.org": {
+     "facts": 0,
+     "of": 5,
+     "outcome": "empty",
+     "missing": [
+      [
+       "Language Support for Java(TM) by Red Hat"
+      ],
+      [
+       "java.import.gradle.version",
+       "Use Gradle from the specific version if the Gradle wrapper is missing or disabled"
+      ],
+      [
+       "java.configuration.maven.globalSettings",
+       "Path to Maven\u2019s global settings.xml"
+      ],
+      [
+       "java.jdt.ls.appcds.enabled",
+       "Enable Java AppCDS (Application Class Data Sharing) for improvements to extension activation"
+      ],
+      [
+       "Semantic Highlighting",
+       "fixes numerous syntax highlighting issues with the default Java Textmate grammar"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-041-gallery.ecr.aws": {
+     "facts": 0,
+     "of": 4,
+     "outcome": "refused",
+     "missing": [
+      [
+       "A minimal Docker image based on Alpine Linux with a complete package index and only 5 MB in size!"
+      ],
+      [
+       "linux/arm/v6",
+       "linux/arm/v7",
+       "linux/arm64/v8",
+       "linux/386",
+       "linux/ppc64le"
+      ],
+      [
+       "docker pull public.ecr.aws/docker/library/alpine:latest"
+      ],
+      [
+       "Docker",
+       "[Docker Official Images]"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-042-cve.org": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "refused",
+     "missing": [
+      [
+       "CNA:",
+       "Apache Software Foundation"
+      ],
+      [
+       "Published:",
+       "2021-12-10"
+      ],
+      [
+       "Apache Log4j2 2.0-beta9 through 2.15.0 (excluding security releases 2.12.2, 2.12.3, and 2.3.1)"
+      ],
+      [
+       "kb.cert.org: VU#930724"
+      ],
+      [
+       "https://cert-portal.siemens.com/productcert/pdf/ssa-661247.pdf"
+      ],
+      [
+       "https://www.oracle.com/security-alerts/cpujan2022.html"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-045-uniprot.org": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "refused",
+     "missing": [
+      [
+       "Hemoglobin subunit beta",
+       "Gene",
+       "HBB"
+      ],
+      [
+       "Amino acids",
+       "147"
+      ],
+      [
+       "Involved in oxygen transport from the lung to the various peripheral tissues"
+      ],
+      [
+       "VAR_002873",
+       "12",
+       "in Windsor; O2 affinity up; unstable"
+      ],
+      [
+       "VAR_003025",
+       "103",
+       "in Beth Israel; O2 affinity down; unstable"
+      ],
+      [
+       "DQ126293",
+       "AAZ39768.1",
+       "Genomic DNA"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-054-framatube.org": {
+     "facts": 1,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "Framasoft is a non-profit that promotes and spreads free culture in general"
+      ],
+      [
+       "Please do not ask some accounts on Framatube.org, this is a private instance!"
+      ],
+      [
+       "Merci de ne pas nous demander de vous ouvrir un compte sur Framatube !"
+      ],
+      [
+       "Public registration on our platform is not allowed"
+      ],
+      [
+       "This platform is compatible with Mastodon, Lemmy, Misskey and other services from the Fediverse"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-057-deps.dev": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "refused",
+     "missing": [
+      [
+       "This package has no requirements"
+      ],
+      [
+       "LICENSES",
+       "MIT"
+      ],
+      [
+       "This package has no dependencies"
+      ],
+      [
+       "React is a JavaScript library for building user interfaces"
+      ],
+      [
+       "command or download the attestations bundle from NPM and use the"
+      ],
+      [
+       "The library for web and native user interfaces"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-059-lookup.icann.org": {
+     "facts": 0,
+     "of": 4,
+     "outcome": "empty",
+     "missing": [
+      [
+       "Registration data lookup tool",
+       "Enter a domain name or an Internet number resource"
+      ],
+      [
+       "Nonpublic gTLD Registration Data",
+       "We recommend you use the Lookup Tool first"
+      ],
+      [
+       "The RDRS is intended for use by those with a legitimate interest in nonpublic data"
+      ],
+      [
+       "WHOIS failover lookup results are shown to help users obtain information about domain name registration records"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-060-fakestoreapi.com": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "empty",
+     "missing": [
+      [
+       "A free fake API for testing and prototyping e-commerce applications"
+      ],
+      [
+       "E-mail:",
+       "support@fakestoreapi.com"
+      ],
+      [
+       "Retrieve a list of all available products"
+      ],
+      [
+       "Product updated successfully",
+       "Bad request"
+      ],
+      [
+       "Update an existing cart by ID"
+      ],
+      [
+       "User updated successfully"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-064-diariodarepublica.pt": {
+     "facts": 0,
+     "of": 5,
+     "outcome": "empty",
+     "missing": [
+      [
+       "Artigo 1.\u00ba",
+       "Portugal \u00e9 uma Rep\u00fablica soberana, baseada na dignidade da pessoa humana"
+      ],
+      [
+       "Artigo 2.\u00ba",
+       "A Rep\u00fablica Portuguesa \u00e9 um Estado de direito democr\u00e1tico"
+      ],
+      [
+       "Artigo 71.\u00ba",
+       "Cidad\u00e3os portadores de defici\u00eancia"
+      ],
+      [
+       "Autorizar o Presidente da Rep\u00fablica a declarar a guerra e a fazer paz"
+      ],
+      [
+       "Artigo 246.\u00ba",
+       "A junta de freguesia \u00e9 o \u00f3rg\u00e3o executivo colegial da freguesia"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-067-duolingo.com": {
+     "facts": 0,
+     "of": 5,
+     "outcome": "refused",
+     "missing": [
+      [
+       "Develop the best education in the world and make it universally available"
+      ],
+      [
+       "Duolingo Math",
+       "Duolingo\u2019s Math course makes learning easy as pi(e)"
+      ],
+      [
+       "Duolingo Chess",
+       "Duolingo\u2019s Chess course will have you thinking five moves ahead"
+      ],
+      [
+       "Press inquiries or media requests:",
+       "press@duolingo.com"
+      ],
+      [
+       "Investor inquiries or shareholder matters:",
+       "ir@duolingo.com"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-070-kaggle.com": {
+     "facts": 3,
+     "of": 5,
+     "outcome": "success",
+     "missing": [
+      [
+       "5.1",
+       "3.5",
+       "1.4",
+       "0.2",
+       "Iris-setosa"
+      ],
+      [
+       "5.4",
+       "3.9",
+       "1.7",
+       "0.4",
+       "Iris-setosa"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-073-webstatus.dev": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "empty",
+     "missing": [
+      [
+       "Widely available",
+       "since 2017-10-17"
+      ],
+      [
+       "CSS grid is a two-dimensional layout system, which lays content out in rows and columns"
+      ],
+      [
+       "Safari",
+       "Available since 2017-03-27 in version 10.1"
+      ],
+      [
+       "Edge",
+       "Available since 2017-10-17 in version 16"
+      ],
+      [
+       "This chart displays the number of Web Platform Tests that are available to measure the support of this feature"
+      ],
+      [
+       "This chart displays the percentage of page loads that include this feature"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-074-reactome.org": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "empty",
+     "missing": [
+      [
+       "Stable identifier",
+       "R-HSA-109581"
+      ],
+      [
+       "GO biological process",
+       "apoptotic process (GO:0006915)"
+      ],
+      [
+       "Apoptosis is a distinct form of cell death that is functionally and morphologically different from necrosis"
+      ],
+      [
+       "The Bcl-2 inhibitable or intrinsic pathway of apoptosis is a stress-inducible"
+      ],
+      [
+       "Caspase activation via extrinsic apoptotic signalling pathway"
+      ],
+      [
+       "Kerr JF",
+       "1972",
+       "Br J Cancer"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-093-khanacademy.org": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "refused",
+     "missing": [
+      [
+       "Algebra 1",
+       "17 UNITS"
+      ],
+      [
+       "UNIT 8",
+       "Functions"
+      ],
+      [
+       "UNIT 12",
+       "Exponential growth & decay"
+      ],
+      [
+       "Evaluating expressions with two variables: fractions & decimals"
+      ],
+      [
+       "Writing systems of inequalities word problem"
+      ],
+      [
+       "Factoring perfect squares: negative common factor"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-097-addons.mozilla.org": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "refused",
+     "missing": [
+      [
+       "by",
+       "Raymond Hill"
+      ],
+      [
+       "it's a wide-spectrum content blocker with CPU and memory efficiency as a primary feature"
+      ],
+      [
+       "Peter Lowe's Ad server list (ads and tracking)"
+      ],
+      [
+       "point-and-click to block JavaScript locally or globally"
+      ],
+      [
+       "Open source with public license (GPLv3)"
+      ],
+      [
+       "License",
+       "GNU General Public License v3.0 only"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-103-gitlab.com": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "refused",
+     "missing": [
+      [
+       "GitLab Runner is the open source project that is used to run your CI/CD jobs and send the results back to GitLab"
+      ],
+      [
+       "GitLab CI is the open-source continuous integration service included with GitLab that coordinates the testing"
+      ],
+      [
+       "Created on",
+       "April 27, 2015"
+      ],
+      [
+       "This is the repository of the official GitLab Runner written in Go"
+      ],
+      [
+       "The old name of this project was GitLab CI Multi Runner"
+      ],
+      [
+       "2014 - 2015",
+       "Kamil Trzci\u0144ski"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-125-ebi.ac.uk": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "refused",
+     "missing": [
+      [
+       "Short name",
+       "Prot_kinase_dom"
+      ],
+      [
+       "Protein kinase-like domain superfamily",
+       "IPR011009"
+      ],
+      [
+       "This entry represents the protein kinase domain containing the catalytic function of protein kinases"
+      ],
+      [
+       "a glycine-rich stretch of residues in the vicinity of a lysine residue"
+      ],
+      [
+       "Protein kinase function is evolutionarily conserved from Escherichia coli to human"
+      ],
+      [
+       "ATP binding",
+       "GO:0005524"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-126-platform.opentargets.org": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "refused",
+     "missing": [
+      [
+       "B-Raf proto-oncogene, serine/threonine kinase"
+      ],
+      [
+       "Protein kinase involved in the transduction of mitogenic signals from the cell membrane to the nucleus"
+      ],
+      [
+       "Canonical transcript:",
+       "GRCh38",
+       "Chr7: 140730665-140924929"
+      ],
+      [
+       "Investigational and approved drugs for BRAF curated from clinical trial records and post-marketing package inserts"
+      ],
+      [
+       "Gene Essentiality assessment for BRAF obtained through CRISPR loss-of-function screens"
+      ],
+      [
+       "Role of BRAF in essential alterations in cell physiology that dictate malignant growth"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "static-001-man.openbsd.org": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-002-plato.stanford.edu": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-003-mathworld.wolfram.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-004-nginx.org": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-006-law.cornell.edu": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-007-legislation.gov.uk": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-008-who.int": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-009-home.cern": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-012-postfix.org": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-013-jma.go.jp": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-014-boe.es": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-015-nist.gov": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-018-weather.gov": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-019-gutenberg.org": {
+     "facts": 7,
+     "of": 7,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-020-paulgraham.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-022-datatracker.ietf.org": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-023-flask.palletsprojects.com": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-025-service-public.fr": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-026-tldp.org": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-028-oeis.org": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    }
+   },
+   "trafilatura": {
+    "mixed-055-scratch.mit.edu": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "refused",
+     "missing": [
+      [
+       "Helping kids everywhere create what they imagine"
+      ],
+      [
+       "Scratch is the Creative Online Community Young People Deserve"
+      ],
+      [
+       "Millions of kids around the world have created over a billion Scratch projects"
+      ],
+      [
+       "Don't want to \"start from Scratch\"? Try remixing"
+      ],
+      [
+       "developed at the MIT Media Lab in 2007",
+       "Professor Mitchel Resnick"
+      ],
+      [
+       "In 2019, Scratch was transferred from MIT to the Scratch Foundation"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "mixed-056-archive.org": {
+     "facts": 0,
+     "of": 7,
+     "outcome": "success",
+     "missing": [
+      [
+       "Publication date",
+       "c1888"
+      ],
+      [
+       "Publisher",
+       "New-York : McLoughlin Bro's"
+      ],
+      [
+       "Contributor",
+       "University of California Libraries"
+      ],
+      [
+       "Publisher's chromolithographed pictorial wrappers"
+      ],
+      [
+       "Call number",
+       "srlf_ucla:LAGE-1529577"
+      ],
+      [
+       "Identifier-ark",
+       "ark:/13960/t53f4ms96"
+      ],
+      [
+       "SINGLE PAGE PROCESSED JP2 ZIP"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "mixed-079-jsfiddle.net": {
+     "facts": 5,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "Oskar Krawczyk",
+       "CEO, Co-creator"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "mixed-080-tailwindcss.com": {
+     "facts": 4,
+     "of": 5,
+     "outcome": "success",
+     "missing": [
+      [
+       "Get started with Tailwind CSS"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "mixed-082-vite.dev": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-086-supabase.com": {
+     "facts": 1,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "Develop with Supabase AI-first using plugins, MCP, and skills"
+      ],
+      [
+       "Use the Supabase CLI to develop locally and collaborate between teams"
+      ],
+      [
+       "SvelteKit",
+       "Full-stack Svelte that loads Supabase Postgres data in server load functions"
+      ],
+      [
+       "Flutter",
+       "Ship iOS and Android from one Dart codebase, backed by Supabase Postgres"
+      ],
+      [
+       "Laravel",
+       "Full-stack PHP with Eloquent ORM connected directly to your Supabase Postgres database"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "mixed-087-notion.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-088-goodreads.com": {
+     "facts": 3,
+     "of": 5,
+     "outcome": "success",
+     "missing": [
+      [
+       "The Hobbit, or There and Back Again",
+       "J.R.R. Tolkien"
+      ],
+      [
+       "Douglas A. Anderson",
+       "(Editor)"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "mixed-089-rottentomatoes.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-090-letterboxd.com": {
+     "facts": 3,
+     "of": 5,
+     "outcome": "success",
+     "missing": [
+      [
+       "Song Kang-ho",
+       "Lee Sun-kyun",
+       "Cho Yeo-jeong"
+      ],
+      [
+       "Directed by",
+       "Bong Joon Ho"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "mixed-092-coursera.org": {
+     "facts": 4,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "Supervised Machine Learning: Regression and Classification"
+      ],
+      [
+       "This course is part of",
+       "Machine Learning Specialization"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "mixed-094-ted.com": {
+     "facts": 1,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "Do schools kill creativity?"
+      ],
+      [
+       "Author, educator"
+      ],
+      [
+       "championing a radical rethink of how our school systems cultivate creativity"
+      ],
+      [
+       "You, Your Child, and School: Navigate Your Way to the Best Education"
+      ],
+      [
+       "acknowledge multiple types of intelligence"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "mixed-095-play.google.com": {
+     "facts": 4,
+     "of": 5,
+     "outcome": "success",
+     "missing": [
+      [
+       "VLC for Android",
+       "Videolabs"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "mixed-096-apps.apple.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-098-flathub.org": {
+     "facts": 4,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "developed by",
+       "VideoLAN et al."
+      ],
+      [
+       "Available Architectures:",
+       "x86_64",
+       "aarch64"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "mixed-106-aws.amazon.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-107-bbcgoodfood.com": {
+     "facts": 3,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "The best spaghetti bolognese recipe",
+       "Andrew Balmer"
+      ],
+      [
+       "Prep:",
+       "25 mins",
+       "Cook:",
+       "1 hr and 50 mins"
+      ],
+      [
+       "Make this baked bolognese recipe from our sister title"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "mixed-109-store.steampowered.com": {
+     "facts": 4,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "RELEASE DATE:",
+       "10 Oct, 2007"
+      ],
+      [
+       "DEVELOPER:",
+       "Valve",
+       "PUBLISHER:",
+       "Valve"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "mixed-119-lonelyplanet.com": {
+     "facts": 4,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "Attraction in Bel\u00e9m",
+       "Mosteiro dos Jer\u00f3nimos"
+      ],
+      [
+       "Attraction in Alfama, Castelo & Gra\u00e7a",
+       "Castelo de S\u00e3o Jorge"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "mixed-129-uniqlo.com": {
+     "facts": 0,
+     "of": 5,
+     "outcome": "refused",
+     "missing": [
+      [
+       "Durable fabric built to last"
+      ],
+      [
+       "Product ID:",
+       "489929"
+      ],
+      [
+       "Heavyweight cotton jersey fabric with a smooth texture and rugged look"
+      ],
+      [
+       "Binding at the collar helps the neckline keep its shape"
+      ],
+      [
+       "Neckline inspired by vintage military T-shirt designs"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-036-docs.swift.org": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "Work with common kinds of data and write basic syntax"
+      ],
+      [
+       "for integers",
+       "Double",
+       "for floating-point values"
+      ],
+      [
+       "uses 32 bits and",
+       "Double",
+       "uses 64 bits"
+      ],
+      [
+       "Prints \"The status code is 200\""
+      ],
+      [
+       "Tuples are particularly useful as the return values of functions"
+      ],
+      [
+       "If you need to guarantee that a service never unexpectedly stops, incorporate fault tolerance"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-037-search.opentofu.org": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "empty",
+     "missing": [
+      [
+       "Utility provider that supports the use of randomness within Terraform configurations"
+      ],
+      [
+       "License",
+       "MPL-2.0"
+      ],
+      [
+       "This is a logical provider, which means that it works entirely within Terraform's logic"
+      ],
+      [
+       "Even with these resources, it is advisable to keep the use of randomness"
+      ],
+      [
+       "resource \"random_id\" \"server\" {"
+      ],
+      [
+       "command can be used to produce a new result on the next run"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-038-open-vsx.org": {
+     "facts": 0,
+     "of": 5,
+     "outcome": "empty",
+     "missing": [
+      [
+       "Language Support for Java(TM) by Red Hat"
+      ],
+      [
+       "java.import.gradle.version",
+       "Use Gradle from the specific version if the Gradle wrapper is missing or disabled"
+      ],
+      [
+       "java.configuration.maven.globalSettings",
+       "Path to Maven\u2019s global settings.xml"
+      ],
+      [
+       "java.jdt.ls.appcds.enabled",
+       "Enable Java AppCDS (Application Class Data Sharing) for improvements to extension activation"
+      ],
+      [
+       "Semantic Highlighting",
+       "fixes numerous syntax highlighting issues with the default Java Textmate grammar"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-041-gallery.ecr.aws": {
+     "facts": 0,
+     "of": 4,
+     "outcome": "success",
+     "missing": [
+      [
+       "A minimal Docker image based on Alpine Linux with a complete package index and only 5 MB in size!"
+      ],
+      [
+       "linux/arm/v6",
+       "linux/arm/v7",
+       "linux/arm64/v8",
+       "linux/386",
+       "linux/ppc64le"
+      ],
+      [
+       "docker pull public.ecr.aws/docker/library/alpine:latest"
+      ],
+      [
+       "Docker",
+       "[Docker Official Images]"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-042-cve.org": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "CNA:",
+       "Apache Software Foundation"
+      ],
+      [
+       "Published:",
+       "2021-12-10"
+      ],
+      [
+       "Apache Log4j2 2.0-beta9 through 2.15.0 (excluding security releases 2.12.2, 2.12.3, and 2.3.1)"
+      ],
+      [
+       "kb.cert.org: VU#930724"
+      ],
+      [
+       "https://cert-portal.siemens.com/productcert/pdf/ssa-661247.pdf"
+      ],
+      [
+       "https://www.oracle.com/security-alerts/cpujan2022.html"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-045-uniprot.org": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "Hemoglobin subunit beta",
+       "Gene",
+       "HBB"
+      ],
+      [
+       "Amino acids",
+       "147"
+      ],
+      [
+       "Involved in oxygen transport from the lung to the various peripheral tissues"
+      ],
+      [
+       "VAR_002873",
+       "12",
+       "in Windsor; O2 affinity up; unstable"
+      ],
+      [
+       "VAR_003025",
+       "103",
+       "in Beth Israel; O2 affinity down; unstable"
+      ],
+      [
+       "DQ126293",
+       "AAZ39768.1",
+       "Genomic DNA"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-054-framatube.org": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "PeerTube platform dedicated to Framasoft's videos"
+      ],
+      [
+       "Framasoft is a non-profit that promotes and spreads free culture in general"
+      ],
+      [
+       "Please do not ask some accounts on Framatube.org, this is a private instance!"
+      ],
+      [
+       "Merci de ne pas nous demander de vous ouvrir un compte sur Framatube !"
+      ],
+      [
+       "Public registration on our platform is not allowed"
+      ],
+      [
+       "This platform is compatible with Mastodon, Lemmy, Misskey and other services from the Fediverse"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-057-deps.dev": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "This package has no requirements"
+      ],
+      [
+       "LICENSES",
+       "MIT"
+      ],
+      [
+       "This package has no dependencies"
+      ],
+      [
+       "React is a JavaScript library for building user interfaces"
+      ],
+      [
+       "command or download the attestations bundle from NPM and use the"
+      ],
+      [
+       "The library for web and native user interfaces"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-059-lookup.icann.org": {
+     "facts": 0,
+     "of": 4,
+     "outcome": "empty",
+     "missing": [
+      [
+       "Registration data lookup tool",
+       "Enter a domain name or an Internet number resource"
+      ],
+      [
+       "Nonpublic gTLD Registration Data",
+       "We recommend you use the Lookup Tool first"
+      ],
+      [
+       "The RDRS is intended for use by those with a legitimate interest in nonpublic data"
+      ],
+      [
+       "WHOIS failover lookup results are shown to help users obtain information about domain name registration records"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-060-fakestoreapi.com": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "empty",
+     "missing": [
+      [
+       "A free fake API for testing and prototyping e-commerce applications"
+      ],
+      [
+       "E-mail:",
+       "support@fakestoreapi.com"
+      ],
+      [
+       "Retrieve a list of all available products"
+      ],
+      [
+       "Product updated successfully",
+       "Bad request"
+      ],
+      [
+       "Update an existing cart by ID"
+      ],
+      [
+       "User updated successfully"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-064-diariodarepublica.pt": {
+     "facts": 0,
+     "of": 5,
+     "outcome": "success",
+     "missing": [
+      [
+       "Artigo 1.\u00ba",
+       "Portugal \u00e9 uma Rep\u00fablica soberana, baseada na dignidade da pessoa humana"
+      ],
+      [
+       "Artigo 2.\u00ba",
+       "A Rep\u00fablica Portuguesa \u00e9 um Estado de direito democr\u00e1tico"
+      ],
+      [
+       "Artigo 71.\u00ba",
+       "Cidad\u00e3os portadores de defici\u00eancia"
+      ],
+      [
+       "Autorizar o Presidente da Rep\u00fablica a declarar a guerra e a fazer paz"
+      ],
+      [
+       "Artigo 246.\u00ba",
+       "A junta de freguesia \u00e9 o \u00f3rg\u00e3o executivo colegial da freguesia"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-067-duolingo.com": {
+     "facts": 0,
+     "of": 5,
+     "outcome": "empty",
+     "missing": [
+      [
+       "Develop the best education in the world and make it universally available"
+      ],
+      [
+       "Duolingo Math",
+       "Duolingo\u2019s Math course makes learning easy as pi(e)"
+      ],
+      [
+       "Duolingo Chess",
+       "Duolingo\u2019s Chess course will have you thinking five moves ahead"
+      ],
+      [
+       "Press inquiries or media requests:",
+       "press@duolingo.com"
+      ],
+      [
+       "Investor inquiries or shareholder matters:",
+       "ir@duolingo.com"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-070-kaggle.com": {
+     "facts": 0,
+     "of": 5,
+     "outcome": "empty",
+     "missing": [
+      [
+       "Classify iris plants into three species in this classic dataset"
+      ],
+      [
+       "The Iris dataset was used in R.A. Fisher's classic 1936 paper"
+      ],
+      [
+       "5.1",
+       "3.5",
+       "1.4",
+       "0.2",
+       "Iris-setosa"
+      ],
+      [
+       "5.4",
+       "3.9",
+       "1.7",
+       "0.4",
+       "Iris-setosa"
+      ],
+      [
+       "It includes three iris species with 50 samples each"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-073-webstatus.dev": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "empty",
+     "missing": [
+      [
+       "Widely available",
+       "since 2017-10-17"
+      ],
+      [
+       "CSS grid is a two-dimensional layout system, which lays content out in rows and columns"
+      ],
+      [
+       "Safari",
+       "Available since 2017-03-27 in version 10.1"
+      ],
+      [
+       "Edge",
+       "Available since 2017-10-17 in version 16"
+      ],
+      [
+       "This chart displays the number of Web Platform Tests that are available to measure the support of this feature"
+      ],
+      [
+       "This chart displays the percentage of page loads that include this feature"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-074-reactome.org": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "empty",
+     "missing": [
+      [
+       "Stable identifier",
+       "R-HSA-109581"
+      ],
+      [
+       "GO biological process",
+       "apoptotic process (GO:0006915)"
+      ],
+      [
+       "Apoptosis is a distinct form of cell death that is functionally and morphologically different from necrosis"
+      ],
+      [
+       "The Bcl-2 inhibitable or intrinsic pathway of apoptosis is a stress-inducible"
+      ],
+      [
+       "Caspase activation via extrinsic apoptotic signalling pathway"
+      ],
+      [
+       "Kerr JF",
+       "1972",
+       "Br J Cancer"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-093-khanacademy.org": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "Algebra 1",
+       "17 UNITS"
+      ],
+      [
+       "UNIT 8",
+       "Functions"
+      ],
+      [
+       "UNIT 12",
+       "Exponential growth & decay"
+      ],
+      [
+       "Evaluating expressions with two variables: fractions & decimals"
+      ],
+      [
+       "Writing systems of inequalities word problem"
+      ],
+      [
+       "Factoring perfect squares: negative common factor"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-097-addons.mozilla.org": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "by",
+       "Raymond Hill"
+      ],
+      [
+       "it's a wide-spectrum content blocker with CPU and memory efficiency as a primary feature"
+      ],
+      [
+       "Peter Lowe's Ad server list (ads and tracking)"
+      ],
+      [
+       "point-and-click to block JavaScript locally or globally"
+      ],
+      [
+       "Open source with public license (GPLv3)"
+      ],
+      [
+       "License",
+       "GNU General Public License v3.0 only"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-103-gitlab.com": {
+     "facts": 2,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "GitLab CI is the open-source continuous integration service included with GitLab that coordinates the testing"
+      ],
+      [
+       "This is the repository of the official GitLab Runner written in Go"
+      ],
+      [
+       "The old name of this project was GitLab CI Multi Runner"
+      ],
+      [
+       "2014 - 2015",
+       "Kamil Trzci\u0144ski"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-125-ebi.ac.uk": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "Short name",
+       "Prot_kinase_dom"
+      ],
+      [
+       "Protein kinase-like domain superfamily",
+       "IPR011009"
+      ],
+      [
+       "This entry represents the protein kinase domain containing the catalytic function of protein kinases"
+      ],
+      [
+       "a glycine-rich stretch of residues in the vicinity of a lysine residue"
+      ],
+      [
+       "Protein kinase function is evolutionarily conserved from Escherichia coli to human"
+      ],
+      [
+       "ATP binding",
+       "GO:0005524"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-126-platform.opentargets.org": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "B-Raf proto-oncogene, serine/threonine kinase"
+      ],
+      [
+       "Protein kinase involved in the transduction of mitogenic signals from the cell membrane to the nucleus"
+      ],
+      [
+       "Canonical transcript:",
+       "GRCh38",
+       "Chr7: 140730665-140924929"
+      ],
+      [
+       "Investigational and approved drugs for BRAF curated from clinical trial records and post-marketing package inserts"
+      ],
+      [
+       "Gene Essentiality assessment for BRAF obtained through CRISPR loss-of-function screens"
+      ],
+      [
+       "Role of BRAF in essential alterations in cell physiology that dictate malignant growth"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "static-001-man.openbsd.org": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-002-plato.stanford.edu": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-003-mathworld.wolfram.com": {
+     "facts": 4,
+     "of": 5,
+     "outcome": "success",
+     "missing": [
+      [
+       "There Are Only Eleven Special Pisot Numbers",
+       "Bull. London Math. Soc.",
+       "31"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "static-004-nginx.org": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-006-law.cornell.edu": {
+     "facts": 3,
+     "of": 5,
+     "outcome": "success",
+     "missing": [
+      [
+       "Notwithstanding the provisions of sections",
+       "106",
+       "106A"
+      ],
+      [
+       "Pub. L. 94\u2013553",
+       "Oct. 19, 1976",
+       "90 Stat. 2546"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "static-007-legislation.gov.uk": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-008-who.int": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-009-home.cern": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-012-postfix.org": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-013-jma.go.jp": {
+     "facts": 4,
+     "of": 5,
+     "outcome": "success",
+     "missing": [
+      [
+       "\u5e73\u621030\u5e74\uff082018\u5e74\uff099\u67083\u65e509\u6642\u306e\u5730\u4e0a\u5929\u6c17\u56f3"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "static-014-boe.es": {
+     "facts": 2,
+     "of": 5,
+     "outcome": "success",
+     "missing": [
+      [
+       "Publicado en:",
+       "\u00abBOE\u00bb n\u00fam. 311, de 29/12/1978"
+      ],
+      [
+       "Entrada en vigor:",
+       "29/12/1978"
+      ],
+      [
+       "Art\u00edculo 155",
+       "Si una Comunidad Aut\u00f3noma no cumpliere las obligaciones"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "static-015-nist.gov": {
+     "facts": 4,
+     "of": 5,
+     "outcome": "success",
+     "missing": [
+      [
+       "Created April 12, 2010"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "static-018-weather.gov": {
+     "facts": 4,
+     "of": 5,
+     "outcome": "success",
+     "missing": [
+      [
+       "Reports of massive lightning storms in coastal Brasil, Peru and Hawaii"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "static-019-gutenberg.org": {
+     "facts": 7,
+     "of": 7,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-020-paulgraham.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-022-datatracker.ietf.org": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-023-flask.palletsprojects.com": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-025-service-public.fr": {
+     "facts": 2,
+     "of": 5,
+     "outcome": "success",
+     "missing": [
+      [
+       "Choisir le lieu o\u00f9 faire la d\u00e9marche et, en g\u00e9n\u00e9ral, prendre rendez-vous"
+      ],
+      [
+       "Suivre l'avancement de la fabrication de la carte d'identit\u00e9"
+      ],
+      [
+       "Avec quels documents un mineur peut-il voyager \u00e0 l'\u00e9tranger ?"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "static-026-tldp.org": {
+     "facts": 5,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "Chapter 6. Exit and Exit Status"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "static-028-oeis.org": {
+     "facts": 2,
+     "of": 5,
+     "outcome": "success",
+     "missing": [
+      [
+       "Fibonacci numbers: F(n) = F(n-1) + F(n-2) with F(0) = 0 and F(1) = 1"
+      ],
+      [
+       "Formerly M0692 N0256"
+      ],
+      [
+       "0, 1, 1, 2, 3, 5, 8, 13, 21, 34, 55, 89, 144, 233, 377, 610, 987, 1597, 2584, 4181"
+      ]
+     ],
+     "attempts_differ": false
+    }
+   },
+   "defuddle": {
+    "mixed-055-scratch.mit.edu": {
+     "facts": 4,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "Helping kids everywhere create what they imagine"
+      ],
+      [
+       "Don't want to \"start from Scratch\"? Try remixing"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "mixed-056-archive.org": {
+     "facts": 1,
+     "of": 7,
+     "outcome": "success",
+     "missing": [
+      [
+       "Publication date",
+       "c1888"
+      ],
+      [
+       "Publisher",
+       "New-York : McLoughlin Bro's"
+      ],
+      [
+       "Contributor",
+       "University of California Libraries"
+      ],
+      [
+       "Publisher's chromolithographed pictorial wrappers"
+      ],
+      [
+       "Call number",
+       "srlf_ucla:LAGE-1529577"
+      ],
+      [
+       "Identifier-ark",
+       "ark:/13960/t53f4ms96"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "mixed-079-jsfiddle.net": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "refused",
+     "missing": [
+      [
+       "Oskar Krawczyk",
+       "CEO, Co-creator"
+      ],
+      [
+       "JSFiddle started as a little proof-of-concept app in 2009 by Piotr"
+      ],
+      [
+       "instead it was called MooShell, and it was made for the MooTools community exclusively"
+      ],
+      [
+       "Shortly after, MooShell received its first redesign"
+      ],
+      [
+       "In 2016 a major interface and feature redesign was made"
+      ],
+      [
+       "The same year, JSFiddle became ad-sponsored"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "mixed-080-tailwindcss.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-082-vite.dev": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-086-supabase.com": {
+     "facts": 5,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "Learn how to implement social sign-in in an app with Expo React Native and Supabase Database and Auth functionality"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "mixed-087-notion.com": {
+     "facts": 4,
+     "of": 5,
+     "outcome": "success",
+     "missing": [
+      [
+       "Think of Notion as a bottomless bin of building blocks"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "mixed-088-goodreads.com": {
+     "facts": 3,
+     "of": 5,
+     "outcome": "success",
+     "missing": [
+      [
+       "The Hobbit, or There and Back Again",
+       "J.R.R. Tolkien"
+      ],
+      [
+       "Douglas A. Anderson",
+       "(Editor)"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "mixed-089-rottentomatoes.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-090-letterboxd.com": {
+     "facts": 3,
+     "of": 5,
+     "outcome": "success",
+     "missing": [
+      [
+       "Song Kang-ho",
+       "Lee Sun-kyun",
+       "Cho Yeo-jeong"
+      ],
+      [
+       "Directed by",
+       "Bong Joon Ho"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "mixed-092-coursera.org": {
+     "facts": 1,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "Supervised Machine Learning: Regression and Classification"
+      ],
+      [
+       "There are 3 modules in this course"
+      ],
+      [
+       "Build machine learning models in Python using popular machine learning libraries NumPy and scikit-learn"
+      ],
+      [
+       "Regression with multiple input variables",
+       "10 hours to complete"
+      ],
+      [
+       "This Specialization is taught by Andrew Ng",
+       "an AI visionary who has led critical research at Stanford University"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "mixed-094-ted.com": {
+     "facts": 1,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "Do schools kill creativity?"
+      ],
+      [
+       "Author, educator"
+      ],
+      [
+       "championing a radical rethink of how our school systems cultivate creativity"
+      ],
+      [
+       "You, Your Child, and School: Navigate Your Way to the Best Education"
+      ],
+      [
+       "acknowledge multiple types of intelligence"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "mixed-095-play.google.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-096-apps.apple.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-098-flathub.org": {
+     "facts": 5,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "Available Architectures:",
+       "x86_64",
+       "aarch64"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "mixed-106-aws.amazon.com": {
+     "facts": 2,
+     "of": 5,
+     "outcome": "success",
+     "missing": [
+      [
+       "Object storage built to retrieve any amount of data from anywhere"
+      ],
+      [
+       "This includes objects that are deleted as a result of file operations performed by File Gateway"
+      ],
+      [
+       "you pay for retrievals as a part of the restore request"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "mixed-107-bbcgoodfood.com": {
+     "facts": 3,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "The best spaghetti bolognese recipe",
+       "Andrew Balmer"
+      ],
+      [
+       "Prep:",
+       "25 mins",
+       "Cook:",
+       "1 hr and 50 mins"
+      ],
+      [
+       "is super easy and a true Italian classic with a meaty, chilli sauce"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "mixed-109-store.steampowered.com": {
+     "facts": 4,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "RELEASE DATE:",
+       "10 Oct, 2007"
+      ],
+      [
+       "DEVELOPER:",
+       "Valve",
+       "PUBLISHER:",
+       "Valve"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "mixed-119-lonelyplanet.com": {
+     "facts": 3,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "Seven cinematic hillsides overlooking the Rio Tejo cradle Lisbon's postcard-perfect panorama"
+      ],
+      [
+       "Attraction in Bel\u00e9m",
+       "Mosteiro dos Jer\u00f3nimos"
+      ],
+      [
+       "Attraction in Alfama, Castelo & Gra\u00e7a",
+       "Castelo de S\u00e3o Jorge"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "mixed-129-uniqlo.com": {
+     "facts": 0,
+     "of": 5,
+     "outcome": "refused",
+     "missing": [
+      [
+       "Durable fabric built to last"
+      ],
+      [
+       "Product ID:",
+       "489929"
+      ],
+      [
+       "Heavyweight cotton jersey fabric with a smooth texture and rugged look"
+      ],
+      [
+       "Binding at the collar helps the neckline keep its shape"
+      ],
+      [
+       "Neckline inspired by vintage military T-shirt designs"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-036-docs.swift.org": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "refused",
+     "missing": [
+      [
+       "Work with common kinds of data and write basic syntax"
+      ],
+      [
+       "for integers",
+       "Double",
+       "for floating-point values"
+      ],
+      [
+       "uses 32 bits and",
+       "Double",
+       "uses 64 bits"
+      ],
+      [
+       "Prints \"The status code is 200\""
+      ],
+      [
+       "Tuples are particularly useful as the return values of functions"
+      ],
+      [
+       "If you need to guarantee that a service never unexpectedly stops, incorporate fault tolerance"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-037-search.opentofu.org": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "refused",
+     "missing": [
+      [
+       "Utility provider that supports the use of randomness within Terraform configurations"
+      ],
+      [
+       "License",
+       "MPL-2.0"
+      ],
+      [
+       "This is a logical provider, which means that it works entirely within Terraform's logic"
+      ],
+      [
+       "Even with these resources, it is advisable to keep the use of randomness"
+      ],
+      [
+       "resource \"random_id\" \"server\" {"
+      ],
+      [
+       "command can be used to produce a new result on the next run"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-038-open-vsx.org": {
+     "facts": 0,
+     "of": 5,
+     "outcome": "refused",
+     "missing": [
+      [
+       "Language Support for Java(TM) by Red Hat"
+      ],
+      [
+       "java.import.gradle.version",
+       "Use Gradle from the specific version if the Gradle wrapper is missing or disabled"
+      ],
+      [
+       "java.configuration.maven.globalSettings",
+       "Path to Maven\u2019s global settings.xml"
+      ],
+      [
+       "java.jdt.ls.appcds.enabled",
+       "Enable Java AppCDS (Application Class Data Sharing) for improvements to extension activation"
+      ],
+      [
+       "Semantic Highlighting",
+       "fixes numerous syntax highlighting issues with the default Java Textmate grammar"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-041-gallery.ecr.aws": {
+     "facts": 0,
+     "of": 4,
+     "outcome": "refused",
+     "missing": [
+      [
+       "A minimal Docker image based on Alpine Linux with a complete package index and only 5 MB in size!"
+      ],
+      [
+       "linux/arm/v6",
+       "linux/arm/v7",
+       "linux/arm64/v8",
+       "linux/386",
+       "linux/ppc64le"
+      ],
+      [
+       "docker pull public.ecr.aws/docker/library/alpine:latest"
+      ],
+      [
+       "Docker",
+       "[Docker Official Images]"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-042-cve.org": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "refused",
+     "missing": [
+      [
+       "CNA:",
+       "Apache Software Foundation"
+      ],
+      [
+       "Published:",
+       "2021-12-10"
+      ],
+      [
+       "Apache Log4j2 2.0-beta9 through 2.15.0 (excluding security releases 2.12.2, 2.12.3, and 2.3.1)"
+      ],
+      [
+       "kb.cert.org: VU#930724"
+      ],
+      [
+       "https://cert-portal.siemens.com/productcert/pdf/ssa-661247.pdf"
+      ],
+      [
+       "https://www.oracle.com/security-alerts/cpujan2022.html"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-045-uniprot.org": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "Hemoglobin subunit beta",
+       "Gene",
+       "HBB"
+      ],
+      [
+       "Amino acids",
+       "147"
+      ],
+      [
+       "Involved in oxygen transport from the lung to the various peripheral tissues"
+      ],
+      [
+       "VAR_002873",
+       "12",
+       "in Windsor; O2 affinity up; unstable"
+      ],
+      [
+       "VAR_003025",
+       "103",
+       "in Beth Israel; O2 affinity down; unstable"
+      ],
+      [
+       "DQ126293",
+       "AAZ39768.1",
+       "Genomic DNA"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-054-framatube.org": {
+     "facts": 1,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "Framasoft is a non-profit that promotes and spreads free culture in general"
+      ],
+      [
+       "Please do not ask some accounts on Framatube.org, this is a private instance!"
+      ],
+      [
+       "Merci de ne pas nous demander de vous ouvrir un compte sur Framatube !"
+      ],
+      [
+       "Public registration on our platform is not allowed"
+      ],
+      [
+       "This platform is compatible with Mastodon, Lemmy, Misskey and other services from the Fediverse"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-057-deps.dev": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "refused",
+     "missing": [
+      [
+       "This package has no requirements"
+      ],
+      [
+       "LICENSES",
+       "MIT"
+      ],
+      [
+       "This package has no dependencies"
+      ],
+      [
+       "React is a JavaScript library for building user interfaces"
+      ],
+      [
+       "command or download the attestations bundle from NPM and use the"
+      ],
+      [
+       "The library for web and native user interfaces"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-059-lookup.icann.org": {
+     "facts": 0,
+     "of": 4,
+     "outcome": "refused",
+     "missing": [
+      [
+       "Registration data lookup tool",
+       "Enter a domain name or an Internet number resource"
+      ],
+      [
+       "Nonpublic gTLD Registration Data",
+       "We recommend you use the Lookup Tool first"
+      ],
+      [
+       "The RDRS is intended for use by those with a legitimate interest in nonpublic data"
+      ],
+      [
+       "WHOIS failover lookup results are shown to help users obtain information about domain name registration records"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-060-fakestoreapi.com": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "refused",
+     "missing": [
+      [
+       "A free fake API for testing and prototyping e-commerce applications"
+      ],
+      [
+       "E-mail:",
+       "support@fakestoreapi.com"
+      ],
+      [
+       "Retrieve a list of all available products"
+      ],
+      [
+       "Product updated successfully",
+       "Bad request"
+      ],
+      [
+       "Update an existing cart by ID"
+      ],
+      [
+       "User updated successfully"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-064-diariodarepublica.pt": {
+     "facts": 0,
+     "of": 5,
+     "outcome": "refused",
+     "missing": [
+      [
+       "Artigo 1.\u00ba",
+       "Portugal \u00e9 uma Rep\u00fablica soberana, baseada na dignidade da pessoa humana"
+      ],
+      [
+       "Artigo 2.\u00ba",
+       "A Rep\u00fablica Portuguesa \u00e9 um Estado de direito democr\u00e1tico"
+      ],
+      [
+       "Artigo 71.\u00ba",
+       "Cidad\u00e3os portadores de defici\u00eancia"
+      ],
+      [
+       "Autorizar o Presidente da Rep\u00fablica a declarar a guerra e a fazer paz"
+      ],
+      [
+       "Artigo 246.\u00ba",
+       "A junta de freguesia \u00e9 o \u00f3rg\u00e3o executivo colegial da freguesia"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-067-duolingo.com": {
+     "facts": 0,
+     "of": 5,
+     "outcome": "refused",
+     "missing": [
+      [
+       "Develop the best education in the world and make it universally available"
+      ],
+      [
+       "Duolingo Math",
+       "Duolingo\u2019s Math course makes learning easy as pi(e)"
+      ],
+      [
+       "Duolingo Chess",
+       "Duolingo\u2019s Chess course will have you thinking five moves ahead"
+      ],
+      [
+       "Press inquiries or media requests:",
+       "press@duolingo.com"
+      ],
+      [
+       "Investor inquiries or shareholder matters:",
+       "ir@duolingo.com"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-070-kaggle.com": {
+     "facts": 0,
+     "of": 5,
+     "outcome": "refused",
+     "missing": [
+      [
+       "Classify iris plants into three species in this classic dataset"
+      ],
+      [
+       "The Iris dataset was used in R.A. Fisher's classic 1936 paper"
+      ],
+      [
+       "5.1",
+       "3.5",
+       "1.4",
+       "0.2",
+       "Iris-setosa"
+      ],
+      [
+       "5.4",
+       "3.9",
+       "1.7",
+       "0.4",
+       "Iris-setosa"
+      ],
+      [
+       "It includes three iris species with 50 samples each"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-073-webstatus.dev": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "refused",
+     "missing": [
+      [
+       "Widely available",
+       "since 2017-10-17"
+      ],
+      [
+       "CSS grid is a two-dimensional layout system, which lays content out in rows and columns"
+      ],
+      [
+       "Safari",
+       "Available since 2017-03-27 in version 10.1"
+      ],
+      [
+       "Edge",
+       "Available since 2017-10-17 in version 16"
+      ],
+      [
+       "This chart displays the number of Web Platform Tests that are available to measure the support of this feature"
+      ],
+      [
+       "This chart displays the percentage of page loads that include this feature"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-074-reactome.org": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "refused",
+     "missing": [
+      [
+       "Stable identifier",
+       "R-HSA-109581"
+      ],
+      [
+       "GO biological process",
+       "apoptotic process (GO:0006915)"
+      ],
+      [
+       "Apoptosis is a distinct form of cell death that is functionally and morphologically different from necrosis"
+      ],
+      [
+       "The Bcl-2 inhibitable or intrinsic pathway of apoptosis is a stress-inducible"
+      ],
+      [
+       "Caspase activation via extrinsic apoptotic signalling pathway"
+      ],
+      [
+       "Kerr JF",
+       "1972",
+       "Br J Cancer"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-093-khanacademy.org": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "Algebra 1",
+       "17 UNITS"
+      ],
+      [
+       "UNIT 8",
+       "Functions"
+      ],
+      [
+       "UNIT 12",
+       "Exponential growth & decay"
+      ],
+      [
+       "Evaluating expressions with two variables: fractions & decimals"
+      ],
+      [
+       "Writing systems of inequalities word problem"
+      ],
+      [
+       "Factoring perfect squares: negative common factor"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-097-addons.mozilla.org": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "by",
+       "Raymond Hill"
+      ],
+      [
+       "it's a wide-spectrum content blocker with CPU and memory efficiency as a primary feature"
+      ],
+      [
+       "Peter Lowe's Ad server list (ads and tracking)"
+      ],
+      [
+       "point-and-click to block JavaScript locally or globally"
+      ],
+      [
+       "Open source with public license (GPLv3)"
+      ],
+      [
+       "License",
+       "GNU General Public License v3.0 only"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-103-gitlab.com": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "GitLab Runner is the open source project that is used to run your CI/CD jobs and send the results back to GitLab"
+      ],
+      [
+       "GitLab CI is the open-source continuous integration service included with GitLab that coordinates the testing"
+      ],
+      [
+       "Created on",
+       "April 27, 2015"
+      ],
+      [
+       "This is the repository of the official GitLab Runner written in Go"
+      ],
+      [
+       "The old name of this project was GitLab CI Multi Runner"
+      ],
+      [
+       "2014 - 2015",
+       "Kamil Trzci\u0144ski"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-125-ebi.ac.uk": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "Short name",
+       "Prot_kinase_dom"
+      ],
+      [
+       "Protein kinase-like domain superfamily",
+       "IPR011009"
+      ],
+      [
+       "This entry represents the protein kinase domain containing the catalytic function of protein kinases"
+      ],
+      [
+       "a glycine-rich stretch of residues in the vicinity of a lysine residue"
+      ],
+      [
+       "Protein kinase function is evolutionarily conserved from Escherichia coli to human"
+      ],
+      [
+       "ATP binding",
+       "GO:0005524"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-126-platform.opentargets.org": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "refused",
+     "missing": [
+      [
+       "B-Raf proto-oncogene, serine/threonine kinase"
+      ],
+      [
+       "Protein kinase involved in the transduction of mitogenic signals from the cell membrane to the nucleus"
+      ],
+      [
+       "Canonical transcript:",
+       "GRCh38",
+       "Chr7: 140730665-140924929"
+      ],
+      [
+       "Investigational and approved drugs for BRAF curated from clinical trial records and post-marketing package inserts"
+      ],
+      [
+       "Gene Essentiality assessment for BRAF obtained through CRISPR loss-of-function screens"
+      ],
+      [
+       "Role of BRAF in essential alterations in cell physiology that dictate malignant growth"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "static-001-man.openbsd.org": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-002-plato.stanford.edu": {
+     "facts": 4,
+     "of": 5,
+     "outcome": "success",
+     "missing": [
+      [
+       "First published Mon Sep 24, 2018"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "static-003-mathworld.wolfram.com": {
+     "facts": 4,
+     "of": 5,
+     "outcome": "success",
+     "missing": [
+      [
+       "There Are Only Eleven Special Pisot Numbers",
+       "Bull. London Math. Soc.",
+       "31"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "static-004-nginx.org": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-006-law.cornell.edu": {
+     "facts": 3,
+     "of": 5,
+     "outcome": "success",
+     "missing": [
+      [
+       "Limitations on exclusive rights: Fair use"
+      ],
+      [
+       "Pub. L. 94\u2013553",
+       "Oct. 19, 1976",
+       "90 Stat. 2546"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "static-007-legislation.gov.uk": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-008-who.int": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-009-home.cern": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "refused",
+     "missing": [
+      [
+       "when the Higgs boson particle was discovered at CERN"
+      ],
+      [
+       "What is the Higgs boson?",
+       "every particle is a wave in a field"
+      ],
+      [
+       "theorists Robert Brout, Fran\u00e7ois Englert and Peter Higgs"
+      ],
+      [
+       "the only particle to have a spin of zero"
+      ],
+      [
+       "they concluded in March 2013 that, indeed, some kind of Higgs boson had been discovered"
+      ],
+      [
+       "leading to advances in healthcare, aerospace and more"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "static-012-postfix.org": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-013-jma.go.jp": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-014-boe.es": {
+     "facts": 3,
+     "of": 5,
+     "outcome": "success",
+     "missing": [
+      [
+       "Publicado en:",
+       "\u00abBOE\u00bb n\u00fam. 311, de 29/12/1978"
+      ],
+      [
+       "Entrada en vigor:",
+       "29/12/1978"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "static-015-nist.gov": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-018-weather.gov": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-019-gutenberg.org": {
+     "facts": 6,
+     "of": 7,
+     "outcome": "success",
+     "missing": [
+      [
+       "Author",
+       "Austen, Jane, 1775-1817"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "static-020-paulgraham.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-022-datatracker.ietf.org": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-023-flask.palletsprojects.com": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-025-service-public.fr": {
+     "facts": 3,
+     "of": 5,
+     "outcome": "success",
+     "missing": [
+      [
+       "Choisir le lieu o\u00f9 faire la d\u00e9marche et, en g\u00e9n\u00e9ral, prendre rendez-vous"
+      ],
+      [
+       "Suivre l'avancement de la fabrication de la carte d'identit\u00e9"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "static-026-tldp.org": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-028-oeis.org": {
+     "facts": 0,
+     "of": 5,
+     "outcome": "refused",
+     "missing": [
+      [
+       "Fibonacci numbers: F(n) = F(n-1) + F(n-2) with F(0) = 0 and F(1) = 1"
+      ],
+      [
+       "Formerly M0692 N0256"
+      ],
+      [
+       "0, 1, 1, 2, 3, 5, 8, 13, 21, 34, 55, 89, 144, 233, 377, 610, 987, 1597, 2584, 4181"
+      ],
+      [
+       "Enumeration of Standard Puzzles",
+       "arXiv:2006.14070"
+      ],
+      [
+       "F(n) = round(1/(Sum_{j>=n+2} 1/F(j)))",
+       "Aug 14 2014"
+      ]
+     ],
+     "attempts_differ": false
+    }
+   },
+   "webclaw": {
+    "mixed-055-scratch.mit.edu": {
+     "facts": 5,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "Helping kids everywhere create what they imagine"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "mixed-056-archive.org": {
+     "facts": 7,
+     "of": 7,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-079-jsfiddle.net": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-080-tailwindcss.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-082-vite.dev": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-086-supabase.com": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-087-notion.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-088-goodreads.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": true
+    },
+    "mixed-089-rottentomatoes.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-090-letterboxd.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-092-coursera.org": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-094-ted.com": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-095-play.google.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-096-apps.apple.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-098-flathub.org": {
+     "facts": 4,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "developed by",
+       "VideoLAN et al."
+      ],
+      [
+       "Available Architectures:",
+       "x86_64",
+       "aarch64"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "mixed-106-aws.amazon.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-107-bbcgoodfood.com": {
+     "facts": 4,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "The best spaghetti bolognese recipe",
+       "Andrew Balmer"
+      ],
+      [
+       "Prep:",
+       "25 mins",
+       "Cook:",
+       "1 hr and 50 mins"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "mixed-109-store.steampowered.com": {
+     "facts": 4,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "RELEASE DATE:",
+       "10 Oct, 2007"
+      ],
+      [
+       "1.7 GHz Processor, 512MB RAM, DirectX\u00ae 8.1 level Graphics Card"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "mixed-119-lonelyplanet.com": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-129-uniqlo.com": {
+     "facts": 4,
+     "of": 5,
+     "outcome": "success",
+     "missing": [
+      [
+       "Product ID:",
+       "489929"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-036-docs.swift.org": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "Work with common kinds of data and write basic syntax"
+      ],
+      [
+       "for integers",
+       "Double",
+       "for floating-point values"
+      ],
+      [
+       "uses 32 bits and",
+       "Double",
+       "uses 64 bits"
+      ],
+      [
+       "Prints \"The status code is 200\""
+      ],
+      [
+       "Tuples are particularly useful as the return values of functions"
+      ],
+      [
+       "If you need to guarantee that a service never unexpectedly stops, incorporate fault tolerance"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-037-search.opentofu.org": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "refused",
+     "missing": [
+      [
+       "Utility provider that supports the use of randomness within Terraform configurations"
+      ],
+      [
+       "License",
+       "MPL-2.0"
+      ],
+      [
+       "This is a logical provider, which means that it works entirely within Terraform's logic"
+      ],
+      [
+       "Even with these resources, it is advisable to keep the use of randomness"
+      ],
+      [
+       "resource \"random_id\" \"server\" {"
+      ],
+      [
+       "command can be used to produce a new result on the next run"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-038-open-vsx.org": {
+     "facts": 0,
+     "of": 5,
+     "outcome": "refused",
+     "missing": [
+      [
+       "Language Support for Java(TM) by Red Hat"
+      ],
+      [
+       "java.import.gradle.version",
+       "Use Gradle from the specific version if the Gradle wrapper is missing or disabled"
+      ],
+      [
+       "java.configuration.maven.globalSettings",
+       "Path to Maven\u2019s global settings.xml"
+      ],
+      [
+       "java.jdt.ls.appcds.enabled",
+       "Enable Java AppCDS (Application Class Data Sharing) for improvements to extension activation"
+      ],
+      [
+       "Semantic Highlighting",
+       "fixes numerous syntax highlighting issues with the default Java Textmate grammar"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-041-gallery.ecr.aws": {
+     "facts": 0,
+     "of": 4,
+     "outcome": "success",
+     "missing": [
+      [
+       "A minimal Docker image based on Alpine Linux with a complete package index and only 5 MB in size!"
+      ],
+      [
+       "linux/arm/v6",
+       "linux/arm/v7",
+       "linux/arm64/v8",
+       "linux/386",
+       "linux/ppc64le"
+      ],
+      [
+       "docker pull public.ecr.aws/docker/library/alpine:latest"
+      ],
+      [
+       "Docker",
+       "[Docker Official Images]"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-042-cve.org": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "CNA:",
+       "Apache Software Foundation"
+      ],
+      [
+       "Published:",
+       "2021-12-10"
+      ],
+      [
+       "Apache Log4j2 2.0-beta9 through 2.15.0 (excluding security releases 2.12.2, 2.12.3, and 2.3.1)"
+      ],
+      [
+       "kb.cert.org: VU#930724"
+      ],
+      [
+       "https://cert-portal.siemens.com/productcert/pdf/ssa-661247.pdf"
+      ],
+      [
+       "https://www.oracle.com/security-alerts/cpujan2022.html"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-045-uniprot.org": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "Hemoglobin subunit beta",
+       "Gene",
+       "HBB"
+      ],
+      [
+       "Amino acids",
+       "147"
+      ],
+      [
+       "Involved in oxygen transport from the lung to the various peripheral tissues"
+      ],
+      [
+       "VAR_002873",
+       "12",
+       "in Windsor; O2 affinity up; unstable"
+      ],
+      [
+       "VAR_003025",
+       "103",
+       "in Beth Israel; O2 affinity down; unstable"
+      ],
+      [
+       "DQ126293",
+       "AAZ39768.1",
+       "Genomic DNA"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-054-framatube.org": {
+     "facts": 1,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "Framasoft is a non-profit that promotes and spreads free culture in general"
+      ],
+      [
+       "Please do not ask some accounts on Framatube.org, this is a private instance!"
+      ],
+      [
+       "Merci de ne pas nous demander de vous ouvrir un compte sur Framatube !"
+      ],
+      [
+       "Public registration on our platform is not allowed"
+      ],
+      [
+       "This platform is compatible with Mastodon, Lemmy, Misskey and other services from the Fediverse"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-057-deps.dev": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "This package has no requirements"
+      ],
+      [
+       "LICENSES",
+       "MIT"
+      ],
+      [
+       "This package has no dependencies"
+      ],
+      [
+       "React is a JavaScript library for building user interfaces"
+      ],
+      [
+       "command or download the attestations bundle from NPM and use the"
+      ],
+      [
+       "The library for web and native user interfaces"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-059-lookup.icann.org": {
+     "facts": 0,
+     "of": 4,
+     "outcome": "refused",
+     "missing": [
+      [
+       "Registration data lookup tool",
+       "Enter a domain name or an Internet number resource"
+      ],
+      [
+       "Nonpublic gTLD Registration Data",
+       "We recommend you use the Lookup Tool first"
+      ],
+      [
+       "The RDRS is intended for use by those with a legitimate interest in nonpublic data"
+      ],
+      [
+       "WHOIS failover lookup results are shown to help users obtain information about domain name registration records"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-060-fakestoreapi.com": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "refused",
+     "missing": [
+      [
+       "A free fake API for testing and prototyping e-commerce applications"
+      ],
+      [
+       "E-mail:",
+       "support@fakestoreapi.com"
+      ],
+      [
+       "Retrieve a list of all available products"
+      ],
+      [
+       "Product updated successfully",
+       "Bad request"
+      ],
+      [
+       "Update an existing cart by ID"
+      ],
+      [
+       "User updated successfully"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-064-diariodarepublica.pt": {
+     "facts": 0,
+     "of": 5,
+     "outcome": "refused",
+     "missing": [
+      [
+       "Artigo 1.\u00ba",
+       "Portugal \u00e9 uma Rep\u00fablica soberana, baseada na dignidade da pessoa humana"
+      ],
+      [
+       "Artigo 2.\u00ba",
+       "A Rep\u00fablica Portuguesa \u00e9 um Estado de direito democr\u00e1tico"
+      ],
+      [
+       "Artigo 71.\u00ba",
+       "Cidad\u00e3os portadores de defici\u00eancia"
+      ],
+      [
+       "Autorizar o Presidente da Rep\u00fablica a declarar a guerra e a fazer paz"
+      ],
+      [
+       "Artigo 246.\u00ba",
+       "A junta de freguesia \u00e9 o \u00f3rg\u00e3o executivo colegial da freguesia"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-067-duolingo.com": {
+     "facts": 0,
+     "of": 5,
+     "outcome": "refused",
+     "missing": [
+      [
+       "Develop the best education in the world and make it universally available"
+      ],
+      [
+       "Duolingo Math",
+       "Duolingo\u2019s Math course makes learning easy as pi(e)"
+      ],
+      [
+       "Duolingo Chess",
+       "Duolingo\u2019s Chess course will have you thinking five moves ahead"
+      ],
+      [
+       "Press inquiries or media requests:",
+       "press@duolingo.com"
+      ],
+      [
+       "Investor inquiries or shareholder matters:",
+       "ir@duolingo.com"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-070-kaggle.com": {
+     "facts": 0,
+     "of": 5,
+     "outcome": "refused",
+     "missing": [
+      [
+       "Classify iris plants into three species in this classic dataset"
+      ],
+      [
+       "The Iris dataset was used in R.A. Fisher's classic 1936 paper"
+      ],
+      [
+       "5.1",
+       "3.5",
+       "1.4",
+       "0.2",
+       "Iris-setosa"
+      ],
+      [
+       "5.4",
+       "3.9",
+       "1.7",
+       "0.4",
+       "Iris-setosa"
+      ],
+      [
+       "It includes three iris species with 50 samples each"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-073-webstatus.dev": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "refused",
+     "missing": [
+      [
+       "Widely available",
+       "since 2017-10-17"
+      ],
+      [
+       "CSS grid is a two-dimensional layout system, which lays content out in rows and columns"
+      ],
+      [
+       "Safari",
+       "Available since 2017-03-27 in version 10.1"
+      ],
+      [
+       "Edge",
+       "Available since 2017-10-17 in version 16"
+      ],
+      [
+       "This chart displays the number of Web Platform Tests that are available to measure the support of this feature"
+      ],
+      [
+       "This chart displays the percentage of page loads that include this feature"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-074-reactome.org": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "refused",
+     "missing": [
+      [
+       "Stable identifier",
+       "R-HSA-109581"
+      ],
+      [
+       "GO biological process",
+       "apoptotic process (GO:0006915)"
+      ],
+      [
+       "Apoptosis is a distinct form of cell death that is functionally and morphologically different from necrosis"
+      ],
+      [
+       "The Bcl-2 inhibitable or intrinsic pathway of apoptosis is a stress-inducible"
+      ],
+      [
+       "Caspase activation via extrinsic apoptotic signalling pathway"
+      ],
+      [
+       "Kerr JF",
+       "1972",
+       "Br J Cancer"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-093-khanacademy.org": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "refused",
+     "missing": [
+      [
+       "Algebra 1",
+       "17 UNITS"
+      ],
+      [
+       "UNIT 8",
+       "Functions"
+      ],
+      [
+       "UNIT 12",
+       "Exponential growth & decay"
+      ],
+      [
+       "Evaluating expressions with two variables: fractions & decimals"
+      ],
+      [
+       "Writing systems of inequalities word problem"
+      ],
+      [
+       "Factoring perfect squares: negative common factor"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-097-addons.mozilla.org": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "by",
+       "Raymond Hill"
+      ],
+      [
+       "it's a wide-spectrum content blocker with CPU and memory efficiency as a primary feature"
+      ],
+      [
+       "Peter Lowe's Ad server list (ads and tracking)"
+      ],
+      [
+       "point-and-click to block JavaScript locally or globally"
+      ],
+      [
+       "Open source with public license (GPLv3)"
+      ],
+      [
+       "License",
+       "GNU General Public License v3.0 only"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-103-gitlab.com": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "GitLab Runner is the open source project that is used to run your CI/CD jobs and send the results back to GitLab"
+      ],
+      [
+       "GitLab CI is the open-source continuous integration service included with GitLab that coordinates the testing"
+      ],
+      [
+       "Created on",
+       "April 27, 2015"
+      ],
+      [
+       "This is the repository of the official GitLab Runner written in Go"
+      ],
+      [
+       "The old name of this project was GitLab CI Multi Runner"
+      ],
+      [
+       "2014 - 2015",
+       "Kamil Trzci\u0144ski"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-125-ebi.ac.uk": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "Short name",
+       "Prot_kinase_dom"
+      ],
+      [
+       "Protein kinase-like domain superfamily",
+       "IPR011009"
+      ],
+      [
+       "This entry represents the protein kinase domain containing the catalytic function of protein kinases"
+      ],
+      [
+       "a glycine-rich stretch of residues in the vicinity of a lysine residue"
+      ],
+      [
+       "Protein kinase function is evolutionarily conserved from Escherichia coli to human"
+      ],
+      [
+       "ATP binding",
+       "GO:0005524"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-126-platform.opentargets.org": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "B-Raf proto-oncogene, serine/threonine kinase"
+      ],
+      [
+       "Protein kinase involved in the transduction of mitogenic signals from the cell membrane to the nucleus"
+      ],
+      [
+       "Canonical transcript:",
+       "GRCh38",
+       "Chr7: 140730665-140924929"
+      ],
+      [
+       "Investigational and approved drugs for BRAF curated from clinical trial records and post-marketing package inserts"
+      ],
+      [
+       "Gene Essentiality assessment for BRAF obtained through CRISPR loss-of-function screens"
+      ],
+      [
+       "Role of BRAF in essential alterations in cell physiology that dictate malignant growth"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "static-001-man.openbsd.org": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-002-plato.stanford.edu": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-003-mathworld.wolfram.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-004-nginx.org": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-006-law.cornell.edu": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-007-legislation.gov.uk": {
+     "facts": 0,
+     "of": 5,
+     "outcome": "refused",
+     "missing": [
+      [
+       "Human Rights Act 1998"
+      ],
+      [
+       "means the rights and fundamental freedoms set out in"
+      ],
+      [
+       "Articles 2 to 12 and 14 of the Convention"
+      ],
+      [
+       "Articles 1 to 3 of the First Protocol"
+      ],
+      [
+       "S.I. 2003/1887",
+       "art. 9",
+       "Sch. 2",
+       "para. 10(1)"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "static-008-who.int": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-009-home.cern": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-012-postfix.org": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-013-jma.go.jp": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-014-boe.es": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-015-nist.gov": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-018-weather.gov": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-019-gutenberg.org": {
+     "facts": 7,
+     "of": 7,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-020-paulgraham.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-022-datatracker.ietf.org": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "refused",
+     "missing": [
+      [
+       "Request for Comments: 2119",
+       "Harvard University"
+      ],
+      [
+       "Key words for use in RFCs to Indicate Requirement Levels"
+      ],
+      [
+       "mean that the",
+       "definition is an absolute prohibition of the specification"
+      ],
+      [
+       "Guidance in the use of these Imperatives"
+      ],
+      [
+       "1350 Mass. Ave.",
+       "Cambridge, MA 02138"
+      ],
+      [
+       "phone - +1 617 495 3864"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "static-023-flask.palletsprojects.com": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-025-service-public.fr": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-026-tldp.org": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-028-oeis.org": {
+     "facts": 2,
+     "of": 5,
+     "outcome": "success",
+     "missing": [
+      [
+       "Fibonacci numbers: F(n) = F(n-1) + F(n-2) with F(0) = 0 and F(1) = 1"
+      ],
+      [
+       "Formerly M0692 N0256"
+      ],
+      [
+       "0, 1, 1, 2, 3, 5, 8, 13, 21, 34, 55, 89, 144, 233, 377, 610, 987, 1597, 2584, 4181"
+      ]
+     ],
+     "attempts_differ": false
+    }
+   },
+   "lightpanda": {
+    "mixed-055-scratch.mit.edu": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-056-archive.org": {
+     "facts": 7,
+     "of": 7,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-079-jsfiddle.net": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-080-tailwindcss.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-082-vite.dev": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-086-supabase.com": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "Develop with Supabase AI-first using plugins, MCP, and skills"
+      ],
+      [
+       "Use the Supabase CLI to develop locally and collaborate between teams"
+      ],
+      [
+       "SvelteKit",
+       "Full-stack Svelte that loads Supabase Postgres data in server load functions"
+      ],
+      [
+       "Flutter",
+       "Ship iOS and Android from one Dart codebase, backed by Supabase Postgres"
+      ],
+      [
+       "Laravel",
+       "Full-stack PHP with Eloquent ORM connected directly to your Supabase Postgres database"
+      ],
+      [
+       "Learn how to implement social sign-in in an app with Expo React Native and Supabase Database and Auth functionality"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "mixed-087-notion.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-088-goodreads.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": true
+    },
+    "mixed-089-rottentomatoes.com": {
+     "facts": 3,
+     "of": 5,
+     "outcome": "success",
+     "missing": [
+      [
+       "Director",
+       "Francis Ford Coppola"
+      ],
+      [
+       "Screenwriter",
+       "Mario Puzo"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "mixed-090-letterboxd.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-092-coursera.org": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-094-ted.com": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-095-play.google.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-096-apps.apple.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-098-flathub.org": {
+     "facts": 5,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "Available Architectures:",
+       "x86_64",
+       "aarch64"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "mixed-106-aws.amazon.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-107-bbcgoodfood.com": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-109-store.steampowered.com": {
+     "facts": 5,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "RELEASE DATE:",
+       "10 Oct, 2007"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "mixed-119-lonelyplanet.com": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-129-uniqlo.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "script-036-docs.swift.org": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "Work with common kinds of data and write basic syntax"
+      ],
+      [
+       "for integers",
+       "Double",
+       "for floating-point values"
+      ],
+      [
+       "uses 32 bits and",
+       "Double",
+       "uses 64 bits"
+      ],
+      [
+       "Prints \"The status code is 200\""
+      ],
+      [
+       "Tuples are particularly useful as the return values of functions"
+      ],
+      [
+       "If you need to guarantee that a service never unexpectedly stops, incorporate fault tolerance"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-037-search.opentofu.org": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "Utility provider that supports the use of randomness within Terraform configurations"
+      ],
+      [
+       "License",
+       "MPL-2.0"
+      ],
+      [
+       "This is a logical provider, which means that it works entirely within Terraform's logic"
+      ],
+      [
+       "Even with these resources, it is advisable to keep the use of randomness"
+      ],
+      [
+       "resource \"random_id\" \"server\" {"
+      ],
+      [
+       "command can be used to produce a new result on the next run"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-038-open-vsx.org": {
+     "facts": 0,
+     "of": 5,
+     "outcome": "success",
+     "missing": [
+      [
+       "Language Support for Java(TM) by Red Hat"
+      ],
+      [
+       "java.import.gradle.version",
+       "Use Gradle from the specific version if the Gradle wrapper is missing or disabled"
+      ],
+      [
+       "java.configuration.maven.globalSettings",
+       "Path to Maven\u2019s global settings.xml"
+      ],
+      [
+       "java.jdt.ls.appcds.enabled",
+       "Enable Java AppCDS (Application Class Data Sharing) for improvements to extension activation"
+      ],
+      [
+       "Semantic Highlighting",
+       "fixes numerous syntax highlighting issues with the default Java Textmate grammar"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-041-gallery.ecr.aws": {
+     "facts": 0,
+     "of": 4,
+     "outcome": "success",
+     "missing": [
+      [
+       "A minimal Docker image based on Alpine Linux with a complete package index and only 5 MB in size!"
+      ],
+      [
+       "linux/arm/v6",
+       "linux/arm/v7",
+       "linux/arm64/v8",
+       "linux/386",
+       "linux/ppc64le"
+      ],
+      [
+       "docker pull public.ecr.aws/docker/library/alpine:latest"
+      ],
+      [
+       "Docker",
+       "[Docker Official Images]"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-042-cve.org": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "CNA:",
+       "Apache Software Foundation"
+      ],
+      [
+       "Published:",
+       "2021-12-10"
+      ],
+      [
+       "Apache Log4j2 2.0-beta9 through 2.15.0 (excluding security releases 2.12.2, 2.12.3, and 2.3.1)"
+      ],
+      [
+       "kb.cert.org: VU#930724"
+      ],
+      [
+       "https://cert-portal.siemens.com/productcert/pdf/ssa-661247.pdf"
+      ],
+      [
+       "https://www.oracle.com/security-alerts/cpujan2022.html"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-045-uniprot.org": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "Hemoglobin subunit beta",
+       "Gene",
+       "HBB"
+      ],
+      [
+       "Amino acids",
+       "147"
+      ],
+      [
+       "Involved in oxygen transport from the lung to the various peripheral tissues"
+      ],
+      [
+       "VAR_002873",
+       "12",
+       "in Windsor; O2 affinity up; unstable"
+      ],
+      [
+       "VAR_003025",
+       "103",
+       "in Beth Israel; O2 affinity down; unstable"
+      ],
+      [
+       "DQ126293",
+       "AAZ39768.1",
+       "Genomic DNA"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-054-framatube.org": {
+     "facts": 1,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "Framasoft is a non-profit that promotes and spreads free culture in general"
+      ],
+      [
+       "Please do not ask some accounts on Framatube.org, this is a private instance!"
+      ],
+      [
+       "Merci de ne pas nous demander de vous ouvrir un compte sur Framatube !"
+      ],
+      [
+       "Public registration on our platform is not allowed"
+      ],
+      [
+       "This platform is compatible with Mastodon, Lemmy, Misskey and other services from the Fediverse"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-057-deps.dev": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "This package has no requirements"
+      ],
+      [
+       "LICENSES",
+       "MIT"
+      ],
+      [
+       "This package has no dependencies"
+      ],
+      [
+       "React is a JavaScript library for building user interfaces"
+      ],
+      [
+       "command or download the attestations bundle from NPM and use the"
+      ],
+      [
+       "The library for web and native user interfaces"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-059-lookup.icann.org": {
+     "facts": 0,
+     "of": 4,
+     "outcome": "empty",
+     "missing": [
+      [
+       "Registration data lookup tool",
+       "Enter a domain name or an Internet number resource"
+      ],
+      [
+       "Nonpublic gTLD Registration Data",
+       "We recommend you use the Lookup Tool first"
+      ],
+      [
+       "The RDRS is intended for use by those with a legitimate interest in nonpublic data"
+      ],
+      [
+       "WHOIS failover lookup results are shown to help users obtain information about domain name registration records"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-060-fakestoreapi.com": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "A free fake API for testing and prototyping e-commerce applications"
+      ],
+      [
+       "E-mail:",
+       "support@fakestoreapi.com"
+      ],
+      [
+       "Retrieve a list of all available products"
+      ],
+      [
+       "Product updated successfully",
+       "Bad request"
+      ],
+      [
+       "Update an existing cart by ID"
+      ],
+      [
+       "User updated successfully"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-064-diariodarepublica.pt": {
+     "facts": 0,
+     "of": 5,
+     "outcome": "empty",
+     "missing": [
+      [
+       "Artigo 1.\u00ba",
+       "Portugal \u00e9 uma Rep\u00fablica soberana, baseada na dignidade da pessoa humana"
+      ],
+      [
+       "Artigo 2.\u00ba",
+       "A Rep\u00fablica Portuguesa \u00e9 um Estado de direito democr\u00e1tico"
+      ],
+      [
+       "Artigo 71.\u00ba",
+       "Cidad\u00e3os portadores de defici\u00eancia"
+      ],
+      [
+       "Autorizar o Presidente da Rep\u00fablica a declarar a guerra e a fazer paz"
+      ],
+      [
+       "Artigo 246.\u00ba",
+       "A junta de freguesia \u00e9 o \u00f3rg\u00e3o executivo colegial da freguesia"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-067-duolingo.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "script-070-kaggle.com": {
+     "facts": 3,
+     "of": 5,
+     "outcome": "success",
+     "missing": [
+      [
+       "5.1",
+       "3.5",
+       "1.4",
+       "0.2",
+       "Iris-setosa"
+      ],
+      [
+       "5.4",
+       "3.9",
+       "1.7",
+       "0.4",
+       "Iris-setosa"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-073-webstatus.dev": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "script-074-reactome.org": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "Stable identifier",
+       "R-HSA-109581"
+      ],
+      [
+       "GO biological process",
+       "apoptotic process (GO:0006915)"
+      ],
+      [
+       "Apoptosis is a distinct form of cell death that is functionally and morphologically different from necrosis"
+      ],
+      [
+       "The Bcl-2 inhibitable or intrinsic pathway of apoptosis is a stress-inducible"
+      ],
+      [
+       "Caspase activation via extrinsic apoptotic signalling pathway"
+      ],
+      [
+       "Kerr JF",
+       "1972",
+       "Br J Cancer"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-093-khanacademy.org": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "empty",
+     "missing": [
+      [
+       "Algebra 1",
+       "17 UNITS"
+      ],
+      [
+       "UNIT 8",
+       "Functions"
+      ],
+      [
+       "UNIT 12",
+       "Exponential growth & decay"
+      ],
+      [
+       "Evaluating expressions with two variables: fractions & decimals"
+      ],
+      [
+       "Writing systems of inequalities word problem"
+      ],
+      [
+       "Factoring perfect squares: negative common factor"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-097-addons.mozilla.org": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "empty",
+     "missing": [
+      [
+       "by",
+       "Raymond Hill"
+      ],
+      [
+       "it's a wide-spectrum content blocker with CPU and memory efficiency as a primary feature"
+      ],
+      [
+       "Peter Lowe's Ad server list (ads and tracking)"
+      ],
+      [
+       "point-and-click to block JavaScript locally or globally"
+      ],
+      [
+       "Open source with public license (GPLv3)"
+      ],
+      [
+       "License",
+       "GNU General Public License v3.0 only"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-103-gitlab.com": {
+     "facts": 2,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "GitLab CI is the open-source continuous integration service included with GitLab that coordinates the testing"
+      ],
+      [
+       "This is the repository of the official GitLab Runner written in Go"
+      ],
+      [
+       "The old name of this project was GitLab CI Multi Runner"
+      ],
+      [
+       "2014 - 2015",
+       "Kamil Trzci\u0144ski"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-125-ebi.ac.uk": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "Short name",
+       "Prot_kinase_dom"
+      ],
+      [
+       "Protein kinase-like domain superfamily",
+       "IPR011009"
+      ],
+      [
+       "This entry represents the protein kinase domain containing the catalytic function of protein kinases"
+      ],
+      [
+       "a glycine-rich stretch of residues in the vicinity of a lysine residue"
+      ],
+      [
+       "Protein kinase function is evolutionarily conserved from Escherichia coli to human"
+      ],
+      [
+       "ATP binding",
+       "GO:0005524"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-126-platform.opentargets.org": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "empty",
+     "missing": [
+      [
+       "B-Raf proto-oncogene, serine/threonine kinase"
+      ],
+      [
+       "Protein kinase involved in the transduction of mitogenic signals from the cell membrane to the nucleus"
+      ],
+      [
+       "Canonical transcript:",
+       "GRCh38",
+       "Chr7: 140730665-140924929"
+      ],
+      [
+       "Investigational and approved drugs for BRAF curated from clinical trial records and post-marketing package inserts"
+      ],
+      [
+       "Gene Essentiality assessment for BRAF obtained through CRISPR loss-of-function screens"
+      ],
+      [
+       "Role of BRAF in essential alterations in cell physiology that dictate malignant growth"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "static-001-man.openbsd.org": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-002-plato.stanford.edu": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-003-mathworld.wolfram.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-004-nginx.org": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-006-law.cornell.edu": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-007-legislation.gov.uk": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-008-who.int": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-009-home.cern": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-012-postfix.org": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-013-jma.go.jp": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-014-boe.es": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-015-nist.gov": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-018-weather.gov": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-019-gutenberg.org": {
+     "facts": 7,
+     "of": 7,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-020-paulgraham.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-022-datatracker.ietf.org": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-023-flask.palletsprojects.com": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-025-service-public.fr": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-026-tldp.org": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-028-oeis.org": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    }
+   },
+   "lightpanda-wait": {
+    "mixed-055-scratch.mit.edu": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-056-archive.org": {
+     "facts": 7,
+     "of": 7,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-079-jsfiddle.net": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-080-tailwindcss.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-082-vite.dev": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-086-supabase.com": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-087-notion.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-088-goodreads.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": true
+    },
+    "mixed-089-rottentomatoes.com": {
+     "facts": 3,
+     "of": 5,
+     "outcome": "success",
+     "missing": [
+      [
+       "Director",
+       "Francis Ford Coppola"
+      ],
+      [
+       "Screenwriter",
+       "Mario Puzo"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "mixed-090-letterboxd.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-092-coursera.org": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-094-ted.com": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-095-play.google.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-096-apps.apple.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-098-flathub.org": {
+     "facts": 5,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "Available Architectures:",
+       "x86_64",
+       "aarch64"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "mixed-106-aws.amazon.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-107-bbcgoodfood.com": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-109-store.steampowered.com": {
+     "facts": 5,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "RELEASE DATE:",
+       "10 Oct, 2007"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "mixed-119-lonelyplanet.com": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-129-uniqlo.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "script-036-docs.swift.org": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "script-037-search.opentofu.org": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "script-038-open-vsx.org": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "script-041-gallery.ecr.aws": {
+     "facts": 4,
+     "of": 4,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "script-042-cve.org": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "script-045-uniprot.org": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "script-054-framatube.org": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "script-057-deps.dev": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "script-059-lookup.icann.org": {
+     "facts": 4,
+     "of": 4,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "script-060-fakestoreapi.com": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "script-064-diariodarepublica.pt": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "script-067-duolingo.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "script-070-kaggle.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "script-073-webstatus.dev": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "script-074-reactome.org": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "script-093-khanacademy.org": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "script-097-addons.mozilla.org": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "script-103-gitlab.com": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "script-125-ebi.ac.uk": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "script-126-platform.opentargets.org": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-001-man.openbsd.org": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-002-plato.stanford.edu": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-003-mathworld.wolfram.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-004-nginx.org": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-006-law.cornell.edu": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-007-legislation.gov.uk": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-008-who.int": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-009-home.cern": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-012-postfix.org": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-013-jma.go.jp": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-014-boe.es": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-015-nist.gov": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-018-weather.gov": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-019-gutenberg.org": {
+     "facts": 7,
+     "of": 7,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-020-paulgraham.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-022-datatracker.ietf.org": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-023-flask.palletsprojects.com": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-025-service-public.fr": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-026-tldp.org": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-028-oeis.org": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    }
+   },
+   "crawl4ai": {
+    "mixed-055-scratch.mit.edu": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-056-archive.org": {
+     "facts": 7,
+     "of": 7,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-079-jsfiddle.net": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-080-tailwindcss.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-082-vite.dev": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-086-supabase.com": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-087-notion.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-088-goodreads.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": true
+    },
+    "mixed-089-rottentomatoes.com": {
+     "facts": 0,
+     "of": 5,
+     "outcome": "success",
+     "missing": [
+      [
+       "One of Hollywood's greatest critical and commercial successes, The Godfather gets everything right"
+      ],
+      [
+       "Director",
+       "Francis Ford Coppola"
+      ],
+      [
+       "Screenwriter",
+       "Mario Puzo"
+      ],
+      [
+       "Distributor",
+       "Paramount Pictures"
+      ],
+      [
+       "Release Date (Theaters)",
+       "Mar 15, 1972"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "mixed-090-letterboxd.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-092-coursera.org": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-094-ted.com": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-095-play.google.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-096-apps.apple.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-098-flathub.org": {
+     "facts": 5,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "Available Architectures:",
+       "x86_64",
+       "aarch64"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "mixed-106-aws.amazon.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-107-bbcgoodfood.com": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-109-store.steampowered.com": {
+     "facts": 5,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "RELEASE DATE:",
+       "10 Oct, 2007"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "mixed-119-lonelyplanet.com": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-129-uniqlo.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "script-036-docs.swift.org": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "Work with common kinds of data and write basic syntax"
+      ],
+      [
+       "for integers",
+       "Double",
+       "for floating-point values"
+      ],
+      [
+       "uses 32 bits and",
+       "Double",
+       "uses 64 bits"
+      ],
+      [
+       "Prints \"The status code is 200\""
+      ],
+      [
+       "Tuples are particularly useful as the return values of functions"
+      ],
+      [
+       "If you need to guarantee that a service never unexpectedly stops, incorporate fault tolerance"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-037-search.opentofu.org": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "Utility provider that supports the use of randomness within Terraform configurations"
+      ],
+      [
+       "License",
+       "MPL-2.0"
+      ],
+      [
+       "This is a logical provider, which means that it works entirely within Terraform's logic"
+      ],
+      [
+       "Even with these resources, it is advisable to keep the use of randomness"
+      ],
+      [
+       "resource \"random_id\" \"server\" {"
+      ],
+      [
+       "command can be used to produce a new result on the next run"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-038-open-vsx.org": {
+     "facts": 0,
+     "of": 5,
+     "outcome": "success",
+     "missing": [
+      [
+       "Language Support for Java(TM) by Red Hat"
+      ],
+      [
+       "java.import.gradle.version",
+       "Use Gradle from the specific version if the Gradle wrapper is missing or disabled"
+      ],
+      [
+       "java.configuration.maven.globalSettings",
+       "Path to Maven\u2019s global settings.xml"
+      ],
+      [
+       "java.jdt.ls.appcds.enabled",
+       "Enable Java AppCDS (Application Class Data Sharing) for improvements to extension activation"
+      ],
+      [
+       "Semantic Highlighting",
+       "fixes numerous syntax highlighting issues with the default Java Textmate grammar"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-041-gallery.ecr.aws": {
+     "facts": 0,
+     "of": 4,
+     "outcome": "success",
+     "missing": [
+      [
+       "A minimal Docker image based on Alpine Linux with a complete package index and only 5 MB in size!"
+      ],
+      [
+       "linux/arm/v6",
+       "linux/arm/v7",
+       "linux/arm64/v8",
+       "linux/386",
+       "linux/ppc64le"
+      ],
+      [
+       "docker pull public.ecr.aws/docker/library/alpine:latest"
+      ],
+      [
+       "Docker",
+       "[Docker Official Images]"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-042-cve.org": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "CNA:",
+       "Apache Software Foundation"
+      ],
+      [
+       "Published:",
+       "2021-12-10"
+      ],
+      [
+       "Apache Log4j2 2.0-beta9 through 2.15.0 (excluding security releases 2.12.2, 2.12.3, and 2.3.1)"
+      ],
+      [
+       "kb.cert.org: VU#930724"
+      ],
+      [
+       "https://cert-portal.siemens.com/productcert/pdf/ssa-661247.pdf"
+      ],
+      [
+       "https://www.oracle.com/security-alerts/cpujan2022.html"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-045-uniprot.org": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "Hemoglobin subunit beta",
+       "Gene",
+       "HBB"
+      ],
+      [
+       "Amino acids",
+       "147"
+      ],
+      [
+       "Involved in oxygen transport from the lung to the various peripheral tissues"
+      ],
+      [
+       "VAR_002873",
+       "12",
+       "in Windsor; O2 affinity up; unstable"
+      ],
+      [
+       "VAR_003025",
+       "103",
+       "in Beth Israel; O2 affinity down; unstable"
+      ],
+      [
+       "DQ126293",
+       "AAZ39768.1",
+       "Genomic DNA"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-054-framatube.org": {
+     "facts": 1,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "Framasoft is a non-profit that promotes and spreads free culture in general"
+      ],
+      [
+       "Please do not ask some accounts on Framatube.org, this is a private instance!"
+      ],
+      [
+       "Merci de ne pas nous demander de vous ouvrir un compte sur Framatube !"
+      ],
+      [
+       "Public registration on our platform is not allowed"
+      ],
+      [
+       "This platform is compatible with Mastodon, Lemmy, Misskey and other services from the Fediverse"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-057-deps.dev": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "This package has no requirements"
+      ],
+      [
+       "LICENSES",
+       "MIT"
+      ],
+      [
+       "This package has no dependencies"
+      ],
+      [
+       "React is a JavaScript library for building user interfaces"
+      ],
+      [
+       "command or download the attestations bundle from NPM and use the"
+      ],
+      [
+       "The library for web and native user interfaces"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-059-lookup.icann.org": {
+     "facts": 4,
+     "of": 4,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "script-060-fakestoreapi.com": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "script-064-diariodarepublica.pt": {
+     "facts": 0,
+     "of": 5,
+     "outcome": "empty",
+     "missing": [
+      [
+       "Artigo 1.\u00ba",
+       "Portugal \u00e9 uma Rep\u00fablica soberana, baseada na dignidade da pessoa humana"
+      ],
+      [
+       "Artigo 2.\u00ba",
+       "A Rep\u00fablica Portuguesa \u00e9 um Estado de direito democr\u00e1tico"
+      ],
+      [
+       "Artigo 71.\u00ba",
+       "Cidad\u00e3os portadores de defici\u00eancia"
+      ],
+      [
+       "Autorizar o Presidente da Rep\u00fablica a declarar a guerra e a fazer paz"
+      ],
+      [
+       "Artigo 246.\u00ba",
+       "A junta de freguesia \u00e9 o \u00f3rg\u00e3o executivo colegial da freguesia"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-067-duolingo.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "script-070-kaggle.com": {
+     "facts": 0,
+     "of": 5,
+     "outcome": "empty",
+     "missing": [
+      [
+       "Classify iris plants into three species in this classic dataset"
+      ],
+      [
+       "The Iris dataset was used in R.A. Fisher's classic 1936 paper"
+      ],
+      [
+       "5.1",
+       "3.5",
+       "1.4",
+       "0.2",
+       "Iris-setosa"
+      ],
+      [
+       "5.4",
+       "3.9",
+       "1.7",
+       "0.4",
+       "Iris-setosa"
+      ],
+      [
+       "It includes three iris species with 50 samples each"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-073-webstatus.dev": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "empty",
+     "missing": [
+      [
+       "Widely available",
+       "since 2017-10-17"
+      ],
+      [
+       "CSS grid is a two-dimensional layout system, which lays content out in rows and columns"
+      ],
+      [
+       "Safari",
+       "Available since 2017-03-27 in version 10.1"
+      ],
+      [
+       "Edge",
+       "Available since 2017-10-17 in version 16"
+      ],
+      [
+       "This chart displays the number of Web Platform Tests that are available to measure the support of this feature"
+      ],
+      [
+       "This chart displays the percentage of page loads that include this feature"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-074-reactome.org": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "empty",
+     "missing": [
+      [
+       "Stable identifier",
+       "R-HSA-109581"
+      ],
+      [
+       "GO biological process",
+       "apoptotic process (GO:0006915)"
+      ],
+      [
+       "Apoptosis is a distinct form of cell death that is functionally and morphologically different from necrosis"
+      ],
+      [
+       "The Bcl-2 inhibitable or intrinsic pathway of apoptosis is a stress-inducible"
+      ],
+      [
+       "Caspase activation via extrinsic apoptotic signalling pathway"
+      ],
+      [
+       "Kerr JF",
+       "1972",
+       "Br J Cancer"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-093-khanacademy.org": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "Algebra 1",
+       "17 UNITS"
+      ],
+      [
+       "UNIT 8",
+       "Functions"
+      ],
+      [
+       "UNIT 12",
+       "Exponential growth & decay"
+      ],
+      [
+       "Evaluating expressions with two variables: fractions & decimals"
+      ],
+      [
+       "Writing systems of inequalities word problem"
+      ],
+      [
+       "Factoring perfect squares: negative common factor"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-097-addons.mozilla.org": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "by",
+       "Raymond Hill"
+      ],
+      [
+       "it's a wide-spectrum content blocker with CPU and memory efficiency as a primary feature"
+      ],
+      [
+       "Peter Lowe's Ad server list (ads and tracking)"
+      ],
+      [
+       "point-and-click to block JavaScript locally or globally"
+      ],
+      [
+       "Open source with public license (GPLv3)"
+      ],
+      [
+       "License",
+       "GNU General Public License v3.0 only"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-103-gitlab.com": {
+     "facts": 2,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "GitLab CI is the open-source continuous integration service included with GitLab that coordinates the testing"
+      ],
+      [
+       "This is the repository of the official GitLab Runner written in Go"
+      ],
+      [
+       "The old name of this project was GitLab CI Multi Runner"
+      ],
+      [
+       "2014 - 2015",
+       "Kamil Trzci\u0144ski"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-125-ebi.ac.uk": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "Short name",
+       "Prot_kinase_dom"
+      ],
+      [
+       "Protein kinase-like domain superfamily",
+       "IPR011009"
+      ],
+      [
+       "This entry represents the protein kinase domain containing the catalytic function of protein kinases"
+      ],
+      [
+       "a glycine-rich stretch of residues in the vicinity of a lysine residue"
+      ],
+      [
+       "Protein kinase function is evolutionarily conserved from Escherichia coli to human"
+      ],
+      [
+       "ATP binding",
+       "GO:0005524"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-126-platform.opentargets.org": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "empty",
+     "missing": [
+      [
+       "B-Raf proto-oncogene, serine/threonine kinase"
+      ],
+      [
+       "Protein kinase involved in the transduction of mitogenic signals from the cell membrane to the nucleus"
+      ],
+      [
+       "Canonical transcript:",
+       "GRCh38",
+       "Chr7: 140730665-140924929"
+      ],
+      [
+       "Investigational and approved drugs for BRAF curated from clinical trial records and post-marketing package inserts"
+      ],
+      [
+       "Gene Essentiality assessment for BRAF obtained through CRISPR loss-of-function screens"
+      ],
+      [
+       "Role of BRAF in essential alterations in cell physiology that dictate malignant growth"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "static-001-man.openbsd.org": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-002-plato.stanford.edu": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-003-mathworld.wolfram.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-004-nginx.org": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-006-law.cornell.edu": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-007-legislation.gov.uk": {
+     "facts": 0,
+     "of": 5,
+     "outcome": "success",
+     "missing": [
+      [
+       "Human Rights Act 1998"
+      ],
+      [
+       "means the rights and fundamental freedoms set out in"
+      ],
+      [
+       "Articles 2 to 12 and 14 of the Convention"
+      ],
+      [
+       "Articles 1 to 3 of the First Protocol"
+      ],
+      [
+       "S.I. 2003/1887",
+       "art. 9",
+       "Sch. 2",
+       "para. 10(1)"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "static-008-who.int": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-009-home.cern": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-012-postfix.org": {
+     "facts": 5,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "mydestination = $myhostname localhost.$mydomain localhost $mydomain"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "static-013-jma.go.jp": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-014-boe.es": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-015-nist.gov": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-018-weather.gov": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-019-gutenberg.org": {
+     "facts": 7,
+     "of": 7,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-020-paulgraham.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-022-datatracker.ietf.org": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": true
+    },
+    "static-023-flask.palletsprojects.com": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-025-service-public.fr": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-026-tldp.org": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-028-oeis.org": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    }
+   },
+   "crawl4ai-wait": {
+    "mixed-055-scratch.mit.edu": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-056-archive.org": {
+     "facts": 7,
+     "of": 7,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-079-jsfiddle.net": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-080-tailwindcss.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-082-vite.dev": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-086-supabase.com": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-087-notion.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": true
+    },
+    "mixed-088-goodreads.com": {
+     "facts": 0,
+     "of": 5,
+     "outcome": "limit: time",
+     "missing": [
+      [
+       "The Hobbit, or There and Back Again",
+       "J.R.R. Tolkien"
+      ],
+      [
+       "Douglas A. Anderson",
+       "(Editor)"
+      ],
+      [
+       "Not a nasty, dirty, wet hole, filled with the ends of worms and an oozy smell"
+      ],
+      [
+       "The text in this 372-page paperback edition is based on that first published in Great Britain"
+      ],
+      [
+       "includes a note on the text by Douglas A. Anderson (2001)"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "mixed-089-rottentomatoes.com": {
+     "facts": 0,
+     "of": 5,
+     "outcome": "success",
+     "missing": [
+      [
+       "One of Hollywood's greatest critical and commercial successes, The Godfather gets everything right"
+      ],
+      [
+       "Director",
+       "Francis Ford Coppola"
+      ],
+      [
+       "Screenwriter",
+       "Mario Puzo"
+      ],
+      [
+       "Distributor",
+       "Paramount Pictures"
+      ],
+      [
+       "Release Date (Theaters)",
+       "Mar 15, 1972"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "mixed-090-letterboxd.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": true
+    },
+    "mixed-092-coursera.org": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-094-ted.com": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": true
+    },
+    "mixed-095-play.google.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-096-apps.apple.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-098-flathub.org": {
+     "facts": 5,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "Available Architectures:",
+       "x86_64",
+       "aarch64"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "mixed-106-aws.amazon.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-107-bbcgoodfood.com": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-109-store.steampowered.com": {
+     "facts": 5,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "RELEASE DATE:",
+       "10 Oct, 2007"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "mixed-119-lonelyplanet.com": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "mixed-129-uniqlo.com": {
+     "facts": 0,
+     "of": 5,
+     "outcome": "limit: time",
+     "missing": [
+      [
+       "Durable fabric built to last"
+      ],
+      [
+       "Product ID:",
+       "489929"
+      ],
+      [
+       "Heavyweight cotton jersey fabric with a smooth texture and rugged look"
+      ],
+      [
+       "Binding at the collar helps the neckline keep its shape"
+      ],
+      [
+       "Neckline inspired by vintage military T-shirt designs"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-036-docs.swift.org": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "script-037-search.opentofu.org": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "script-038-open-vsx.org": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "script-041-gallery.ecr.aws": {
+     "facts": 4,
+     "of": 4,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "script-042-cve.org": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "script-045-uniprot.org": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "limit: time",
+     "missing": [
+      [
+       "Hemoglobin subunit beta",
+       "Gene",
+       "HBB"
+      ],
+      [
+       "Amino acids",
+       "147"
+      ],
+      [
+       "Involved in oxygen transport from the lung to the various peripheral tissues"
+      ],
+      [
+       "VAR_002873",
+       "12",
+       "in Windsor; O2 affinity up; unstable"
+      ],
+      [
+       "VAR_003025",
+       "103",
+       "in Beth Israel; O2 affinity down; unstable"
+      ],
+      [
+       "DQ126293",
+       "AAZ39768.1",
+       "Genomic DNA"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-054-framatube.org": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "script-057-deps.dev": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "script-059-lookup.icann.org": {
+     "facts": 4,
+     "of": 4,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "script-060-fakestoreapi.com": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "script-064-diariodarepublica.pt": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "script-067-duolingo.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "script-070-kaggle.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "script-073-webstatus.dev": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "empty",
+     "missing": [
+      [
+       "Widely available",
+       "since 2017-10-17"
+      ],
+      [
+       "CSS grid is a two-dimensional layout system, which lays content out in rows and columns"
+      ],
+      [
+       "Safari",
+       "Available since 2017-03-27 in version 10.1"
+      ],
+      [
+       "Edge",
+       "Available since 2017-10-17 in version 16"
+      ],
+      [
+       "This chart displays the number of Web Platform Tests that are available to measure the support of this feature"
+      ],
+      [
+       "This chart displays the percentage of page loads that include this feature"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "script-074-reactome.org": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "script-093-khanacademy.org": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "script-097-addons.mozilla.org": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "script-103-gitlab.com": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "script-125-ebi.ac.uk": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": true
+    },
+    "script-126-platform.opentargets.org": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": true
+    },
+    "static-001-man.openbsd.org": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-002-plato.stanford.edu": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-003-mathworld.wolfram.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-004-nginx.org": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-006-law.cornell.edu": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-007-legislation.gov.uk": {
+     "facts": 0,
+     "of": 5,
+     "outcome": "success",
+     "missing": [
+      [
+       "Human Rights Act 1998"
+      ],
+      [
+       "means the rights and fundamental freedoms set out in"
+      ],
+      [
+       "Articles 2 to 12 and 14 of the Convention"
+      ],
+      [
+       "Articles 1 to 3 of the First Protocol"
+      ],
+      [
+       "S.I. 2003/1887",
+       "art. 9",
+       "Sch. 2",
+       "para. 10(1)"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "static-008-who.int": {
+     "facts": 0,
+     "of": 6,
+     "outcome": "limit: time",
+     "missing": [
+      [
+       "Globally in 2025",
+       "287 million malaria cases and 634 000 malaria deaths in 80 countries"
+      ],
+      [
+       "accounted for about 75% of all malaria deaths in the Region"
+      ],
+      [
+       "Use mosquito repellents (containing DEET, IR3535 or Icaridin) after dusk"
+      ],
+      [
+       "all suspected cases of malaria be confirmed using parasite-based diagnostic testing"
+      ],
+      [
+       "Artemisinin-based combination therapy medicines are the most effective treatment"
+      ],
+      [
+       "Global technical strategy for malaria 2016\u20132030",
+       "updated in 2021"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "static-009-home.cern": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-012-postfix.org": {
+     "facts": 5,
+     "of": 6,
+     "outcome": "success",
+     "missing": [
+      [
+       "mydestination = $myhostname localhost.$mydomain localhost $mydomain"
+      ]
+     ],
+     "attempts_differ": false
+    },
+    "static-013-jma.go.jp": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-014-boe.es": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-015-nist.gov": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-018-weather.gov": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-019-gutenberg.org": {
+     "facts": 7,
+     "of": 7,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-020-paulgraham.com": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-022-datatracker.ietf.org": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": true
+    },
+    "static-023-flask.palletsprojects.com": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-025-service-public.fr": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-026-tldp.org": {
+     "facts": 6,
+     "of": 6,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    },
+    "static-028-oeis.org": {
+     "facts": 5,
+     "of": 5,
+     "outcome": "success",
+     "missing": [],
+     "attempts_differ": false
+    }
+   }
+  }
+ }
+}

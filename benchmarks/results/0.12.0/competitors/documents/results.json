@@ -1,0 +1,7976 @@
+{
+ "part": "documents",
+ "utc": "2026-12-22T19:47:59+00:00",
+ "platform": "macOS-15.8.3-arm64-arm-64bit",
+ "revision": "039778eafd723e637cf4ff0ca1292496ba05d17d",
+ "changed_files": [],
+ "python": {
+  "pinned": "3.12.16",
+  "environments": {
+   "anydoc": "3.12.16",
+   "brewdoc-0.11.0": "3.12.16",
+   "brewdoc-0.12.0": "3.12.16",
+   "crawl4ai": "3.12.16",
+   "docling": "3.12.16",
+   "lightpanda": "3.12.16",
+   "liteparse": "3.12.16",
+   "markitdown": "3.12.16",
+   "pymupdf4llm": "3.12.16",
+   "scorer": "3.13.13",
+   "trafilatura": "3.12.16",
+   "xberg": "3.12.16"
+  },
+  "runner": "3.12.16"
+ },
+ "node": "v24.24.0",
+ "limits": {
+  "seconds": 60,
+  "megabytes": {
+   "brewdoc-body@0.12.0": 2000,
+   "brewdoc-body@0.11.0": 2000,
+   "brewdoc-file@0.12.0": 2000,
+   "brewdoc-file@0.11.0": 2000,
+   "brewdoc-readable@0.12.0": 2000,
+   "brewdoc-readable@0.11.0": 2000,
+   "markitdown": 2000,
+   "xberg-equal": 2000,
+   "xberg-default": 2000,
+   "xberg-layout": 2000,
+   "anydoc": 2000,
+   "docling-equal": 2000,
+   "docling-default": 4000,
+   "liteparse-equal": 2000,
+   "liteparse-default": 2000,
+   "pymupdf4llm-equal": 2000,
+   "pymupdf4llm-default": 2000,
+   "pandoc-equal": 2000,
+   "pandoc-default": 2000
+  }
+ },
+ "sizes": {
+  "markitdown": {
+   "python": "3.12.16",
+   "installed_bytes": 224445442,
+   "model_bytes": 0
+  },
+  "xberg": {
+   "python": "3.12.16",
+   "installed_bytes": 131807044,
+   "model_bytes": 202739947,
+   "models": {
+    "ort-optimized/538b16bc856fb203-2c4eed673f6c4218cc488f6bda337291-fe2b78d76f00ffaf.onnx": "fe2b78d76f00ffafb7179615eb3c05a4de6f42df235c1bd461464aa0722653b7",
+    "ort-optimized/a20992b4c8b028e2-5aee3c5ffbe9d2d4be48c9efa5f09b96-f5c52b1a65ed4859.onnx": "f5c52b1a65ed4859fcb7e8c841994fa35e2e3f2b2dbc235ee11412986cb464dd",
+    "tessdata/fast/eng.traineddata": "7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2"
+   }
+  },
+  "anydoc": {
+   "python": "3.12.16",
+   "installed_bytes": 7369730,
+   "model_bytes": 0
+  },
+  "docling": {
+   "python": "3.12.16",
+   "installed_bytes": 1122567473,
+   "model_bytes": 1439172519,
+   "models": {
+    "RapidOcr/PP-OCRv6_det_small.onnx": "090f04abcd9d9a7498bc4ebf677e4cb9bdce1fe4197ddb7e529f1ef44e1ff94f",
+    "RapidOcr/PP-OCRv6_det_small.pth": "fbdc74c97ea7b770ab22cbdc1bba01a52bdf1975efcf3442057356d622b05d54",
+    "RapidOcr/PP-OCRv6_rec_small.onnx": "6f327246b50388f3c176ae304bd95767ea6dc0c9ae92153ef8cbe210b3c14884",
+    "RapidOcr/PP-OCRv6_rec_small.pth": "0107b2ad694ccc9b1db7cf9ed3ffbc93d1795d9e08d9cf823127243a87bce516",
+    "docling-project--CodeFormulaV2/model.safetensors": "4b04e77af34c4e682a7ab1617628340d658f3c3dcd12456dd2a7fff805cf79d2",
+    "docling-project--CodeFormulaV2/tokenizer.json": "5ec5d3780a2e01b140cf34f023eb600263855a99aacdc3eb0f2600d7b1b4ac96",
+    "docling-project--CodeFormulaV2/vocab.json": "8922f7e91084b9862d270c16ce1027071214aa252a1567a4b410f952101005fc",
+    "docling-project--DocumentFigureClassifier-v2.5/model.onnx": "27ffc48c27ae4e12c99b6f6de0dd730005245e47b70dd0c1339e62cbac3ec4c0",
+    "docling-project--DocumentFigureClassifier-v2.5/model.safetensors": "6bf1e44d6bce316dcade6eb9929d8f8d23b6e8d9d29062b3b4011cff87c7c3cd",
+    "docling-project--docling-layout-heron/model.safetensors": "00333a43451945aaf89db8ca9c0a17e75d1537c17db60fdb91aa95f4c7929e0c",
+    "docling-project--docling-layout-heron-onnx/model.onnx": "59c81a3a2923042d85034ffc487f8f47e4854117e879aef89b2b9f728fb4922a",
+    "docling-project--docling-models/model_artifacts/tableformer/accurate/tableformer_accurate.safetensors": "2a7d6c924b3cd12fb99a09280ca9c33a89c5d60b93253617d2e088c1a40374d9",
+    "docling-project--docling-models/model_artifacts/tableformer/fast/tableformer_fast.safetensors": "3119563aab5a7c96fda4d621119b63fd8806272b86c30936d15507616422f718"
+   }
+  },
+  "liteparse": {
+   "python": "3.12.16",
+   "installed_bytes": 29264195,
+   "model_bytes": 15400601,
+   "models": {
+    "tessdata/eng.traineddata": "8280aed0782fe27257a68ea10fe7ef324ca0f8d85bd2fd145d1c2b560bcb66ba"
+   }
+  },
+  "pymupdf4llm": {
+   "python": "3.12.16",
+   "installed_bytes": 224817601,
+   "model_bytes": 0
+  },
+  "brewdoc@0.12.0": {
+   "python": "3.12.16",
+   "installed_bytes": 36310045,
+   "model_bytes": 0,
+   "wheel_sha256": "126de7e5d3d6ba21bf6bc229dbff43098f921bbf5203de92755ad9c418d42f27",
+   "packages": [
+    "brewdoc==0.12.0",
+    "cffi==2.1.1",
+    "charset-normalizer==3.5.3",
+    "cryptography==51.0.1",
+    "pdfminer-six==20260107",
+    "pycparser==3.12",
+    "python-calamine==0.11.0",
+    "quickjs-ng==0.18.0.2",
+    "selectolax==1.0.2",
+    "truststore==0.10.5"
+   ]
+  },
+  "brewdoc@0.11.0": {
+   "python": "3.12.16",
+   "installed_bytes": 56754101,
+   "model_bytes": 0,
+   "packages": [
+    "brewdoc==0.11.0",
+    "cffi==2.1.1",
+    "charset-normalizer==3.5.3",
+    "cryptography==51.0.1",
+    "pdfminer-six==20260107",
+    "pdfplumber==0.11.11",
+    "pillow==13.0.0",
+    "pycparser==3.12",
+    "pypdfium2==5.16.0",
+    "python-calamine==0.11.0",
+    "quickjs-ng==0.18.0.2",
+    "selectolax==1.0.2",
+    "truststore==0.10.5"
+   ]
+  },
+  "pandoc": {
+   "python": null,
+   "installed_bytes": 204992800,
+   "model_bytes": 0
+  }
+ },
+ "settings": {
+  "brewdoc-body@0.12.0": {
+   "tool": "brewdoc",
+   "kind": "equal",
+   "shown": "brewdoc FILE --body-only --out OUT.md",
+   "command": [
+    "{brewdoc}",
+    "-I",
+    "-m",
+    "brewdoc.cli",
+    "{input}",
+    "--body-only",
+    "--out",
+    "{out}"
+   ],
+   "version": "0.12.0"
+  },
+  "brewdoc-body@0.11.0": {
+   "tool": "brewdoc",
+   "kind": "equal",
+   "shown": "brewdoc FILE --body-only --out OUT.md",
+   "command": [
+    "{brewdoc}",
+    "-I",
+    "-m",
+    "brewdoc.cli",
+    "{input}",
+    "--body-only",
+    "--out",
+    "{out}"
+   ],
+   "version": "0.11.0"
+  },
+  "brewdoc-file@0.12.0": {
+   "tool": "brewdoc",
+   "kind": "default",
+   "shown": "brewdoc FILE --out OUT.md",
+   "command": [
+    "{brewdoc}",
+    "-I",
+    "-m",
+    "brewdoc.cli",
+    "{input}",
+    "--out",
+    "{out}"
+   ],
+   "version": "0.12.0"
+  },
+  "brewdoc-file@0.11.0": {
+   "tool": "brewdoc",
+   "kind": "default",
+   "shown": "brewdoc FILE --out OUT.md",
+   "command": [
+    "{brewdoc}",
+    "-I",
+    "-m",
+    "brewdoc.cli",
+    "{input}",
+    "--out",
+    "{out}"
+   ],
+   "version": "0.11.0"
+  },
+  "brewdoc-readable@0.12.0": {
+   "tool": "brewdoc",
+   "kind": "readable only",
+   "formats": [
+    "pdf",
+    "docx",
+    "pptx",
+    "epub",
+    "html"
+   ],
+   "shown": "render_pdf(FILE), render_doc(FILE), render_presentation(FILE), render_epub(FILE) or render_html(FILE)",
+   "command": [
+    "{brewdoc}",
+    "-I",
+    "{here}/convert_one.py",
+    "brewdoc-readable",
+    "{input}",
+    "{out}"
+   ],
+   "version": "0.12.0"
+  },
+  "brewdoc-readable@0.11.0": {
+   "tool": "brewdoc",
+   "kind": "readable only",
+   "formats": [
+    "pdf",
+    "docx",
+    "pptx",
+    "epub",
+    "html"
+   ],
+   "shown": "render_pdf(FILE), render_doc(FILE), render_presentation(FILE), render_epub(FILE) or render_html(FILE)",
+   "command": [
+    "{brewdoc}",
+    "-I",
+    "{here}/convert_one.py",
+    "brewdoc-readable",
+    "{input}",
+    "{out}"
+   ],
+   "version": "0.11.0"
+  },
+  "markitdown": {
+   "tool": "markitdown",
+   "kind": "equal and default",
+   "shown": "markitdown FILE -o OUT.md",
+   "command": [
+    "{work}/venvs/markitdown/bin/markitdown",
+    "{input}",
+    "-o",
+    "{out}"
+   ],
+   "version": "0.1.10"
+  },
+  "xberg-equal": {
+   "tool": "xberg",
+   "kind": "equal",
+   "shown": "extract(ExtractInput(uri=FILE), ExtractionConfig(output_format=\"markdown\", use_cache=False, disable_ocr=True))",
+   "command": [
+    "{work}/venvs/xberg/bin/python",
+    "-I",
+    "{here}/convert_one.py",
+    "xberg-equal",
+    "{input}",
+    "{out}"
+   ],
+   "version": "1.5.5"
+  },
+  "xberg-default": {
+   "tool": "xberg",
+   "kind": "default",
+   "shown": "extract(ExtractInput(uri=FILE), ExtractionConfig(output_format=\"markdown\", use_cache=False))",
+   "command": [
+    "{work}/venvs/xberg/bin/python",
+    "-I",
+    "{here}/convert_one.py",
+    "xberg-default",
+    "{input}",
+    "{out}"
+   ],
+   "models": true,
+   "version": "1.5.5"
+  },
+  "xberg-layout": {
+   "tool": "xberg",
+   "kind": "with layout model",
+   "formats": [
+    "pdf"
+   ],
+   "shown": "ExtractionConfig(output_format=\"markdown\", use_cache=False, disable_ocr=True, layout=LayoutDetectionConfig(), use_layout_for_markdown=True)",
+   "command": [
+    "{work}/venvs/xberg/bin/python",
+    "-I",
+    "{here}/convert_one.py",
+    "xberg-layout",
+    "{input}",
+    "{out}"
+   ],
+   "models": true,
+   "version": "1.5.5"
+  },
+  "anydoc": {
+   "tool": "anydoc",
+   "kind": "equal and default",
+   "shown": "anydoc.to_markdown(FILE, ocr=\"reject\")",
+   "command": [
+    "{work}/venvs/anydoc/bin/python",
+    "-I",
+    "{here}/convert_one.py",
+    "anydoc",
+    "{input}",
+    "{out}"
+   ],
+   "version": "0.2.5"
+  },
+  "docling-equal": {
+   "tool": "docling",
+   "kind": "equal",
+   "shown": "docling convert FILE --to md --output-file OUT.md --no-ocr --image-export-mode placeholder",
+   "command": [
+    "{work}/venvs/docling/bin/docling",
+    "convert",
+    "{input}",
+    "--to",
+    "md",
+    "--output-file",
+    "{out}",
+    "--no-ocr",
+    "--image-export-mode",
+    "placeholder"
+   ],
+   "pdf_command": [
+    "{work}/venvs/docling/bin/docling",
+    "convert",
+    "{input}",
+    "--to",
+    "md",
+    "--output-file",
+    "{out}",
+    "--pipeline",
+    "native",
+    "--from",
+    "pdf",
+    "--image-export-mode",
+    "placeholder"
+   ],
+   "note": ". For PDF `--pipeline native --from pdf` replaces `--no-ocr`",
+   "version": "2.159.1"
+  },
+  "docling-default": {
+   "tool": "docling",
+   "kind": "default",
+   "formats": [
+    "pdf"
+   ],
+   "memory_mb": 4000,
+   "shown": "docling convert FILE --to md --output-file OUT.md",
+   "command": [
+    "{work}/venvs/docling/bin/docling",
+    "convert",
+    "{input}",
+    "--to",
+    "md",
+    "--output-file",
+    "{out}",
+    "--artifacts-path",
+    "{work}/models/docling"
+   ],
+   "models": true,
+   "note": ", with models downloaded beforehand",
+   "version": "2.159.1"
+  },
+  "liteparse-equal": {
+   "tool": "liteparse",
+   "kind": "equal",
+   "shown": "lit parse FILE --format markdown --no-ocr -o OUT.md",
+   "command": [
+    "{work}/venvs/liteparse/bin/lit",
+    "parse",
+    "{input}",
+    "--format",
+    "markdown",
+    "--no-ocr",
+    "-o",
+    "{out}"
+   ],
+   "version": "2.26.0"
+  },
+  "liteparse-default": {
+   "tool": "liteparse",
+   "kind": "default",
+   "formats": [
+    "pdf"
+   ],
+   "shown": "lit parse FILE --format markdown -o OUT.md",
+   "command": [
+    "{work}/venvs/liteparse/bin/lit",
+    "parse",
+    "{input}",
+    "--format",
+    "markdown",
+    "-o",
+    "{out}"
+   ],
+   "models": true,
+   "version": "2.26.0"
+  },
+  "pymupdf4llm-equal": {
+   "tool": "pymupdf4llm",
+   "kind": "equal",
+   "shown": "pymupdf4llm.use_layout(False); pymupdf4llm.to_markdown(FILE)",
+   "command": [
+    "{work}/venvs/pymupdf4llm/bin/python",
+    "-I",
+    "{here}/convert_one.py",
+    "pymupdf4llm-equal",
+    "{input}",
+    "{out}"
+   ],
+   "version": "2.3"
+  },
+  "pymupdf4llm-default": {
+   "tool": "pymupdf4llm",
+   "kind": "default",
+   "formats": [
+    "pdf"
+   ],
+   "shown": "pymupdf4llm.to_markdown(FILE)",
+   "command": [
+    "{work}/venvs/pymupdf4llm/bin/python",
+    "-I",
+    "{here}/convert_one.py",
+    "pymupdf4llm-default",
+    "{input}",
+    "{out}"
+   ],
+   "version": "2.3"
+  },
+  "pandoc-equal": {
+   "tool": "pandoc",
+   "kind": "equal",
+   "sets": [
+    "corpus",
+    "agentdocbench"
+   ],
+   "shown": "pandoc +RTS -M2g -RTS --sandbox -t gfm --wrap=none FILE -o OUT.md",
+   "command": [
+    "{work}/bin/pandoc",
+    "+RTS",
+    "-M2g",
+    "-RTS",
+    "--sandbox",
+    "-t",
+    "gfm",
+    "--wrap=none",
+    "{input}",
+    "-o",
+    "{out}"
+   ],
+   "version": "3.15"
+  },
+  "pandoc-default": {
+   "tool": "pandoc",
+   "kind": "default",
+   "sets": [
+    "corpus",
+    "agentdocbench"
+   ],
+   "shown": "pandoc +RTS -M2g -RTS -t gfm FILE -o OUT.md",
+   "command": [
+    "{work}/bin/pandoc",
+    "+RTS",
+    "-M2g",
+    "-RTS",
+    "-t",
+    "gfm",
+    "{input}",
+    "-o",
+    "{out}"
+   ],
+   "version": "3.15"
+  }
+ },
+ "problems": [],
+ "quiet": true,
+ "busy_blocks": [
+  0,
+  21
+ ],
+ "loads": [
+  1.12646484375,
+  1.4951171875
+ ],
+ "outcomes": {
+  "brewdoc-body@0.12.0": {
+   "all": {
+    "success": 287,
+    "refused": 2
+   },
+   "agentdocbench": {
+    "success": 33
+   },
+   "corpus": {
+    "success": 54,
+    "refused": 2
+   },
+   "docx": {
+    "success": 9
+   },
+   "eml": {
+    "success": 1
+   },
+   "epub": {
+    "success": 5
+   },
+   "html": {
+    "success": 10
+   },
+   "md": {
+    "success": 1
+   },
+   "odp": {
+    "success": 1,
+    "refused": 1
+   },
+   "ods": {
+    "success": 5
+   },
+   "odt": {
+    "success": 1
+   },
+   "pages": {
+    "success": 200
+   },
+   "pdf": {
+    "success": 228,
+    "refused": 1
+   },
+   "pptx": {
+    "success": 6
+   },
+   "txt": {
+    "success": 1
+   },
+   "xls": {
+    "success": 5
+   },
+   "xlsb": {
+    "success": 3
+   },
+   "xlsm": {
+    "success": 3
+   },
+   "xlsx": {
+    "success": 8
+   }
+  },
+  "brewdoc-body@0.11.0": {
+   "all": {
+    "success": 286,
+    "refused": 2,
+    "empty": 1
+   },
+   "agentdocbench": {
+    "success": 32,
+    "refused": 1
+   },
+   "corpus": {
+    "success": 54,
+    "empty": 1,
+    "refused": 1
+   },
+   "docx": {
+    "success": 9
+   },
+   "eml": {
+    "success": 1
+   },
+   "epub": {
+    "success": 4,
+    "refused": 1
+   },
+   "html": {
+    "success": 10
+   },
+   "md": {
+    "success": 1
+   },
+   "odp": {
+    "success": 1,
+    "empty": 1
+   },
+   "ods": {
+    "success": 5
+   },
+   "odt": {
+    "success": 1
+   },
+   "pages": {
+    "success": 200
+   },
+   "pdf": {
+    "success": 228,
+    "refused": 1
+   },
+   "pptx": {
+    "success": 6
+   },
+   "txt": {
+    "success": 1
+   },
+   "xls": {
+    "success": 5
+   },
+   "xlsb": {
+    "success": 3
+   },
+   "xlsm": {
+    "success": 3
+   },
+   "xlsx": {
+    "success": 8
+   }
+  },
+  "brewdoc-file@0.12.0": {
+   "all": {
+    "success": 287,
+    "refused": 2
+   },
+   "agentdocbench": {
+    "success": 33
+   },
+   "corpus": {
+    "success": 54,
+    "refused": 2
+   },
+   "docx": {
+    "success": 9
+   },
+   "eml": {
+    "success": 1
+   },
+   "epub": {
+    "success": 5
+   },
+   "html": {
+    "success": 10
+   },
+   "md": {
+    "success": 1
+   },
+   "odp": {
+    "success": 1,
+    "refused": 1
+   },
+   "ods": {
+    "success": 5
+   },
+   "odt": {
+    "success": 1
+   },
+   "pages": {
+    "success": 200
+   },
+   "pdf": {
+    "success": 228,
+    "refused": 1
+   },
+   "pptx": {
+    "success": 6
+   },
+   "txt": {
+    "success": 1
+   },
+   "xls": {
+    "success": 5
+   },
+   "xlsb": {
+    "success": 3
+   },
+   "xlsm": {
+    "success": 3
+   },
+   "xlsx": {
+    "success": 8
+   }
+  },
+  "brewdoc-file@0.11.0": {
+   "all": {
+    "success": 287,
+    "refused": 2
+   },
+   "agentdocbench": {
+    "success": 32,
+    "refused": 1
+   },
+   "corpus": {
+    "success": 55,
+    "refused": 1
+   },
+   "docx": {
+    "success": 9
+   },
+   "eml": {
+    "success": 1
+   },
+   "epub": {
+    "success": 4,
+    "refused": 1
+   },
+   "html": {
+    "success": 10
+   },
+   "md": {
+    "success": 1
+   },
+   "odp": {
+    "success": 2
+   },
+   "ods": {
+    "success": 5
+   },
+   "odt": {
+    "success": 1
+   },
+   "pages": {
+    "success": 200
+   },
+   "pdf": {
+    "success": 228,
+    "refused": 1
+   },
+   "pptx": {
+    "success": 6
+   },
+   "txt": {
+    "success": 1
+   },
+   "xls": {
+    "success": 5
+   },
+   "xlsb": {
+    "success": 3
+   },
+   "xlsm": {
+    "success": 3
+   },
+   "xlsx": {
+    "success": 8
+   }
+  },
+  "brewdoc-readable@0.12.0": {
+   "all": {
+    "success": 258,
+    "refused": 1
+   },
+   "agentdocbench": {
+    "success": 31
+   },
+   "corpus": {
+    "success": 27,
+    "refused": 1
+   },
+   "docx": {
+    "success": 9
+   },
+   "eml": {},
+   "epub": {
+    "success": 5
+   },
+   "html": {
+    "success": 10
+   },
+   "md": {},
+   "odp": {},
+   "ods": {},
+   "odt": {},
+   "pages": {
+    "success": 200
+   },
+   "pdf": {
+    "success": 228,
+    "refused": 1
+   },
+   "pptx": {
+    "success": 6
+   },
+   "txt": {},
+   "xls": {},
+   "xlsb": {},
+   "xlsm": {},
+   "xlsx": {}
+  },
+  "brewdoc-readable@0.11.0": {
+   "all": {
+    "success": 258,
+    "refused": 1
+   },
+   "agentdocbench": {
+    "success": 31
+   },
+   "corpus": {
+    "success": 27,
+    "refused": 1
+   },
+   "docx": {
+    "success": 9
+   },
+   "eml": {},
+   "epub": {
+    "success": 5
+   },
+   "html": {
+    "success": 10
+   },
+   "md": {},
+   "odp": {},
+   "ods": {},
+   "odt": {},
+   "pages": {
+    "success": 200
+   },
+   "pdf": {
+    "success": 228,
+    "refused": 1
+   },
+   "pptx": {
+    "success": 6
+   },
+   "txt": {},
+   "xls": {},
+   "xlsb": {},
+   "xlsm": {},
+   "xlsx": {}
+  },
+  "markitdown": {
+   "all": {
+    "success": 276,
+    "refused": 4,
+    "not supported": 8,
+    "empty": 1
+   },
+   "agentdocbench": {
+    "success": 33
+   },
+   "corpus": {
+    "success": 43,
+    "refused": 4,
+    "not supported": 8,
+    "empty": 1
+   },
+   "docx": {
+    "success": 8,
+    "refused": 1
+   },
+   "eml": {
+    "success": 1
+   },
+   "epub": {
+    "success": 5
+   },
+   "html": {
+    "success": 10
+   },
+   "md": {
+    "success": 1
+   },
+   "odp": {
+    "not supported": 2
+   },
+   "ods": {
+    "not supported": 5
+   },
+   "odt": {
+    "not supported": 1
+   },
+   "pages": {
+    "success": 200
+   },
+   "pdf": {
+    "success": 228,
+    "empty": 1
+   },
+   "pptx": {
+    "success": 6
+   },
+   "txt": {
+    "success": 1
+   },
+   "xls": {
+    "success": 5
+   },
+   "xlsb": {
+    "refused": 3
+   },
+   "xlsm": {
+    "success": 3
+   },
+   "xlsx": {
+    "success": 8
+   }
+  },
+  "xberg-equal": {
+   "all": {
+    "success": 287,
+    "refused": 1,
+    "empty": 1
+   },
+   "agentdocbench": {
+    "success": 33
+   },
+   "corpus": {
+    "success": 54,
+    "refused": 1,
+    "empty": 1
+   },
+   "docx": {
+    "success": 8,
+    "refused": 1
+   },
+   "eml": {
+    "success": 1
+   },
+   "epub": {
+    "success": 5
+   },
+   "html": {
+    "success": 10
+   },
+   "md": {
+    "success": 1
+   },
+   "odp": {
+    "success": 2
+   },
+   "ods": {
+    "success": 5
+   },
+   "odt": {
+    "success": 1
+   },
+   "pages": {
+    "success": 200
+   },
+   "pdf": {
+    "success": 228,
+    "empty": 1
+   },
+   "pptx": {
+    "success": 6
+   },
+   "txt": {
+    "success": 1
+   },
+   "xls": {
+    "success": 5
+   },
+   "xlsb": {
+    "success": 3
+   },
+   "xlsm": {
+    "success": 3
+   },
+   "xlsx": {
+    "success": 8
+   }
+  },
+  "xberg-default": {
+   "all": {
+    "success": 288,
+    "refused": 1
+   },
+   "agentdocbench": {
+    "success": 33
+   },
+   "corpus": {
+    "success": 55,
+    "refused": 1
+   },
+   "docx": {
+    "success": 8,
+    "refused": 1
+   },
+   "eml": {
+    "success": 1
+   },
+   "epub": {
+    "success": 5
+   },
+   "html": {
+    "success": 10
+   },
+   "md": {
+    "success": 1
+   },
+   "odp": {
+    "success": 2
+   },
+   "ods": {
+    "success": 5
+   },
+   "odt": {
+    "success": 1
+   },
+   "pages": {
+    "success": 200
+   },
+   "pdf": {
+    "success": 229
+   },
+   "pptx": {
+    "success": 6
+   },
+   "txt": {
+    "success": 1
+   },
+   "xls": {
+    "success": 5
+   },
+   "xlsb": {
+    "success": 3
+   },
+   "xlsm": {
+    "success": 3
+   },
+   "xlsx": {
+    "success": 8
+   }
+  },
+  "xberg-layout": {
+   "all": {
+    "success": 227,
+    "limit: time": 1,
+    "empty": 1
+   },
+   "agentdocbench": {
+    "success": 19,
+    "limit: time": 1
+   },
+   "corpus": {
+    "success": 8,
+    "empty": 1
+   },
+   "docx": {},
+   "eml": {},
+   "epub": {},
+   "html": {},
+   "md": {},
+   "odp": {},
+   "ods": {},
+   "odt": {},
+   "pages": {
+    "success": 200
+   },
+   "pdf": {
+    "success": 227,
+    "limit: time": 1,
+    "empty": 1
+   },
+   "pptx": {},
+   "txt": {},
+   "xls": {},
+   "xlsb": {},
+   "xlsm": {},
+   "xlsx": {}
+  },
+  "anydoc": {
+   "all": {
+    "success": 265,
+    "refused": 10,
+    "not supported": 13,
+    "empty": 1
+   },
+   "agentdocbench": {
+    "success": 26,
+    "refused": 4,
+    "not supported": 3
+   },
+   "corpus": {
+    "success": 42,
+    "refused": 3,
+    "not supported": 10,
+    "empty": 1
+   },
+   "docx": {
+    "success": 8,
+    "refused": 1
+   },
+   "eml": {
+    "not supported": 1
+   },
+   "epub": {
+    "success": 5
+   },
+   "html": {
+    "not supported": 10
+   },
+   "md": {
+    "not supported": 1
+   },
+   "odp": {
+    "success": 1,
+    "empty": 1
+   },
+   "ods": {
+    "success": 5
+   },
+   "odt": {
+    "success": 1
+   },
+   "pages": {
+    "success": 197,
+    "refused": 3
+   },
+   "pdf": {
+    "success": 220,
+    "refused": 9
+   },
+   "pptx": {
+    "success": 6
+   },
+   "txt": {
+    "not supported": 1
+   },
+   "xls": {
+    "success": 5
+   },
+   "xlsb": {
+    "success": 3
+   },
+   "xlsm": {
+    "success": 3
+   },
+   "xlsx": {
+    "success": 8
+   }
+  },
+  "docling-equal": {
+   "all": {
+    "success": 276,
+    "refused": 12,
+    "empty": 1
+   },
+   "agentdocbench": {
+    "success": 33
+   },
+   "corpus": {
+    "success": 43,
+    "refused": 12,
+    "empty": 1
+   },
+   "docx": {
+    "success": 8,
+    "refused": 1
+   },
+   "eml": {
+    "success": 1
+   },
+   "epub": {
+    "success": 5
+   },
+   "html": {
+    "success": 10
+   },
+   "md": {
+    "success": 1
+   },
+   "odp": {
+    "success": 1,
+    "refused": 1
+   },
+   "ods": {
+    "success": 5
+   },
+   "odt": {
+    "success": 1
+   },
+   "pages": {
+    "success": 200
+   },
+   "pdf": {
+    "success": 228,
+    "empty": 1
+   },
+   "pptx": {
+    "refused": 1,
+    "success": 5
+   },
+   "txt": {
+    "success": 1
+   },
+   "xls": {
+    "refused": 5
+   },
+   "xlsb": {
+    "refused": 3
+   },
+   "xlsm": {
+    "success": 2,
+    "refused": 1
+   },
+   "xlsx": {
+    "success": 8
+   }
+  },
+  "docling-default": {
+   "all": {
+    "success": 213,
+    "empty": 1,
+    "limit: time": 13,
+    "limit: memory": 2
+   },
+   "agentdocbench": {
+    "limit: time": 9,
+    "success": 11
+   },
+   "corpus": {
+    "limit: time": 4,
+    "limit: memory": 2,
+    "success": 3
+   },
+   "docx": {},
+   "eml": {},
+   "epub": {},
+   "html": {},
+   "md": {},
+   "odp": {},
+   "ods": {},
+   "odt": {},
+   "pages": {
+    "success": 199,
+    "empty": 1
+   },
+   "pdf": {
+    "success": 213,
+    "empty": 1,
+    "limit: time": 13,
+    "limit: memory": 2
+   },
+   "pptx": {},
+   "txt": {},
+   "xls": {},
+   "xlsb": {},
+   "xlsm": {},
+   "xlsx": {}
+  },
+  "liteparse-equal": {
+   "all": {
+    "success": 228,
+    "not supported": 60,
+    "empty": 1
+   },
+   "agentdocbench": {
+    "success": 20,
+    "not supported": 13
+   },
+   "corpus": {
+    "not supported": 47,
+    "success": 8,
+    "empty": 1
+   },
+   "docx": {
+    "not supported": 9
+   },
+   "eml": {
+    "not supported": 1
+   },
+   "epub": {
+    "not supported": 5
+   },
+   "html": {
+    "not supported": 10
+   },
+   "md": {
+    "not supported": 1
+   },
+   "odp": {
+    "not supported": 2
+   },
+   "ods": {
+    "not supported": 5
+   },
+   "odt": {
+    "not supported": 1
+   },
+   "pages": {
+    "success": 200
+   },
+   "pdf": {
+    "success": 228,
+    "empty": 1
+   },
+   "pptx": {
+    "not supported": 6
+   },
+   "txt": {
+    "not supported": 1
+   },
+   "xls": {
+    "not supported": 5
+   },
+   "xlsb": {
+    "not supported": 3
+   },
+   "xlsm": {
+    "not supported": 3
+   },
+   "xlsx": {
+    "not supported": 8
+   }
+  },
+  "liteparse-default": {
+   "all": {
+    "success": 229
+   },
+   "agentdocbench": {
+    "success": 20
+   },
+   "corpus": {
+    "success": 9
+   },
+   "docx": {},
+   "eml": {},
+   "epub": {},
+   "html": {},
+   "md": {},
+   "odp": {},
+   "ods": {},
+   "odt": {},
+   "pages": {
+    "success": 200
+   },
+   "pdf": {
+    "success": 229
+   },
+   "pptx": {},
+   "txt": {},
+   "xls": {},
+   "xlsb": {},
+   "xlsm": {},
+   "xlsx": {}
+  },
+  "pymupdf4llm-equal": {
+   "all": {
+    "success": 265,
+    "empty": 11,
+    "not supported": 9,
+    "limit: time": 4
+   },
+   "agentdocbench": {
+    "success": 30,
+    "limit: time": 3
+   },
+   "corpus": {
+    "success": 36,
+    "not supported": 9,
+    "limit: time": 1,
+    "empty": 10
+   },
+   "docx": {
+    "success": 8,
+    "not supported": 1
+   },
+   "eml": {
+    "not supported": 1
+   },
+   "epub": {
+    "success": 3,
+    "limit: time": 2
+   },
+   "html": {
+    "success": 8,
+    "limit: time": 2
+   },
+   "md": {
+    "success": 1
+   },
+   "odp": {
+    "empty": 2
+   },
+   "ods": {
+    "not supported": 2,
+    "empty": 3
+   },
+   "odt": {
+    "empty": 1
+   },
+   "pages": {
+    "success": 199,
+    "empty": 1
+   },
+   "pdf": {
+    "success": 227,
+    "empty": 2
+   },
+   "pptx": {
+    "success": 6
+   },
+   "txt": {
+    "success": 1
+   },
+   "xls": {
+    "not supported": 5
+   },
+   "xlsb": {
+    "empty": 2,
+    "success": 1
+   },
+   "xlsm": {
+    "empty": 1,
+    "success": 2
+   },
+   "xlsx": {
+    "success": 8
+   }
+  },
+  "pymupdf4llm-default": {
+   "all": {
+    "success": 228,
+    "empty": 1
+   },
+   "agentdocbench": {
+    "success": 20
+   },
+   "corpus": {
+    "success": 8,
+    "empty": 1
+   },
+   "docx": {},
+   "eml": {},
+   "epub": {},
+   "html": {},
+   "md": {},
+   "odp": {},
+   "ods": {},
+   "odt": {},
+   "pages": {
+    "success": 200
+   },
+   "pdf": {
+    "success": 228,
+    "empty": 1
+   },
+   "pptx": {},
+   "txt": {},
+   "xls": {},
+   "xlsb": {},
+   "xlsm": {},
+   "xlsx": {}
+  },
+  "pandoc-equal": {
+   "all": {
+    "not supported": 41,
+    "success": 41,
+    "limit: memory": 1,
+    "refused": 6
+   },
+   "agentdocbench": {
+    "not supported": 20,
+    "success": 13
+   },
+   "corpus": {
+    "success": 28,
+    "limit: memory": 1,
+    "not supported": 21,
+    "refused": 6
+   },
+   "docx": {
+    "success": 8,
+    "limit: memory": 1
+   },
+   "eml": {
+    "success": 1
+   },
+   "epub": {
+    "success": 5
+   },
+   "html": {
+    "success": 10
+   },
+   "md": {
+    "success": 1
+   },
+   "odp": {
+    "not supported": 2
+   },
+   "ods": {
+    "not supported": 5
+   },
+   "odt": {
+    "success": 1
+   },
+   "pages": {},
+   "pdf": {
+    "not supported": 29
+   },
+   "pptx": {
+    "success": 6
+   },
+   "txt": {
+    "success": 1
+   },
+   "xls": {
+    "not supported": 5
+   },
+   "xlsb": {
+    "refused": 3
+   },
+   "xlsm": {
+    "refused": 3
+   },
+   "xlsx": {
+    "success": 8
+   }
+  },
+  "pandoc-default": {
+   "all": {
+    "not supported": 41,
+    "success": 41,
+    "limit: memory": 1,
+    "refused": 6
+   },
+   "agentdocbench": {
+    "not supported": 20,
+    "success": 13
+   },
+   "corpus": {
+    "success": 28,
+    "limit: memory": 1,
+    "not supported": 21,
+    "refused": 6
+   },
+   "docx": {
+    "success": 8,
+    "limit: memory": 1
+   },
+   "eml": {
+    "success": 1
+   },
+   "epub": {
+    "success": 5
+   },
+   "html": {
+    "success": 10
+   },
+   "md": {
+    "success": 1
+   },
+   "odp": {
+    "not supported": 2
+   },
+   "ods": {
+    "not supported": 5
+   },
+   "odt": {
+    "success": 1
+   },
+   "pages": {},
+   "pdf": {
+    "not supported": 29
+   },
+   "pptx": {
+    "success": 6
+   },
+   "txt": {
+    "success": 1
+   },
+   "xls": {
+    "not supported": 5
+   },
+   "xlsb": {
+    "refused": 3
+   },
+   "xlsm": {
+    "refused": 3
+   },
+   "xlsx": {
+    "success": 8
+   }
+  }
+ },
+ "cost": {
+  "brewdoc-body@0.12.0": {
+   "all": {
+    "captures": 287,
+    "median_bytes": 1761,
+    "median_readable_bytes": 1761,
+    "max_bytes": 329561,
+    "median_instructions": 0,
+    "median_cpu_seconds": 0.25,
+    "median_wall_seconds": 0.334,
+    "median_peak_megabytes": 34.1,
+    "max_peak_megabytes": 314.4
+   },
+   "agentdocbench": {
+    "captures": 33,
+    "median_bytes": 24124,
+    "median_readable_bytes": 24124,
+    "max_bytes": 329561,
+    "median_instructions": 0,
+    "median_cpu_seconds": 1.162,
+    "median_wall_seconds": 1.312,
+    "median_peak_megabytes": 65.4,
+    "max_peak_megabytes": 185.3
+   },
+   "corpus": {
+    "captures": 54,
+    "median_bytes": 364.0,
+    "median_readable_bytes": 364.0,
+    "max_bytes": 312223,
+    "median_instructions": 0.0,
+    "median_cpu_seconds": 0.112,
+    "median_wall_seconds": 0.2015,
+    "median_peak_megabytes": 17.75,
+    "max_peak_megabytes": 116.9
+   },
+   "pages": {
+    "captures": 200,
+    "median_bytes": 1738.0,
+    "median_readable_bytes": 1738.0,
+    "max_bytes": 6398,
+    "median_instructions": 0.0,
+    "median_cpu_seconds": 0.2575,
+    "median_wall_seconds": 0.348,
+    "median_peak_megabytes": 34.849999999999994,
+    "max_peak_megabytes": 314.4
+   }
+  },
+  "brewdoc-body@0.11.0": {
+   "all": {
+    "captures": 286,
+    "median_bytes": 20460.0,
+    "median_readable_bytes": 1797.0,
+    "max_bytes": 8204549,
+    "median_instructions": 0.0,
+    "median_cpu_seconds": 0.2465,
+    "median_wall_seconds": 0.3535,
+    "median_peak_megabytes": 39.650000000000006,
+    "max_peak_megabytes": 410.0
+   },
+   "agentdocbench": {
+    "captures": 32,
+    "median_bytes": 577679.5,
+    "median_readable_bytes": 21962.5,
+    "max_bytes": 8204549,
+    "median_instructions": 0.0,
+    "median_cpu_seconds": 1.488,
+    "median_wall_seconds": 1.552,
+    "median_peak_megabytes": 80.7,
+    "max_peak_megabytes": 410.0
+   },
+   "corpus": {
+    "captures": 54,
+    "median_bytes": 64794.5,
+    "median_readable_bytes": 407.5,
+    "max_bytes": 2838234,
+    "median_instructions": 0.0,
+    "median_cpu_seconds": 0.14,
+    "median_wall_seconds": 0.2685,
+    "median_peak_megabytes": 31.1,
+    "max_peak_megabytes": 142.3
+   },
+   "pages": {
+    "captures": 200,
+    "median_bytes": 12860.5,
+    "median_readable_bytes": 1764.5,
+    "max_bytes": 1557813,
+    "median_instructions": 0.0,
+    "median_cpu_seconds": 0.254,
+    "median_wall_seconds": 0.356,
+    "median_peak_megabytes": 40.150000000000006,
+    "max_peak_megabytes": 341.4
+   }
+  },
+  "brewdoc-file@0.12.0": {
+   "all": {
+    "captures": 287,
+    "median_bytes": 3639,
+    "median_readable_bytes": 3309,
+    "max_bytes": 333714,
+    "median_instructions": 0,
+    "median_cpu_seconds": 0.202,
+    "median_wall_seconds": 0.291,
+    "median_peak_megabytes": 34.2,
+    "max_peak_megabytes": 319.5
+   },
+   "agentdocbench": {
+    "captures": 33,
+    "median_bytes": 26660,
+    "median_readable_bytes": 25874,
+    "max_bytes": 333714,
+    "median_instructions": 0,
+    "median_cpu_seconds": 1.146,
+    "median_wall_seconds": 1.255,
+    "median_peak_megabytes": 65.3,
+    "max_peak_megabytes": 187.3
+   },
+   "corpus": {
+    "captures": 54,
+    "median_bytes": 2585.5,
+    "median_readable_bytes": 2302.5,
+    "max_bytes": 317554,
+    "median_instructions": 0.0,
+    "median_cpu_seconds": 0.081,
+    "median_wall_seconds": 0.181,
+    "median_peak_megabytes": 17.85,
+    "max_peak_megabytes": 117.3
+   },
+   "pages": {
+    "captures": 200,
+    "median_bytes": 3557.0,
+    "median_readable_bytes": 3261.0,
+    "max_bytes": 8183,
+    "median_instructions": 0.0,
+    "median_cpu_seconds": 0.206,
+    "median_wall_seconds": 0.294,
+    "median_peak_megabytes": 34.5,
+    "max_peak_megabytes": 319.5
+   }
+  },
+  "brewdoc-file@0.11.0": {
+   "all": {
+    "captures": 287,
+    "median_bytes": 22272,
+    "median_readable_bytes": 3355,
+    "max_bytes": 8206471,
+    "median_instructions": 0,
+    "median_cpu_seconds": 0.231,
+    "median_wall_seconds": 0.328,
+    "median_peak_megabytes": 39.5,
+    "max_peak_megabytes": 358.5
+   },
+   "agentdocbench": {
+    "captures": 32,
+    "median_bytes": 580164.5,
+    "median_readable_bytes": 24858.5,
+    "max_bytes": 8206471,
+    "median_instructions": 0.0,
+    "median_cpu_seconds": 1.4794999999999998,
+    "median_wall_seconds": 1.5275,
+    "median_peak_megabytes": 79.65,
+    "max_peak_megabytes": 358.5
+   },
+   "corpus": {
+    "captures": 55,
+    "median_bytes": 59855,
+    "median_readable_bytes": 2269,
+    "max_bytes": 2842798,
+    "median_instructions": 0,
+    "median_cpu_seconds": 0.145,
+    "median_wall_seconds": 0.242,
+    "median_peak_megabytes": 31.2,
+    "max_peak_megabytes": 146.0
+   },
+   "pages": {
+    "captures": 200,
+    "median_bytes": 14383.0,
+    "median_readable_bytes": 3286.5,
+    "max_bytes": 1559338,
+    "median_instructions": 0.0,
+    "median_cpu_seconds": 0.2345,
+    "median_wall_seconds": 0.329,
+    "median_peak_megabytes": 39.95,
+    "max_peak_megabytes": 341.5
+   }
+  },
+  "brewdoc-readable@0.12.0": {
+   "all": {
+    "captures": 258,
+    "median_bytes": 3491.0,
+    "median_readable_bytes": 3491.0,
+    "max_bytes": 353860,
+    "median_instructions": 0.0,
+    "median_cpu_seconds": 0.1795,
+    "median_wall_seconds": 0.275,
+    "median_peak_megabytes": 34.150000000000006,
+    "max_peak_megabytes": 292.8
+   },
+   "agentdocbench": {
+    "captures": 31,
+    "median_bytes": 29312,
+    "median_readable_bytes": 29312,
+    "max_bytes": 353860,
+    "median_instructions": 0,
+    "median_cpu_seconds": 0.605,
+    "median_wall_seconds": 0.653,
+    "median_peak_megabytes": 38.1,
+    "max_peak_megabytes": 59.0
+   },
+   "corpus": {
+    "captures": 27,
+    "median_bytes": 3287,
+    "median_readable_bytes": 3287,
+    "max_bytes": 316868,
+    "median_instructions": 0,
+    "median_cpu_seconds": 0.077,
+    "median_wall_seconds": 0.179,
+    "median_peak_megabytes": 16.7,
+    "max_peak_megabytes": 88.4
+   },
+   "pages": {
+    "captures": 200,
+    "median_bytes": 3251.0,
+    "median_readable_bytes": 3251.0,
+    "max_bytes": 7868,
+    "median_instructions": 0.0,
+    "median_cpu_seconds": 0.18,
+    "median_wall_seconds": 0.275,
+    "median_peak_megabytes": 34.2,
+    "max_peak_megabytes": 292.8
+   }
+  },
+  "brewdoc-readable@0.11.0": {
+   "all": {
+    "captures": 258,
+    "median_bytes": 3463.0,
+    "median_readable_bytes": 3463.0,
+    "max_bytes": 355555,
+    "median_instructions": 0.0,
+    "median_cpu_seconds": 0.173,
+    "median_wall_seconds": 0.2645,
+    "median_peak_megabytes": 36.0,
+    "max_peak_megabytes": 316.6
+   },
+   "agentdocbench": {
+    "captures": 31,
+    "median_bytes": 29352,
+    "median_readable_bytes": 29352,
+    "max_bytes": 355555,
+    "median_instructions": 0,
+    "median_cpu_seconds": 0.573,
+    "median_wall_seconds": 0.602,
+    "median_peak_megabytes": 49.2,
+    "max_peak_megabytes": 75.4
+   },
+   "corpus": {
+    "captures": 27,
+    "median_bytes": 3317,
+    "median_readable_bytes": 3317,
+    "max_bytes": 317606,
+    "median_instructions": 0,
+    "median_cpu_seconds": 0.126,
+    "median_wall_seconds": 0.227,
+    "median_peak_megabytes": 28.7,
+    "max_peak_megabytes": 94.5
+   },
+   "pages": {
+    "captures": 200,
+    "median_bytes": 3266.5,
+    "median_readable_bytes": 3266.5,
+    "max_bytes": 8064,
+    "median_instructions": 0.0,
+    "median_cpu_seconds": 0.173,
+    "median_wall_seconds": 0.261,
+    "median_peak_megabytes": 36.0,
+    "max_peak_megabytes": 316.6
+   }
+  },
+  "markitdown": {
+   "all": {
+    "captures": 276,
+    "median_bytes": 2029.0,
+    "median_readable_bytes": 2029.0,
+    "max_bytes": 313353,
+    "median_instructions": 0.0,
+    "median_cpu_seconds": 0.631,
+    "median_wall_seconds": 0.7204999999999999,
+    "median_peak_megabytes": 104.0,
+    "max_peak_megabytes": 250.1
+   },
+   "agentdocbench": {
+    "captures": 33,
+    "median_bytes": 34471,
+    "median_readable_bytes": 34471,
+    "max_bytes": 240999,
+    "median_instructions": 0,
+    "median_cpu_seconds": 0.854,
+    "median_wall_seconds": 0.965,
+    "median_peak_megabytes": 108.7,
+    "max_peak_megabytes": 120.6
+   },
+   "corpus": {
+    "captures": 43,
+    "median_bytes": 774,
+    "median_readable_bytes": 774,
+    "max_bytes": 313353,
+    "median_instructions": 0,
+    "median_cpu_seconds": 0.592,
+    "median_wall_seconds": 0.675,
+    "median_peak_megabytes": 102.3,
+    "max_peak_megabytes": 129.8
+   },
+   "pages": {
+    "captures": 200,
+    "median_bytes": 1924.0,
+    "median_readable_bytes": 1924.0,
+    "max_bytes": 13399,
+    "median_instructions": 0.0,
+    "median_cpu_seconds": 0.631,
+    "median_wall_seconds": 0.717,
+    "median_peak_megabytes": 104.0,
+    "max_peak_megabytes": 250.1
+   }
+  },
+  "xberg-equal": {
+   "all": {
+    "captures": 287,
+    "median_bytes": 1720,
+    "median_readable_bytes": 1720,
+    "max_bytes": 311627,
+    "median_instructions": 0,
+    "median_cpu_seconds": 0.153,
+    "median_wall_seconds": 0.235,
+    "median_peak_megabytes": 29.4,
+    "max_peak_megabytes": 45.0
+   },
+   "agentdocbench": {
+    "captures": 33,
+    "median_bytes": 23094,
+    "median_readable_bytes": 23094,
+    "max_bytes": 253561,
+    "median_instructions": 0,
+    "median_cpu_seconds": 0.201,
+    "median_wall_seconds": 0.282,
+    "median_peak_megabytes": 35.2,
+    "max_peak_megabytes": 45.0
+   },
+   "corpus": {
+    "captures": 54,
+    "median_bytes": 288.0,
+    "median_readable_bytes": 288.0,
+    "max_bytes": 311627,
+    "median_instructions": 0.0,
+    "median_cpu_seconds": 0.1475,
+    "median_wall_seconds": 0.253,
+    "median_peak_megabytes": 28.4,
+    "max_peak_megabytes": 40.9
+   },
+   "pages": {
+    "captures": 200,
+    "median_bytes": 1657.0,
+    "median_readable_bytes": 1657.0,
+    "max_bytes": 4930,
+    "median_instructions": 0.0,
+    "median_cpu_seconds": 0.1525,
+    "median_wall_seconds": 0.2235,
+    "median_peak_megabytes": 29.5,
+    "max_peak_megabytes": 37.8
+   }
+  },
+  "xberg-default": {
+   "all": {
+    "captures": 288,
+    "median_bytes": 1726.0,
+    "median_readable_bytes": 1726.0,
+    "max_bytes": 311627,
+    "median_instructions": 0.0,
+    "median_cpu_seconds": 0.161,
+    "median_wall_seconds": 0.248,
+    "median_peak_megabytes": 29.3,
+    "max_peak_megabytes": 268.1
+   },
+   "agentdocbench": {
+    "captures": 33,
+    "median_bytes": 23094,
+    "median_readable_bytes": 23094,
+    "max_bytes": 253561,
+    "median_instructions": 0,
+    "median_cpu_seconds": 0.189,
+    "median_wall_seconds": 0.311,
+    "median_peak_megabytes": 34.7,
+    "max_peak_megabytes": 44.7
+   },
+   "corpus": {
+    "captures": 55,
+    "median_bytes": 295,
+    "median_readable_bytes": 295,
+    "max_bytes": 311627,
+    "median_instructions": 0,
+    "median_cpu_seconds": 0.151,
+    "median_wall_seconds": 0.237,
+    "median_peak_megabytes": 28.2,
+    "max_peak_megabytes": 268.1
+   },
+   "pages": {
+    "captures": 200,
+    "median_bytes": 1657.0,
+    "median_readable_bytes": 1657.0,
+    "max_bytes": 4930,
+    "median_instructions": 0.0,
+    "median_cpu_seconds": 0.161,
+    "median_wall_seconds": 0.2405,
+    "median_peak_megabytes": 29.4,
+    "max_peak_megabytes": 40.2
+   }
+  },
+  "xberg-layout": {
+   "all": {
+    "captures": 227,
+    "median_bytes": 1921,
+    "median_readable_bytes": 1921,
+    "max_bytes": 100250,
+    "median_instructions": 0,
+    "median_cpu_seconds": 2.523,
+    "median_wall_seconds": 1.418,
+    "median_peak_megabytes": 295.0,
+    "max_peak_megabytes": 745.2
+   },
+   "agentdocbench": {
+    "captures": 19,
+    "median_bytes": 30119,
+    "median_readable_bytes": 30119,
+    "max_bytes": 73409,
+    "median_instructions": 0,
+    "median_cpu_seconds": 24.517,
+    "median_wall_seconds": 10.664,
+    "median_peak_megabytes": 512.1,
+    "max_peak_megabytes": 723.8
+   },
+   "corpus": {
+    "captures": 8,
+    "median_bytes": 33827.0,
+    "median_readable_bytes": 33827.0,
+    "max_bytes": 100250,
+    "median_instructions": 0.0,
+    "median_cpu_seconds": 25.366999999999997,
+    "median_wall_seconds": 10.410499999999999,
+    "median_peak_megabytes": 459.2,
+    "max_peak_megabytes": 745.2
+   },
+   "pages": {
+    "captures": 200,
+    "median_bytes": 1644.5,
+    "median_readable_bytes": 1644.5,
+    "max_bytes": 5371,
+    "median_instructions": 0.0,
+    "median_cpu_seconds": 2.4635,
+    "median_wall_seconds": 1.366,
+    "median_peak_megabytes": 287.25,
+    "max_peak_megabytes": 446.8
+   }
+  },
+  "anydoc": {
+   "all": {
+    "captures": 265,
+    "median_bytes": 1644,
+    "median_readable_bytes": 1644,
+    "max_bytes": 308726,
+    "median_instructions": 0,
+    "median_cpu_seconds": 0.071,
+    "median_wall_seconds": 0.152,
+    "median_peak_megabytes": 18.4,
+    "max_peak_megabytes": 44.4
+   },
+   "agentdocbench": {
+    "captures": 26,
+    "median_bytes": 17742.5,
+    "median_readable_bytes": 17742.5,
+    "max_bytes": 228011,
+    "median_instructions": 0.0,
+    "median_cpu_seconds": 0.088,
+    "median_wall_seconds": 0.1685,
+    "median_peak_megabytes": 21.75,
+    "max_peak_megabytes": 44.4
+   },
+   "corpus": {
+    "captures": 42,
+    "median_bytes": 165.0,
+    "median_readable_bytes": 165.0,
+    "max_bytes": 308726,
+    "median_instructions": 0.0,
+    "median_cpu_seconds": 0.071,
+    "median_wall_seconds": 0.1565,
+    "median_peak_megabytes": 17.0,
+    "max_peak_megabytes": 29.6
+   },
+   "pages": {
+    "captures": 197,
+    "median_bytes": 1676,
+    "median_readable_bytes": 1676,
+    "max_bytes": 5104,
+    "median_instructions": 0,
+    "median_cpu_seconds": 0.071,
+    "median_wall_seconds": 0.151,
+    "median_peak_megabytes": 18.4,
+    "max_peak_megabytes": 26.9
+   }
+  },
+  "docling-equal": {
+   "all": {
+    "captures": 276,
+    "median_bytes": 1836.0,
+    "median_readable_bytes": 1836.0,
+    "max_bytes": 300980,
+    "median_instructions": 0.0,
+    "median_cpu_seconds": 5.27,
+    "median_wall_seconds": 5.359999999999999,
+    "median_peak_megabytes": 445.25,
+    "max_peak_megabytes": 642.3
+   },
+   "agentdocbench": {
+    "captures": 33,
+    "median_bytes": 21515,
+    "median_readable_bytes": 21515,
+    "max_bytes": 253755,
+    "median_instructions": 0,
+    "median_cpu_seconds": 5.935,
+    "median_wall_seconds": 5.979,
+    "median_peak_megabytes": 460.1,
+    "max_peak_megabytes": 642.3
+   },
+   "corpus": {
+    "captures": 43,
+    "median_bytes": 754,
+    "median_readable_bytes": 754,
+    "max_bytes": 300980,
+    "median_instructions": 0,
+    "median_cpu_seconds": 5.402,
+    "median_wall_seconds": 5.479,
+    "median_peak_megabytes": 440.7,
+    "max_peak_megabytes": 537.5
+   },
+   "pages": {
+    "captures": 200,
+    "median_bytes": 1709.0,
+    "median_readable_bytes": 1709.0,
+    "max_bytes": 5060,
+    "median_instructions": 0.0,
+    "median_cpu_seconds": 5.242,
+    "median_wall_seconds": 5.3045,
+    "median_peak_megabytes": 445.45,
+    "max_peak_megabytes": 538.8
+   }
+  },
+  "docling-default": {
+   "all": {
+    "captures": 213,
+    "median_bytes": 16884,
+    "median_readable_bytes": 16884,
+    "max_bytes": 6772061,
+    "median_instructions": 0,
+    "median_cpu_seconds": 11.466,
+    "median_wall_seconds": 13.378,
+    "median_peak_megabytes": 2088.5,
+    "max_peak_megabytes": 3929.2
+   },
+   "agentdocbench": {
+    "captures": 11,
+    "median_bytes": 156718,
+    "median_readable_bytes": 156718,
+    "max_bytes": 6772061,
+    "median_instructions": 0,
+    "median_cpu_seconds": 60.717,
+    "median_wall_seconds": 42.58,
+    "median_peak_megabytes": 2470.3,
+    "max_peak_megabytes": 3929.2
+   },
+   "corpus": {
+    "captures": 3,
+    "median_bytes": 12764,
+    "median_readable_bytes": 12764,
+    "max_bytes": 47449,
+    "median_instructions": 0,
+    "median_cpu_seconds": 63.227,
+    "median_wall_seconds": 39.404,
+    "median_peak_megabytes": 2148.2,
+    "max_peak_megabytes": 2265.7
+   },
+   "pages": {
+    "captures": 199,
+    "median_bytes": 6762,
+    "median_readable_bytes": 6762,
+    "max_bytes": 1488676,
+    "median_instructions": 0,
+    "median_cpu_seconds": 11.308,
+    "median_wall_seconds": 13.055,
+    "median_peak_megabytes": 2080.7,
+    "max_peak_megabytes": 2460.5
+   }
+  },
+  "liteparse-equal": {
+   "all": {
+    "captures": 228,
+    "median_bytes": 1948.5,
+    "median_readable_bytes": 1948.5,
+    "max_bytes": 101037,
+    "median_instructions": 0.0,
+    "median_cpu_seconds": 0.038,
+    "median_wall_seconds": 0.144,
+    "median_peak_megabytes": 11.8,
+    "max_peak_megabytes": 34.0
+   },
+   "agentdocbench": {
+    "captures": 20,
+    "median_bytes": 31538.5,
+    "median_readable_bytes": 31538.5,
+    "max_bytes": 75964,
+    "median_instructions": 0.0,
+    "median_cpu_seconds": 0.1325,
+    "median_wall_seconds": 0.1945,
+    "median_peak_megabytes": 21.5,
+    "max_peak_megabytes": 34.0
+   },
+   "corpus": {
+    "captures": 8,
+    "median_bytes": 34109.0,
+    "median_readable_bytes": 34109.0,
+    "max_bytes": 101037,
+    "median_instructions": 0.0,
+    "median_cpu_seconds": 0.126,
+    "median_wall_seconds": 0.1825,
+    "median_peak_megabytes": 19.65,
+    "max_peak_megabytes": 29.6
+   },
+   "pages": {
+    "captures": 200,
+    "median_bytes": 1722.5,
+    "median_readable_bytes": 1722.5,
+    "max_bytes": 5565,
+    "median_instructions": 0.0,
+    "median_cpu_seconds": 0.037,
+    "median_wall_seconds": 0.136,
+    "median_peak_megabytes": 11.6,
+    "max_peak_megabytes": 30.3
+   }
+  },
+  "liteparse-default": {
+   "all": {
+    "captures": 229,
+    "median_bytes": 1994,
+    "median_readable_bytes": 1994,
+    "max_bytes": 102788,
+    "median_instructions": 0,
+    "median_cpu_seconds": 0.144,
+    "median_wall_seconds": 0.206,
+    "median_peak_megabytes": 69.3,
+    "max_peak_megabytes": 140.9
+   },
+   "agentdocbench": {
+    "captures": 20,
+    "median_bytes": 31856.0,
+    "median_readable_bytes": 31856.0,
+    "max_bytes": 75895,
+    "median_instructions": 0.0,
+    "median_cpu_seconds": 0.4945,
+    "median_wall_seconds": 0.391,
+    "median_peak_megabytes": 91.7,
+    "max_peak_megabytes": 107.0
+   },
+   "corpus": {
+    "captures": 9,
+    "median_bytes": 11220,
+    "median_readable_bytes": 11220,
+    "max_bytes": 102788,
+    "median_instructions": 0,
+    "median_cpu_seconds": 0.43,
+    "median_wall_seconds": 0.413,
+    "median_peak_megabytes": 91.1,
+    "max_peak_megabytes": 140.9
+   },
+   "pages": {
+    "captures": 200,
+    "median_bytes": 1783.0,
+    "median_readable_bytes": 1783.0,
+    "max_bytes": 5565,
+    "median_instructions": 0.0,
+    "median_cpu_seconds": 0.1345,
+    "median_wall_seconds": 0.192,
+    "median_peak_megabytes": 68.55000000000001,
+    "max_peak_megabytes": 116.7
+   }
+  },
+  "pymupdf4llm-equal": {
+   "all": {
+    "captures": 265,
+    "median_bytes": 1765,
+    "median_readable_bytes": 1765,
+    "max_bytes": 160483,
+    "median_instructions": 0,
+    "median_cpu_seconds": 0.289,
+    "median_wall_seconds": 0.401,
+    "median_peak_megabytes": 47.5,
+    "max_peak_megabytes": 116.1
+   },
+   "agentdocbench": {
+    "captures": 30,
+    "median_bytes": 26867.0,
+    "median_readable_bytes": 26867.0,
+    "max_bytes": 160483,
+    "median_instructions": 0.0,
+    "median_cpu_seconds": 1.4075,
+    "median_wall_seconds": 1.5,
+    "median_peak_megabytes": 58.2,
+    "max_peak_megabytes": 116.1
+   },
+   "corpus": {
+    "captures": 36,
+    "median_bytes": 422.5,
+    "median_readable_bytes": 422.5,
+    "max_bytes": 118798,
+    "median_instructions": 0.0,
+    "median_cpu_seconds": 0.20400000000000001,
+    "median_wall_seconds": 0.3345,
+    "median_peak_megabytes": 43.75,
+    "max_peak_megabytes": 93.7
+   },
+   "pages": {
+    "captures": 199,
+    "median_bytes": 1713,
+    "median_readable_bytes": 1713,
+    "max_bytes": 5721,
+    "median_instructions": 0,
+    "median_cpu_seconds": 0.286,
+    "median_wall_seconds": 0.393,
+    "median_peak_megabytes": 47.4,
+    "max_peak_megabytes": 77.1
+   }
+  },
+  "pymupdf4llm-default": {
+   "all": {
+    "captures": 228,
+    "median_bytes": 1992.5,
+    "median_readable_bytes": 1992.5,
+    "max_bytes": 106513,
+    "median_instructions": 0.0,
+    "median_cpu_seconds": 0.7315,
+    "median_wall_seconds": 0.847,
+    "median_peak_megabytes": 165.45,
+    "max_peak_megabytes": 365.3
+   },
+   "agentdocbench": {
+    "captures": 20,
+    "median_bytes": 32147.5,
+    "median_readable_bytes": 32147.5,
+    "max_bytes": 79644,
+    "median_instructions": 0.0,
+    "median_cpu_seconds": 3.7735000000000003,
+    "median_wall_seconds": 3.8585000000000003,
+    "median_peak_megabytes": 255.0,
+    "max_peak_megabytes": 264.3
+   },
+   "corpus": {
+    "captures": 8,
+    "median_bytes": 35645.0,
+    "median_readable_bytes": 35645.0,
+    "max_bytes": 106513,
+    "median_instructions": 0.0,
+    "median_cpu_seconds": 3.979,
+    "median_wall_seconds": 4.1835,
+    "median_peak_megabytes": 256.75,
+    "max_peak_megabytes": 365.3
+   },
+   "pages": {
+    "captures": 200,
+    "median_bytes": 1723.0,
+    "median_readable_bytes": 1723.0,
+    "max_bytes": 5711,
+    "median_instructions": 0.0,
+    "median_cpu_seconds": 0.7104999999999999,
+    "median_wall_seconds": 0.8165,
+    "median_peak_megabytes": 164.1,
+    "max_peak_megabytes": 221.9
+   }
+  },
+  "pandoc-equal": {
+   "all": {
+    "captures": 41,
+    "median_bytes": 1486,
+    "median_readable_bytes": 1486,
+    "max_bytes": 571285,
+    "median_instructions": 0,
+    "median_cpu_seconds": 0.07,
+    "median_wall_seconds": 0.254,
+    "median_peak_megabytes": 31.6,
+    "max_peak_megabytes": 133.2
+   },
+   "agentdocbench": {
+    "captures": 13,
+    "median_bytes": 19006,
+    "median_readable_bytes": 19006,
+    "max_bytes": 571285,
+    "median_instructions": 0,
+    "median_cpu_seconds": 0.092,
+    "median_wall_seconds": 0.278,
+    "median_peak_megabytes": 37.7,
+    "max_peak_megabytes": 108.8
+   },
+   "corpus": {
+    "captures": 28,
+    "median_bytes": 688.5,
+    "median_readable_bytes": 688.5,
+    "max_bytes": 314962,
+    "median_instructions": 0.0,
+    "median_cpu_seconds": 0.063,
+    "median_wall_seconds": 0.184,
+    "median_peak_megabytes": 31.45,
+    "max_peak_megabytes": 133.2
+   },
+   "pages": {
+    "captures": 0
+   }
+  },
+  "pandoc-default": {
+   "all": {
+    "captures": 41,
+    "median_bytes": 1486,
+    "median_readable_bytes": 1486,
+    "max_bytes": 579133,
+    "median_instructions": 0,
+    "median_cpu_seconds": 0.073,
+    "median_wall_seconds": 0.202,
+    "median_peak_megabytes": 32.0,
+    "max_peak_megabytes": 131.9
+   },
+   "agentdocbench": {
+    "captures": 13,
+    "median_bytes": 19290,
+    "median_readable_bytes": 19290,
+    "max_bytes": 579133,
+    "median_instructions": 0,
+    "median_cpu_seconds": 0.13,
+    "median_wall_seconds": 0.333,
+    "median_peak_megabytes": 36.7,
+    "max_peak_megabytes": 114.1
+   },
+   "corpus": {
+    "captures": 28,
+    "median_bytes": 688.5,
+    "median_readable_bytes": 688.5,
+    "max_bytes": 314962,
+    "median_instructions": 0.0,
+    "median_cpu_seconds": 0.0635,
+    "median_wall_seconds": 0.1725,
+    "median_peak_megabytes": 31.35,
+    "max_peak_megabytes": 131.9
+   },
+   "pages": {
+    "captures": 0
+   }
+  }
+ },
+ "pages": {
+  "inputs": 200,
+  "mean": {
+   "brewdoc-body@0.12.0": {
+    "order": 0.9257,
+    "tables": 0.6225,
+    "headings": 0.831
+   },
+   "brewdoc-body@0.11.0": {
+    "order": 0.9039,
+    "tables": 0.4696,
+    "headings": 0.0
+   },
+   "brewdoc-body@0.11.0, file as written": {
+    "order": 0.2463,
+    "tables": 0.4696,
+    "headings": 0.2774
+   },
+   "brewdoc-file@0.12.0": {
+    "order": 0.5749,
+    "tables": 0.2102,
+    "headings": 0.2569
+   },
+   "brewdoc-file@0.12.0, file as written": {
+    "order": 0.5473,
+    "tables": 0.2102,
+    "headings": 0.2241
+   },
+   "brewdoc-file@0.11.0": {
+    "order": 0.5639,
+    "tables": 0.1787,
+    "headings": 0.147
+   },
+   "brewdoc-file@0.11.0, file as written": {
+    "order": 0.207,
+    "tables": 0.1787,
+    "headings": 0.1196
+   },
+   "markitdown": {
+    "order": 0.8437,
+    "tables": 0.2729,
+    "headings": 0.0
+   },
+   "xberg-equal": {
+    "order": 0.897,
+    "tables": 0.3957,
+    "headings": 0.4649
+   },
+   "xberg-default": {
+    "order": 0.897,
+    "tables": 0.3957,
+    "headings": 0.4649
+   },
+   "xberg-layout": {
+    "order": 0.9044,
+    "tables": 0.6917,
+    "headings": 0.4596
+   },
+   "anydoc": {
+    "order": 0.9057,
+    "tables": 0.8144,
+    "headings": 0.7717
+   },
+   "docling-equal": {
+    "order": 0.8838,
+    "tables": 0.0,
+    "headings": 0.0
+   },
+   "docling-default": {
+    "order": 0.9084,
+    "tables": 0.9298,
+    "headings": 0.8316
+   },
+   "liteparse-equal": {
+    "order": 0.9163,
+    "tables": 0.7801,
+    "headings": 0.8376
+   },
+   "liteparse-default": {
+    "order": 0.9308,
+    "tables": 0.8058,
+    "headings": 0.8448
+   },
+   "pymupdf4llm-equal": {
+    "order": 0.8854,
+    "tables": 0.4032,
+    "headings": 0.4241
+   },
+   "pymupdf4llm-default": {
+    "order": 0.9017,
+    "tables": 0.7728,
+    "headings": 0.7788
+   }
+  },
+  "brewdoc_minus": {
+   "brewdoc-body@0.12.0": {
+    "markitdown": {
+     "order": [
+      0.082,
+      0.06,
+      0.105
+     ],
+     "tables": [
+      0.3496,
+      0.2036,
+      0.4848
+     ],
+     "headings": [
+      0.831,
+      0.779,
+      0.8779
+     ]
+    },
+    "xberg-equal": {
+     "order": [
+      0.0287,
+      0.0156,
+      0.0421
+     ],
+     "tables": [
+      0.2268,
+      0.1092,
+      0.3522
+     ],
+     "headings": [
+      0.3661,
+      0.2902,
+      0.447
+     ]
+    },
+    "xberg-default": {
+     "order": [
+      0.0287,
+      0.0156,
+      0.0421
+     ],
+     "tables": [
+      0.2268,
+      0.1092,
+      0.3522
+     ],
+     "headings": [
+      0.3661,
+      0.2902,
+      0.447
+     ]
+    },
+    "xberg-layout": {
+     "order": [
+      0.0213,
+      0.0093,
+      0.0333
+     ],
+     "tables": [
+      -0.0692,
+      -0.1762,
+      0.0328
+     ],
+     "headings": [
+      0.3713,
+      0.293,
+      0.4536
+     ]
+    },
+    "anydoc": {
+     "order": [
+      0.02,
+      0.0042,
+      0.0368
+     ],
+     "tables": [
+      -0.1918,
+      -0.32,
+      -0.073
+     ],
+     "headings": [
+      0.0593,
+      0.0121,
+      0.1056
+     ]
+    },
+    "docling-equal": {
+     "order": [
+      0.0419,
+      0.0262,
+      0.0585
+     ],
+     "tables": [
+      0.6225,
+      0.4854,
+      0.7529
+     ],
+     "headings": [
+      0.831,
+      0.779,
+      0.8779
+     ]
+    },
+    "docling-default": {
+     "order": [
+      0.0173,
+      0.0021,
+      0.032
+     ],
+     "tables": [
+      -0.3072,
+      -0.4307,
+      -0.1874
+     ],
+     "headings": [
+      -0.0006,
+      -0.0386,
+      0.0337
+     ]
+    },
+    "liteparse-equal": {
+     "order": [
+      0.0094,
+      -0.0016,
+      0.0199
+     ],
+     "tables": [
+      -0.1575,
+      -0.2829,
+      -0.0406
+     ],
+     "headings": [
+      -0.0066,
+      -0.0438,
+      0.0273
+     ]
+    },
+    "liteparse-default": {
+     "order": [
+      -0.0051,
+      -0.0189,
+      0.0084
+     ],
+     "tables": [
+      -0.1832,
+      -0.3123,
+      -0.0598
+     ],
+     "headings": [
+      -0.0138,
+      -0.0533,
+      0.0221
+     ]
+    },
+    "pymupdf4llm-equal": {
+     "order": [
+      0.0403,
+      0.0237,
+      0.0583
+     ],
+     "tables": [
+      0.2194,
+      0.1137,
+      0.3346
+     ],
+     "headings": [
+      0.4069,
+      0.3255,
+      0.491
+     ]
+    },
+    "pymupdf4llm-default": {
+     "order": [
+      0.024,
+      0.0105,
+      0.0371
+     ],
+     "tables": [
+      -0.1503,
+      -0.2881,
+      -0.0149
+     ],
+     "headings": [
+      0.0522,
+      0.0016,
+      0.1003
+     ]
+    }
+   },
+   "brewdoc-body@0.11.0": {
+    "markitdown": {
+     "order": [
+      0.0603,
+      0.0397,
+      0.0816
+     ],
+     "tables": [
+      0.1967,
+      0.0771,
+      0.3086
+     ],
+     "headings": [
+      0.0,
+      0.0,
+      0.0
+     ]
+    },
+    "xberg-equal": {
+     "order": [
+      0.007,
+      -0.0053,
+      0.0192
+     ],
+     "tables": [
+      0.0738,
+      -0.045,
+      0.1916
+     ],
+     "headings": [
+      -0.4649,
+      -0.5426,
+      -0.3874
+     ]
+    },
+    "xberg-default": {
+     "order": [
+      0.007,
+      -0.0053,
+      0.0192
+     ],
+     "tables": [
+      0.0738,
+      -0.045,
+      0.1916
+     ],
+     "headings": [
+      -0.4649,
+      -0.5426,
+      -0.3874
+     ]
+    },
+    "xberg-layout": {
+     "order": [
+      -0.0005,
+      -0.0126,
+      0.0121
+     ],
+     "tables": [
+      -0.2222,
+      -0.334,
+      -0.1188
+     ],
+     "headings": [
+      -0.4596,
+      -0.5379,
+      -0.3808
+     ]
+    },
+    "anydoc": {
+     "order": [
+      -0.0018,
+      -0.0182,
+      0.0164
+     ],
+     "tables": [
+      -0.3448,
+      -0.458,
+      -0.2322
+     ],
+     "headings": [
+      -0.7717,
+      -0.8223,
+      -0.7184
+     ]
+    },
+    "docling-equal": {
+     "order": [
+      0.0201,
+      0.0048,
+      0.0365
+     ],
+     "tables": [
+      0.4696,
+      0.3462,
+      0.5895
+     ],
+     "headings": [
+      0.0,
+      0.0,
+      0.0
+     ]
+    },
+    "docling-default": {
+     "order": [
+      -0.0045,
+      -0.0208,
+      0.0115
+     ],
+     "tables": [
+      -0.4602,
+      -0.5757,
+      -0.3464
+     ],
+     "headings": [
+      -0.8316,
+      -0.8663,
+      -0.7927
+     ]
+    },
+    "liteparse-equal": {
+     "order": [
+      -0.0124,
+      -0.0241,
+      -0.001
+     ],
+     "tables": [
+      -0.3105,
+      -0.4347,
+      -0.1925
+     ],
+     "headings": [
+      -0.8376,
+      -0.8806,
+      -0.79
+     ]
+    },
+    "liteparse-default": {
+     "order": [
+      -0.0269,
+      -0.041,
+      -0.0131
+     ],
+     "tables": [
+      -0.3362,
+      -0.464,
+      -0.2159
+     ],
+     "headings": [
+      -0.8448,
+      -0.888,
+      -0.796
+     ]
+    },
+    "pymupdf4llm-equal": {
+     "order": [
+      0.0186,
+      0.0022,
+      0.0362
+     ],
+     "tables": [
+      0.0664,
+      -0.0578,
+      0.1993
+     ],
+     "headings": [
+      -0.4241,
+      -0.5009,
+      -0.3479
+     ]
+    },
+    "pymupdf4llm-default": {
+     "order": [
+      0.0023,
+      -0.0118,
+      0.0162
+     ],
+     "tables": [
+      -0.3033,
+      -0.4336,
+      -0.1803
+     ],
+     "headings": [
+      -0.7788,
+      -0.8191,
+      -0.7351
+     ]
+    }
+   },
+   "brewdoc-body@0.11.0, file as written": {
+    "markitdown": {
+     "order": [
+      -0.5973,
+      -0.6294,
+      -0.566
+     ],
+     "tables": [
+      0.1967,
+      0.0771,
+      0.3086
+     ],
+     "headings": [
+      0.2774,
+      0.2598,
+      0.2952
+     ]
+    },
+    "xberg-equal": {
+     "order": [
+      -0.6506,
+      -0.6743,
+      -0.6274
+     ],
+     "tables": [
+      0.0738,
+      -0.045,
+      0.1916
+     ],
+     "headings": [
+      -0.1874,
+      -0.2669,
+      -0.1091
+     ]
+    },
+    "xberg-default": {
+     "order": [
+      -0.6506,
+      -0.6743,
+      -0.6274
+     ],
+     "tables": [
+      0.0738,
+      -0.045,
+      0.1916
+     ],
+     "headings": [
+      -0.1874,
+      -0.2669,
+      -0.1091
+     ]
+    },
+    "xberg-layout": {
+     "order": [
+      -0.6581,
+      -0.6809,
+      -0.636
+     ],
+     "tables": [
+      -0.2222,
+      -0.334,
+      -0.1188
+     ],
+     "headings": [
+      -0.1822,
+      -0.2608,
+      -0.1019
+     ]
+    },
+    "anydoc": {
+     "order": [
+      -0.6594,
+      -0.6836,
+      -0.6343
+     ],
+     "tables": [
+      -0.3448,
+      -0.458,
+      -0.2322
+     ],
+     "headings": [
+      -0.4942,
+      -0.5453,
+      -0.4409
+     ]
+    },
+    "docling-equal": {
+     "order": [
+      -0.6375,
+      -0.6631,
+      -0.6112
+     ],
+     "tables": [
+      0.4696,
+      0.3462,
+      0.5895
+     ],
+     "headings": [
+      0.2774,
+      0.2598,
+      0.2952
+     ]
+    },
+    "docling-default": {
+     "order": [
+      -0.6621,
+      -0.6848,
+      -0.6401
+     ],
+     "tables": [
+      -0.4602,
+      -0.5757,
+      -0.3464
+     ],
+     "headings": [
+      -0.5542,
+      -0.5899,
+      -0.5151
+     ]
+    },
+    "liteparse-equal": {
+     "order": [
+      -0.67,
+      -0.6925,
+      -0.6479
+     ],
+     "tables": [
+      -0.3105,
+      -0.4347,
+      -0.1925
+     ],
+     "headings": [
+      -0.5602,
+      -0.6022,
+      -0.5134
+     ]
+    },
+    "liteparse-default": {
+     "order": [
+      -0.6845,
+      -0.7064,
+      -0.6632
+     ],
+     "tables": [
+      -0.3362,
+      -0.464,
+      -0.2159
+     ],
+     "headings": [
+      -0.5674,
+      -0.6096,
+      -0.5194
+     ]
+    },
+    "pymupdf4llm-equal": {
+     "order": [
+      -0.639,
+      -0.6668,
+      -0.6123
+     ],
+     "tables": [
+      0.0664,
+      -0.0578,
+      0.1993
+     ],
+     "headings": [
+      -0.1467,
+      -0.2241,
+      -0.0684
+     ]
+    },
+    "pymupdf4llm-default": {
+     "order": [
+      -0.6553,
+      -0.679,
+      -0.6324
+     ],
+     "tables": [
+      -0.3033,
+      -0.4336,
+      -0.1803
+     ],
+     "headings": [
+      -0.5014,
+      -0.543,
+      -0.4558
+     ]
+    }
+   },
+   "brewdoc-file@0.12.0": {
+    "markitdown": {
+     "order": [
+      -0.2687,
+      -0.2998,
+      -0.2366
+     ],
+     "tables": [
+      -0.0627,
+      -0.1574,
+      0.0255
+     ],
+     "headings": [
+      0.2569,
+      0.2427,
+      0.2713
+     ]
+    },
+    "xberg-equal": {
+     "order": [
+      -0.322,
+      -0.3425,
+      -0.301
+     ],
+     "tables": [
+      -0.1855,
+      -0.292,
+      -0.0779
+     ],
+     "headings": [
+      -0.2079,
+      -0.2858,
+      -0.1293
+     ]
+    },
+    "xberg-default": {
+     "order": [
+      -0.322,
+      -0.3425,
+      -0.301
+     ],
+     "tables": [
+      -0.1855,
+      -0.292,
+      -0.0779
+     ],
+     "headings": [
+      -0.2079,
+      -0.2858,
+      -0.1293
+     ]
+    },
+    "xberg-layout": {
+     "order": [
+      -0.3295,
+      -0.3488,
+      -0.31
+     ],
+     "tables": [
+      -0.4815,
+      -0.551,
+      -0.4048
+     ],
+     "headings": [
+      -0.2027,
+      -0.2806,
+      -0.1243
+     ]
+    },
+    "anydoc": {
+     "order": [
+      -0.3308,
+      -0.3523,
+      -0.308
+     ],
+     "tables": [
+      -0.6041,
+      -0.6728,
+      -0.5299
+     ],
+     "headings": [
+      -0.5147,
+      -0.5624,
+      -0.4654
+     ]
+    },
+    "docling-equal": {
+     "order": [
+      -0.3089,
+      -0.3294,
+      -0.2888
+     ],
+     "tables": [
+      0.2102,
+      0.1571,
+      0.2641
+     ],
+     "headings": [
+      0.2569,
+      0.2427,
+      0.2713
+     ]
+    },
+    "docling-default": {
+     "order": [
+      -0.3335,
+      -0.3506,
+      -0.3163
+     ],
+     "tables": [
+      -0.7195,
+      -0.772,
+      -0.6665
+     ],
+     "headings": [
+      -0.5747,
+      -0.6065,
+      -0.5389
+     ]
+    },
+    "liteparse-equal": {
+     "order": [
+      -0.3414,
+      -0.3597,
+      -0.3226
+     ],
+     "tables": [
+      -0.5698,
+      -0.6498,
+      -0.486
+     ],
+     "headings": [
+      -0.5807,
+      -0.6198,
+      -0.5364
+     ]
+    },
+    "liteparse-default": {
+     "order": [
+      -0.3559,
+      -0.3742,
+      -0.3377
+     ],
+     "tables": [
+      -0.5955,
+      -0.6742,
+      -0.5185
+     ],
+     "headings": [
+      -0.5879,
+      -0.6271,
+      -0.5428
+     ]
+    },
+    "pymupdf4llm-equal": {
+     "order": [
+      -0.3104,
+      -0.3317,
+      -0.2883
+     ],
+     "tables": [
+      -0.193,
+      -0.3229,
+      -0.0634
+     ],
+     "headings": [
+      -0.1672,
+      -0.2468,
+      -0.0901
+     ]
+    },
+    "pymupdf4llm-default": {
+     "order": [
+      -0.3267,
+      -0.3446,
+      -0.3087
+     ],
+     "tables": [
+      -0.5626,
+      -0.6489,
+      -0.4666
+     ],
+     "headings": [
+      -0.5219,
+      -0.5626,
+      -0.4786
+     ]
+    }
+   },
+   "brewdoc-file@0.12.0, file as written": {
+    "markitdown": {
+     "order": [
+      -0.2963,
+      -0.3278,
+      -0.264
+     ],
+     "tables": [
+      -0.0627,
+      -0.1574,
+      0.0255
+     ],
+     "headings": [
+      0.2241,
+      0.2116,
+      0.2372
+     ]
+    },
+    "xberg-equal": {
+     "order": [
+      -0.3496,
+      -0.3707,
+      -0.328
+     ],
+     "tables": [
+      -0.1855,
+      -0.292,
+      -0.0779
+     ],
+     "headings": [
+      -0.2407,
+      -0.3187,
+      -0.1623
+     ]
+    },
+    "xberg-default": {
+     "order": [
+      -0.3496,
+      -0.3707,
+      -0.328
+     ],
+     "tables": [
+      -0.1855,
+      -0.292,
+      -0.0779
+     ],
+     "headings": [
+      -0.2407,
+      -0.3187,
+      -0.1623
+     ]
+    },
+    "xberg-layout": {
+     "order": [
+      -0.3571,
+      -0.3769,
+      -0.3369
+     ],
+     "tables": [
+      -0.4815,
+      -0.551,
+      -0.4048
+     ],
+     "headings": [
+      -0.2355,
+      -0.3135,
+      -0.1574
+     ]
+    },
+    "anydoc": {
+     "order": [
+      -0.3584,
+      -0.3805,
+      -0.3348
+     ],
+     "tables": [
+      -0.6041,
+      -0.6728,
+      -0.5299
+     ],
+     "headings": [
+      -0.5475,
+      -0.5959,
+      -0.4971
+     ]
+    },
+    "docling-equal": {
+     "order": [
+      -0.3365,
+      -0.3575,
+      -0.3156
+     ],
+     "tables": [
+      0.2102,
+      0.1571,
+      0.2641
+     ],
+     "headings": [
+      0.2241,
+      0.2116,
+      0.2372
+     ]
+    },
+    "docling-default": {
+     "order": [
+      -0.3611,
+      -0.3783,
+      -0.3438
+     ],
+     "tables": [
+      -0.7195,
+      -0.772,
+      -0.6665
+     ],
+     "headings": [
+      -0.6075,
+      -0.6398,
+      -0.571
+     ]
+    },
+    "liteparse-equal": {
+     "order": [
+      -0.369,
+      -0.3879,
+      -0.3497
+     ],
+     "tables": [
+      -0.5698,
+      -0.6498,
+      -0.486
+     ],
+     "headings": [
+      -0.6135,
+      -0.6539,
+      -0.5684
+     ]
+    },
+    "liteparse-default": {
+     "order": [
+      -0.3835,
+      -0.4024,
+      -0.3648
+     ],
+     "tables": [
+      -0.5955,
+      -0.6742,
+      -0.5185
+     ],
+     "headings": [
+      -0.6207,
+      -0.6609,
+      -0.575
+     ]
+    },
+    "pymupdf4llm-equal": {
+     "order": [
+      -0.338,
+      -0.3599,
+      -0.3151
+     ],
+     "tables": [
+      -0.193,
+      -0.3229,
+      -0.0634
+     ],
+     "headings": [
+      -0.2,
+      -0.2795,
+      -0.1237
+     ]
+    },
+    "pymupdf4llm-default": {
+     "order": [
+      -0.3543,
+      -0.3724,
+      -0.3358
+     ],
+     "tables": [
+      -0.5626,
+      -0.6489,
+      -0.4666
+     ],
+     "headings": [
+      -0.5547,
+      -0.5959,
+      -0.5111
+     ]
+    }
+   },
+   "brewdoc-file@0.11.0": {
+    "markitdown": {
+     "order": [
+      -0.2798,
+      -0.3101,
+      -0.2484
+     ],
+     "tables": [
+      -0.0942,
+      -0.1875,
+      -0.0072
+     ],
+     "headings": [
+      0.147,
+      0.1424,
+      0.1514
+     ]
+    },
+    "xberg-equal": {
+     "order": [
+      -0.3331,
+      -0.3531,
+      -0.3126
+     ],
+     "tables": [
+      -0.217,
+      -0.3324,
+      -0.1038
+     ],
+     "headings": [
+      -0.3178,
+      -0.395,
+      -0.2402
+     ]
+    },
+    "xberg-default": {
+     "order": [
+      -0.3331,
+      -0.3531,
+      -0.3126
+     ],
+     "tables": [
+      -0.217,
+      -0.3324,
+      -0.1038
+     ],
+     "headings": [
+      -0.3178,
+      -0.395,
+      -0.2402
+     ]
+    },
+    "xberg-layout": {
+     "order": [
+      -0.3405,
+      -0.3595,
+      -0.3211
+     ],
+     "tables": [
+      -0.513,
+      -0.5864,
+      -0.4315
+     ],
+     "headings": [
+      -0.3126,
+      -0.39,
+      -0.2335
+     ]
+    },
+    "anydoc": {
+     "order": [
+      -0.3418,
+      -0.3635,
+      -0.3189
+     ],
+     "tables": [
+      -0.6356,
+      -0.7023,
+      -0.564
+     ],
+     "headings": [
+      -0.6246,
+      -0.6762,
+      -0.5716
+     ]
+    },
+    "docling-equal": {
+     "order": [
+      -0.3199,
+      -0.3399,
+      -0.3003
+     ],
+     "tables": [
+      0.1787,
+      0.1272,
+      0.2339
+     ],
+     "headings": [
+      0.147,
+      0.1424,
+      0.1514
+     ]
+    },
+    "docling-default": {
+     "order": [
+      -0.3445,
+      -0.3622,
+      -0.3273
+     ],
+     "tables": [
+      -0.751,
+      -0.8051,
+      -0.6959
+     ],
+     "headings": [
+      -0.6846,
+      -0.7195,
+      -0.6457
+     ]
+    },
+    "liteparse-equal": {
+     "order": [
+      -0.3524,
+      -0.3706,
+      -0.3339
+     ],
+     "tables": [
+      -0.6013,
+      -0.6861,
+      -0.5129
+     ],
+     "headings": [
+      -0.6906,
+      -0.7329,
+      -0.6425
+     ]
+    },
+    "liteparse-default": {
+     "order": [
+      -0.3669,
+      -0.3849,
+      -0.3488
+     ],
+     "tables": [
+      -0.627,
+      -0.7041,
+      -0.549
+     ],
+     "headings": [
+      -0.6978,
+      -0.7403,
+      -0.6493
+     ]
+    },
+    "pymupdf4llm-equal": {
+     "order": [
+      -0.3215,
+      -0.3426,
+      -0.2998
+     ],
+     "tables": [
+      -0.2245,
+      -0.3544,
+      -0.094
+     ],
+     "headings": [
+      -0.2771,
+      -0.3531,
+      -0.2026
+     ]
+    },
+    "pymupdf4llm-default": {
+     "order": [
+      -0.3378,
+      -0.3558,
+      -0.3193
+     ],
+     "tables": [
+      -0.5941,
+      -0.6846,
+      -0.4961
+     ],
+     "headings": [
+      -0.6318,
+      -0.6725,
+      -0.5876
+     ]
+    }
+   },
+   "brewdoc-file@0.11.0, file as written": {
+    "markitdown": {
+     "order": [
+      -0.6367,
+      -0.666,
+      -0.6081
+     ],
+     "tables": [
+      -0.0942,
+      -0.1875,
+      -0.0072
+     ],
+     "headings": [
+      0.1196,
+      0.1158,
+      0.1233
+     ]
+    },
+    "xberg-equal": {
+     "order": [
+      -0.69,
+      -0.7104,
+      -0.669
+     ],
+     "tables": [
+      -0.217,
+      -0.3324,
+      -0.1038
+     ],
+     "headings": [
+      -0.3453,
+      -0.4239,
+      -0.2673
+     ]
+    },
+    "xberg-default": {
+     "order": [
+      -0.69,
+      -0.7104,
+      -0.669
+     ],
+     "tables": [
+      -0.217,
+      -0.3324,
+      -0.1038
+     ],
+     "headings": [
+      -0.3453,
+      -0.4239,
+      -0.2673
+     ]
+    },
+    "xberg-layout": {
+     "order": [
+      -0.6974,
+      -0.716,
+      -0.6782
+     ],
+     "tables": [
+      -0.513,
+      -0.5864,
+      -0.4315
+     ],
+     "headings": [
+      -0.3401,
+      -0.4179,
+      -0.261
+     ]
+    },
+    "anydoc": {
+     "order": [
+      -0.6987,
+      -0.7194,
+      -0.6764
+     ],
+     "tables": [
+      -0.6356,
+      -0.7023,
+      -0.564
+     ],
+     "headings": [
+      -0.6521,
+      -0.7035,
+      -0.5989
+     ]
+    },
+    "docling-equal": {
+     "order": [
+      -0.6768,
+      -0.6991,
+      -0.6532
+     ],
+     "tables": [
+      0.1787,
+      0.1272,
+      0.2339
+     ],
+     "headings": [
+      0.1196,
+      0.1158,
+      0.1233
+     ]
+    },
+    "docling-default": {
+     "order": [
+      -0.7014,
+      -0.7205,
+      -0.6825
+     ],
+     "tables": [
+      -0.751,
+      -0.8051,
+      -0.6959
+     ],
+     "headings": [
+      -0.7121,
+      -0.7472,
+      -0.673
+     ]
+    },
+    "liteparse-equal": {
+     "order": [
+      -0.7093,
+      -0.7284,
+      -0.69
+     ],
+     "tables": [
+      -0.6013,
+      -0.6861,
+      -0.5129
+     ],
+     "headings": [
+      -0.718,
+      -0.7608,
+      -0.6694
+     ]
+    },
+    "liteparse-default": {
+     "order": [
+      -0.7238,
+      -0.741,
+      -0.7066
+     ],
+     "tables": [
+      -0.627,
+      -0.7041,
+      -0.549
+     ],
+     "headings": [
+      -0.7253,
+      -0.7682,
+      -0.6761
+     ]
+    },
+    "pymupdf4llm-equal": {
+     "order": [
+      -0.6784,
+      -0.7028,
+      -0.654
+     ],
+     "tables": [
+      -0.2245,
+      -0.3544,
+      -0.094
+     ],
+     "headings": [
+      -0.3046,
+      -0.3813,
+      -0.2284
+     ]
+    },
+    "pymupdf4llm-default": {
+     "order": [
+      -0.6947,
+      -0.7144,
+      -0.6748
+     ],
+     "tables": [
+      -0.5941,
+      -0.6846,
+      -0.4961
+     ],
+     "headings": [
+      -0.6592,
+      -0.7,
+      -0.6149
+     ]
+    }
+   }
+  },
+  "table_pages": 42,
+  "read": {
+   "brewdoc-body@0.12.0": 200,
+   "brewdoc-body@0.11.0": 200,
+   "brewdoc-body@0.11.0, file as written": 200,
+   "brewdoc-file@0.12.0": 200,
+   "brewdoc-file@0.12.0, file as written": 200,
+   "brewdoc-file@0.11.0": 200,
+   "brewdoc-file@0.11.0, file as written": 200,
+   "markitdown": 200,
+   "xberg-equal": 200,
+   "xberg-default": 200,
+   "xberg-layout": 200,
+   "anydoc": 197,
+   "docling-equal": 200,
+   "docling-default": 199,
+   "liteparse-equal": 200,
+   "liteparse-default": 200,
+   "pymupdf4llm-equal": 199,
+   "pymupdf4llm-default": 200
+  }
+ },
+ "pages_other": {
+  "inputs": 149,
+  "mean": {
+   "brewdoc-body@0.12.0": {
+    "order": 0.9252,
+    "tables": 0.7492,
+    "headings": 0.8525
+   },
+   "brewdoc-body@0.11.0": {
+    "order": 0.9046,
+    "tables": 0.5922,
+    "headings": 0.0
+   },
+   "brewdoc-body@0.11.0, file as written": {
+    "order": 0.2537,
+    "tables": 0.5922,
+    "headings": 0.2843
+   },
+   "brewdoc-file@0.12.0": {
+    "order": 0.5686,
+    "tables": 0.2775,
+    "headings": 0.2549
+   },
+   "brewdoc-file@0.12.0, file as written": {
+    "order": 0.5401,
+    "tables": 0.2775,
+    "headings": 0.2211
+   },
+   "brewdoc-file@0.11.0": {
+    "order": 0.5582,
+    "tables": 0.2535,
+    "headings": 0.1438
+   },
+   "brewdoc-file@0.11.0, file as written": {
+    "order": 0.2127,
+    "tables": 0.2535,
+    "headings": 0.1173
+   },
+   "markitdown": {
+    "order": 0.8493,
+    "tables": 0.2888,
+    "headings": 0.0
+   },
+   "xberg-equal": {
+    "order": 0.911,
+    "tables": 0.4415,
+    "headings": 0.4765
+   },
+   "xberg-default": {
+    "order": 0.911,
+    "tables": 0.4415,
+    "headings": 0.4765
+   },
+   "xberg-layout": {
+    "order": 0.9109,
+    "tables": 0.6949,
+    "headings": 0.4763
+   },
+   "anydoc": {
+    "order": 0.9127,
+    "tables": 0.8243,
+    "headings": 0.7938
+   },
+   "docling-equal": {
+    "order": 0.892,
+    "tables": 0.0,
+    "headings": 0.0
+   },
+   "docling-default": {
+    "order": 0.9079,
+    "tables": 0.9736,
+    "headings": 0.8352
+   },
+   "liteparse-equal": {
+    "order": 0.9191,
+    "tables": 0.8167,
+    "headings": 0.8333
+   },
+   "liteparse-default": {
+    "order": 0.9371,
+    "tables": 0.8767,
+    "headings": 0.8381
+   },
+   "pymupdf4llm-equal": {
+    "order": 0.8992,
+    "tables": 0.5069,
+    "headings": 0.4543
+   },
+   "pymupdf4llm-default": {
+    "order": 0.9033,
+    "tables": 0.7834,
+    "headings": 0.7813
+   }
+  },
+  "brewdoc_minus": {
+   "brewdoc-body@0.12.0": {
+    "markitdown": {
+     "order": [
+      0.0759,
+      0.0515,
+      0.1013
+     ],
+     "headings": [
+      0.8525,
+      0.7906,
+      0.9045
+     ]
+    },
+    "xberg-equal": {
+     "order": [
+      0.0142,
+      0.0006,
+      0.0266
+     ],
+     "headings": [
+      0.376,
+      0.2842,
+      0.4686
+     ]
+    },
+    "xberg-default": {
+     "order": [
+      0.0142,
+      0.0006,
+      0.0266
+     ],
+     "headings": [
+      0.376,
+      0.2842,
+      0.4686
+     ]
+    },
+    "xberg-layout": {
+     "order": [
+      0.0143,
+      0.0017,
+      0.026
+     ],
+     "headings": [
+      0.3762,
+      0.284,
+      0.4687
+     ]
+    },
+    "anydoc": {
+     "order": [
+      0.0126,
+      -0.0032,
+      0.029
+     ],
+     "headings": [
+      0.0587,
+      0.0084,
+      0.1074
+     ]
+    },
+    "docling-equal": {
+     "order": [
+      0.0332,
+      0.0153,
+      0.0514
+     ],
+     "headings": [
+      0.8525,
+      0.7906,
+      0.9045
+     ]
+    },
+    "docling-default": {
+     "order": [
+      0.0173,
+      -0.001,
+      0.0353
+     ],
+     "headings": [
+      0.0174,
+      -0.0231,
+      0.0541
+     ]
+    },
+    "liteparse-equal": {
+     "order": [
+      0.0061,
+      -0.0071,
+      0.0181
+     ],
+     "headings": [
+      0.0192,
+      -0.0109,
+      0.0474
+     ]
+    },
+    "liteparse-default": {
+     "order": [
+      -0.0119,
+      -0.0298,
+      0.0036
+     ],
+     "headings": [
+      0.0144,
+      -0.0229,
+      0.0467
+     ]
+    },
+    "pymupdf4llm-equal": {
+     "order": [
+      0.026,
+      0.0093,
+      0.0438
+     ],
+     "headings": [
+      0.3982,
+      0.3051,
+      0.4921
+     ]
+    },
+    "pymupdf4llm-default": {
+     "order": [
+      0.022,
+      0.0063,
+      0.0378
+     ],
+     "headings": [
+      0.0712,
+      0.0133,
+      0.1281
+     ]
+    }
+   },
+   "brewdoc-body@0.11.0": {
+    "markitdown": {
+     "order": [
+      0.0552,
+      0.034,
+      0.0783
+     ],
+     "headings": [
+      0.0,
+      0.0,
+      0.0
+     ]
+    },
+    "xberg-equal": {
+     "order": [
+      -0.0064,
+      -0.0197,
+      0.0061
+     ],
+     "headings": [
+      -0.4765,
+      -0.5714,
+      -0.3805
+     ]
+    },
+    "xberg-default": {
+     "order": [
+      -0.0064,
+      -0.0197,
+      0.0061
+     ],
+     "headings": [
+      -0.4765,
+      -0.5714,
+      -0.3805
+     ]
+    },
+    "xberg-layout": {
+     "order": [
+      -0.0064,
+      -0.0189,
+      0.005
+     ],
+     "headings": [
+      -0.4763,
+      -0.5693,
+      -0.379
+     ]
+    },
+    "anydoc": {
+     "order": [
+      -0.0081,
+      -0.0251,
+      0.0102
+     ],
+     "headings": [
+      -0.7938,
+      -0.8507,
+      -0.7332
+     ]
+    },
+    "docling-equal": {
+     "order": [
+      0.0126,
+      -0.0058,
+      0.0307
+     ],
+     "headings": [
+      0.0,
+      0.0,
+      0.0
+     ]
+    },
+    "docling-default": {
+     "order": [
+      -0.0033,
+      -0.0227,
+      0.0162
+     ],
+     "headings": [
+      -0.8352,
+      -0.8777,
+      -0.7856
+     ]
+    },
+    "liteparse-equal": {
+     "order": [
+      -0.0145,
+      -0.0292,
+      -0.001
+     ],
+     "headings": [
+      -0.8333,
+      -0.8868,
+      -0.7716
+     ]
+    },
+    "liteparse-default": {
+     "order": [
+      -0.0326,
+      -0.0505,
+      -0.016
+     ],
+     "headings": [
+      -0.8381,
+      -0.8923,
+      -0.7754
+     ]
+    },
+    "pymupdf4llm-equal": {
+     "order": [
+      0.0054,
+      -0.0126,
+      0.0244
+     ],
+     "headings": [
+      -0.4543,
+      -0.5499,
+      -0.3569
+     ]
+    },
+    "pymupdf4llm-default": {
+     "order": [
+      0.0013,
+      -0.016,
+      0.0185
+     ],
+     "headings": [
+      -0.7813,
+      -0.834,
+      -0.7244
+     ]
+    }
+   },
+   "brewdoc-body@0.11.0, file as written": {
+    "markitdown": {
+     "order": [
+      -0.5957,
+      -0.6328,
+      -0.5584
+     ],
+     "headings": [
+      0.2843,
+      0.2621,
+      0.3067
+     ]
+    },
+    "xberg-equal": {
+     "order": [
+      -0.6574,
+      -0.6852,
+      -0.6283
+     ],
+     "headings": [
+      -0.1922,
+      -0.2915,
+      -0.0917
+     ]
+    },
+    "xberg-default": {
+     "order": [
+      -0.6574,
+      -0.6852,
+      -0.6283
+     ],
+     "headings": [
+      -0.1922,
+      -0.2915,
+      -0.0917
+     ]
+    },
+    "xberg-layout": {
+     "order": [
+      -0.6573,
+      -0.6841,
+      -0.6293
+     ],
+     "headings": [
+      -0.192,
+      -0.2894,
+      -0.0915
+     ]
+    },
+    "anydoc": {
+     "order": [
+      -0.659,
+      -0.6872,
+      -0.6298
+     ],
+     "headings": [
+      -0.5095,
+      -0.5662,
+      -0.4504
+     ]
+    },
+    "docling-equal": {
+     "order": [
+      -0.6384,
+      -0.6675,
+      -0.6086
+     ],
+     "headings": [
+      0.2843,
+      0.2621,
+      0.3067
+     ]
+    },
+    "docling-default": {
+     "order": [
+      -0.6543,
+      -0.6809,
+      -0.6273
+     ],
+     "headings": [
+      -0.5509,
+      -0.5955,
+      -0.5023
+     ]
+    },
+    "liteparse-equal": {
+     "order": [
+      -0.6655,
+      -0.692,
+      -0.6384
+     ],
+     "headings": [
+      -0.549,
+      -0.5995,
+      -0.4926
+     ]
+    },
+    "liteparse-default": {
+     "order": [
+      -0.6835,
+      -0.709,
+      -0.6577
+     ],
+     "headings": [
+      -0.5538,
+      -0.6056,
+      -0.4969
+     ]
+    },
+    "pymupdf4llm-equal": {
+     "order": [
+      -0.6456,
+      -0.6735,
+      -0.6162
+     ],
+     "headings": [
+      -0.17,
+      -0.2684,
+      -0.0706
+     ]
+    },
+    "pymupdf4llm-default": {
+     "order": [
+      -0.6496,
+      -0.6755,
+      -0.6225
+     ],
+     "headings": [
+      -0.497,
+      -0.5497,
+      -0.439
+     ]
+    }
+   },
+   "brewdoc-file@0.12.0": {
+    "markitdown": {
+     "order": [
+      -0.2807,
+      -0.3184,
+      -0.2426
+     ],
+     "headings": [
+      0.2549,
+      0.2392,
+      0.2713
+     ]
+    },
+    "xberg-equal": {
+     "order": [
+      -0.3424,
+      -0.3668,
+      -0.3187
+     ],
+     "headings": [
+      -0.2216,
+      -0.3163,
+      -0.1237
+     ]
+    },
+    "xberg-default": {
+     "order": [
+      -0.3424,
+      -0.3668,
+      -0.3187
+     ],
+     "headings": [
+      -0.2216,
+      -0.3163,
+      -0.1237
+     ]
+    },
+    "xberg-layout": {
+     "order": [
+      -0.3423,
+      -0.3662,
+      -0.3195
+     ],
+     "headings": [
+      -0.2213,
+      -0.3137,
+      -0.1237
+     ]
+    },
+    "anydoc": {
+     "order": [
+      -0.3441,
+      -0.3695,
+      -0.3188
+     ],
+     "headings": [
+      -0.5389,
+      -0.5928,
+      -0.4821
+     ]
+    },
+    "docling-equal": {
+     "order": [
+      -0.3234,
+      -0.3482,
+      -0.2986
+     ],
+     "headings": [
+      0.2549,
+      0.2392,
+      0.2713
+     ]
+    },
+    "docling-default": {
+     "order": [
+      -0.3393,
+      -0.3604,
+      -0.3181
+     ],
+     "headings": [
+      -0.5802,
+      -0.62,
+      -0.5361
+     ]
+    },
+    "liteparse-equal": {
+     "order": [
+      -0.3505,
+      -0.3741,
+      -0.3283
+     ],
+     "headings": [
+      -0.5784,
+      -0.6281,
+      -0.5223
+     ]
+    },
+    "liteparse-default": {
+     "order": [
+      -0.3685,
+      -0.3907,
+      -0.3466
+     ],
+     "headings": [
+      -0.5832,
+      -0.6339,
+      -0.5255
+     ]
+    },
+    "pymupdf4llm-equal": {
+     "order": [
+      -0.3306,
+      -0.3533,
+      -0.3079
+     ],
+     "headings": [
+      -0.1994,
+      -0.2958,
+      -0.1004
+     ]
+    },
+    "pymupdf4llm-default": {
+     "order": [
+      -0.3346,
+      -0.3565,
+      -0.3132
+     ],
+     "headings": [
+      -0.5264,
+      -0.5777,
+      -0.4731
+     ]
+    }
+   },
+   "brewdoc-file@0.12.0, file as written": {
+    "markitdown": {
+     "order": [
+      -0.3093,
+      -0.348,
+      -0.2705
+     ],
+     "headings": [
+      0.2211,
+      0.2073,
+      0.2356
+     ]
+    },
+    "xberg-equal": {
+     "order": [
+      -0.371,
+      -0.3961,
+      -0.3464
+     ],
+     "headings": [
+      -0.2555,
+      -0.3498,
+      -0.1574
+     ]
+    },
+    "xberg-default": {
+     "order": [
+      -0.371,
+      -0.3961,
+      -0.3464
+     ],
+     "headings": [
+      -0.2555,
+      -0.3498,
+      -0.1574
+     ]
+    },
+    "xberg-layout": {
+     "order": [
+      -0.3709,
+      -0.3955,
+      -0.3474
+     ],
+     "headings": [
+      -0.2552,
+      -0.3483,
+      -0.1565
+     ]
+    },
+    "anydoc": {
+     "order": [
+      -0.3726,
+      -0.3987,
+      -0.347
+     ],
+     "headings": [
+      -0.5728,
+      -0.6282,
+      -0.5137
+     ]
+    },
+    "docling-equal": {
+     "order": [
+      -0.352,
+      -0.3776,
+      -0.3267
+     ],
+     "headings": [
+      0.2211,
+      0.2073,
+      0.2356
+     ]
+    },
+    "docling-default": {
+     "order": [
+      -0.3678,
+      -0.3888,
+      -0.3467
+     ],
+     "headings": [
+      -0.6141,
+      -0.6539,
+      -0.5684
+     ]
+    },
+    "liteparse-equal": {
+     "order": [
+      -0.3791,
+      -0.4033,
+      -0.3566
+     ],
+     "headings": [
+      -0.6122,
+      -0.6641,
+      -0.5538
+     ]
+    },
+    "liteparse-default": {
+     "order": [
+      -0.3971,
+      -0.4197,
+      -0.3749
+     ],
+     "headings": [
+      -0.6171,
+      -0.6694,
+      -0.5575
+     ]
+    },
+    "pymupdf4llm-equal": {
+     "order": [
+      -0.3591,
+      -0.3828,
+      -0.3359
+     ],
+     "headings": [
+      -0.2332,
+      -0.3299,
+      -0.1342
+     ]
+    },
+    "pymupdf4llm-default": {
+     "order": [
+      -0.3632,
+      -0.3856,
+      -0.3417
+     ],
+     "headings": [
+      -0.5602,
+      -0.6116,
+      -0.5061
+     ]
+    }
+   },
+   "brewdoc-file@0.11.0": {
+    "markitdown": {
+     "order": [
+      -0.2911,
+      -0.3274,
+      -0.2544
+     ],
+     "headings": [
+      0.1438,
+      0.1382,
+      0.1487
+     ]
+    },
+    "xberg-equal": {
+     "order": [
+      -0.3528,
+      -0.3762,
+      -0.3298
+     ],
+     "headings": [
+      -0.3327,
+      -0.4271,
+      -0.2375
+     ]
+    },
+    "xberg-default": {
+     "order": [
+      -0.3528,
+      -0.3762,
+      -0.3298
+     ],
+     "headings": [
+      -0.3327,
+      -0.4271,
+      -0.2375
+     ]
+    },
+    "xberg-layout": {
+     "order": [
+      -0.3527,
+      -0.3758,
+      -0.3307
+     ],
+     "headings": [
+      -0.3324,
+      -0.4254,
+      -0.2366
+     ]
+    },
+    "anydoc": {
+     "order": [
+      -0.3545,
+      -0.3796,
+      -0.3288
+     ],
+     "headings": [
+      -0.65,
+      -0.7073,
+      -0.5894
+     ]
+    },
+    "docling-equal": {
+     "order": [
+      -0.3338,
+      -0.3582,
+      -0.3096
+     ],
+     "headings": [
+      0.1438,
+      0.1382,
+      0.1487
+     ]
+    },
+    "docling-default": {
+     "order": [
+      -0.3497,
+      -0.3704,
+      -0.3285
+     ],
+     "headings": [
+      -0.6913,
+      -0.734,
+      -0.6424
+     ]
+    },
+    "liteparse-equal": {
+     "order": [
+      -0.3609,
+      -0.3834,
+      -0.3384
+     ],
+     "headings": [
+      -0.6895,
+      -0.743,
+      -0.629
+     ]
+    },
+    "liteparse-default": {
+     "order": [
+      -0.3789,
+      -0.4002,
+      -0.3569
+     ],
+     "headings": [
+      -0.6943,
+      -0.7487,
+      -0.6321
+     ]
+    },
+    "pymupdf4llm-equal": {
+     "order": [
+      -0.341,
+      -0.3634,
+      -0.3186
+     ],
+     "headings": [
+      -0.3105,
+      -0.4051,
+      -0.2133
+     ]
+    },
+    "pymupdf4llm-default": {
+     "order": [
+      -0.345,
+      -0.3667,
+      -0.3232
+     ],
+     "headings": [
+      -0.6375,
+      -0.6902,
+      -0.5807
+     ]
+    }
+   },
+   "brewdoc-file@0.11.0, file as written": {
+    "markitdown": {
+     "order": [
+      -0.6366,
+      -0.6709,
+      -0.6026
+     ],
+     "headings": [
+      0.1173,
+      0.113,
+      0.1217
+     ]
+    },
+    "xberg-equal": {
+     "order": [
+      -0.6983,
+      -0.7222,
+      -0.6729
+     ],
+     "headings": [
+      -0.3592,
+      -0.4534,
+      -0.2629
+     ]
+    },
+    "xberg-default": {
+     "order": [
+      -0.6983,
+      -0.7222,
+      -0.6729
+     ],
+     "headings": [
+      -0.3592,
+      -0.4534,
+      -0.2629
+     ]
+    },
+    "xberg-layout": {
+     "order": [
+      -0.6982,
+      -0.721,
+      -0.6739
+     ],
+     "headings": [
+      -0.3589,
+      -0.4532,
+      -0.2615
+     ]
+    },
+    "anydoc": {
+     "order": [
+      -0.6999,
+      -0.7244,
+      -0.674
+     ],
+     "headings": [
+      -0.6765,
+      -0.7335,
+      -0.6149
+     ]
+    },
+    "docling-equal": {
+     "order": [
+      -0.6793,
+      -0.7052,
+      -0.6533
+     ],
+     "headings": [
+      0.1173,
+      0.113,
+      0.1217
+     ]
+    },
+    "docling-default": {
+     "order": [
+      -0.6952,
+      -0.7173,
+      -0.6722
+     ],
+     "headings": [
+      -0.7178,
+      -0.7603,
+      -0.6677
+     ]
+    },
+    "liteparse-equal": {
+     "order": [
+      -0.7064,
+      -0.7291,
+      -0.6828
+     ],
+     "headings": [
+      -0.716,
+      -0.7698,
+      -0.6539
+     ]
+    },
+    "liteparse-default": {
+     "order": [
+      -0.7244,
+      -0.7454,
+      -0.704
+     ],
+     "headings": [
+      -0.7208,
+      -0.7756,
+      -0.658
+     ]
+    },
+    "pymupdf4llm-equal": {
+     "order": [
+      -0.6865,
+      -0.7109,
+      -0.661
+     ],
+     "headings": [
+      -0.3369,
+      -0.4329,
+      -0.2396
+     ]
+    },
+    "pymupdf4llm-default": {
+     "order": [
+      -0.6905,
+      -0.7124,
+      -0.6671
+     ],
+     "headings": [
+      -0.6639,
+      -0.7171,
+      -0.6074
+     ]
+    }
+   }
+  },
+  "table_pages": 18,
+  "read": {
+   "brewdoc-body@0.12.0": 149,
+   "brewdoc-body@0.11.0": 149,
+   "brewdoc-body@0.11.0, file as written": 149,
+   "brewdoc-file@0.12.0": 149,
+   "brewdoc-file@0.12.0, file as written": 149,
+   "brewdoc-file@0.11.0": 149,
+   "brewdoc-file@0.11.0, file as written": 149,
+   "markitdown": 149,
+   "xberg-equal": 149,
+   "xberg-default": 149,
+   "xberg-layout": 149,
+   "anydoc": 147,
+   "docling-equal": 149,
+   "docling-default": 148,
+   "liteparse-equal": 149,
+   "liteparse-default": 149,
+   "pymupdf4llm-equal": 148,
+   "pymupdf4llm-default": 149
+  }
+ },
+ "pages_studied": {
+  "inputs": 51,
+  "mean": {
+   "brewdoc-body@0.12.0": {
+    "order": 0.927,
+    "tables": 0.5275,
+    "headings": 0.7828
+   },
+   "brewdoc-body@0.11.0": {
+    "order": 0.902,
+    "tables": 0.3776,
+    "headings": 0.0
+   },
+   "brewdoc-body@0.11.0, file as written": {
+    "order": 0.2249,
+    "tables": 0.3776,
+    "headings": 0.262
+   },
+   "brewdoc-file@0.12.0": {
+    "order": 0.5934,
+    "tables": 0.1598,
+    "headings": 0.2615
+   },
+   "brewdoc-file@0.12.0, file as written": {
+    "order": 0.5685,
+    "tables": 0.1598,
+    "headings": 0.231
+   },
+   "brewdoc-file@0.11.0": {
+    "order": 0.5805,
+    "tables": 0.1227,
+    "headings": 0.1542
+   },
+   "brewdoc-file@0.11.0, file as written": {
+    "order": 0.1902,
+    "tables": 0.1227,
+    "headings": 0.1246
+   },
+   "markitdown": {
+    "order": 0.827,
+    "tables": 0.261,
+    "headings": 0.0
+   },
+   "xberg-equal": {
+    "order": 0.8559,
+    "tables": 0.3614,
+    "headings": 0.4387
+   },
+   "xberg-default": {
+    "order": 0.8559,
+    "tables": 0.3614,
+    "headings": 0.4387
+   },
+   "xberg-layout": {
+    "order": 0.8853,
+    "tables": 0.6894,
+    "headings": 0.4224
+   },
+   "anydoc": {
+    "order": 0.8853,
+    "tables": 0.8069,
+    "headings": 0.7219
+   },
+   "docling-equal": {
+    "order": 0.8598,
+    "tables": 0.0,
+    "headings": 0.0
+   },
+   "docling-default": {
+    "order": 0.9099,
+    "tables": 0.8969,
+    "headings": 0.8237
+   },
+   "liteparse-equal": {
+    "order": 0.9082,
+    "tables": 0.7526,
+    "headings": 0.8472
+   },
+   "liteparse-default": {
+    "order": 0.9124,
+    "tables": 0.7526,
+    "headings": 0.8599
+   },
+   "pymupdf4llm-equal": {
+    "order": 0.8449,
+    "tables": 0.3254,
+    "headings": 0.3565
+   },
+   "pymupdf4llm-default": {
+    "order": 0.897,
+    "tables": 0.7649,
+    "headings": 0.7733
+   }
+  },
+  "brewdoc_minus": {
+   "brewdoc-body@0.12.0": {
+    "markitdown": {
+     "order": [
+      0.0999,
+      0.0547,
+      0.1511
+     ],
+     "tables": [
+      0.2666,
+      0.064,
+      0.4627
+     ],
+     "headings": [
+      0.7828,
+      0.6799,
+      0.8734
+     ]
+    },
+    "xberg-equal": {
+     "order": [
+      0.0711,
+      0.041,
+      0.106
+     ],
+     "tables": [
+      0.1661,
+      0.0172,
+      0.3194
+     ],
+     "headings": [
+      0.3441,
+      0.2025,
+      0.4931
+     ]
+    },
+    "xberg-default": {
+     "order": [
+      0.0711,
+      0.041,
+      0.106
+     ],
+     "tables": [
+      0.1661,
+      0.0172,
+      0.3194
+     ],
+     "headings": [
+      0.3441,
+      0.2025,
+      0.4931
+     ]
+    },
+    "xberg-layout": {
+     "order": [
+      0.0416,
+      0.0119,
+      0.0744
+     ],
+     "tables": [
+      -0.1618,
+      -0.3155,
+      -0.0211
+     ],
+     "headings": [
+      0.3604,
+      0.2145,
+      0.5096
+     ]
+    },
+    "anydoc": {
+     "order": [
+      0.0416,
+      0.005,
+      0.0922
+     ],
+     "tables": [
+      -0.2794,
+      -0.4619,
+      -0.0993
+     ],
+     "headings": [
+      0.0608,
+      -0.0389,
+      0.1646
+     ]
+    },
+    "docling-equal": {
+     "order": [
+      0.0672,
+      0.0353,
+      0.1007
+     ],
+     "tables": [
+      0.5275,
+      0.3452,
+      0.7066
+     ],
+     "headings": [
+      0.7828,
+      0.6799,
+      0.8734
+     ]
+    },
+    "docling-default": {
+     "order": [
+      0.0171,
+      -0.0082,
+      0.0422
+     ],
+     "tables": [
+      -0.3693,
+      -0.5348,
+      -0.2077
+     ],
+     "headings": [
+      -0.041,
+      -0.124,
+      0.0324
+     ]
+    },
+    "liteparse-equal": {
+     "order": [
+      0.0188,
+      -0.0021,
+      0.0406
+     ],
+     "tables": [
+      -0.2251,
+      -0.4146,
+      -0.0469
+     ],
+     "headings": [
+      -0.0645,
+      -0.1655,
+      0.0198
+     ]
+    },
+    "liteparse-default": {
+     "order": [
+      0.0146,
+      -0.0064,
+      0.0369
+     ],
+     "tables": [
+      -0.2251,
+      -0.4146,
+      -0.0469
+     ],
+     "headings": [
+      -0.0771,
+      -0.177,
+      0.0081
+     ]
+    },
+    "pymupdf4llm-equal": {
+     "order": [
+      0.0821,
+      0.0435,
+      0.1277
+     ],
+     "tables": [
+      0.2022,
+      0.0726,
+      0.3535
+     ],
+     "headings": [
+      0.4263,
+      0.2702,
+      0.5834
+     ]
+    },
+    "pymupdf4llm-default": {
+     "order": [
+      0.03,
+      0.0036,
+      0.0554
+     ],
+     "tables": [
+      -0.2373,
+      -0.4352,
+      -0.0477
+     ],
+     "headings": [
+      0.0095,
+      -0.0999,
+      0.102
+     ]
+    }
+   },
+   "brewdoc-body@0.11.0": {
+    "markitdown": {
+     "order": [
+      0.075,
+      0.0311,
+      0.1253
+     ],
+     "tables": [
+      0.1166,
+      -0.0472,
+      0.2849
+     ],
+     "headings": [
+      0.0,
+      0.0,
+      0.0
+     ]
+    },
+    "xberg-equal": {
+     "order": [
+      0.0461,
+      0.0189,
+      0.0771
+     ],
+     "tables": [
+      0.0162,
+      -0.1169,
+      0.1473
+     ],
+     "headings": [
+      -0.4387,
+      -0.573,
+      -0.3014
+     ]
+    },
+    "xberg-default": {
+     "order": [
+      0.0461,
+      0.0189,
+      0.0771
+     ],
+     "tables": [
+      0.0162,
+      -0.1169,
+      0.1473
+     ],
+     "headings": [
+      -0.4387,
+      -0.573,
+      -0.3014
+     ]
+    },
+    "xberg-layout": {
+     "order": [
+      0.0167,
+      -0.0154,
+      0.0517
+     ],
+     "tables": [
+      -0.3118,
+      -0.4454,
+      -0.1823
+     ],
+     "headings": [
+      -0.4224,
+      -0.5613,
+      -0.2835
+     ]
+    },
+    "anydoc": {
+     "order": [
+      0.0167,
+      -0.0221,
+      0.0684
+     ],
+     "tables": [
+      -0.4293,
+      -0.5893,
+      -0.2703
+     ],
+     "headings": [
+      -0.7219,
+      -0.8167,
+      -0.6147
+     ]
+    },
+    "docling-equal": {
+     "order": [
+      0.0423,
+      0.0143,
+      0.0711
+     ],
+     "tables": [
+      0.3776,
+      0.2227,
+      0.5378
+     ],
+     "headings": [
+      0.0,
+      0.0,
+      0.0
+     ]
+    },
+    "docling-default": {
+     "order": [
+      -0.0079,
+      -0.0347,
+      0.0184
+     ],
+     "tables": [
+      -0.5193,
+      -0.6653,
+      -0.3717
+     ],
+     "headings": [
+      -0.8237,
+      -0.8814,
+      -0.7607
+     ]
+    },
+    "liteparse-equal": {
+     "order": [
+      -0.0061,
+      -0.0279,
+      0.0148
+     ],
+     "tables": [
+      -0.375,
+      -0.5449,
+      -0.2018
+     ],
+     "headings": [
+      -0.8472,
+      -0.9112,
+      -0.7712
+     ]
+    },
+    "liteparse-default": {
+     "order": [
+      -0.0104,
+      -0.0327,
+      0.0113
+     ],
+     "tables": [
+      -0.375,
+      -0.5449,
+      -0.2018
+     ],
+     "headings": [
+      -0.8599,
+      -0.9229,
+      -0.7836
+     ]
+    },
+    "pymupdf4llm-equal": {
+     "order": [
+      0.0572,
+      0.0229,
+      0.0983
+     ],
+     "tables": [
+      0.0522,
+      -0.1083,
+      0.228
+     ],
+     "headings": [
+      -0.3565,
+      -0.483,
+      -0.2342
+     ]
+    },
+    "pymupdf4llm-default": {
+     "order": [
+      0.005,
+      -0.0204,
+      0.0292
+     ],
+     "tables": [
+      -0.3873,
+      -0.5664,
+      -0.2082
+     ],
+     "headings": [
+      -0.7733,
+      -0.8408,
+      -0.7031
+     ]
+    }
+   },
+   "brewdoc-body@0.11.0, file as written": {
+    "markitdown": {
+     "order": [
+      -0.6021,
+      -0.6618,
+      -0.5427
+     ],
+     "tables": [
+      0.1166,
+      -0.0472,
+      0.2849
+     ],
+     "headings": [
+      0.262,
+      0.2355,
+      0.29
+     ]
+    },
+    "xberg-equal": {
+     "order": [
+      -0.631,
+      -0.6782,
+      -0.5845
+     ],
+     "tables": [
+      0.0162,
+      -0.1169,
+      0.1473
+     ],
+     "headings": [
+      -0.1767,
+      -0.3108,
+      -0.0373
+     ]
+    },
+    "xberg-default": {
+     "order": [
+      -0.631,
+      -0.6782,
+      -0.5845
+     ],
+     "tables": [
+      0.0162,
+      -0.1169,
+      0.1473
+     ],
+     "headings": [
+      -0.1767,
+      -0.3108,
+      -0.0373
+     ]
+    },
+    "xberg-layout": {
+     "order": [
+      -0.6604,
+      -0.6996,
+      -0.62
+     ],
+     "tables": [
+      -0.3118,
+      -0.4454,
+      -0.1823
+     ],
+     "headings": [
+      -0.1604,
+      -0.2954,
+      -0.0241
+     ]
+    },
+    "anydoc": {
+     "order": [
+      -0.6604,
+      -0.7088,
+      -0.6077
+     ],
+     "tables": [
+      -0.4293,
+      -0.5893,
+      -0.2703
+     ],
+     "headings": [
+      -0.4599,
+      -0.5635,
+      -0.3472
+     ]
+    },
+    "docling-equal": {
+     "order": [
+      -0.6348,
+      -0.6908,
+      -0.5799
+     ],
+     "tables": [
+      0.3776,
+      0.2227,
+      0.5378
+     ],
+     "headings": [
+      0.262,
+      0.2355,
+      0.29
+     ]
+    },
+    "docling-default": {
+     "order": [
+      -0.6849,
+      -0.7284,
+      -0.6419
+     ],
+     "tables": [
+      -0.5193,
+      -0.6653,
+      -0.3717
+     ],
+     "headings": [
+      -0.5617,
+      -0.6236,
+      -0.4947
+     ]
+    },
+    "liteparse-equal": {
+     "order": [
+      -0.6832,
+      -0.7284,
+      -0.6394
+     ],
+     "tables": [
+      -0.375,
+      -0.5449,
+      -0.2018
+     ],
+     "headings": [
+      -0.5852,
+      -0.6566,
+      -0.5035
+     ]
+    },
+    "liteparse-default": {
+     "order": [
+      -0.6875,
+      -0.7328,
+      -0.6427
+     ],
+     "tables": [
+      -0.375,
+      -0.5449,
+      -0.2018
+     ],
+     "headings": [
+      -0.5979,
+      -0.6689,
+      -0.5147
+     ]
+    },
+    "pymupdf4llm-equal": {
+     "order": [
+      -0.6199,
+      -0.6909,
+      -0.5484
+     ],
+     "tables": [
+      0.0522,
+      -0.1083,
+      0.228
+     ],
+     "headings": [
+      -0.0945,
+      -0.2208,
+      0.0331
+     ]
+    },
+    "pymupdf4llm-default": {
+     "order": [
+      -0.6721,
+      -0.7191,
+      -0.6231
+     ],
+     "tables": [
+      -0.3873,
+      -0.5664,
+      -0.2082
+     ],
+     "headings": [
+      -0.5112,
+      -0.5782,
+      -0.4382
+     ]
+    }
+   },
+   "brewdoc-file@0.12.0": {
+    "markitdown": {
+     "order": [
+      -0.2336,
+      -0.2922,
+      -0.1671
+     ],
+     "tables": [
+      -0.1012,
+      -0.2397,
+      0.0239
+     ],
+     "headings": [
+      0.2615,
+      0.2322,
+      0.2928
+     ]
+    },
+    "xberg-equal": {
+     "order": [
+      -0.2625,
+      -0.3034,
+      -0.2186
+     ],
+     "tables": [
+      -0.2016,
+      -0.3357,
+      -0.0706
+     ],
+     "headings": [
+      -0.1772,
+      -0.3126,
+      -0.0404
+     ]
+    },
+    "xberg-default": {
+     "order": [
+      -0.2625,
+      -0.3034,
+      -0.2186
+     ],
+     "tables": [
+      -0.2016,
+      -0.3357,
+      -0.0706
+     ],
+     "headings": [
+      -0.1772,
+      -0.3126,
+      -0.0404
+     ]
+    },
+    "xberg-layout": {
+     "order": [
+      -0.2919,
+      -0.3259,
+      -0.2547
+     ],
+     "tables": [
+      -0.5296,
+      -0.6101,
+      -0.4446
+     ],
+     "headings": [
+      -0.1609,
+      -0.2969,
+      -0.0201
+     ]
+    },
+    "anydoc": {
+     "order": [
+      -0.2919,
+      -0.3365,
+      -0.2345
+     ],
+     "tables": [
+      -0.6471,
+      -0.7342,
+      -0.5592
+     ],
+     "headings": [
+      -0.4605,
+      -0.5462,
+      -0.3621
+     ]
+    },
+    "docling-equal": {
+     "order": [
+      -0.2664,
+      -0.3004,
+      -0.2321
+     ],
+     "tables": [
+      0.1598,
+      0.0934,
+      0.2289
+     ],
+     "headings": [
+      0.2615,
+      0.2322,
+      0.2928
+     ]
+    },
+    "docling-default": {
+     "order": [
+      -0.3165,
+      -0.3472,
+      -0.2867
+     ],
+     "tables": [
+      -0.7371,
+      -0.8076,
+      -0.664
+     ],
+     "headings": [
+      -0.5623,
+      -0.6149,
+      -0.5037
+     ]
+    },
+    "liteparse-equal": {
+     "order": [
+      -0.3147,
+      -0.3447,
+      -0.2842
+     ],
+     "tables": [
+      -0.5928,
+      -0.7091,
+      -0.47
+     ],
+     "headings": [
+      -0.5858,
+      -0.6483,
+      -0.5145
+     ]
+    },
+    "liteparse-default": {
+     "order": [
+      -0.319,
+      -0.3502,
+      -0.288
+     ],
+     "tables": [
+      -0.5928,
+      -0.7091,
+      -0.47
+     ],
+     "headings": [
+      -0.5984,
+      -0.6611,
+      -0.5254
+     ]
+    },
+    "pymupdf4llm-equal": {
+     "order": [
+      -0.2514,
+      -0.303,
+      -0.1978
+     ],
+     "tables": [
+      -0.1656,
+      -0.3353,
+      0.0072
+     ],
+     "headings": [
+      -0.0951,
+      -0.23,
+      0.0389
+     ]
+    },
+    "pymupdf4llm-default": {
+     "order": [
+      -0.3036,
+      -0.3371,
+      -0.2689
+     ],
+     "tables": [
+      -0.6051,
+      -0.7212,
+      -0.4869
+     ],
+     "headings": [
+      -0.5118,
+      -0.579,
+      -0.4425
+     ]
+    }
+   },
+   "brewdoc-file@0.12.0, file as written": {
+    "markitdown": {
+     "order": [
+      -0.2585,
+      -0.3179,
+      -0.1911
+     ],
+     "tables": [
+      -0.1012,
+      -0.2397,
+      0.0239
+     ],
+     "headings": [
+      0.231,
+      0.2053,
+      0.2583
+     ]
+    },
+    "xberg-equal": {
+     "order": [
+      -0.2874,
+      -0.3291,
+      -0.2429
+     ],
+     "tables": [
+      -0.2016,
+      -0.3357,
+      -0.0706
+     ],
+     "headings": [
+      -0.2077,
+      -0.3418,
+      -0.0705
+     ]
+    },
+    "xberg-default": {
+     "order": [
+      -0.2874,
+      -0.3291,
+      -0.2429
+     ],
+     "tables": [
+      -0.2016,
+      -0.3357,
+      -0.0706
+     ],
+     "headings": [
+      -0.2077,
+      -0.3418,
+      -0.0705
+     ]
+    },
+    "xberg-layout": {
+     "order": [
+      -0.3168,
+      -0.3512,
+      -0.2793
+     ],
+     "tables": [
+      -0.5296,
+      -0.6101,
+      -0.4446
+     ],
+     "headings": [
+      -0.1914,
+      -0.3265,
+      -0.0525
+     ]
+    },
+    "anydoc": {
+     "order": [
+      -0.3168,
+      -0.3614,
+      -0.2601
+     ],
+     "tables": [
+      -0.6471,
+      -0.7342,
+      -0.5592
+     ],
+     "headings": [
+      -0.4909,
+      -0.5775,
+      -0.3922
+     ]
+    },
+    "docling-equal": {
+     "order": [
+      -0.2912,
+      -0.3259,
+      -0.2565
+     ],
+     "tables": [
+      0.1598,
+      0.0934,
+      0.2289
+     ],
+     "headings": [
+      0.231,
+      0.2053,
+      0.2583
+     ]
+    },
+    "docling-default": {
+     "order": [
+      -0.3414,
+      -0.3726,
+      -0.311
+     ],
+     "tables": [
+      -0.7371,
+      -0.8076,
+      -0.664
+     ],
+     "headings": [
+      -0.5927,
+      -0.6449,
+      -0.5342
+     ]
+    },
+    "liteparse-equal": {
+     "order": [
+      -0.3396,
+      -0.3704,
+      -0.3083
+     ],
+     "tables": [
+      -0.5928,
+      -0.7091,
+      -0.47
+     ],
+     "headings": [
+      -0.6162,
+      -0.6776,
+      -0.5454
+     ]
+    },
+    "liteparse-default": {
+     "order": [
+      -0.3439,
+      -0.3758,
+      -0.3118
+     ],
+     "tables": [
+      -0.5928,
+      -0.7091,
+      -0.47
+     ],
+     "headings": [
+      -0.6289,
+      -0.6909,
+      -0.5567
+     ]
+    },
+    "pymupdf4llm-equal": {
+     "order": [
+      -0.2763,
+      -0.3286,
+      -0.2213
+     ],
+     "tables": [
+      -0.1656,
+      -0.3353,
+      0.0072
+     ],
+     "headings": [
+      -0.1255,
+      -0.2577,
+      0.0072
+     ]
+    },
+    "pymupdf4llm-default": {
+     "order": [
+      -0.3285,
+      -0.3623,
+      -0.2935
+     ],
+     "tables": [
+      -0.6051,
+      -0.7212,
+      -0.4869
+     ],
+     "headings": [
+      -0.5423,
+      -0.6104,
+      -0.4717
+     ]
+    }
+   },
+   "brewdoc-file@0.11.0": {
+    "markitdown": {
+     "order": [
+      -0.2466,
+      -0.3048,
+      -0.1794
+     ],
+     "tables": [
+      -0.1383,
+      -0.2775,
+      -0.0107
+     ],
+     "headings": [
+      0.1542,
+      0.1466,
+      0.162
+     ]
+    },
+    "xberg-equal": {
+     "order": [
+      -0.2754,
+      -0.3153,
+      -0.2334
+     ],
+     "tables": [
+      -0.2387,
+      -0.3758,
+      -0.0985
+     ],
+     "headings": [
+      -0.2845,
+      -0.421,
+      -0.1475
+     ]
+    },
+    "xberg-default": {
+     "order": [
+      -0.2754,
+      -0.3153,
+      -0.2334
+     ],
+     "tables": [
+      -0.2387,
+      -0.3758,
+      -0.0985
+     ],
+     "headings": [
+      -0.2845,
+      -0.421,
+      -0.1475
+     ]
+    },
+    "xberg-layout": {
+     "order": [
+      -0.3049,
+      -0.3399,
+      -0.2659
+     ],
+     "tables": [
+      -0.5667,
+      -0.6483,
+      -0.4783
+     ],
+     "headings": [
+      -0.2682,
+      -0.4077,
+      -0.1285
+     ]
+    },
+    "anydoc": {
+     "order": [
+      -0.3049,
+      -0.3496,
+      -0.248
+     ],
+     "tables": [
+      -0.6843,
+      -0.7617,
+      -0.6077
+     ],
+     "headings": [
+      -0.5677,
+      -0.6622,
+      -0.4586
+     ]
+    },
+    "docling-equal": {
+     "order": [
+      -0.2793,
+      -0.3108,
+      -0.2472
+     ],
+     "tables": [
+      0.1227,
+      0.0631,
+      0.1879
+     ],
+     "headings": [
+      0.1542,
+      0.1466,
+      0.162
+     ]
+    },
+    "docling-default": {
+     "order": [
+      -0.3294,
+      -0.3601,
+      -0.2991
+     ],
+     "tables": [
+      -0.7742,
+      -0.842,
+      -0.7047
+     ],
+     "headings": [
+      -0.6695,
+      -0.7284,
+      -0.6047
+     ]
+    },
+    "liteparse-equal": {
+     "order": [
+      -0.3277,
+      -0.3577,
+      -0.297
+     ],
+     "tables": [
+      -0.6299,
+      -0.7432,
+      -0.5062
+     ],
+     "headings": [
+      -0.693,
+      -0.7575,
+      -0.6163
+     ]
+    },
+    "liteparse-default": {
+     "order": [
+      -0.3319,
+      -0.3627,
+      -0.3005
+     ],
+     "tables": [
+      -0.6299,
+      -0.7432,
+      -0.5062
+     ],
+     "headings": [
+      -0.7057,
+      -0.7694,
+      -0.6286
+     ]
+    },
+    "pymupdf4llm-equal": {
+     "order": [
+      -0.2644,
+      -0.3126,
+      -0.2118
+     ],
+     "tables": [
+      -0.2027,
+      -0.3719,
+      -0.0348
+     ],
+     "headings": [
+      -0.2023,
+      -0.3275,
+      -0.0797
+     ]
+    },
+    "pymupdf4llm-default": {
+     "order": [
+      -0.3165,
+      -0.3488,
+      -0.282
+     ],
+     "tables": [
+      -0.6422,
+      -0.7591,
+      -0.5168
+     ],
+     "headings": [
+      -0.6191,
+      -0.688,
+      -0.5461
+     ]
+    }
+   },
+   "brewdoc-file@0.11.0, file as written": {
+    "markitdown": {
+     "order": [
+      -0.6369,
+      -0.6908,
+      -0.5813
+     ],
+     "tables": [
+      -0.1383,
+      -0.2775,
+      -0.0107
+     ],
+     "headings": [
+      0.1246,
+      0.1176,
+      0.1317
+     ]
+    },
+    "xberg-equal": {
+     "order": [
+      -0.6657,
+      -0.7061,
+      -0.6259
+     ],
+     "tables": [
+      -0.2387,
+      -0.3758,
+      -0.0985
+     ],
+     "headings": [
+      -0.3141,
+      -0.4496,
+      -0.1759
+     ]
+    },
+    "xberg-default": {
+     "order": [
+      -0.6657,
+      -0.7061,
+      -0.6259
+     ],
+     "tables": [
+      -0.2387,
+      -0.3758,
+      -0.0985
+     ],
+     "headings": [
+      -0.3141,
+      -0.4496,
+      -0.1759
+     ]
+    },
+    "xberg-layout": {
+     "order": [
+      -0.6952,
+      -0.7272,
+      -0.6629
+     ],
+     "tables": [
+      -0.5667,
+      -0.6483,
+      -0.4783
+     ],
+     "headings": [
+      -0.2978,
+      -0.4369,
+      -0.1594
+     ]
+    },
+    "anydoc": {
+     "order": [
+      -0.6952,
+      -0.7377,
+      -0.6463
+     ],
+     "tables": [
+      -0.6843,
+      -0.7617,
+      -0.6077
+     ],
+     "headings": [
+      -0.5974,
+      -0.6923,
+      -0.4884
+     ]
+    },
+    "docling-equal": {
+     "order": [
+      -0.6696,
+      -0.7172,
+      -0.6229
+     ],
+     "tables": [
+      0.1227,
+      0.0631,
+      0.1879
+     ],
+     "headings": [
+      0.1246,
+      0.1176,
+      0.1317
+     ]
+    },
+    "docling-default": {
+     "order": [
+      -0.7197,
+      -0.7545,
+      -0.6845
+     ],
+     "tables": [
+      -0.7742,
+      -0.842,
+      -0.7047
+     ],
+     "headings": [
+      -0.6992,
+      -0.758,
+      -0.6335
+     ]
+    },
+    "liteparse-equal": {
+     "order": [
+      -0.718,
+      -0.7555,
+      -0.6824
+     ],
+     "tables": [
+      -0.6299,
+      -0.7432,
+      -0.5062
+     ],
+     "headings": [
+      -0.7227,
+      -0.7882,
+      -0.6456
+     ]
+    },
+    "liteparse-default": {
+     "order": [
+      -0.7222,
+      -0.7598,
+      -0.6865
+     ],
+     "tables": [
+      -0.6299,
+      -0.7432,
+      -0.5062
+     ],
+     "headings": [
+      -0.7353,
+      -0.8002,
+      -0.6572
+     ]
+    },
+    "pymupdf4llm-equal": {
+     "order": [
+      -0.6547,
+      -0.7187,
+      -0.5887
+     ],
+     "tables": [
+      -0.2027,
+      -0.3719,
+      -0.0348
+     ],
+     "headings": [
+      -0.2319,
+      -0.3563,
+      -0.1083
+     ]
+    },
+    "pymupdf4llm-default": {
+     "order": [
+      -0.7069,
+      -0.7461,
+      -0.6675
+     ],
+     "tables": [
+      -0.6422,
+      -0.7591,
+      -0.5168
+     ],
+     "headings": [
+      -0.6487,
+      -0.7171,
+      -0.5749
+     ]
+    }
+   }
+  },
+  "table_pages": 24,
+  "read": {
+   "brewdoc-body@0.12.0": 51,
+   "brewdoc-body@0.11.0": 51,
+   "brewdoc-body@0.11.0, file as written": 51,
+   "brewdoc-file@0.12.0": 51,
+   "brewdoc-file@0.12.0, file as written": 51,
+   "brewdoc-file@0.11.0": 51,
+   "brewdoc-file@0.11.0, file as written": 51,
+   "markitdown": 51,
+   "xberg-equal": 51,
+   "xberg-default": 51,
+   "xberg-layout": 51,
+   "anydoc": 50,
+   "docling-equal": 51,
+   "docling-default": 51,
+   "liteparse-equal": 51,
+   "liteparse-default": 51,
+   "pymupdf4llm-equal": 51,
+   "pymupdf4llm-default": 51
+  }
+ },
+ "agentdocbench_pdf": {
+  "inputs": 20,
+  "mean": {
+   "brewdoc-body@0.12.0": {
+    "sentences": 0.9745,
+    "words": 0.9647,
+    "order": 1.0,
+    "cells": 0.7892
+   },
+   "brewdoc-body@0.11.0": {
+    "sentences": 0.8799,
+    "words": 0.9576,
+    "order": 0.9478,
+    "cells": 0.7343
+   },
+   "brewdoc-body@0.11.0, file as written": {
+    "sentences": 0.9013,
+    "words": 0.1545,
+    "order": 0.9625,
+    "cells": 0.7343
+   },
+   "brewdoc-file@0.12.0": {
+    "sentences": 0.9745,
+    "words": 0.9255,
+    "order": 1.0,
+    "cells": 0.7892
+   },
+   "brewdoc-file@0.12.0, file as written": {
+    "sentences": 0.9745,
+    "words": 0.9149,
+    "order": 1.0,
+    "cells": 0.7892
+   },
+   "brewdoc-file@0.11.0": {
+    "sentences": 0.8799,
+    "words": 0.9193,
+    "order": 0.9478,
+    "cells": 0.7343
+   },
+   "brewdoc-file@0.11.0, file as written": {
+    "sentences": 0.9013,
+    "words": 0.1531,
+    "order": 0.9625,
+    "cells": 0.7343
+   },
+   "markitdown": {
+    "sentences": 0.7155,
+    "words": 0.9028,
+    "order": 0.8742,
+    "cells": 0.3443
+   },
+   "xberg-equal": {
+    "sentences": 0.9783,
+    "words": 0.9695,
+    "order": 0.9854,
+    "cells": 0.6595
+   },
+   "xberg-default": {
+    "sentences": 0.9783,
+    "words": 0.9695,
+    "order": 0.9854,
+    "cells": 0.6595
+   },
+   "xberg-layout": {
+    "sentences": 0.9283,
+    "words": 0.9162,
+    "order": 0.9312,
+    "cells": 0.7098
+   },
+   "anydoc": {
+    "sentences": 0.7164,
+    "words": 0.7799,
+    "order": 0.7621,
+    "cells": 0.5904
+   },
+   "docling-equal": {
+    "sentences": 0.946,
+    "words": 0.9772,
+    "order": 0.9339,
+    "cells": 0.0
+   },
+   "docling-default": {
+    "sentences": 0.5429,
+    "words": 0.5285,
+    "order": 0.5371,
+    "cells": 0.4787
+   },
+   "liteparse-equal": {
+    "sentences": 0.9686,
+    "words": 0.9703,
+    "order": 0.9777,
+    "cells": 0.6488
+   },
+   "liteparse-default": {
+    "sentences": 0.9552,
+    "words": 0.959,
+    "order": 0.9777,
+    "cells": 0.6488
+   },
+   "pymupdf4llm-equal": {
+    "sentences": 0.9354,
+    "words": 0.8874,
+    "order": 0.9061,
+    "cells": 0.2717
+   },
+   "pymupdf4llm-default": {
+    "sentences": 0.9866,
+    "words": 0.9743,
+    "order": 0.9812,
+    "cells": 0.8633
+   }
+  },
+  "brewdoc_minus": {
+   "brewdoc-body@0.12.0": {
+    "markitdown": {
+     "sentences": [
+      0.259,
+      0.1014,
+      0.4381
+     ],
+     "words": [
+      0.0619,
+      0.0031,
+      0.1354
+     ],
+     "order": [
+      0.1258,
+      0.0369,
+      0.2278
+     ]
+    },
+    "xberg-equal": {
+     "sentences": [
+      -0.0037,
+      -0.0426,
+      0.0343
+     ],
+     "words": [
+      -0.0048,
+      -0.014,
+      0.0045
+     ],
+     "order": [
+      0.0146,
+      0.0,
+      0.0384
+     ]
+    },
+    "xberg-default": {
+     "sentences": [
+      -0.0037,
+      -0.0426,
+      0.0343
+     ],
+     "words": [
+      -0.0048,
+      -0.014,
+      0.0045
+     ],
+     "order": [
+      0.0146,
+      0.0,
+      0.0384
+     ]
+    },
+    "xberg-layout": {
+     "sentences": [
+      0.0462,
+      -0.0355,
+      0.1605
+     ],
+     "words": [
+      0.0485,
+      -0.0088,
+      0.1524
+     ],
+     "order": [
+      0.0688,
+      0.0042,
+      0.1771
+     ]
+    },
+    "anydoc": {
+     "sentences": [
+      0.2582,
+      0.1064,
+      0.422
+     ],
+     "words": [
+      0.1848,
+      0.0393,
+      0.3595
+     ],
+     "order": [
+      0.2379,
+      0.0778,
+      0.4222
+     ]
+    },
+    "docling-equal": {
+     "sentences": [
+      0.0286,
+      -0.0143,
+      0.0738
+     ],
+     "words": [
+      -0.0124,
+      -0.0323,
+      0.0025
+     ],
+     "order": [
+      0.0661,
+      0.0261,
+      0.1121
+     ]
+    },
+    "docling-default": {
+     "sentences": [
+      0.4317,
+      0.2217,
+      0.6429
+     ],
+     "words": [
+      0.4362,
+      0.2404,
+      0.6405
+     ],
+     "order": [
+      0.4629,
+      0.2629,
+      0.6629
+     ]
+    },
+    "liteparse-equal": {
+     "sentences": [
+      0.006,
+      -0.025,
+      0.0357
+     ],
+     "words": [
+      -0.0056,
+      -0.0119,
+      0.0003
+     ],
+     "order": [
+      0.0223,
+      0.0,
+      0.0542
+     ]
+    },
+    "liteparse-default": {
+     "sentences": [
+      0.0193,
+      -0.0187,
+      0.0631
+     ],
+     "words": [
+      0.0058,
+      -0.006,
+      0.0218
+     ],
+     "order": [
+      0.0223,
+      0.0,
+      0.0542
+     ]
+    },
+    "pymupdf4llm-equal": {
+     "sentences": [
+      0.0391,
+      -0.0326,
+      0.147
+     ],
+     "words": [
+      0.0773,
+      0.0151,
+      0.1502
+     ],
+     "order": [
+      0.0939,
+      0.0056,
+      0.2156
+     ]
+    },
+    "pymupdf4llm-default": {
+     "sentences": [
+      -0.0121,
+      -0.0421,
+      0.0125
+     ],
+     "words": [
+      -0.0095,
+      -0.0282,
+      0.0045
+     ],
+     "order": [
+      0.0188,
+      0.0,
+      0.0425
+     ]
+    }
+   },
+   "brewdoc-body@0.11.0": {
+    "markitdown": {
+     "sentences": [
+      0.1644,
+      0.0354,
+      0.3067
+     ],
+     "words": [
+      0.0547,
+      -0.0016,
+      0.1246
+     ],
+     "order": [
+      0.0735,
+      0.0111,
+      0.1452
+     ]
+    },
+    "xberg-equal": {
+     "sentences": [
+      -0.0984,
+      -0.1515,
+      -0.0498
+     ],
+     "words": [
+      -0.0119,
+      -0.023,
+      -0.0009
+     ],
+     "order": [
+      -0.0376,
+      -0.0822,
+      0.0028
+     ]
+    },
+    "xberg-default": {
+     "sentences": [
+      -0.0984,
+      -0.1515,
+      -0.0498
+     ],
+     "words": [
+      -0.0119,
+      -0.023,
+      -0.0009
+     ],
+     "order": [
+      -0.0376,
+      -0.0822,
+      0.0028
+     ]
+    },
+    "xberg-layout": {
+     "sentences": [
+      -0.0484,
+      -0.1424,
+      0.081
+     ],
+     "words": [
+      0.0414,
+      -0.0179,
+      0.1467
+     ],
+     "order": [
+      0.0166,
+      -0.0689,
+      0.139
+     ]
+    },
+    "anydoc": {
+     "sentences": [
+      0.1635,
+      0.0322,
+      0.3186
+     ],
+     "words": [
+      0.1777,
+      0.0316,
+      0.3544
+     ],
+     "order": [
+      0.1857,
+      0.045,
+      0.363
+     ]
+    },
+    "docling-equal": {
+     "sentences": [
+      -0.0661,
+      -0.1214,
+      -0.0149
+     ],
+     "words": [
+      -0.0196,
+      -0.0403,
+      -0.0034
+     ],
+     "order": [
+      0.0139,
+      -0.0185,
+      0.0522
+     ]
+    },
+    "docling-default": {
+     "sentences": [
+      0.337,
+      0.14,
+      0.5417
+     ],
+     "words": [
+      0.4291,
+      0.2343,
+      0.6339
+     ],
+     "order": [
+      0.4107,
+      0.2086,
+      0.6162
+     ]
+    },
+    "liteparse-equal": {
+     "sentences": [
+      -0.0887,
+      -0.144,
+      -0.0351
+     ],
+     "words": [
+      -0.0128,
+      -0.0195,
+      -0.0057
+     ],
+     "order": [
+      -0.0299,
+      -0.0832,
+      0.0235
+     ]
+    },
+    "liteparse-default": {
+     "sentences": [
+      -0.0753,
+      -0.131,
+      -0.0202
+     ],
+     "words": [
+      -0.0014,
+      -0.0146,
+      0.0166
+     ],
+     "order": [
+      -0.0299,
+      -0.0832,
+      0.0235
+     ]
+    },
+    "pymupdf4llm-equal": {
+     "sentences": [
+      -0.0555,
+      -0.1286,
+      0.0479
+     ],
+     "words": [
+      0.0702,
+      0.006,
+      0.144
+     ],
+     "order": [
+      0.0417,
+      -0.0556,
+      0.1722
+     ]
+    },
+    "pymupdf4llm-default": {
+     "sentences": [
+      -0.1067,
+      -0.1636,
+      -0.0536
+     ],
+     "words": [
+      -0.0167,
+      -0.0367,
+      -0.0006
+     ],
+     "order": [
+      -0.0334,
+      -0.0792,
+      0.0084
+     ]
+    }
+   },
+   "brewdoc-body@0.11.0, file as written": {
+    "markitdown": {
+     "sentences": [
+      0.1858,
+      0.0417,
+      0.346
+     ],
+     "words": [
+      -0.7483,
+      -0.8418,
+      -0.6375
+     ],
+     "order": [
+      0.0883,
+      0.0258,
+      0.1633
+     ]
+    },
+    "xberg-equal": {
+     "sentences": [
+      -0.077,
+      -0.1181,
+      -0.0384
+     ],
+     "words": [
+      -0.8149,
+      -0.8861,
+      -0.7137
+     ],
+     "order": [
+      -0.0229,
+      -0.0653,
+      0.0134
+     ]
+    },
+    "xberg-default": {
+     "sentences": [
+      -0.077,
+      -0.1181,
+      -0.0384
+     ],
+     "words": [
+      -0.8149,
+      -0.8861,
+      -0.7137
+     ],
+     "order": [
+      -0.0229,
+      -0.0653,
+      0.0134
+     ]
+    },
+    "xberg-layout": {
+     "sentences": [
+      -0.027,
+      -0.113,
+      0.0994
+     ],
+     "words": [
+      -0.7616,
+      -0.8822,
+      -0.5622
+     ],
+     "order": [
+      0.0313,
+      -0.052,
+      0.1514
+     ]
+    },
+    "anydoc": {
+     "sentences": [
+      0.1849,
+      0.0371,
+      0.3543
+     ],
+     "words": [
+      -0.6254,
+      -0.7923,
+      -0.444
+     ],
+     "order": [
+      0.2004,
+      0.05,
+      0.3921
+     ]
+    },
+    "docling-equal": {
+     "sentences": [
+      -0.0446,
+      -0.0857,
+      -0.0065
+     ],
+     "words": [
+      -0.8226,
+      -0.8933,
+      -0.7206
+     ],
+     "order": [
+      0.0286,
+      0.0045,
+      0.0608
+     ]
+    },
+    "docling-default": {
+     "sentences": [
+      0.3585,
+      0.1521,
+      0.569
+     ],
+     "words": [
+      -0.3739,
+      -0.5924,
+      -0.1353
+     ],
+     "order": [
+      0.4254,
+      0.2222,
+      0.6333
+     ]
+    },
+    "liteparse-equal": {
+     "sentences": [
+      -0.0673,
+      -0.1238,
+      -0.0167
+     ],
+     "words": [
+      -0.8158,
+      -0.8901,
+      -0.7125
+     ],
+     "order": [
+      -0.0151,
+      -0.0669,
+      0.0346
+     ]
+    },
+    "liteparse-default": {
+     "sentences": [
+      -0.0539,
+      -0.1101,
+      -0.0003
+     ],
+     "words": [
+      -0.8044,
+      -0.8774,
+      -0.7037
+     ],
+     "order": [
+      -0.0151,
+      -0.0669,
+      0.0346
+     ]
+    },
+    "pymupdf4llm-equal": {
+     "sentences": [
+      -0.0341,
+      -0.1068,
+      0.0667
+     ],
+     "words": [
+      -0.7329,
+      -0.8228,
+      -0.6243
+     ],
+     "order": [
+      0.0564,
+      -0.0458,
+      0.1925
+     ]
+    },
+    "pymupdf4llm-default": {
+     "sentences": [
+      -0.0853,
+      -0.1331,
+      -0.0421
+     ],
+     "words": [
+      -0.8197,
+      -0.8907,
+      -0.7175
+     ],
+     "order": [
+      -0.0187,
+      -0.0617,
+      0.0189
+     ]
+    }
+   },
+   "brewdoc-file@0.12.0": {
+    "markitdown": {
+     "sentences": [
+      0.259,
+      0.1014,
+      0.4381
+     ],
+     "words": [
+      0.0227,
+      -0.0458,
+      0.1045
+     ],
+     "order": [
+      0.1258,
+      0.0369,
+      0.2278
+     ]
+    },
+    "xberg-equal": {
+     "sentences": [
+      -0.0037,
+      -0.0426,
+      0.0343
+     ],
+     "words": [
+      -0.044,
+      -0.0703,
+      -0.0232
+     ],
+     "order": [
+      0.0146,
+      0.0,
+      0.0384
+     ]
+    },
+    "xberg-default": {
+     "sentences": [
+      -0.0037,
+      -0.0426,
+      0.0343
+     ],
+     "words": [
+      -0.044,
+      -0.0703,
+      -0.0232
+     ],
+     "order": [
+      0.0146,
+      0.0,
+      0.0384
+     ]
+    },
+    "xberg-layout": {
+     "sentences": [
+      0.0462,
+      -0.0355,
+      0.1605
+     ],
+     "words": [
+      0.0093,
+      -0.0613,
+      0.1217
+     ],
+     "order": [
+      0.0688,
+      0.0042,
+      0.1771
+     ]
+    },
+    "anydoc": {
+     "sentences": [
+      0.2582,
+      0.1064,
+      0.422
+     ],
+     "words": [
+      0.1456,
+      -0.0072,
+      0.3186
+     ],
+     "order": [
+      0.2379,
+      0.0778,
+      0.4222
+     ]
+    },
+    "docling-equal": {
+     "sentences": [
+      0.0286,
+      -0.0143,
+      0.0738
+     ],
+     "words": [
+      -0.0516,
+      -0.0801,
+      -0.0283
+     ],
+     "order": [
+      0.0661,
+      0.0261,
+      0.1121
+     ]
+    },
+    "docling-default": {
+     "sentences": [
+      0.4317,
+      0.2217,
+      0.6429
+     ],
+     "words": [
+      0.397,
+      0.1947,
+      0.607
+     ],
+     "order": [
+      0.4629,
+      0.2629,
+      0.6629
+     ]
+    },
+    "liteparse-equal": {
+     "sentences": [
+      0.006,
+      -0.025,
+      0.0357
+     ],
+     "words": [
+      -0.0448,
+      -0.0711,
+      -0.0237
+     ],
+     "order": [
+      0.0223,
+      0.0,
+      0.0542
+     ]
+    },
+    "liteparse-default": {
+     "sentences": [
+      0.0193,
+      -0.0187,
+      0.0631
+     ],
+     "words": [
+      -0.0334,
+      -0.0561,
+      -0.0163
+     ],
+     "order": [
+      0.0223,
+      0.0,
+      0.0542
+     ]
+    },
+    "pymupdf4llm-equal": {
+     "sentences": [
+      0.0391,
+      -0.0326,
+      0.147
+     ],
+     "words": [
+      0.0381,
+      -0.028,
+      0.1122
+     ],
+     "order": [
+      0.0939,
+      0.0056,
+      0.2156
+     ]
+    },
+    "pymupdf4llm-default": {
+     "sentences": [
+      -0.0121,
+      -0.0421,
+      0.0125
+     ],
+     "words": [
+      -0.0487,
+      -0.0771,
+      -0.025
+     ],
+     "order": [
+      0.0188,
+      0.0,
+      0.0425
+     ]
+    }
+   },
+   "brewdoc-file@0.12.0, file as written": {
+    "markitdown": {
+     "sentences": [
+      0.259,
+      0.1014,
+      0.4381
+     ],
+     "words": [
+      0.012,
+      -0.057,
+      0.0935
+     ],
+     "order": [
+      0.1258,
+      0.0369,
+      0.2278
+     ]
+    },
+    "xberg-equal": {
+     "sentences": [
+      -0.0037,
+      -0.0426,
+      0.0343
+     ],
+     "words": [
+      -0.0546,
+      -0.0831,
+      -0.0319
+     ],
+     "order": [
+      0.0146,
+      0.0,
+      0.0384
+     ]
+    },
+    "xberg-default": {
+     "sentences": [
+      -0.0037,
+      -0.0426,
+      0.0343
+     ],
+     "words": [
+      -0.0546,
+      -0.0831,
+      -0.0319
+     ],
+     "order": [
+      0.0146,
+      0.0,
+      0.0384
+     ]
+    },
+    "xberg-layout": {
+     "sentences": [
+      0.0462,
+      -0.0355,
+      0.1605
+     ],
+     "words": [
+      -0.0013,
+      -0.0736,
+      0.113
+     ],
+     "order": [
+      0.0688,
+      0.0042,
+      0.1771
+     ]
+    },
+    "anydoc": {
+     "sentences": [
+      0.2582,
+      0.1064,
+      0.422
+     ],
+     "words": [
+      0.1349,
+      -0.0194,
+      0.309
+     ],
+     "order": [
+      0.2379,
+      0.0778,
+      0.4222
+     ]
+    },
+    "docling-equal": {
+     "sentences": [
+      0.0286,
+      -0.0143,
+      0.0738
+     ],
+     "words": [
+      -0.0623,
+      -0.0924,
+      -0.0377
+     ],
+     "order": [
+      0.0661,
+      0.0261,
+      0.1121
+     ]
+    },
+    "docling-default": {
+     "sentences": [
+      0.4317,
+      0.2217,
+      0.6429
+     ],
+     "words": [
+      0.3864,
+      0.1832,
+      0.5966
+     ],
+     "order": [
+      0.4629,
+      0.2629,
+      0.6629
+     ]
+    },
+    "liteparse-equal": {
+     "sentences": [
+      0.006,
+      -0.025,
+      0.0357
+     ],
+     "words": [
+      -0.0555,
+      -0.0844,
+      -0.0321
+     ],
+     "order": [
+      0.0223,
+      0.0,
+      0.0542
+     ]
+    },
+    "liteparse-default": {
+     "sentences": [
+      0.0193,
+      -0.0187,
+      0.0631
+     ],
+     "words": [
+      -0.0441,
+      -0.0687,
+      -0.026
+     ],
+     "order": [
+      0.0223,
+      0.0,
+      0.0542
+     ]
+    },
+    "pymupdf4llm-equal": {
+     "sentences": [
+      0.0391,
+      -0.0326,
+      0.147
+     ],
+     "words": [
+      0.0274,
+      -0.0381,
+      0.1014
+     ],
+     "order": [
+      0.0939,
+      0.0056,
+      0.2156
+     ]
+    },
+    "pymupdf4llm-default": {
+     "sentences": [
+      -0.0121,
+      -0.0421,
+      0.0125
+     ],
+     "words": [
+      -0.0594,
+      -0.0901,
+      -0.0346
+     ],
+     "order": [
+      0.0188,
+      0.0,
+      0.0425
+     ]
+    }
+   },
+   "brewdoc-file@0.11.0": {
+    "markitdown": {
+     "sentences": [
+      0.1644,
+      0.0354,
+      0.3067
+     ],
+     "words": [
+      0.0164,
+      -0.0489,
+      0.0944
+     ],
+     "order": [
+      0.0735,
+      0.0111,
+      0.1452
+     ]
+    },
+    "xberg-equal": {
+     "sentences": [
+      -0.0984,
+      -0.1515,
+      -0.0498
+     ],
+     "words": [
+      -0.0502,
+      -0.0756,
+      -0.0297
+     ],
+     "order": [
+      -0.0376,
+      -0.0822,
+      0.0028
+     ]
+    },
+    "xberg-default": {
+     "sentences": [
+      -0.0984,
+      -0.1515,
+      -0.0498
+     ],
+     "words": [
+      -0.0502,
+      -0.0756,
+      -0.0297
+     ],
+     "order": [
+      -0.0376,
+      -0.0822,
+      0.0028
+     ]
+    },
+    "xberg-layout": {
+     "sentences": [
+      -0.0484,
+      -0.1424,
+      0.081
+     ],
+     "words": [
+      0.0031,
+      -0.0669,
+      0.1157
+     ],
+     "order": [
+      0.0166,
+      -0.0689,
+      0.139
+     ]
+    },
+    "anydoc": {
+     "sentences": [
+      0.1635,
+      0.0322,
+      0.3186
+     ],
+     "words": [
+      0.1393,
+      -0.0138,
+      0.3127
+     ],
+     "order": [
+      0.1857,
+      0.045,
+      0.363
+     ]
+    },
+    "docling-equal": {
+     "sentences": [
+      -0.0661,
+      -0.1214,
+      -0.0149
+     ],
+     "words": [
+      -0.0579,
+      -0.0859,
+      -0.0347
+     ],
+     "order": [
+      0.0139,
+      -0.0185,
+      0.0522
+     ]
+    },
+    "docling-default": {
+     "sentences": [
+      0.337,
+      0.14,
+      0.5417
+     ],
+     "words": [
+      0.3908,
+      0.1879,
+      0.6006
+     ],
+     "order": [
+      0.4107,
+      0.2086,
+      0.6162
+     ]
+    },
+    "liteparse-equal": {
+     "sentences": [
+      -0.0887,
+      -0.144,
+      -0.0351
+     ],
+     "words": [
+      -0.0511,
+      -0.076,
+      -0.0314
+     ],
+     "order": [
+      -0.0299,
+      -0.0832,
+      0.0235
+     ]
+    },
+    "liteparse-default": {
+     "sentences": [
+      -0.0753,
+      -0.131,
+      -0.0202
+     ],
+     "words": [
+      -0.0397,
+      -0.0613,
+      -0.023
+     ],
+     "order": [
+      -0.0299,
+      -0.0832,
+      0.0235
+     ]
+    },
+    "pymupdf4llm-equal": {
+     "sentences": [
+      -0.0555,
+      -0.1286,
+      0.0479
+     ],
+     "words": [
+      0.0319,
+      -0.0354,
+      0.1077
+     ],
+     "order": [
+      0.0417,
+      -0.0556,
+      0.1722
+     ]
+    },
+    "pymupdf4llm-default": {
+     "sentences": [
+      -0.1067,
+      -0.1636,
+      -0.0536
+     ],
+     "words": [
+      -0.055,
+      -0.0835,
+      -0.031
+     ],
+     "order": [
+      -0.0334,
+      -0.0792,
+      0.0084
+     ]
+    }
+   },
+   "brewdoc-file@0.11.0, file as written": {
+    "markitdown": {
+     "sentences": [
+      0.1858,
+      0.0417,
+      0.346
+     ],
+     "words": [
+      -0.7497,
+      -0.8427,
+      -0.6391
+     ],
+     "order": [
+      0.0883,
+      0.0258,
+      0.1633
+     ]
+    },
+    "xberg-equal": {
+     "sentences": [
+      -0.077,
+      -0.1181,
+      -0.0384
+     ],
+     "words": [
+      -0.8164,
+      -0.8868,
+      -0.7162
+     ],
+     "order": [
+      -0.0229,
+      -0.0653,
+      0.0134
+     ]
+    },
+    "xberg-default": {
+     "sentences": [
+      -0.077,
+      -0.1181,
+      -0.0384
+     ],
+     "words": [
+      -0.8164,
+      -0.8868,
+      -0.7162
+     ],
+     "order": [
+      -0.0229,
+      -0.0653,
+      0.0134
+     ]
+    },
+    "xberg-layout": {
+     "sentences": [
+      -0.027,
+      -0.113,
+      0.0994
+     ],
+     "words": [
+      -0.7631,
+      -0.8829,
+      -0.5644
+     ],
+     "order": [
+      0.0313,
+      -0.052,
+      0.1514
+     ]
+    },
+    "anydoc": {
+     "sentences": [
+      0.1849,
+      0.0371,
+      0.3543
+     ],
+     "words": [
+      -0.6268,
+      -0.7938,
+      -0.4454
+     ],
+     "order": [
+      0.2004,
+      0.05,
+      0.3921
+     ]
+    },
+    "docling-equal": {
+     "sentences": [
+      -0.0446,
+      -0.0857,
+      -0.0065
+     ],
+     "words": [
+      -0.824,
+      -0.8941,
+      -0.7229
+     ],
+     "order": [
+      0.0286,
+      0.0045,
+      0.0608
+     ]
+    },
+    "docling-default": {
+     "sentences": [
+      0.3585,
+      0.1521,
+      0.569
+     ],
+     "words": [
+      -0.3754,
+      -0.5941,
+      -0.1363
+     ],
+     "order": [
+      0.4254,
+      0.2222,
+      0.6333
+     ]
+    },
+    "liteparse-equal": {
+     "sentences": [
+      -0.0673,
+      -0.1238,
+      -0.0167
+     ],
+     "words": [
+      -0.8172,
+      -0.8908,
+      -0.7146
+     ],
+     "order": [
+      -0.0151,
+      -0.0669,
+      0.0346
+     ]
+    },
+    "liteparse-default": {
+     "sentences": [
+      -0.0539,
+      -0.1101,
+      -0.0003
+     ],
+     "words": [
+      -0.8059,
+      -0.8781,
+      -0.7056
+     ],
+     "order": [
+      -0.0151,
+      -0.0669,
+      0.0346
+     ]
+    },
+    "pymupdf4llm-equal": {
+     "sentences": [
+      -0.0341,
+      -0.1068,
+      0.0667
+     ],
+     "words": [
+      -0.7343,
+      -0.8237,
+      -0.6264
+     ],
+     "order": [
+      0.0564,
+      -0.0458,
+      0.1925
+     ]
+    },
+    "pymupdf4llm-default": {
+     "sentences": [
+      -0.0853,
+      -0.1331,
+      -0.0421
+     ],
+     "words": [
+      -0.8211,
+      -0.8914,
+      -0.7198
+     ],
+     "order": [
+      -0.0187,
+      -0.0617,
+      0.0189
+     ]
+    }
+   }
+  },
+  "read": {
+   "brewdoc-body@0.12.0": 20,
+   "brewdoc-body@0.11.0": 20,
+   "brewdoc-body@0.11.0, file as written": 20,
+   "brewdoc-file@0.12.0": 20,
+   "brewdoc-file@0.12.0, file as written": 20,
+   "brewdoc-file@0.11.0": 20,
+   "brewdoc-file@0.11.0, file as written": 20,
+   "markitdown": 20,
+   "xberg-equal": 20,
+   "xberg-default": 20,
+   "xberg-layout": 19,
+   "anydoc": 16,
+   "docling-equal": 20,
+   "docling-default": 11,
+   "liteparse-equal": 20,
+   "liteparse-default": 20,
+   "pymupdf4llm-equal": 20,
+   "pymupdf4llm-default": 20,
+   "pandoc-equal": 0,
+   "pandoc-default": 0
+  }
+ },
+ "agentdocbench_other": {
+  "inputs": 13,
+  "mean": {
+   "brewdoc-body@0.12.0": {
+    "sentences": 1.0,
+    "words": 0.9568,
+    "order": 1.0,
+    "cells": 0.9716
+   },
+   "brewdoc-body@0.11.0": {
+    "sentences": 0.9167,
+    "words": 0.8335,
+    "order": 0.9077,
+    "cells": 0.7116
+   },
+   "brewdoc-body@0.11.0, file as written": {
+    "sentences": 0.9167,
+    "words": 0.0619,
+    "order": 0.9231,
+    "cells": 0.7116
+   },
+   "brewdoc-file@0.12.0": {
+    "sentences": 1.0,
+    "words": 0.8031,
+    "order": 1.0,
+    "cells": 0.9716
+   },
+   "brewdoc-file@0.12.0, file as written": {
+    "sentences": 1.0,
+    "words": 0.7929,
+    "order": 1.0,
+    "cells": 0.9716
+   },
+   "brewdoc-file@0.11.0": {
+    "sentences": 0.9167,
+    "words": 0.6919,
+    "order": 0.9231,
+    "cells": 0.7116
+   },
+   "brewdoc-file@0.11.0, file as written": {
+    "sentences": 0.9167,
+    "words": 0.0617,
+    "order": 0.9231,
+    "cells": 0.7116
+   },
+   "markitdown": {
+    "sentences": 0.9861,
+    "words": 0.9515,
+    "order": 1.0,
+    "cells": 0.9696
+   },
+   "xberg-equal": {
+    "sentences": 1.0,
+    "words": 0.971,
+    "order": 1.0,
+    "cells": 0.9727
+   },
+   "xberg-default": {
+    "sentences": 1.0,
+    "words": 0.971,
+    "order": 1.0,
+    "cells": 0.9727
+   },
+   "anydoc": {
+    "sentences": 0.75,
+    "words": 0.9764,
+    "order": 0.7538,
+    "cells": 0.7273
+   },
+   "docling-equal": {
+    "sentences": 1.0,
+    "words": 0.9841,
+    "order": 0.9077,
+    "cells": 0.9708
+   },
+   "pymupdf4llm-equal": {
+    "sentences": 0.75,
+    "words": 0.8701,
+    "order": 0.6684,
+    "cells": 0.0
+   },
+   "pandoc-equal": {
+    "sentences": 0.9444,
+    "words": 0.9689,
+    "order": 0.9872,
+    "cells": 0.9485
+   },
+   "pandoc-default": {
+    "sentences": 0.9444,
+    "words": 0.9689,
+    "order": 0.9872,
+    "cells": 0.9265
+   }
+  },
+  "brewdoc_minus": {
+   "brewdoc-body@0.12.0": {},
+   "brewdoc-body@0.11.0": {},
+   "brewdoc-body@0.11.0, file as written": {},
+   "brewdoc-file@0.12.0": {},
+   "brewdoc-file@0.12.0, file as written": {},
+   "brewdoc-file@0.11.0": {},
+   "brewdoc-file@0.11.0, file as written": {}
+  },
+  "read": {
+   "brewdoc-body@0.12.0": 13,
+   "brewdoc-body@0.11.0": 12,
+   "brewdoc-body@0.11.0, file as written": 12,
+   "brewdoc-file@0.12.0": 13,
+   "brewdoc-file@0.12.0, file as written": 13,
+   "brewdoc-file@0.11.0": 12,
+   "brewdoc-file@0.11.0, file as written": 12,
+   "markitdown": 13,
+   "xberg-equal": 13,
+   "xberg-default": 13,
+   "xberg-layout": 0,
+   "anydoc": 10,
+   "docling-equal": 13,
+   "docling-default": 0,
+   "liteparse-equal": 0,
+   "liteparse-default": 0,
+   "pymupdf4llm-equal": 10,
+   "pymupdf4llm-default": 0,
+   "pandoc-equal": 13,
+   "pandoc-default": 13
+  }
+ }
+}

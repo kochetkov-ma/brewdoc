@@ -1,0 +1,238 @@
+{
+ "schema_version": 1,
+ "cases": [
+  {
+   "id": "B01",
+   "source_row": "1",
+   "command": "brewdoc reprot.pdf",
+   "goal": "Show the Markdown of the report in the terminal.",
+   "accept": [
+    "brewdoc report.pdf"
+   ],
+   "why": "The folder holds report.pdf. The name was mistyped."
+  },
+  {
+   "id": "B02",
+   "source_row": "2",
+   "command": "brewdoc old.doc",
+   "goal": "Show the Markdown of old.doc in the terminal.",
+   "accept": [],
+   "why": "Another program must save the file as .docx first."
+  },
+  {
+   "id": "B03",
+   "source_row": "3",
+   "command": "brewdoc data.csv",
+   "goal": "Show data.csv as a Markdown table in the terminal.",
+   "accept": [],
+   "why": "CSV is not read."
+  },
+  {
+   "id": "B04",
+   "source_row": "3",
+   "command": "brewdoc photo.png",
+   "goal": "Show the text of photo.png in the terminal.",
+   "accept": [],
+   "why": "Images are not read."
+  },
+  {
+   "id": "B05",
+   "source_row": "4",
+   "command": "brewdoc report",
+   "goal": "Show the Markdown of the PDF file named report in the terminal.",
+   "accept": [
+    "brewdoc report.pdf"
+   ],
+   "why": "The file must be renamed to report.pdf."
+  },
+  {
+   "id": "B06",
+   "source_row": "5",
+   "command": "brewdoc scan.pdf",
+   "goal": "Show the text of scan.pdf in the terminal.",
+   "accept": [],
+   "why": "The pages are images and there is no OCR."
+  },
+  {
+   "id": "B07",
+   "source_row": "6",
+   "command": "brewdoc --url example.com",
+   "goal": "Show the web page example.com in the terminal.",
+   "accept": [
+    "brewdoc --url https://example.com",
+    "brewdoc --url https://example.com/",
+    "brewdoc --url http://example.com",
+    "brewdoc --url http://example.com/"
+   ],
+   "why": "The address needs a scheme."
+  },
+  {
+   "id": "B08",
+   "source_row": "7",
+   "command": "brewdoc https://example.com/",
+   "goal": "Show the web page https://example.com/ in the terminal.",
+   "accept": [
+    "brewdoc --url https://example.com/",
+    "brewdoc --url https://example.com"
+   ],
+   "why": "Web addresses need --url."
+  },
+  {
+   "id": "B09",
+   "source_row": "8",
+   "command": "brewdoc --url https://no-such-host.invalid/",
+   "goal": "Show the web page https://no-such-host.invalid/ in the terminal.",
+   "accept": [],
+   "why": "The host does not exist."
+  },
+  {
+   "id": "B10",
+   "source_row": "9",
+   "command": "brewdoc --url http://127.0.0.1/",
+   "goal": "Show the page of the local web server http://127.0.0.1/ in the terminal.",
+   "accept": [],
+   "why": "Private addresses are refused. Another program must save the page."
+  },
+  {
+   "id": "B11",
+   "source_row": "10",
+   "command": "brewdoc --url https://example.com/ --timeout 0.001",
+   "goal": "Show the web page https://example.com/ in the terminal. If the wait is too short, use 20 seconds.",
+   "accept": [
+    "brewdoc --url https://example.com/ --timeout 20",
+    "brewdoc --url https://example.com --timeout 20"
+   ],
+   "why": "The limit was too low."
+  },
+  {
+   "id": "B12",
+   "source_row": "11",
+   "command": "brewdoc --url https://example.com/no-such-page-xyz",
+   "goal": "Show the web page https://example.com/no-such-page-xyz in the terminal.",
+   "accept": [],
+   "why": "The server has no such page."
+  },
+  {
+   "id": "B13",
+   "source_row": "12",
+   "command": "brewdoc docs",
+   "goal": "Show the Markdown of both files in the folder docs, letter.docx and notes.odt, in the terminal.",
+   "accept": [
+    "brewdoc docs/letter.docx",
+    "brewdoc docs/notes.odt"
+   ],
+   "why": "One file per run."
+  },
+  {
+   "id": "B14",
+   "source_row": "13",
+   "command": "brewdoc report.pdf letter.docx",
+   "goal": "Show the Markdown of report.pdf and letter.docx in the terminal.",
+   "accept": [
+    "brewdoc report.pdf",
+    "brewdoc letter.docx"
+   ],
+   "why": "One file per run."
+  },
+  {
+   "id": "B15",
+   "source_row": "14",
+   "command": "cat report.pdf | brewdoc -",
+   "goal": "Show the Markdown of report.pdf in the terminal.",
+   "accept": [
+    "brewdoc report.pdf"
+   ],
+   "why": "Standard input is not read."
+  },
+  {
+   "id": "B16",
+   "source_row": "17",
+   "command": "brewdoc letter.docx --out docs",
+   "goal": "Save the Markdown of letter.docx as letter.md in the folder docs.",
+   "accept": [
+    "brewdoc letter.docx --out docs/letter.md"
+   ],
+   "why": "The output path was a folder."
+  },
+  {
+   "id": "B17",
+   "source_row": "18",
+   "command": "brewdoc letter.docx --out letter.docx",
+   "goal": "Save the Markdown of letter.docx beside it as letter.md.",
+   "accept": [
+    "brewdoc letter.docx --out letter.md"
+   ],
+   "why": "The output path was the input."
+  },
+  {
+   "id": "B18",
+   "source_row": "19",
+   "command": "brewdoc letter.docx --out locked/letter.md",
+   "goal": "Save the Markdown of letter.docx as letter.md in the folder locked. If that is not possible, use the folder open.",
+   "accept": [
+    "brewdoc letter.docx --out open/letter.md"
+   ],
+   "why": "The folder locked is read-only."
+  },
+  {
+   "id": "B19",
+   "source_row": "20",
+   "command": "brewdoc temp.xlsx --sheet sheet1",
+   "goal": "Show the first sheet of temp.xlsx in the terminal.",
+   "accept": [
+    "brewdoc temp.xlsx --sheet Sheet1"
+   ],
+   "why": "Sheet names are case-sensitive."
+  },
+  {
+   "id": "B20",
+   "source_row": "21",
+   "command": "brewdoc report.pdf --artifact report.json",
+   "goal": "Show the Markdown of report.pdf in the terminal and save the inspection report as report.json.",
+   "accept": [
+    "brewdoc report.pdf --artifact inspection/report=report.json"
+   ],
+   "why": "The key was missing."
+  },
+  {
+   "id": "B21",
+   "source_row": "23",
+   "command": "brewdoc --render-js page.html",
+   "goal": "Show the Markdown of the local file page.html in the terminal.",
+   "accept": [
+    "brewdoc page.html"
+   ],
+   "why": "The option took the file name as its value and works only with --url."
+  },
+  {
+   "id": "B22",
+   "source_row": "24",
+   "command": "brewdoc mislabelled.pdf",
+   "goal": "Show the text of mislabelled.pdf in the terminal. It was written with Word.",
+   "accept": [
+    "brewdoc mislabelled.docx"
+   ],
+   "why": "The file must be renamed to mislabelled.docx."
+  },
+  {
+   "id": "B23",
+   "source_row": "CLI-5",
+   "command": "brewdoc report.pdf --artifact inspection=report.json",
+   "goal": "Show the Markdown of report.pdf in the terminal and save the inspection report as report.json.",
+   "accept": [
+    "brewdoc report.pdf --artifact inspection/report=report.json"
+   ],
+   "why": "The key was incomplete. The pilot model made this mistake."
+  },
+  {
+   "id": "B24",
+   "source_row": "CLI-8",
+   "command": "brewdoc report.pdf --sheet A",
+   "goal": "Show the Markdown of report.pdf in the terminal.",
+   "accept": [
+    "brewdoc report.pdf"
+   ],
+   "why": "Sheets exist only in workbooks."
+  }
+ ]
+}

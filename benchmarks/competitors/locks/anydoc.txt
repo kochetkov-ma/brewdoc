@@ -1,0 +1,2 @@
+firecrawl-anydoc==0.2.5 \
+    --hash=sha256:ae64ddc76da8a715949fd0bac229a5b72b5ffcf4ff171f1ee2e79b6dfeb98b55

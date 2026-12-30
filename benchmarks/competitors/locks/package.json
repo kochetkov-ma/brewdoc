@@ -1,0 +1,10 @@
+{
+  "name": "defuddle",
+  "version": "1.0.0",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "defuddle": "0.19.13",
+    "linkedom": "0.18.15"
+  }
+}
