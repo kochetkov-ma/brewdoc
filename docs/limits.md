@@ -136,11 +136,12 @@ Tables in `.odt` and `.odp`:
 | Memory for scripts | 384 MiB |
 | Memory of the engine process | 768 MiB |
 | Stack for thousands of nested calls. A deeper one gets a `RangeError` | 8 MiB |
-| Promise jobs and messages. Each message is its own step | 50,000 |
+| Promise jobs and messages, also of `indexedDB`. Each message is its own step | 50,000 |
 | Timers that ran | 800 |
 | Timers waiting at the same time | 1,000 |
 | Stored keys | 200 |
 | Stored text | 1 MiB |
+| All of `indexedDB`. More undoes the transaction | 8 MiB |
 
 The 2 s cannot stop one huge built-in call, such as a giant sort. It runs until the total wait or the 45 s are over, then you get the page as loaded, also if a container has too little memory for the engine.
 

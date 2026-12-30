@@ -16,7 +16,7 @@
 | Address | `location.hash`, `history.pushState` and `.replaceState` (a state above 1 MiB throws a `DataCloneError`), steps back and forward inside the page, `URL` as in browsers, `<base>`, `script.src` as an absolute address. Setting `location.search` or `.pathname` [counts as a reload](web.md#redirects) |
 | Data | `TextEncoder`, `TextDecoder` for UTF-8, `structuredClone`, `MessageChannel` and `postMessage` (each its own task, in the order sent), `Blob`, `File`, `FileReader`, `FormData`, streams, also of an answer, SHA-1, SHA-256, SHA-384, SHA-512 and AES-CBC with 128 and 256 bits in `crypto.subtle`, other ciphers fail. `Math.random`, `crypto.getRandomValues` and `randomUUID` with a fixed sequence |
 | Language | `Intl` and `toLocaleString` for English and UTC, with short numbers such as `1.2K`, money, percent, units, ranges, plurals, lists, `2 days ago` and common names of countries and languages. [Other languages](#other-languages). `Intl.Locale` splits valid names as browsers do, but `maximize` knows the region only for English. Without a time zone `toLocaleString` prints dates in that of your computer, `Intl` in UTC |
-| Storage | `localStorage` and `sessionStorage`, empty at the start, gone at the end. [Cookies](#cookies) |
+| Storage | `localStorage`, `sessionStorage` and `indexedDB`, empty at the start, gone at the end. `indexedDB` holds 8 MiB and lacks `getAllRecords` and renaming. [Cookies](#cookies) |
 | Screen | A fixed size of 1,280 × 768 pixels, `matchMedia` for screen and width |
 | Browser name | `navigator.userAgent` is the [name that servers see](web.md#the-name-that-sites-see) |
 
@@ -27,14 +27,14 @@
 - Layout sizes are 0, scrolling does nothing, a canvas stays empty. `ResizeObserver` and `PerformanceObserver` never report. `MutationObserver` names the observed element as `target`.
 - Added style sheets count as loaded, but are not requested. `insertRule` skips empty declarations and refuses broken rules. `CSS.supports` always says yes.
 - Pictures are never loaded. One outside the page whose `src` a script sets to a `data:` address reports `error`, so a script that handles this goes on.
-- All standard console methods exist and show nothing.
-- An animation only takes its time.
+- Console methods show nothing.
+- Animations only take time.
 - `navigator.sendBeacon` and `no-cors` requests to other sites send nothing.
 - `document.referrer` and `navigator.platform` are empty.
 
 ## Functions that always fail
 
-As if switched off in a browser: `indexedDB`, `Worker`, `WebSocket`, `EventSource`, loading a `FontFace`, playing audio or video, notifications, windows and dialogs. The [first cause](web-javascript.md#the-first-cause) names a `WebSocket`, `EventSource` or `FontFace`, and a `Worker` or `indexedDB` whose answer a script awaits. The receipt names no others.
+As if switched off: `Worker`, `WebSocket`, `EventSource`, loading a `FontFace`, playing audio or video, notifications, windows and dialogs. The [first cause](web-javascript.md#the-first-cause) names a `WebSocket`, `EventSource` or `FontFace`, and a `Worker` whose answer a script awaits. The receipt names no others.
 
 **Not supported:** clicks of a user, frames, closed shadow roots, logins.
 
@@ -80,7 +80,7 @@ These headers stop a request:
 
 ## POST requests
 
-Some pages load content by POST, such as with GraphQL. Scripts that run may send it in every mode. `--no-allow-post` stops it: then content can be missing and the first cause name `POST`. `--allow-post` is the default, for older commands.
+Some pages load content by POST, as with GraphQL. Scripts that run may send it in every mode. `--no-allow-post` stops it: then content can be missing and the first cause name `POST`. `--allow-post` is the default, for older commands.
 
 - A POST can change things on a server, such as an order or a vote. BrewDoc does not check this.
 - Scripts may send data to any public site, trackers included. Known trackers get nothing from [some pages](web-javascript.md#when-scripts-run).
