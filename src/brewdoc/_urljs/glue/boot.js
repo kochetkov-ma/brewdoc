@@ -210,6 +210,12 @@
         const url = target(this);
         if (url) this.setAttribute('href', changeURL(url, name, value).href);
       } });
+    // Loaders find their folder by the address of their own script. The attribute stays as written.
+    const scriptPrototype = view.HTMLScriptElement.prototype;
+    defineProperty(scriptPrototype, 'src', { configurable: true, enumerable: true, get() {
+      const written = stringAttribute.get(this, 'src');
+      try { return written && anchorURL(written).href; } catch { return written; }
+    }, set: ownDescriptor(scriptPrototype, 'src').set });
     globalThis.getComputedStyle = element => {
       if (!element || element.nodeType !== 1) throw new TypeError('inline style requires an element');
       if (!inlineStyleUsed) { inlineStyleUsed = true; errors.push({ category: 'inline_style_only' }); }

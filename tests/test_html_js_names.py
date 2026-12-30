@@ -378,6 +378,13 @@ DOM_REPAIRS = {
         "a.setAttribute('Data-Row','2');a.setAttribute('TITLE','t');a.removeAttribute('Title');s.setAttribute('preserveAspectRatio','none');"
         "out([a.getAttributeNames().sort(),s.getAttributeNames().sort(),a.pathname,a.getAttribute('dataId'),a.dataset.row,a.hasAttribute('HREF'),typeof a.onclick,s.getAttribute('viewbox')])",
         [["data-row", "dataid", "href", "onclick"], ["preserveAspectRatio", "viewBox"], "/x", "5", "2", True, "function", None]),
+    # Loaders read the folder of their own script from this address.
+    "script-address-is-absolute": ("const d=document.createElement('div'),b=document.createElement('base'),s=document.createElement('script'),seen=[s.src];"
+        "d.innerHTML='<script src=\"js/a.js?v=1\"><\\/script><script src=\"//cdn.test/b.js\"><\\/script><script src=\"http://[/c.js\"><\\/script><script src><\\/script>';"
+        "seen.push(...[...d.children].map(e=>e.src));b.href='/shop/';document.head.append(b);const e=d.firstChild;seen.push(e.src,new URL('.',e.src).href);b.remove();e.src='../d.js';"
+        "out([...seen,e.src,e.getAttribute('src'),e.outerHTML])",
+        ["", "https://site.test/js/a.js?v=1", "https://cdn.test/b.js", "http://[/c.js", "", "https://site.test/shop/js/a.js?v=1", "https://site.test/shop/js/",
+         "https://site.test/d.js", "../d.js", '<script src="../d.js"></script>']),
     "script-for-old-browsers": ("const made=()=>document.createElement('script'),[a,b,c]=[made(),made(),made()];a.noModule=true;b.setAttribute('noModule','');"
         "out(['noModule' in HTMLScriptElement.prototype,a.hasAttribute('nomodule'),b.getAttributeNames(),b.noModule,c.noModule])",
         [True, True, ["nomodule"], True, False]),
