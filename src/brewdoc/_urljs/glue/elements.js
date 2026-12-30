@@ -43,6 +43,8 @@
     parent.appendChild(made);
     return made;
   };
+  const insertInto = (parent, names, index, name) =>
+    index === -1 ? addTo(parent, name) : insertAt(childrenNamed(parent, names), index, name, parent);
   const hasRow = part => {
     let child = lastOf(part);
     while (child && child.localName !== 'tr') child = childBefore(child);
@@ -91,14 +93,10 @@
   });
   setMethod(HTMLTableElement.prototype, 'deleteRow', function (index) { removeAt(rowsOf(this), index); });
   reader(Section, 'rows', function () { return builtList(this, 'rows', part => childrenNamed(part, /^tr$/)); });
-  setMethod(Section.prototype, 'insertRow', function (index = -1) {
-    return index === -1 ? addTo(this, 'tr') : insertAt(childrenNamed(this, /^tr$/), index, 'tr', this);
-  });
+  setMethod(Section.prototype, 'insertRow', function (index = -1) { return insertInto(this, /^tr$/, index, 'tr'); });
   setMethod(Section.prototype, 'deleteRow', function (index) { removeAt(childrenNamed(this, /^tr$/), index); });
   reader(HTMLTableRowElement, 'cells', function () { return builtList(this, 'cells', row => childrenNamed(row, /^t[dh]$/)); });
-  setMethod(HTMLTableRowElement.prototype, 'insertCell', function (index = -1) {
-    return index === -1 ? addTo(this, 'td') : insertAt(childrenNamed(this, /^t[dh]$/), index, 'td', this);
-  });
+  setMethod(HTMLTableRowElement.prototype, 'insertCell', function (index = -1) { return insertInto(this, /^t[dh]$/, index, 'td'); });
   setMethod(HTMLTableRowElement.prototype, 'deleteCell', function (index) { removeAt(childrenNamed(this, /^t[dh]$/), index); });
   reader(HTMLTableRowElement, 'rowIndex', function () { const table = this.closest('table'); return table ? rowsOf(table).indexOf(this) : -1; });
   reader(HTMLTableRowElement, 'sectionRowIndex', function () { return childrenNamed(this.parentNode ?? this, /^tr$/).indexOf(this); });
