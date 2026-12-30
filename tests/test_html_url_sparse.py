@@ -156,6 +156,7 @@ def test_page_with_little_text_runs_its_scripts(monkeypatch):
 
 
 ARTICLE = "<p>Call 555 0100</p><main><h1>Opening</h1><p>The museum opens in May. Entry is free.</p></main>"
+TALKS = "<p>Ken: 10 talks on schools</p>"
 ARTICLE_TEXT = "Call 555 0100\n\n# Opening\n\nThe museum opens in May. Entry is free."
 
 
@@ -215,6 +216,20 @@ def test_page_with_little_text_never_gets_worse(monkeypatch):
                "marked words": ("<p>Ana <b>555</b>, Rui <b>777</b></p>", "<p>Ana <b>777</b>, Rui <b>555</b></p>", "Ana **555**, Rui **777**"),
                "a table": (rows("Ana 555", "Rui 777"), rows("Ana 777", "Rui 555"), "| Name | Phone |\n| --- | --- |\n| Ana | 555 |\n| Rui | 777 |"),
            }.items()},
+        "badge beside a text": (added(TALKS), added("<p><b>10 talks</b> <span>Ken: 10 talks on schools</span></p><p>Paula</p>"), (
+            "settled", "javascript_dom", ARTICLE_TEXT + "\n\n**10 talks** Ken: 10 talks on schools\n\nPaula")),
+        **{"badge beside " + name: (added(old), added(new + "<p>Kettle</p>"), (*kept[:2], ARTICLE_TEXT + "\n\n" + text))
+           for name, (old, new, text) in {
+               "a changed value": ("<p>Price 10</p>", "<p><b>New</b> Price 20</p><p>10</p>", "Price 10"),
+               "a lone number": ("<p>Ana</p><p>10</p>", "<p>Ana</p><p>10 <b>talks</b></p>", "Ana\n\n10"),
+               "words in another order": ("<p>Ana 555, Rui 777</p>", "<p><b>New</b> Rui 555, Ana 777</p>", "Ana 555, Rui 777"),
+               "one of two equal texts": ("<p>Price 10</p>" * 2, "<p><b>New</b> Price 10</p><p>10: price</p>", "Price 10\n\nPrice 10"),
+               "prices under other names": (
+                   "<p>Ana</p><p>10 EUR</p><p>Rui</p><p>20 EUR</p>",
+                   "<p>Ana</p><p><b>New</b> 20 EUR</p><p>Rui</p><p><b>New</b> 10 EUR</p>", "Ana\n\n10 EUR\n\nRui\n\n20 EUR"),
+               "prices joined to other names": (
+                   "<p>Ana</p><p>10 EUR</p><p>Rui</p><p>20 EUR</p>", "<p><b>Ana</b> 20 EUR</p><p><b>Rui</b> 10 EUR</p>",
+                   "Ana\n\n10 EUR\n\nRui\n\n20 EUR")}.items()},
         "rows sorted": (added(rows("Rui 777", "Ana 555")), added(rows("Ana 555", "Rui 777") + "<p>Kettle</p>"), (
             "settled", "javascript_dom", ARTICLE_TEXT + "\n\n| Name | Phone |\n| --- | --- |\n| Ana | 555 |\n| Rui | 777 |\n\nKettle")),
         "one of two equal numbers changed": (added("<p>Price 25 EUR, 25 days</p>"), added("<p>Price 27 EUR, 25 days</p><p>Kettle</p>"), (

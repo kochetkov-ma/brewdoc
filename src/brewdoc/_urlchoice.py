@@ -236,7 +236,7 @@ def enriched(static: str, scripted: str, final_url: str, route_url: str, before_
     last = _snapshot(scripted, final_url, sheets=styles and styles.copy(), scripting=True, route_url=route_url)
     page, old = last[0], _snapshot(static, final_url, sheets=before_styles and before_styles.copy())[0]
     if (_lost(*(_page_units(_page_body(state), base.partition("#")[0])[0] for state, base in (first, last)))
-            or _valued(_page_body(old)) - _valued(_page_body(page))):
+            or _loses_value(_page_body(old), _page_body(page))):
         return False
     before, after = (_words(_page_units(_page_body(state))[0]) for state in (old, page))
     extra = _words([tuple(_unscripted(old))])
@@ -252,20 +252,41 @@ def enriched(static: str, scripted: str, final_url: str, route_url: str, before_
     return any(word.isalnum() for word in shown - held)
 
 
-def _valued(area) -> Counter[tuple[str, ...]]:
-    """Count the blocks of text and table rows with a number, each as a whole: no value may change its name."""
-    texts, homes = [], {}
+def _loses_value(old, new) -> bool:
+    """Tell whether a block of text or table row with a number is gone. New words may join a block that was one text with
+    a letter and still is one between the same texts of the old page: no value may change its name."""
+    (texts, blocks), (shown, others) = _blocks(old), _blocks(new)
+    had = Counter(map(_joined, blocks))
+    lost = {text for text in had - Counter(map(_joined, others)) if any(map(str.isdigit, "".join(text)))}
+    whole = Counter(block[0] for block in blocks if len(block) == 1)
+    if any(whole[text] < had[text] or not _LETTER.search("".join(text)) for text in lost):
+        return True
+    known = set(texts)
+    before, after = ([(), *(text for text in state if text in known), ()] for state in (texts, shown))
+    return bool(Counter(place for place in zip(before, before[1:], before[2:]) if place[1] in lost)
+                - Counter(place for place in zip(after, after[1:], after[2:]) if place[1] in lost))
+
+
+def _joined(block: list[tuple[str, ...]]) -> tuple[str, ...]:
+    """Return the words and marks of a block as one text."""
+    return tuple(word for text in block for word in text)
+
+
+def _blocks(area) -> tuple[list[tuple[str, ...]], list[list[tuple[str, ...]]]]:
+    """Return the words of each text in source order, and the texts and marks of each block of text and table row."""
+    texts, blocks, homes = [], [], {}
     for node in _page_nodes(area):
         home = homes.get(node.parent.mem_id)
-        if home is None or node.tag == "tr" or home[:1] != ["<tr>"] and node.tag in _BREAKS:
-            home = ["<tr>"] * (node.tag == "tr")
-            texts.append(home)
+        if home is None or node.tag == "tr" or home[:1] != [("<tr>",)] and node.tag in _BREAKS:
+            home = [("<tr>",)] * (node.tag == "tr")
+            blocks.append(home)
         homes[node.mem_id] = home
         if node.tag in ("td", "th"):
-            home.append("<cell>")
-        elif node.tag == "-text":
-            home.extend(_WORDS.findall(node.text().lower()))
-    return Counter(tuple(text) for text in texts if any(map(str.isdigit, "".join(text))))
+            home.append(("<cell>",))
+        elif node.tag == "-text" and (words := tuple(_WORDS.findall(node.text().lower()))):
+            home.append(words)
+            texts.append(words)
+    return texts, blocks
 
 
 def _in_dialog(node) -> bool | None:
