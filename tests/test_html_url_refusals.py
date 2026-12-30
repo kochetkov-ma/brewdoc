@@ -186,8 +186,8 @@ def test_missing_temporary_folder_is_named_with_the_setting_that_repairs_it(monk
     # WHEN the page is converted
     code, receipt, _markdown = htmlurl._run_url(PAGE, render_js=False)
     # THEN the refusal tells what to set and shows no path
-    assert (code, receipt["reason"], receipt["hint"], SECRET in json.dumps(receipt)) == (
-        1, "no folder for temporary files can be written", "Set TMPDIR to a folder that can be written.", False), \
+    assert (code, receipt["acquisition"]["refusal_stage"], receipt["reason"], receipt["hint"], SECRET in json.dumps(receipt)) == (
+        1, "conversion", "no folder for temporary files can be written", "Set TMPDIR to a folder that can be written.", False), \
         "a read-only container must not read like a network problem"
 
 

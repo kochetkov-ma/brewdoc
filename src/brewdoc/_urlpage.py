@@ -14,7 +14,7 @@ from html import escape
 from urllib.parse import unquote, urlsplit
 
 from brewdoc import htmltext
-from brewdoc._htmltree import _is_slide
+from brewdoc._htmltree import _declared_state, _is_slide
 from brewdoc._urlcss import apply_display
 from brewdoc._urlpolicy import (_BODY_LIMIT, _CONTENT_TAGS, _WRITES, URLPolicyError, URLResourceError, URLSyntaxError,
                                 _browser_target, _error, _request_key, _script_kind, _stored_writes, _validate_url)
@@ -1286,6 +1286,8 @@ def _decide_page(html: str, url: str, headers: tuple[tuple[str, str], ...], *, b
         named = mark if alone and not early else None
         if service and not shell and (box or alone and not early):
             named = named or service
+        if box and before is not None and not (service or visible):
+            generic = "generic"  # Scripts left only a box, whose service nothing names.
         if named or generic:
             captcha, asks = captcha or named or generic, asks or solving or question
         elif service and early and alone and not shell:
@@ -1411,17 +1413,25 @@ def _embedded_snapshot(html: str, least: int = _EMBEDDED_TEXT_LIMIT) -> str | No
     return "<html><head><title>%s</title></head><body>%s</body></html>" % (escape(title), "".join(blocks))
 
 
-def _labels_snapshot(html: str, url: str, sheets=None, scripting: bool = False) -> str | None:
+def _labels_snapshot(html: str, url: str, sheets=None, scripting: bool = False, bare: bool = False) -> str | None:
     """Build HTML from the title, the description and all visible labels of a page without text, or None without any.
-    It never shows what a field holds."""
+    It never shows what a field holds. `bare` counts neither title and description nor addresses of frames."""
     parser = htmltext.LexborHTMLParser(html)
     _url_visibility(parser, html, sheets=sheets, base=_page_base(parser, url) if sheets else None, scripting=scripting)
     title = " ".join(" ".join(node.text() for node in parser.css("head title")).split())
     node = parser.css_first('meta[name="description"], meta[property="og:description"]')
-    lines, memo = [title, node.attributes.get("content") if node is not None else ""], {}
+    lines, memo = [] if bare else [title, node.attributes.get("content") if node is not None else ""], {}
     parser.strip_tags(["script", "style", "template", *(["noscript"] if scripting else [])])
+    for field in parser.css("textarea"):
+        while field.child is not None:
+            field.child.decompose()
+
+    def unseen(element) -> bool | None:
+        """Tell whether an element hides what it holds. Conversion leaves out every frame, but a reader sees it."""
+        return (_declared_state(element)[0] != "visible" if element.tag in ("iframe", "frame") else htmltext._hidden(element)) or None
+
     for node in parser.css("a, button, label, option, input, textarea, img, iframe, frame"):
-        if _inherited(node, memo, lambda parent: htmltext._hidden(parent) or None) or _counts_visits(node):
+        if _inherited(node, memo, unseen) or _counts_visits(node):
             continue
         attributes = node.attributes
         if node.tag in ("iframe", "frame"):
@@ -1430,10 +1440,11 @@ def _labels_snapshot(html: str, url: str, sheets=None, scripting: bool = False) 
                 address = urlsplit(_validate_url(_joined_url(url, attributes.get("src") or "")))
             except (ValueError, URLPolicyError):
                 continue
-            if attributes.get("src"):
+            if attributes.get("src") and not bare:
                 lines.append("%s://%s%s" % address[:3])  # A query can hold a secret.
         elif node.tag in ("input", "textarea"):
-            lines += [attributes.get("placeholder")] if attributes.get("type") != "hidden" else []
+            button = (attributes.get("type") or "").lower() in ("submit", "button", "reset")
+            lines.append(attributes.get("value" if button else "placeholder"))
         else:
             lines += [attributes.get("alt")] if node.tag == "img" else [node.text(separator=" ")]
     lines = [line for line in dict.fromkeys(" ".join((line or "").split()) for line in lines) if any(map(str.isalnum, line))]

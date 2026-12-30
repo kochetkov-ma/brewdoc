@@ -156,7 +156,13 @@ def test_page_shows_what_its_scripts_left(monkeypatch):
             0, "settled", "javascript_dom", [], "Update your browser: how to do it.\n\nStep 1\n")),
         "new price": (CATALOG, offer % "Pear 9 EUR", {}, (0, "settled", "javascript_dom", [], "Pear 9 EUR\n")),
         "picture": (CATALOG, offer % '<img alt="Sold out">', {}, (0, "settled", "javascript_dom", [], "Sold out\n")),
-        "button": (CATALOG, '<main></main><input type="button" value="Sold out">', {}, withdrawn),
+        "button": (CATALOG, '<main></main><input type="button" value="Sold out">', {}, (
+            0, "partial", "javascript_dom", ["content_not_confirmed", "labels_only"], "Sold out\n")),
+        "ten times the words, timers ignored": (CATALOG, offer % ("Fig 5 EUR " * 20), {"ignored_timers": 1}, (
+            0, "partial", "javascript_dom", ["content_not_confirmed"], ("Fig 5 EUR " * 20).strip() + "\n")),
+        "long error, timers ignored": (CATALOG, "<h1>Something went wrong</h1><p>%s</p>" % ("Please try again later. " * 9), {"ignored_timers": 1}, (
+            0, "partial", FALLBACK, [FALLBACK], "Pear 8 EUR\n")),
+        "another address after a longer error": (CATALOG, offer % "", {"route_url": URL + "sold", "fullest": {"html": offer % "Something went wrong. Please try again."}}, withdrawn),
         "hidden": (CATALOG, offer % "<p hidden>Pear 8 EUR</p>", {}, withdrawn),
         "display none": (CATALOG, offer % '<p style="display:none">Pear 8 EUR</p>', {}, withdrawn),
         "aria hidden": (CATALOG, offer % '<p aria-hidden="true">Pear 8 EUR</p>', {}, withdrawn),
@@ -166,6 +172,9 @@ def test_page_shows_what_its_scripts_left(monkeypatch):
             0, "settled", "javascript_dom", [], "Pear 8 EUR\n\nFig 5 EUR\n")),
         "another base": (base % ("original/", "Pear 8 EUR"), base % ("other/", ""), {}, withdrawn),
         "another address": (CATALOG, offer % "", {"route_url": URL + "sold"}, withdrawn),
+        "another address after a question": (CATALOG, offer % "", {"route_url": URL + "sold", "fullest": {
+            "html": '<p>Please verify you are human before you go on</p><div class="h-captcha"></div><script src="https://js.hcaptcha.com/1/api.js"></script>'}}, withdrawn),
+        "frame": (CATALOG, offer % '<iframe src="/ad"></iframe>', {}, withdrawn),
         "notice in noscript": (
             notice % "", notice % "Bus 5", {}, (0, "settled", "javascript_dom", [], "Bus 5\n"))}
     # WHEN each is converted
@@ -220,13 +229,17 @@ def test_login_or_unusable_base_after_the_scripts_costs_no_text(monkeypatch):
     before = (0, "partial", "static_html", ["login_page"], "Pear 8 EUR\n")
     table = {
         "login": ("<title>Sign in</title>" + form, before),
+        "login with a label": ("<title>Sign in</title>" + form.replace("<input", "<label>Password</label><input"), (
+            0, "partial", "javascript_dom", ["login_page"], "Password\n")),
+        "login with a text": ("<title>Sign in</title><p>Members only</p>" + form, (
+            0, "partial", "javascript_dom", ["login_page"], "Members only\n")),
         "login in a document": ("<html><head><title>Sign in</title></head><body>%s</body></html>" % form, before),
         "base": (base % "Pear 9 EUR", (0, "settled", "javascript_dom", [], "Pear 9 EUR\n")),
         "base of an emptied page": (base % "", (0, "partial", "static_html", ["content_not_confirmed"], "Pear 8 EUR\n"))}
 
     # WHEN each is converted
     found, expected = outcomes(table, lambda after: shown(monkeypatch, CATALOG, after))
-    # THEN the catalog stands for a login, and the receipt names it
+    # THEN the catalog stands only for a login without a word, and the receipt names it
     assert found == expected, "a page behind a login must not hide the catalog"
 
 

@@ -1582,6 +1582,20 @@ def test_auto_keeps_an_ordinary_page_static(htmlurl, monkeypatch, tmp_path, mode
     ), "auto must stay static when the page is not a JavaScript shell"
 
 
+def test_page_without_text_prints_its_labels_but_no_values(htmlurl, monkeypatch):
+    # GIVEN a page of fields, buttons and frames, some hidden, whose fields hold values
+    fields = ('<label><textarea>SECRET</textarea></label><textarea placeholder="Your wish">SECRET</textarea><input value="SECRET" placeholder="Name">'
+              '<input type="hidden" value="SECRET"><input type="SUBMIT" value="Buy now"><button value="SECRET">Clear</button>'
+              '<iframe title="Map" src="/map?key=SECRET"></iframe><iframe hidden title="Counter"></iframe><iframe title="Tag" width="0" height="0"></iframe><div hidden><iframe title="Pixel"></iframe></div>')
+    serve(htmlurl, monkeypatch, {PAGE: page_hop(fields)})
+    # WHEN static URL acquisition reads it
+    result = htmlurl._run_url(PAGE, body_only=True)
+    # THEN each visible label is printed, and nothing that a field or an address holds
+    assert printed_in_doubt(result) == (
+        0, "Your wish\n\nName\n\nBuy now\n\nClear\n\nMap\n\n%s\n" % (PAGE.partition("?")[0].rsplit("/", 1)[0] + "/map"),
+        ["content_not_confirmed", "labels_only"], None), "labels must show without values"
+
+
 AWS_WAF_TEXT = ("# JavaScript is disabled\n\nIn order to continue, we need to verify that you're not a robot. This requires JavaScript. "
                 "Enable JavaScript and then reload the page.\n")
 

@@ -89,7 +89,7 @@ BrewDoc prints every page that shows something. A login, notice or stopped scrip
 | `URL page content was not produced by the bounded JavaScript engine` | The page needs a real browser | Same |
 | `URL document does not match its media type` | Wrong label | Download the file and correct its ending |
 | `URL page has no readable text without its scripts` | The scripts did not run | Try `--render-js always` |
-| `URL page has no readable text`, nothing after it | Only menus, forms and pictures, or its scripts fail here | Open it in a browser |
+| `URL page has no readable text`, nothing after it | Not even a label, or its scripts fail here | Open it in a browser |
 | `URL page has no readable text and its script` | It opens another site | Convert that site if you trust it |
 | `URL request count limit exceeded`, `URL aggregate byte limit exceeded`, `JavaScript limit or safety rule stopped the page` | The scripts break a limit or a safety rule | Add `--render-js never` |
 

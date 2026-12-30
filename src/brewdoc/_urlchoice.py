@@ -184,23 +184,32 @@ class State:
     scripted: bool = False
     step: bool = False
 
-    def sheets(self) -> dict | None:
-        """Return a copy of the styles, because reading a page can empty them."""
-        return self.styles and self.styles.copy()
+
+def _shows_anything(state: State) -> bool:
+    """Tell whether the body of a page shows any text or label. Its title and description do not count."""
+    try:
+        return bool(not _lacks_text(_snapshot(state.html, state.url, sheets=state.styles, scripting=state.scripted,
+                                              route_url=state.route, uncover=True)[0])
+                    or _labels_snapshot(state.html, state.url, state.styles, state.scripted, bare=True))
+    except BrewdocError:
+        return False
 
 
 def printable_states(states: list[State]) -> Iterator[tuple[State, str | bytes, str, bool]]:
     """Yield what can be printed of these states, best first: the state, its page, its base and whether only labels are left.
-    More words win, but no notice, login, check or demand for scripts over other text, and a page that led on comes last."""
+    More words win, but no notice, login, check or demand for scripts over other text, and a page that led on comes last.
+    Where scripts ended with a page that shows anything, no older text stands for it."""
     for step in (False, True):
         found, same = [], [state for state in states if state.step == step]
+        if same and same[-1].scripted and _shows_anything(same[-1]):
+            del same[:-1]
         for place, state in enumerate(same):
             try:
-                page, base = _snapshot(state.html, state.url, sheets=state.sheets(), scripting=state.scripted,
+                page, base = _snapshot(state.html, state.url, sheets=state.styles, scripting=state.scripted,
                                        route_url=state.route, uncover=True)
                 if _lacks_text(page):
                     continue
-                check = _page_check(state.html, state.url, (), sheets=state.sheets(), scripting=state.scripted)
+                check = _page_check(state.html, state.url, (), sheets=state.styles, scripting=state.scripted)
                 clear = not (check.kind or check.asks or shows_barrier(page, state.route))
             except BrewdocError:
                 continue
@@ -209,7 +218,7 @@ def printable_states(states: list[State]) -> Iterator[tuple[State, str | bytes, 
             yield same[place], page, base, False
         for state in reversed(same):
             try:
-                if labels := _labels_snapshot(state.html, state.url, state.sheets(), state.scripted):
+                if labels := _labels_snapshot(state.html, state.url, state.styles, state.scripted):
                     yield state, *_snapshot(labels, state.url), True
             except BrewdocError:
                 continue

@@ -123,6 +123,39 @@ def test_client_redirect_passes_every_check_of_an_http_redirect(monkeypatch):
         "markup must not reach a destination that a Location header could not"
 
 
+def test_chain_prints_the_page_that_says_most_about_its_end(monkeypatch, tmp_path):
+    # GIVEN chains that end at a login, an empty page, a captcha, a broken document or an output that is a folder
+    soon = "The map opens soon.\n"
+    first, empty = stub("0; url=next", "<p>The map opens soon.</p>"), page_hop("<div></div>")
+    login = page_hop("<title>Login</title><form><p>Members</p><input type=password></form>")
+    box = page_hop('<div class="h-captcha"></div><script src="https://js.hcaptcha.com/1/api.js"></script>')
+    table = {
+        "login behind": ({START: first, NEXT: login}, None, ("Members\n", [("login_page", NEXT)], "login")),
+        "two empty pages behind": ({START: first, NEXT: stub("0; url=third", ""), THIRD: empty}, None, (soon, [("content_not_confirmed", START)], None)),
+        "two pages of labels": ({START: stub("0; url=next", "<button>One</button>"), NEXT: stub("0; url=third", "<button>Two</button>"), THIRD: empty},
+                                None, ("Two\n", [("content_not_confirmed", NEXT), ("labels_only", NEXT)], None)),
+        "page of labels between": ({START: first, NEXT: stub("0; url=third", "<button>Two</button>"), THIRD: empty}, None,
+                                   (soon, [("content_not_confirmed", START)], None)),
+        "captcha behind": ({START: first, NEXT: box}, None, (soon, [("captcha", START)], "hcaptcha")),
+        "broken PDF behind": ({START: first, NEXT: ok((("Content-Type", "application/pdf"),), b"%PDF-1.4 broken")}, None,
+                              (soon, [("redirect_stopped", NEXT)], None)),
+        "output is a folder": ({START: first, NEXT: login}, tmp_path, ("output target is not a regular file", [("login_page", NEXT)], "login"))}
+
+    def follow(pages, out):
+        """Return the text or reason of one chain, what the receipt names and its check."""
+        with monkeypatch.context() as patch:
+            wire(patch, pages)
+            _code, receipt, markdown = htmlurl._run_url(START, out, render_js="implicit", body_only=True)
+        acquisition = receipt["acquisition"]
+        return readable_markdown(markdown) or receipt["reason"], [
+            (error["category"], error["resource_url"]) for error in acquisition["errors"]], acquisition["challenge"]
+
+    # WHEN URL acquisition follows each
+    found, expected = outcomes(table, follow)
+    # THEN an earlier page stands only for one without a word, and the receipt names the end
+    assert found == expected, "a chain must print what a reader can see of it"
+
+
 def test_captcha_page_leads_nowhere_and_keeps_the_output(monkeypatch, tmp_path):
     # GIVEN a page with nothing but a captcha that forwards, and an earlier output
     output = tmp_path / "page.md"
@@ -982,7 +1015,6 @@ def test_page_is_not_fetched_again_without_one_literal_cookie_and_a_reload(monke
             ("letter outside ASCII", VALUE, "open7\u00e9"),
             ("name and value of 4,097 bytes", VALUE, VALUE.ljust(4093, "x")),
             ("date that deletes the cookie", "2099", "1999"),
-            ("frame beside the script", "</body>", "<iframe src=/a></iframe></body>"),
             ("empty element beside the script", "</body>", "<div></div></body>"),
             ("script for readers without scripts", "</body>", "<noscript><script>1</script></noscript></body>"),
             ("reload under a condition", "window.", "if(top===self)window."),
@@ -1010,6 +1042,8 @@ def test_page_is_not_fetched_again_without_one_literal_cookie_and_a_reload(monke
             ("computed value", '"+(3+4)+"; path=/'), ("second cookie", '; path=/";document.cookie="lane=left; path=/'))},
         "title inside a noscript of the head": (LITERAL.replace("<body>", "<head><noscript><title>Plain view</title></noscript></head><body>"), (), unread(
             (START, None), cookie=ABSENT, reason=CONVERTED + PARTIAL, code=0, text="Plain view\n")),
+        "frame beside the script": (LITERAL.replace("</body>", "<iframe src=/a></iframe></body>"), (), unread(
+            (START, None), cookie=ABSENT, reason=CONVERTED + PARTIAL, code=0, text="https://site.test/a\n")),
         "text for readers without scripts": (LITERAL.replace("</body>", "<noscript>%s</noscript></body>" % STORY), (), read((START, None), cookie=ABSENT)),
         "text beside the script": (LITERAL.replace("</body>", STORY + "</body>"), (), read((START, None), cookie=ABSENT)),
         "script that is only text": (LITERAL.replace("<script>", "<script type=text/plain>"), (), unread(

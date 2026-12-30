@@ -963,7 +963,7 @@ def _new_budget(connections: _Connections | None = None, scripts: bool = False) 
             "scripts": scripts,  # Whether they may run, so that a page may lead on by a known form of one.
             # Whether a page may still set a cookie and load again. Once one did, `reload_cookie` holds its name.
             "reload": scripts,
-            "pages": [],  # Of the last two web pages: their states, why each was not enough, and its login or check.
+            "pages": [],  # Of each web page of the chain: its states, why it was not enough, and its login or check.
             "check": None,  # The check that the last page asked for would have answered by leading on.
             "may_reload": True,  # Whether scripts may reload their page. Not after one with content did by its cookie.
             # Stylesheets of the current page by address, None where a request would repeat one, and the bytes of all pages.
@@ -986,9 +986,9 @@ def _facts(response: dict, url: str, redirects) -> dict:
 
 
 def _add_page(budget: dict, state: State) -> dict:
-    """Remember a web page that arrived, and forget all but the one before it."""
+    """Remember a web page that arrived."""
     page = {"states": [state], "causes": [], "challenge": None}
-    budget["pages"][:] = [*budget["pages"][-1:], page]
+    budget["pages"].append(page)
     return page
 
 
@@ -1623,6 +1623,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
 
     def rescue(stage: str) -> tuple[int, dict, str] | None:
         """Print the best state of the pages that arrived, with the cause in the receipt, or return None."""
+        nonlocal suffix
+        ending, suffix = suffix, ".html"  # A page may have led to a document that cannot be printed.
         before = acquisition | {"errors": [*acquisition["errors"]]}
         pages = budget["pages"]
         owners = {id(state): page for page in pages for state in page["states"]}
@@ -1642,10 +1644,9 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                 result = finish(snapshot, "javascript_dom" if state.scripted else "static_html")
             except (BrewdocError, OSError):
                 continue
-            if not result[0]:
+            if not result[0] or acquisition["refusal_stage"] == "output":
                 return result
-            if acquisition["refusal_stage"] == "output":
-                return result
+        suffix = ending
         acquisition.update(before)
         return None
 
@@ -2033,13 +2034,14 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                     acquisition["capture_status"] = "static"
                 elif ignored_timers and before.kind is None and snapshot_kind == "javascript_dom" and (
                         check.kind not in (None, "shell") or _scripts_lost_text(
-                            static, source, final_url, route_url, styles, rendered_styles, strict=True)
-                        and not dwarfs(static, source, final_url, route_url, styles, rendered_styles)):
-                    # A timer that never ran could have shown the text again.
-                    acquisition["challenge"] = check.captcha
-                    source, check, snapshot_kind, rendered_styles = static, before, "initial_html_content_fallback", styles
-                    acquisition["first_cause"] = cause("limit", "timers")
-                    _record_partial(acquisition, snapshot_kind)
+                            static, source, final_url, route_url, styles, rendered_styles, strict=True)):
+                    if check.kind in (None, "shell") and dwarfs(static, source, final_url, route_url, styles, rendered_styles):
+                        _record_partial(acquisition, "content_not_confirmed", acquisition["final_url"])
+                    else:  # A timer that never ran could have shown the text again.
+                        acquisition["challenge"] = check.captcha
+                        source, check, snapshot_kind, rendered_styles = static, before, "initial_html_content_fallback", styles
+                        acquisition["first_cause"] = cause("limit", "timers")
+                        _record_partial(acquisition, snapshot_kind)
                 if unseen and check.kind not in (None, "shell"):
                     acquisition["challenge"], check = check.kind, before
                 if check.kind not in (None, "shell"):
@@ -2146,18 +2148,21 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
             acquisition.update(capture_status="partial", first_cause=cause("limit", "repeated_post"))
         if unsure:
             _record_partial(acquisition, "content_not_confirmed", acquisition["final_url"])
+        stage = "conversion"
         code, receipt, markdown = finish(snapshot, snapshot_kind)
         del snapshot
-        if code and suffix == ".html" and acquisition["refusal_stage"] != "output" and not _sent:
-            code, receipt, markdown = rescue(acquisition["refusal_stage"]) or (code, receipt, markdown)
+        if code and budget["pages"] and acquisition["refusal_stage"] != "output":
+            if page is None:
+                budget["pages"][-1]["causes"].append(("redirect_stopped", final_url))
+            code, receipt, markdown = not _sent and rescue(stage) or (code, receipt, markdown)
     except (BrewdocError, OSError, ValueError, ImportError) as exc:
         scripts = stage == "javascript"
         stage = getattr(exc, "acquisition_stage", stage)
         kept = None
-        if budget["pages"] and suffix == ".html" and isinstance(exc, (BrewdocError, OSError)) and stage not in ("options", "output"):
-            page = page or budget["pages"][-1]
+        if budget["pages"] and isinstance(exc, (BrewdocError, OSError)) and stage not in ("options", "output"):
+            arrived, page = page is not None, page or budget["pages"][-1]
             page["causes"].append(("javascript_unavailable" if stage == "prerequisites" else "engine_stopped" if exc is stopped
-                                   else kept_category(exc, stage, final_url is not None), getattr(exc, "resource_url", None)))
+                                   else kept_category(exc, stage, arrived), getattr(exc, "resource_url", None) or (None if arrived else final_url)))
             page["challenge"] = getattr(exc, "challenge", None) or page["challenge"] or check and check.captcha
             kept = None if _sent else rescue(stage)
         if kept:

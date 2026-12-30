@@ -67,6 +67,8 @@ def test_page_with_a_check_is_printed_as_far_as_a_reader_sees_it(monkeypatch):
             0, "settled", None, None, long_text, True)),
         "catalog turned into a question": ((CONTACT % "", human + BOX["hcaptcha"]), {"render_js": "always"}, (
             0, "partial", "hcaptcha", "hcaptcha", TEXT, True)),
+        "catalog turned into a box of an unknown service": ((CONTACT % "", '<div data-sitekey="k"></div>'), {"render_js": "always"}, (
+            0, "partial", "generic", "generic", TEXT, True)),
         "bot check whose scripts would answer it": ((ANUBIS,), {"render_js": "always"}, shown(
             "anubis", "# Making sure you're not a bot!\n\nLoading...\n\nProtected by [Anubis](https://github.com/TecharoHQ/anubis)", False)),
         "catalog whose scripts move to a check": ((CONTACT % "", CONTACT % ""), {
