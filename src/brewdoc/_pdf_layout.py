@@ -111,10 +111,10 @@ def _with_scripts(chars, band, *, preserve_unicode: bool) -> list:
             glyphs = {c["_source_index"]: c for c in word["chars"]}
             text, plain, own = "", [c for i, c in glyphs.items() if i not in marks], {i: marks[i] for i in glyphs if i in marks}
             for kind, run in groupby(word["chars"], key=lambda c: marks.get(c["_source_index"], ("",))[0]):
-                first, *rest = run
-                base = _nearest(plain, first)
-                if kind in ("sub", "super") and abs(first["bottom"] - base["bottom"]) > MAX_RISE * base["size"]:
-                    for char in (first, *rest):
+                run = list(run)
+                base = _nearest(plain, run[0])
+                if kind in ("sub", "super") and abs(run[0]["bottom"] - base["bottom"]) > MAX_RISE * base["size"]:
+                    for char in run:
                         del own[char["_source_index"]]
             for unit, index in _script_units(word["chars"], own):
                 if index in own:
@@ -129,7 +129,7 @@ def _with_scripts(chars, band, *, preserve_unicode: bool) -> list:
                 for char, end in zip(run, accumulate((c["x1"] for c in run), max)):
                     holder = written.get(char["_source_index"], holder)
                     holder["x1"] = end
-            gone.update(c["_source_index"] for c in word["chars"] if c["_source_index"] in own)
+            gone.update(own)
     return [dict(c, **written.get(c["_source_index"], {})) for c in chars if c["_source_index"] in written or c["_source_index"] not in gone]
 
 
