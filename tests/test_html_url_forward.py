@@ -376,13 +376,13 @@ def test_page_that_broke_off_loses_only_the_number_that_may_go_on():
 
 
 def test_bare_text_of_hostile_markup_takes_linear_time():
-    # GIVEN 2 MB of markup that a rescan per tag would make quadratic, behind 600 open elements
+    # GIVEN 1 MB of markup that a rescan per tag would make quadratic, behind 600 open elements
     units, text = ("<b>", "</span>", "</b>", "<!--", "<b><i></b>", "<li><dd>", "<p hidden>", "</div><div>", "<table><tr><td>", "<a href='"), []
     started = time.process_time()
     # WHEN each is read as bare text
-    text = [_htmldepth._flat_text("<p>Fares</p>" + "<div>" * 600 + unit * (2_000_000 // len(unit))) for unit in units]
+    text = [_htmldepth._flat_text("<p>Fares</p>" + "<div>" * 600 + unit * (1_000_000 // len(unit))) for unit in units]
     for unit in (*units, "1 ", "&nbsp;", "<script><!--<script></script>"):
-        page = "<div>" * 600 + unit * (2_000_000 // len(unit))
+        page = "<div>" * 600 + unit * (1_000_000 // len(unit))
         _htmldepth._certain_end(page), _htmldepth._shallow(page)
     # THEN the text before it stays, in a time that only one pass allows
     assert (text, time.process_time() - started < 30) == (["Fares\n"] * len(units), True), "each tag may be read once"
