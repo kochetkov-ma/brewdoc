@@ -1,6 +1,6 @@
 # What page scripts can use
 
-When scripts run and which page you get: [Scripts on web pages](web-javascript.md).
+When scripts run: [Scripts on web pages](web-javascript.md).
 
 ## Functions
 
@@ -12,7 +12,7 @@ When scripts run and which page you get: [Scripts on web pages](web-javascript.m
 | Built-ins | Scripts may change built-in functions, as polyfills do. BrewDoc's own reading, reports and requests stay as they are. `window` is the global object. `RegExp.$1` to `$9` work if a script contains `RegExp.$` or `RegExp["$`, in an imported module from the next task on. `querySelector`, `className` and number and date formats overwrite them |
 | Visibility | `IntersectionObserver` reports every shown element as visible, and again when its list grew above it, at most five times on a page |
 | Time | Promises, `setTimeout`, `setInterval`, `requestAnimationFrame`, `requestIdleCallback` |
-| Network | `fetch` and `XMLHttpRequest` with GET, HEAD and [POST](#post-requests). Answers as text, JSON, bytes, `Blob` or document. See [Requests of scripts](#requests-of-scripts) |
+| Network | `fetch` and `XMLHttpRequest` with GET, HEAD and [POST](#post-requests). Answers as text, JSON, bytes, `Blob` or document. [Rules](#requests-of-scripts) |
 | Address | `location.hash`, `history.pushState`, `history.replaceState` (a state above 1 MiB throws a `DataCloneError`), steps back and forward inside the page, `URL` as in browsers, `<base>` |
 | Data | `TextEncoder`, `TextDecoder` for UTF-8, `structuredClone`, `MessageChannel` and `postMessage` (each message is its own task, in the order sent), `Blob`, `File`, `FileReader`, `FormData`, streams, also of an answer, SHA-1, SHA-256, SHA-384 and SHA-512 in `crypto.subtle`. `Math.random`, `crypto.getRandomValues` and `randomUUID` with a fixed sequence |
 | Language | `Intl` and `toLocaleString` for English and UTC, with short numbers such as `1.2K`, money, percent, units, ranges, plurals, lists, `2 days ago` and common names of countries and languages. [Other languages](#other-languages) get neutral forms. `Intl.Locale` splits valid names as browsers do, but `maximize` knows the region only for English. Without a time zone `toLocaleString` prints dates in that of your computer |
@@ -28,8 +28,9 @@ Of 60 chosen files of [web-platform-tests](https://github.com/web-platform-tests
 ## Functions without effect
 
 - Layout sizes are 0, scrolling does nothing, a canvas stays empty. `ResizeObserver` and `PerformanceObserver` never report. `MutationObserver` names the observed element as `target`.
-- Added style sheets count as loaded, but are not requested. `CSS.supports` always says yes.
+- Added style sheets count as loaded, but are not requested. `insertRule` skips empty declarations and refuses broken rules. `CSS.supports` always says yes.
 - Pictures are never loaded. One outside the page whose `src` a script sets to a `data:` address reports `error`, so a script that handles this goes on.
+- The console has all methods of its standard, and they show nothing.
 - An animation only takes its time.
 - `navigator.sendBeacon` and `no-cors` requests to other sites send nothing.
 - `document.referrer` and `navigator.platform` are empty.
@@ -42,7 +43,7 @@ These fail as if switched off in a browser: `indexedDB`, `Worker`, `WebSocket`, 
 
 ## Other languages
 
-Numbers, percent and common currencies look as in browsers in 26 languages: Chinese, Croatian, Czech, Danish, Dutch, English, Finnish, French, German, Greek, Hungarian, Indonesian, Italian, Japanese, Korean, Norwegian, Polish, Portuguese, Romanian, Russian, Slovak, Spanish, Swedish, Turkish, Ukrainian and Vietnamese. Dates of Australia, Britain, Canada and New Zealand look as in browsers. Other formats show clear forms:
+Numbers, percent and common currencies look as in browsers in 26 languages: Chinese, Croatian, Czech, Danish, Dutch, English, Finnish, French, German, Greek, Hungarian, Indonesian, Italian, Japanese, Korean, Norwegian, Polish, Portuguese, Romanian, Russian, Slovak, Spanish, Swedish, Turkish, Ukrainian and Vietnamese. Dates of Australia, Britain, Canada and New Zealand look as in browsers. Other formats:
 
 | A script formats | You get |
 |---|---|
@@ -91,9 +92,9 @@ Some pages load content by POST, for example with GraphQL. Scripts that run may 
 
 **How it works:**
 
-- With `--no-allow-post` content can be missing, and the [first cause](web-javascript.md#the-first-cause) can name `POST`. `--allow-post` is the default, kept for older commands.
+- With `--no-allow-post` content can be missing, and the first cause can name `POST`. `--allow-post` is the default, kept for older commands.
 - Each POST goes out once per run. If a page sends the same one again after its answer, for example to ask if a job is done, it gets the first answer again. The capture is `partial`, and the first cause is `repeated_post` if there is no other. Two POSTs are the same if address, body, headers and the site of the page are equal. Cookies do not count.
-- A POST fails alone, and the page goes on, if it is above a [limit](limits.md#web-addresses), has a refused header, goes to a refused port, a private address or a `.local` name, or gets no permission or no answer. So does one that the server redirects. Answers to POST have 32 MiB of their own.
+- A POST fails alone, and the page goes on, if it is above a limit, has a refused header, goes to a refused port, a private address or a `.local` name, or gets no permission or no answer. So does one that the server redirects. Answers to POST have 32 MiB of their own.
 - Waiting for POSTs is [limited](limits.md#web-addresses) and costs scripts no time.
 - A stream as a body is not sent.
 - The [receipt](receipt.md#web-addresses) counts the POSTs and names where they went, not what they held.
@@ -114,7 +115,7 @@ They go only to the site of the page: its host without `www.`, and hosts below i
 - A page that a script opens does not get what scripts wrote or files set.
 - BrewDoc refuses bot checks that it knows, keeps no proof of a passed one, such as `cf_clearance`, and never returns to a page that led on by itself, or to one before it. An unknown check can pass unnoticed.
 - Cookies of Google's tags, such as `_ga`, are dropped: they change links in every run.
-- The [receipt](receipt.md#web-addresses) counts them. Only `reload_cookie` holds a name, none a value.
+- The receipt counts them. Only `reload_cookie` holds a name, none a value.
 
 ## A page that only sets a cookie
 
