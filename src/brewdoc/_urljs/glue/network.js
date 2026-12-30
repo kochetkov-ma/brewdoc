@@ -63,7 +63,7 @@
   }
 
   class Request {
-    #signal;
+    #signal; #used = false;
     // Libraries look for it on the prototype before they pass a signal on.
     get signal() { return this.#signal; }
     constructor(input, options) {
@@ -84,6 +84,7 @@
     }
     // Frameworks rebuild a request from its bytes before they send it.
     #read(kind) {
+      this.#used = true;
       const form = this.body instanceof FormData, letters = form ? readBody(this.body)[0] : '';
       if (letters === null) {  // Such a form is never sent, and an empty one in its place would be.
         note('request_method', '', here());
@@ -96,7 +97,13 @@
     json() { return this.#read('json'); }
     arrayBuffer() { return this.#read('arrayBuffer'); }
     blob() { return this.#read('blob'); }
-    clone() { return new Request(this); }
+    clone() {
+      if (!(this.body instanceof ReadableStream)) return new Request(this);
+      if (this.#used || this.body.locked) throw new NativeTypeError('body already consumed');
+      const [mine, body] = this.body.tee();
+      this.body = mine;
+      return new Request(this, { body });
+    }
   }
 
   let answerOf;  // Makes the answer to a request, see response.js.

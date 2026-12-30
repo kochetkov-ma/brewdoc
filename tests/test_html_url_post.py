@@ -467,6 +467,7 @@ NEVER_LEAVES = {  # name: (script of the page that calls `show`, text shown, fir
     "beacon": ("show(navigator.sendBeacon('/d','a=1'))", "true;", None, None),
     "unreadable-to-the-page": ("fetch('%s/d',{method:'POST',body:'a=1',mode:'no-cors'}).then(reply=>show(reply.type))" % B, "opaque;", None, None),
     "stream": ("fetch('/d',{method:'POST',duplex:'half',body:new Blob(['a=1']).stream()}).catch(error=>show(error.name))", "TypeError;", OPTION, None),
+    "cloned-stream": ("fetch(new Request('/d',{method:'POST',body:new Blob(['a=1']).stream()}).clone()).catch(error=>show(error.name))", "TypeError;", OPTION, None),
     "malformed-options": ("fetch('/d',{method:'POST',body:'a=1',redirect:'error'}).catch(error=>show(error.name))", "TypeError;", OPTION, tally(0, 1)),
     "request-rebuilt-from-a-large-form": ("const f=new FormData();f.append('a','a'.repeat(1048576));new Request('/d',{method:'POST',body:f}).blob()"
                                           ".then(body=>fetch('/d',{method:'POST',body})).catch(error=>show(error.name))", "TypeError;", OPTION, None),

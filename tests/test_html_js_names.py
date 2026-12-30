@@ -755,6 +755,11 @@ DOM_REPAIRS = {
     "equal-nodes": ("const d=document.createElement('div');d.innerHTML='<b>1</b>';const t=d.firstChild.firstChild,e=x=>d.isEqualNode(x);"
         "out([e(undefined),e(null),e(),e(d),e(d.cloneNode(true)),e(d.cloneNode()),e(t),e(document),t.isEqualNode(document.createTextNode('1')),document.isEqualNode(null)])",
         [False, False, False, True, True, False, False, False, True, False]),
+    "request-cloned-with-a-stream": ("(async()=>{const make=body=>new Request('/d',{method:'POST',body,headers:{a:'b'}}),r=make(new Blob(['one']).stream()),c=r.clone(),cc=c.clone(),"
+        "fails=r=>{try{r.clone();return 'cloned'}catch(e){return e.name}},seen=[await cc.text(),await r.text(),await c.text(),fails(r),fails(cc),c.url===r.url,c.method,c.headers.get('a'),c.headers===r.headers];"
+        "const held=make(new Blob(['x']).stream());held.body.getReader();const text=make('two'),twice=text.clone();"
+        "seen.push(fails(held),await text.text(),await twice.text(),new Request('/d').clone().body);out(seen)})()",
+        ["one", "one", "one", "TypeError", "TypeError", True, "POST", "b", False, "TypeError", "two", "two", None]),
     "submit-with-a-button": ("const f=document.createElement('form'),seen=[];f.innerHTML='<button name=b>go</button>';f.onsubmit=e=>seen.push(e.submitter&&e.submitter.name);"
         "f.requestSubmit(f.firstChild);f.requestSubmit();f.requestSubmit(null);out(seen)", ["b", None, None]),
     # Next.js keeps its tree of routes here: deep, with the same part in several places. Old scripts replace built-ins.
