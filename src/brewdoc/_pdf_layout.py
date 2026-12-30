@@ -865,9 +865,8 @@ def _unmerge(words, xs: list[float], cells: list[str], unused: set[int]) -> list
             out.append(cells[index])
             index = end
             continue
-        left, right = xs[index] - 0.5, xs[min(end, len(xs) - 1)] + 0.5
-        out.append(" ".join(word["text"] for word in words
-                            if left <= word["x0"] and word["x1"] <= right))
+        # A word that reaches over the last boundary belongs to the cell of its centre.
+        out.append(" ".join(word["text"] for word in words if xs[index] <= (word["x0"] + word["x1"]) / 2 < xs[min(end, len(xs) - 1)]))
         out += [""] * (end - index - 1)
         index = end
     return out
@@ -1144,6 +1143,12 @@ def _rule_rows(band, xs: list[float], opening: float) -> tuple[int, int]:
     return _tabular_run([fits(line) and line["bottom"] <= opening + RULE_SNAP for line in band])
 
 
+def _ink_of(rows) -> Counter:
+    """Count the printed characters of these cells, with scripts as plain ones."""
+    text = unicodedata.normalize("NFKC", "".join(cell for row in rows for cell in row))
+    return Counter(re.sub(r"[\s^_()]", "", text).translate({0x2212: "-", 0x2044: "/"}))
+
+
 def _rule_table(page, band, columns: tuple[list[float], float, float]):
     """Read bands adjoining a rule grid, preserving merged words and source-word bounds."""
     # Must adjoin the ruling: short prose lines fit any grid. Outer boundaries come from the
@@ -1173,7 +1178,7 @@ def _rule_table(page, band, columns: tuple[list[float], float, float]):
     # A real table fills three or more columns on roughly half its rows; prose beside a rule
     # reaches a few percent and belongs in a fixed-width block.
     gridded = sum(1 for row in cells if sum(1 for cell in row if cell.strip()) >= GRID_ROW_COLUMNS)
-    if not cells or gridded * GRID_ROW_SHARE < len(cells):
+    if not cells or gridded * GRID_ROW_SHARE < len(cells) or _ink_of(cells) != _ink_of([[word["text"] for word in words]]):
         return None
     return start, end, cells
 

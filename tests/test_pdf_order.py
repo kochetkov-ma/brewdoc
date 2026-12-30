@@ -66,6 +66,10 @@ RAISED_ASCII = ["Harbour                 2023         2024          2025", "Alde
 LANES = rows([[line] for line in LEFT] + [["Lane", "control", "", "total"], [], ["Alder", "90", "89", "87"], ["Birch", "4", "5", "6"]], (60, 230, 330, 430))
 LANES += selfcheck._text_op(236.8, 613.1, "0.25ng", 7) + selfcheck._text_op(430, 613.1, "2ug", 7) + placed(((230, 605), "+"), ((270, 605), "-"))
 
+PORTS = [["Harbour", "2023", "2024", "2025"], ["Alder", "11", "12", "13"], ["", "", "", "2022"], ["Birch", "21", "22", "23"], ["Cedar", "31", "32", "33"]]
+OVER = rows(PORTS + [[]] * 5 + [[line] for line in LEFT], (62, 220, 320, 420)) + "".join(
+    "%d 712 m %d 712 l S\n" % ends for ends in ((60, 200), (200, 300), (300, 400), (400, 520)))
+
 CAPTION_ABOVE = [["Table 3: Landings in tonnes"]]
 FULL = [["Country", "2019", "2020", "2021"], ["Austria", "10.1", "11.2", "12.4"], ["Estonia", "6.2", "6.4", "6.6"]]
 
@@ -89,6 +93,8 @@ LEVEL = {
     "small label over the sign of its lane": (LANES, [
         "```", *LEFT, "Lane                    control                    total", "                         0.25ng                    2ug",
         "                        +    -", "Alder                   90           89            87", "Birch                   4            5             6", "```"]),
+    "word over the end of its merged cells": (OVER + placed(((129.8, 670), "Boats by sex and of the kinds in March")), [
+        *table("Harbour/2023/2024/2025", "Alder/11/12/13", "Boats by sex and of the kinds in March///2022", "Birch/21/22/23", "Cedar/31/32/33"), *JOINED_LEFT]),
     "table without rules": (rows(FIGURES, (60, 230, 330, 430)), [" ".join(line) for line in FIGURES]),
     "labels and values": (rows(DETAILS, (60, 300)), [" ".join(line) for line in DETAILS]),
     "columns of prose": (rows(SIDES, (60, 300)), [*JOINED_LEFT, *JOINED_RIGHT]),
