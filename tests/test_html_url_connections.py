@@ -1097,7 +1097,7 @@ def test_asked_load_ends_with_the_time_of_its_question(monkeypatch, method, kind
 SCARCE = {  # name: (threads that the system still gives, whether a load gets a process for its lookup, requests before the question)
     "no load": (0, True, 0),
     "one load": (1, True, 1),
-    "no process": (2, False, 0),
+    "no process": (5, False, 0),  # Enough threads for all, so that only the lookup says that the system is short.
 }
 
 
