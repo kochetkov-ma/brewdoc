@@ -79,19 +79,20 @@ SHOW = "document.getElementById('offer').textContent='Seat 30 EUR, by the window
 WIDE = "//\U0001f600"  # Python keeps a text with one such character in four bytes per letter.
 FUNCTIONS = "".join("function f%07d(a,b){return a+b*1%06d}\n" % (part, part) for part in range(230000))  # 10 MiB
 HOLD = "window.held=new Uint8Array(%d*1048576).fill(1);"
-FULL = [(HOLD % 170, 0, ""), (FUNCTIONS, 0, ""), (WIDE, 21, "")]
 CLASSIC, MODULE, IMPORT = '<script src="%s"></script>', '<script type="module" src="%s"></script>', '<script type="module">import "%s"</script>'
 OFFER, ROOT = '<main><p id="offer">Loading...</p></main>', '<div id="root"></div>'
 RENDERED, LOADED = ("settled", None, "Seat 30 EUR, by the window."), ("partial", "heap", "Loading...")
-LARGE = {  # name: (page, tag of each script, scripts, outcomes that are right)
+LARGE = {  # name: (page, tag of each script, scripts, right outcomes: two where the system decides how much memory is left)
     "beside-a-buffer": (OFFER, CLASSIC, [(SHOW + HOLD % 256 + WIDE, 24, "")], [RENDERED]),
     "module-beside-a-buffer": (OFFER, MODULE, [(SHOW + HOLD % 256 + WIDE, 24, "")], [RENDERED]),
     "imported-module": (OFFER, IMPORT, [(SHOW + "//", 24, "")], [("partial", None, RENDERED[2])]),
     "wide-texts": (OFFER, CLASSIC, [(HOLD % 300, 0, ""), (SHOW + "var a='\U0001f600", 24, "'"), ("var b='\U0001f600", 7, "'")],
                    [RENDERED, LOADED]),
-    "above-the-limit": (OFFER, CLASSIC, FULL, [LOADED]),
+    "functions-and-text": (OFFER, CLASSIC, [(HOLD % 170, 0, ""), (FUNCTIONS, 0, ""), (SHOW + WIDE, 21, "")], [RENDERED, LOADED]),
+    "above-the-limit": (OFFER, CLASSIC, [(HOLD % 230, 0, ""), (FUNCTIONS, 0, "")], [LOADED]),
     "above-the-limit-of-an-empty-page": (ROOT, CLASSIC, [
-        ("document.getElementById('root').innerHTML='<p id=offer></p>';" + SHOW, 0, ""), *FULL], [("partial", "heap", RENDERED[2])]),
+        ("document.getElementById('root').innerHTML='<p id=offer></p>';" + SHOW, 0, ""), (HOLD % 230, 0, ""), (FUNCTIONS, 0, "")],
+        [("partial", "heap", RENDERED[2])]),
 }
 ENGINE = {"name": "quickjs-ng", "version": {"Windows": "0.18.0"}.get(platform.system(), "0.18.0.2"),
           "dom_name": "linkedom", "dom_version": "0.18.14"}
@@ -128,6 +129,13 @@ class Stream:
 
     def settimeout(self, seconds):
         """The answer is there already."""
+
+    def shutdown(self, how):
+        """A page that stops may cut a file that is still loading."""
+
+    def detach(self):
+        """Give no handle to close."""
+        return -1
 
     def close(self):
         """The answer ends by itself."""

@@ -1331,7 +1331,6 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
                         unfetched += sum(bool(item['src']) for item in accepted[position:])
                         break
                     cookies()
-                    text = response = None  # The last script and this one may not fit into memory together.
                     response = request(files[script['index']])
                     if response.get('error') or not 200 <= response['status'] < 300:
                         errors.append({'category': 'script_resource_failed', 'resource_url': None})
