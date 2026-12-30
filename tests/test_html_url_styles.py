@@ -26,7 +26,8 @@ CASCADES = {  # name: (head, linked rules, requested sheets, (all rules applied,
     "inactive": ('<link rel="alternate stylesheet" href="cards.css"><link rel="stylesheet" disabled href="off.css">'
                  '<link rel="stylesheet" media="print" href="print.css"><link rel="preload" href="preview.css">',
                  ".price{display:none}", [], (True, False)),
-    "viewport": ('<link rel="stylesheet" media="(min-width:1024px)" href="cards.css">',
+    "viewport": ('<link rel="stylesheet" media="(min-width:1280px)" href="cards.css">'
+                 '<link rel="stylesheet" media="(max-width:1279px)" href="tablet.css">',
                  ".price{display:none}", ["cards.css"], (True, True)),
     "unknown-media": ('<link rel="stylesheet" media="(orientation:portrait)" href="cards.css">',
                       ".price{display:none}", None, (False, False)),
