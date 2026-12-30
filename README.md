@@ -78,7 +78,7 @@ This is the output with `--body-only`. Without it, the file also starts with a t
 | [EPUB][epub] | `.epub` | Chapters in book order |
 | [Mail and text][mail] | `.eml` `.md` `.txt` | Headers, message, attachment names |
 
-[Websites][web] can also be loaded by address. BrewDoc has no browser: pages built by scripts often fail. [Other tools][comparison] do better. For the most complete text turn page scripts on: `--render-js always` (slower).
+[Websites][web] can also be loaded by address. BrewDoc has no browser: pages built by scripts often fail. [Other tools][comparison] are better for them. For the most complete text use `--render-js always` (slower).
 
 ## Results
 

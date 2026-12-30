@@ -16,7 +16,7 @@ Reads: .pdf .docx .pptx .odt .odp .xlsx .xlsm .xlsb .xls .ods .html .htm .epub .
 - `brewdoc --url https://example.com/ --out page.md` converts a web page or online file
 - `brewdoc page.html --article --out page.md` keeps the main article
 
-Always use `--out`. Line 1 is JSON: `file_ok` (true/false), `reason`, after a refusal `hint`, `not_carried` with the losses.
+Always use `--out`. Line 1 of stdout is JSON: `file_ok`, `reason`, after a refusal `hint`, `not_carried` with the losses.
 
 If the source holds more, such as macros, the Markdown ends with `## Source summary` (not with `--body-only`).
 

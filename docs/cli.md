@@ -51,7 +51,7 @@ An exit code of 0 says that the conversion worked. What the Markdown leaves out 
 | `brewdoc --url https://example.com/ --user-agent -x` | 2 | If the value starts with -, write --user-agent=-value |
 | `brewdoc a.pdf b.pdf` | 2 | One file per run. Quote names with spaces, repeat --sheet for each sheet, save with --out FILE.md. |
 
-For the most complete text of a web page turn its scripts on: `--render-js always`. Auto, the default, does not run them on a page that looks complete, because that takes long. [When this gives less](web.md#pages-that-need-scripts)
+For the most complete text of a web page use `--render-js always`. Auto, the default, runs page scripts if text seems missing, but not on a page that looks complete, because that takes long. [When this gives less](web.md#pages-that-need-scripts)
 
 By default the scripts of a web page may send POST requests. They can [change something on a server](web-script-reference.md#post-requests), such as an order or a vote, and send data to any public site. `--no-allow-post` stops that. `--allow-post` means the default and stays for older commands. It does not work with `--no-render-js`.
 
@@ -121,10 +121,11 @@ HTML files and web pages:
 
 web pages, only with --url:
   --render-js [{auto,always,never}]
-                        page scripts; for the most complete text turn them on
-                        with always; auto, the default, does not run them on a
-                        page that looks complete, because that takes long;
-                        never turns them off; the flag alone means always
+                        page scripts; for the most complete text use always;
+                        auto, the default, runs them if text seems missing,
+                        but not on a page that looks complete, because that
+                        takes long; never turns them off; the flag alone means
+                        always
   --no-render-js        same as --render-js never
   --no-allow-post       stop page scripts from sending POST requests; by
                         default they may send them, which can change something

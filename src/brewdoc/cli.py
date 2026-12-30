@@ -157,8 +157,8 @@ def build_parser() -> _Parser:
     web = parser.add_argument_group("web pages, only with --url")
     scripts = web.add_mutually_exclusive_group()
     scripts.add_argument("--render-js", nargs="?", const="always", choices=("auto", "always", "never"),
-                         help="page scripts; for the most complete text turn them on with always; auto, the default, "
-                              "does not run them on a page that looks complete, because that takes long; "
+                         help="page scripts; for the most complete text use always; auto, the default, runs them if text "
+                              "seems missing, but not on a page that looks complete, because that takes long; "
                               "never turns them off; the flag alone means always")
     scripts.add_argument("--no-render-js", action="store_true", help="same as --render-js never")
     post = web.add_mutually_exclusive_group()
