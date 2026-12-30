@@ -877,19 +877,20 @@ def test_page_that_only_sets_a_cookie_and_reloads_is_fetched_once_more_with_it(m
         "back from the www host": (START, {START: markup(LITERAL), again: sent_on(www), www: sent_on(NEXT), (NEXT, COOKIE): story},
                                    read(first, again, (www, None), (NEXT, COOKIE))),
         "set by the server too": (START, {START: markup(LITERAL, SETS), again: story}, read(first, again)),
-        "proof of a bot check": (START, {START: markup(LITERAL.replace("gate=", "cf_clearance="))}, unread(first, cookie=ABSENT)),
+        "proof of a bot check": (START, {START: markup(LITERAL.replace("gate=", "cf_clearance="))}, unread(first, cookie=ABSENT, reason=REPEATED)),
         "proof beside a cookie of the server": (START, {START: markup(LITERAL.replace("gate=", "cf_clearance="), SETS), again: story},
-                                                unread(first, cookie=ABSENT, stored=1)),
+                                                read(first, again, cookie=ABSENT, stored=1)),
         "hidden cookie of the same name": (START, {START: markup(LITERAL, "Set-Cookie: gate=no; Path=/; HttpOnly"), again: story},
-                                           unread(first, cookie=ABSENT, stored=1)),
+                                           unread(first, (START, "gate=no"), cookie=ABSENT, stored=1, reason=REPEATED)),
         "name and value of 4,096 bytes": (START, {START: markup(LITERAL.replace(COOKIE, longest)), (START, longest): story},
                                           read(first, (START, longest))),
         "after ten redirects": (hops[0], dict(zip(hops, map(sent_on, [*hops[1:], START]))) | {START: markup(LITERAL), again: story},
-                                unread(*((url, None) for url in hops), first, cookie=ABSENT)),
-        "check page again": (START, {START: markup(LITERAL)}, unread(first, again)),
+                                unread(*((url, None) for url in hops), first, cookie=ABSENT,
+                                       reason="URL redirect limit exceeded after 10 hops (last status 200)")),
+        "check page again": (START, {START: markup(LITERAL)}, unread(first, again, reason=REPEATED)),
         "another check page behind it": (
             START, {START: markup(LITERAL), again: sent_on("next"), NEXT: markup(LITERAL.replace("gate=", "lane="))},
-            unread(first, again, (NEXT, COOKIE)))}
+            unread(first, again, (NEXT, COOKIE), reason=REPEATED))}
     # WHEN plain URL conversion reads each
     found, expected = outcomes(table, lambda start, answers: printed(monkeypatch, capsys, start, answers))
     # THEN one reload carries the cookie, only its own host sees it, and nothing printed shows the value
@@ -1025,7 +1026,7 @@ def test_script_that_reloads_its_page_is_followed_only_after_a_new_cookie_of_the
              (START, "seen=1; more=2; gate=open7"): markup(STORY * 2)},
             read(first, (APP, "seen=1"), (START, "seen=1"), cookie=ABSENT, stored=2, hops=1)),
         "literal cookie of 4,097 bytes": (
-            {START: markup(LITERAL.replace(COOKIE, larger)), (START, larger): story}, unread(first, cookie=ABSENT, reason=WAITING, hops=0)),
+            {START: markup(LITERAL.replace(COOKIE, larger)), (START, larger): story}, unread(first, cookie=ABSENT, reason=REPEATED, hops=0)),
         "guard cookie of 4,097 bytes": (
             {START: markup(guarded.replace(COOKIE, larger), SEEN), (START, "seen=1; " + larger): markup(STORY * 2)},
             read(first, cookie=ABSENT, stored=1)),
@@ -1086,9 +1087,9 @@ def test_page_that_scripts_open_after_they_spent_a_limit_is_refused_with_their_c
 def test_page_is_not_fetched_again_without_one_literal_cookie_and_a_reload(monkeypatch, capsys):
     # GIVEN check pages that differ in one point, pages without a check, and switched off scripts
     captcha = '<div class="g-recaptcha" data-sitekey="k"></div><script src="https://www.google.com/recaptcha/api.js"></script>'
-    waits = unread((START, None), cookie=ABSENT)
+    waits, runs = (unread((START, None), cookie=ABSENT, reason=reason) for reason in (WAITING, REPEATED))
     table = {
-        **{name: (LITERAL.replace(old, new), (), waits) for name, old, new in (
+        **{name: (LITERAL.replace(old, new), (), runs) for name, old, new in (
             ("computed value", '"gate=open7"', '"gate="+(3+4)'),
             ("literal cut by code", '"gate=open7"', '"gate=open7".slice(0,9)'),
             ("two cookies", "window.", 'document.cookie="lane=left; path=/";window.'),
@@ -1117,11 +1118,12 @@ def test_page_is_not_fetched_again_without_one_literal_cookie_and_a_reload(monke
              "<head><noscript><script>%s</script></noscript></head><body>" % CHECK),
             ("noscript with a comment", "</body>", "<noscript><!-- 1 --></noscript></body>"),
             ("reload without a cookie", LITERAL[LITERAL.index("document."):LITERAL.index("window.")], ""))},
-        **{"one text, " + name: (whole(attributes), (), waits) for name, attributes in (
+        **{"one text, " + name: (whole(attributes), (), runs) for name, attributes in (
             ("no path", "; max-age=86400"), ("path of a part", "; path=/shop"), ("domain", "; path=/; domain=site.test"),
             ("age of 0", "; path=/; max-age=0"), ("negative age", "; path=/; max-age=-1"), ("date that is near", "; path=/; " + FAR.replace("2099", "2029")),
-            ("age beside a date in the past", "; path=/; max-age=9; " + FAR.replace("2099", "1999")), ("age from a variable", '; path=/; max-age="+age+"'),
+            ("age beside a date in the past", "; path=/; max-age=9; " + FAR.replace("2099", "1999")), 
             ("computed value", '"+(3+4)+"; path=/'), ("second cookie", '; path=/";document.cookie="lane=left; path=/'))},
+        "one text, age from a variable": (whole('; path=/; max-age="+age+"'), (), unread((START, None), cookie=ABSENT, reason=EMPTY)),
         "cookie without a reload": (LITERAL.replace(RELOAD, ""), (), unread((START, None), cookie=ABSENT, reason=EMPTY)),
         "title inside a noscript of the head": (LITERAL.replace("<body>", "<head><noscript><title>Plain view</title></noscript></head><body>"), (), unread(
             (START, None), cookie=ABSENT, reason=CONVERTED + PARTIAL, code=0, text="Plain view\n")),
@@ -1132,7 +1134,7 @@ def test_page_is_not_fetched_again_without_one_literal_cookie_and_a_reload(monke
         "script that is only text": (LITERAL.replace("<script>", "<script type=text/plain>"), (), unread(
             (START, None), cookie=ABSENT, reason="URL page has no readable text")),
         "captcha": (LITERAL.replace("<body>", "<body>" + captcha), (), unread(
-            (START, None), cookie=ABSENT, reason="URL page has no readable text, only a captcha or bot check: recaptcha")),
+            (START, None), ("https://www.google.com/recaptcha/api.js", None), cookie=ABSENT, hops=0, reason="URL page has no readable text, only a captcha or bot check: recaptcha")),
         "challenge in the title": (LITERAL.replace("<body>", "<title>Checking your browser</title><body>"), (), unread(
             (START, None), cookie=ABSENT, reason=CONVERTED + PARTIAL, code=0, text="Checking your browser\n")),
         "ordinary page": (STORY, (), read((START, None), cookie=ABSENT)),
