@@ -5,7 +5,71 @@ public 0.15.1. We tune BrewDoc on known pages, so a gain there proves little. Th
 on this page before the draw. The [selection program](sealed-script-pages/select.mjs) is that of the second set,
 unchanged. [sealed-script-pages.json](sealed-script-pages.json) holds the numbers and patterns that the programs use.
 
-**Nothing is drawn yet.** We publish the result whatever it shows: a gain, a loss or neither.
+**Sealed on 2026-12-30 at 09:39 UTC and not opened yet.** We publish the result whatever it shows: a gain, a loss or
+neither.
+
+## The sealed set
+
+| Item | Value |
+|---|---|
+| Commit of the rules | [`15512e7`](https://github.com/kochetkov-ma/brewdoc/commit/15512e7783ceedf80d3bc2f8926adfb949df86c0) |
+| Time `T` | 2026-12-30 05:01:02 UTC |
+| Its `ci` run | [52683551690](https://github.com/kochetkov-ma/brewdoc/actions/runs/52683551690), created at 05:02:38 UTC, cancelled later |
+| drand quicknet round | 35269033, published at 06:01:03 UTC |
+| Draw | first loads from 06:01 to 06:57 UTC, second loads until 07:57 UTC |
+| Extra draw | first loads from 08:05 to 08:31 UTC, second loads until 09:32 UTC |
+| SHA-256 of `result.tgz.enc` | `d9804ee26a0b0ab724ad5d6f155d9d47625823a41308a1dcadc08ff5ca65d379` |
+
+| Class | Pages 1 to 60 | Reserves 61 to 75 |
+|---|---:|---:|
+| React | 20 | 6 |
+| Other | 16 | 4 |
+| Vue | 15 | 4 |
+| Angular | 7 | 1 |
+| Web components | 2 | 0 |
+| All | 60 | 15 |
+| Facts | 297 | 72 |
+
+The first 11,377 hosts of the draw were examined. 148 pages passed the first load, 139 of them also the second. Reading
+the pages of the first draw left out some of them, and too few reserves remained. So the draw went on in the same order
+until about 40 more pages had passed the first load.
+
+**Facts.** We read rule 6 to include lines with personal details of private people, not only their posts, and lines
+about cookies in a site's own policy. 27 facts were struck: no advertisement, 10 cookie lines and 17 lines about private
+people. Three of the 17 were on a page that rule 2 leaves out as well. That page counts under rule 2. Six other pages
+kept fewer than four facts and were replaced.
+
+**Check pages.** The pattern of the selection program misses some of them. After the draw and before the sealing we
+therefore read the raw HTML of all pages with signs of a check. We read "other check" in rule 2 like this: the site
+sends the page only after a script has passed or solved something. Plain redirects are no check. This left out 16 pages.
+One of them may only number its visitors, and one showed the check to plain requests but not to the browser. The program
+has no step for this, so `STRIKES.tsv` in the archive lists all five facts of each of these pages, as it does for rule 8.
+
+Nobody had seen a result of BrewDoc for the drawn pages when these decisions were made.
+
+| Hosts left out, by reason | Rule | Count |
+|---|---:|---:|
+| Raw HTML has more than 60 words | 3 | 4,120 |
+| Known to us | 1 | 2,092 |
+| No answer | 2 | 1,936 |
+| `robots.txt` refuses | 2 | 992 |
+| Status other than 200 | 2 | 855 |
+| Leads to another site | 2 | 713 |
+| Few words in the browser | 3 | 142 |
+| No script | 3 | 108 |
+| Check page, found by the program | 2 | 103 |
+| Few candidate lines | 6 | 55 |
+| Login | 2 | 43 |
+| Not HTML | 2 | 42 |
+| Limits | 7 | 40 |
+| Adult content | 2 | 25 |
+| Check page, found by reading | 2 | 16 |
+| Fewer than four facts after the strikes | 6 | 6 |
+| Browser failed | 2 | 5 |
+| Few lines in both loads | 6 | 4 |
+| Unknown program | 8 | 4 |
+| Network error in the selection program | none | 1 |
+| All | | 11,302 |
 
 ## What is compared
 
@@ -118,7 +182,7 @@ No BrewDoc version runs on a candidate. Every host that is left out is recorded 
 
 ## What is public when
 
-| Now | After the selection | After the opening |
+| Before the draw | Since the sealing on 2026-12-30 | After the opening |
 |---|---|---|
 | These rules and patterns, the selection program, hashes of both wheels | Commit of the rules, its CI run, time `T`, drand round, SHA-256 of the encrypted archive, pages per class, hosts left out per rule | Addresses, classes, site types and facts, hosts left out with their rule, results of every page |
 
