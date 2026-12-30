@@ -383,6 +383,13 @@ def leaving(code, body=""):
 @native_supported
 def test_script_that_leaves_a_nearly_empty_page_is_followed_inside_its_site(monkeypatch):
     # GIVEN pages whose scripts open another address, with and without something to read of their own
+    def noted(old="", new=""):
+        """Return a page of more than ten words, all in a note that it leads on, with one part replaced."""
+        html = ("<script>location='/docs/next'</script><p>If you are not redirected automatically, follow the "
+                "<a href=https://help.test/>link to our example page</a></p>")
+        assert old in html, "the changed part must exist"
+        return {START: page_hop(html.replace(old, new)), NEXT: story}
+
     story = page_hop(STORY)
     gone = {"status": 404, "headers": (("Content-Type", "text/html"),), "entity": b"gone", "body": b"gone"}
     note = "<main><p>One moment</p><div id=more></div></main>"
@@ -447,7 +454,16 @@ def test_script_that_leaves_a_nearly_empty_page_is_followed_inside_its_site(monk
         "to a missing page from a note": ({START: leaving("go()", note), NEXT: gone}, (
             0, None, CONVERTED + PARTIAL, 0, [START, APP, NEXT])),
         "from a page with text": ({START: leaving("go()", long), NEXT: story}, (
-            0, None, CONVERTED.replace("1 text", "2 text") + PARTIAL, 0, [START, APP]))}
+            0, None, CONVERTED.replace("1 text", "2 text") + PARTIAL, 0, [START, APP])),
+        "note-that-leads-on": (noted(), (0, None, CONVERTED, 1, [START, NEXT])),
+        "note-that-leads-on-with-a-number": (noted("If you", "In 5 seconds, or if you"), (0, None, CONVERTED, 0, [START])),
+        "note-that-leads-on-in-a-table": (noted("<p>If", "<table><tr><td>Pears</td></tr></table><p>If"),
+                                          (0, None, CONVERTED.replace("0 tables", "1 tables"), 0, [START])),
+        "note-that-leads-on-beside-other-words": (noted("<p>If", "<p>Museum closed until spring</p><p>If"),
+                                                  (0, None, CONVERTED.replace("1 text", "2 text"), 0, [START])),
+        "note-that-leads-on-location-only-in-a-click": (noted("location='/docs/next'", "function go(){location='/docs/next'}"),
+                                                        (0, None, CONVERTED, 0, [START])),
+        "note-that-leads-on-to-another-site": (noted("/docs/next", "https://other.test/a"), (0, None, CONVERTED + PARTIAL, 0, [START]))}
     # WHEN plain URL conversion runs their scripts
     found, expected = outcomes(table, lambda pages: followed(monkeypatch, START, NAMELESS | pages))
     # THEN only an empty page leads on, by the rules of a redirect, and a failed step costs nothing

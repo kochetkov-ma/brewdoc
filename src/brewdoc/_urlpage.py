@@ -418,6 +418,17 @@ def _site_key(url: str) -> str:
     return _request_key(url)[0].replace("://www.", "://", 1)
 
 
+def _own_words(body) -> list[str]:
+    """Return the words of a page and a mark for its table cells, but nothing that says that something loads or that the page leads on."""
+    nodes, labels, links = list(_page_nodes(body)), {}, {}
+    leads = any(node.tag == "-text" and _LEADS_ON.search(node.text()) for node in nodes)
+    said = [node.attributes.get("alt") or "" if node.tag == "img" else node.text() for node in nodes
+            if node.tag == "img" or node.tag == "-text" and node.text().strip() and not _is_waiting(node, labels)
+            and not (leads and (_LEADS_ON.search(node.text()) or _inherited(
+                node.parent, links, lambda parent: parent.tag == "a" or None)))]
+    return _WORDS.findall(" ".join(said)) + ["<cell>"] * any(node.tag in ("td", "th") for node in nodes)
+
+
 def _script_redirect(pages: list[str], url: str, target: str) -> tuple[bool, frozenset[str]]:
     """Tell whether to follow scripts to a checked address of the same site, and which words that leaves behind.
     Words count unless they say that something loads or that the page leads on."""
@@ -425,16 +436,10 @@ def _script_redirect(pages: list[str], url: str, target: str) -> tuple[bool, fro
         return False, frozenset()
     words = set()
     for html in pages:
-        parser, labels, links = htmltext.LexborHTMLParser(_fallback_in_body(html)), {}, {}
+        parser = htmltext.LexborHTMLParser(_fallback_in_body(html))
         if not _only_forwards(parser):
             return False, frozenset()
-        nodes = list(_page_nodes(parser.body))
-        leads = any(node.tag == "-text" and _LEADS_ON.search(node.text()) for node in nodes)
-        said = [node.attributes.get("alt") or "" if node.tag == "img" else node.text() for node in nodes
-                if node.tag == "img" or node.tag == "-text" and node.text().strip() and not _is_waiting(node, labels)
-                and not (leads and (_LEADS_ON.search(node.text()) or _inherited(
-                    node.parent, links, lambda parent: parent.tag == "a" or None)))]
-        parts = _WORDS.findall(" ".join(said)) + ["<cell>"] * any(node.tag in ("td", "th") for node in nodes)
+        parts = _own_words(parser.body)
         if not _says_little(parts):
             return False, frozenset()
         words.update(parts)
@@ -1196,8 +1201,9 @@ def _decide_page(html: str, url: str, headers: tuple[tuple[str, str], ...], *, b
     if empty:
         return decided("shell")
     short, thin = _little_text(_main_area(body) or body, busy) if filler else (False, False)
-    few = opens and visible < _SHELL_TEXT_LIMIT and _says_little(
-        _page_parts(*_snapshot(html, url, sheets=sheets and sheets.copy()))[0])
+    few = opens and visible < _SHELL_TEXT_LIMIT and (
+        _says_little(_page_parts(*_snapshot(html, url, sheets=sheets and sheets.copy()))[0])
+        or leaves and not any(map(str.isdigit, text)) and not _own_words(body))
     sparse = short or bare and (filler or leaves) or few and leaves
     thin = (thin or few) and not sparse and visible < _THIN_PAGE_LIMIT and html.count("<") < _THIN_TAG_LIMIT
     return decided(None)
