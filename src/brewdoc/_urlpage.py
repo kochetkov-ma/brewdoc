@@ -39,7 +39,7 @@ _CHECK_HOSTS = {
     "aws-waf": r"(?:.*\.)?awswaf\.com", "hcaptcha": r"api\.hcaptcha\.com", "datadome": r"(?:.*\.)?captcha-delivery\.com",
     "yandex-smartcaptcha": r"smartcaptcha\.(?:yandexcloud\.net|cloud\.yandex\.(?:ru|com))",
     "friendlycaptcha": r"(?:.*\.)?frcapi\.com|(?:.*-)?api\.friendlycaptcha\.(?:com|eu)",
-    "arkose": r"(?!www\.).*\.(?:arkoselabs|funcaptcha)\.com"}
+    "arkose": r"(?:client-)?api\.(?:arkoselabs|funcaptcha)\.com"}
 _CHECK_ANSWERS = {
     "hcaptcha": r"(?:[^/]*\.)?hcaptcha\.com\.?/(?:getcaptcha|checkcaptcha|checksiteconfig|siteverify)(?:/.*)?",
     "recaptcha": r"(?:(?:www|recaptcha)\.)?(?:google\.com|recaptcha\.net)\.?/recaptcha/(?:api2|enterprise|api)/"
@@ -47,6 +47,7 @@ _CHECK_ANSWERS = {
     "datadome": r"api-js\.datadome\.co\.?/js",
     "cloudflare": r"[^/]*/cdn-cgi/challenge-platform/(?!(?:.*/)?(?:scripts|orchestrate)/).*",
     "ddos-guard": r"[^/]*/\.well-known/ddos-guard/(?!.*\.js$).*",
+    "arkose": r"(?:[^/]*\.)?(?:arkoselabs|funcaptcha)\.com\.?/fc/(?![\w./-]*\.m?js$).*",
     "akamai": r"[^/]*/_sec/(?:cp_challenge/)?verify(?:/.*)?",
     "anubis": r"[^/]*/(?:.*/)?\.within\.website/x/cmd/anubis/api/.*",
     "fastly": r"[^/]*/_fs-ch-[^/]*/fst-post-back",

@@ -114,10 +114,12 @@ ANSWERS = ["https://a1.token.awswaf.com/a1/verify", "https://a1.token.awswaf.com
            "https://geo.captcha-delivery.com/interstitial/", "https://smartcaptcha.yandexcloud.net/api/check",
            "https://eu-api.friendlycaptcha.eu/api/v1/puzzle", "https://client-api.arkoselabs.com/fc/gt2/public_key/1",
            "https://api.funcaptcha.com/fc/gfct/", "https://a1.token.awswaf.com/a1/challenge.js", "https://example.com/_sec/verify?provider=crypto",
-           "https://example.com/_sec/cp_challenge/verify"]
+           "https://example.com/_sec/cp_challenge/verify", "https://funcaptcha.com/fc/gt2/public_key/K", "https://www.funcaptcha.com/fc/gfct/",
+           "https://customer.arkoselabs.com/fc/gt2/public_key/K", "https://api.arkoselabs.com/v2/K/settings"]
 PASS = "/.within.website/x/cmd/anubis/api/pass-challenge?response=1"
 ORDINARY = ["https://example.com/api/recaptcha/page", "https://nothcaptcha.com/getcaptcha", "https://example.com/verify", "https://www.arkoselabs.com/wp-json/",
-            "https://example.com/_sec/verified"]
+            "https://example.com/_sec/verified", "https://developer.arkoselabs.com/api/doc.json", "https://docs.arkoselabs.com/api/doc",
+            "https://support.arkoselabs.com/api/v2/x.json", "https://arkoselabs.com/api/x"]
 
 
 def write(html):
