@@ -349,13 +349,148 @@
     return digestOf(hash.slice(0, size));
   }
   const digests = { __proto__: null, 'SHA-1': sha1, 'SHA-256': sha256, 'SHA-384': bytes => sha512(bytes, 8, 12), 'SHA-512': bytes => sha512(bytes, 0, 16) };
+  const refused = (name, message = 'not supported') => { throw new PageException(message, name); };
+  // AES as in FIPS 197. A table holds what each byte gives to a whole column of a round, one part for each of the four rows.
+  let ciphers;
+  const cipherTables = () => {
+    const powers = [], logs = [], down = { box: new Uint8Array(256), table: new Int32Array(1024) };
+    const up = { box: new Uint8Array(256), table: new Int32Array(1024) };
+    for (let index = 0, value = 1; index < 255; index++) {
+      powers[index] = value;
+      logs[value] = index;
+      value ^= value << 1 ^ (value >> 7) * 283;
+    }
+    const times = (byte, by) => byte && powers[(logs[byte] + logs[by]) % 255];
+    const fill = (table, byte, column) => { for (let row = 0; row < 4; row++) table[256 * row + byte] = turn(column, 8 * row); };
+    for (let byte = 0; byte < 256; byte++) {
+      const inverse = byte && powers[(255 - logs[byte]) % 255], bits = inverse ^ inverse << 1 ^ inverse << 2 ^ inverse << 3 ^ inverse << 4;
+      const box = (bits ^ bits >> 8) & 255 ^ 99;
+      down.box[byte] = box;
+      up.box[box] = byte;
+      fill(down.table, byte, times(box, 2) << 24 | box << 16 | box << 8 | times(box, 3));
+      fill(up.table, box, times(byte, 14) << 24 | times(byte, 9) << 16 | times(byte, 13) << 8 | times(byte, 11));
+    }
+    return { down, up };
+  };
+  // Decryption takes the same steps as encryption if the second and fourth column change places, in the keys too.
+  function cipherKeys(bytes) {
+    const { down, up } = ciphers ??= cipherTables(), size = bytes.length / 4, count = 4 * size + 28;
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length), keys = new Int32Array(count), back = new Int32Array(count);
+    const boxed = word => down.box[word >>> 24] << 24 | down.box[word >>> 16 & 255] << 16 | down.box[word >>> 8 & 255] << 8 | down.box[word & 255];
+    for (let index = 0, round = 1; index < count; index++) {
+      if (index < size) { keys[index] = view.getInt32(4 * index); continue; }
+      let word = keys[index - 1];
+      if (index % size === 0) { word = boxed(turn(word, 24)) ^ round << 24; round = round << 1 ^ (round >> 7) * 283; }
+      else if (size === 8 && index % 8 === 4) word = boxed(word);
+      keys[index] = keys[index - size] ^ word;
+    }
+    for (let index = 0; index < count; index++) {
+      const key = keys[count - 4 - (index & ~3) + (-index & 3)], word = boxed(key);
+      back[index] = index < 4 || index >= count - 4 ? key
+        : up.table[word >>> 24] ^ up.table[256 | word >>> 16 & 255] ^ up.table[512 | word >>> 8 & 255] ^ up.table[768 | word & 255];
+    }
+    return { down: { ...down, keys }, up: { ...up, keys: back } };
+  }
+  const block = new Int32Array(4);
+  function cipherBlock({ box, table, keys }) {
+    const last = keys.length - 4;
+    let a = block[0] ^ keys[0], b = block[1] ^ keys[1], c = block[2] ^ keys[2], d = block[3] ^ keys[3];
+    for (let at = 4; at < last; at += 4) {
+      const one = table[a >>> 24] ^ table[256 | b >>> 16 & 255] ^ table[512 | c >>> 8 & 255] ^ table[768 | d & 255] ^ keys[at];
+      const two = table[b >>> 24] ^ table[256 | c >>> 16 & 255] ^ table[512 | d >>> 8 & 255] ^ table[768 | a & 255] ^ keys[at + 1];
+      const three = table[c >>> 24] ^ table[256 | d >>> 16 & 255] ^ table[512 | a >>> 8 & 255] ^ table[768 | b & 255] ^ keys[at + 2];
+      d = table[d >>> 24] ^ table[256 | a >>> 16 & 255] ^ table[512 | b >>> 8 & 255] ^ table[768 | c & 255] ^ keys[at + 3];
+      a = one; b = two; c = three;
+    }
+    block[0] = (box[a >>> 24] << 24 | box[b >>> 16 & 255] << 16 | box[c >>> 8 & 255] << 8 | box[d & 255]) ^ keys[last];
+    block[1] = (box[b >>> 24] << 24 | box[c >>> 16 & 255] << 16 | box[d >>> 8 & 255] << 8 | box[a & 255]) ^ keys[last + 1];
+    block[2] = (box[c >>> 24] << 24 | box[d >>> 16 & 255] << 16 | box[a >>> 8 & 255] << 8 | box[b & 255]) ^ keys[last + 2];
+    block[3] = (box[d >>> 24] << 24 | box[a >>> 16 & 255] << 16 | box[b >>> 8 & 255] << 8 | box[c & 255]) ^ keys[last + 3];
+  }
+  // CBC as in NIST SP 800-38A: each block is mixed with the encrypted one before it. The first is mixed with `start`.
+  function encryptBlocks(keys, start, bytes) {
+    const fill = 16 - bytes.length % 16, made = new Uint8Array(bytes.length + fill), view = new DataView(made.buffer);
+    made.set(bytes);
+    made.fill(fill, bytes.length);
+    for (let index = 0; index < 4; index++) block[index] = start.getInt32(4 * index);
+    for (let at = 0; at < made.length; at += 16) {
+      for (let index = 0; index < 4; index++) block[index] ^= view.getInt32(at + 4 * index);
+      cipherBlock(keys);
+      for (let index = 0; index < 4; index++) view.setInt32(at + 4 * index, block[index]);
+    }
+    return view.buffer;
+  }
+  function decryptBlocks(keys, start, bytes) {
+    const wrong = () => refused('OperationError', 'data cannot be decrypted');
+    if (!bytes.length || bytes.length % 16) wrong();
+    const given = new DataView(bytes.buffer, bytes.byteOffset, bytes.length), made = new Uint8Array(bytes.length), view = new DataView(made.buffer);
+    for (let at = 0; at < made.length; at += 16) {
+      for (let index = 0; index < 4; index++) block[-index & 3] = given.getInt32(at + 4 * index);
+      cipherBlock(keys);
+      for (let index = 0; index < 4; index++)
+        view.setInt32(at + 4 * index, block[-index & 3] ^ (at ? given.getInt32(at - 16 + 4 * index) : start.getInt32(4 * index)));
+    }
+    const fill = made[made.length - 1];
+    if (!fill || fill > 16) wrong();
+    for (let at = made.length - fill; at < made.length; at++) if (made[at] !== fill) wrong();
+    return view.buffer.slice(0, made.length - fill);
+  }
+  const keyUses = ['encrypt', 'decrypt', 'wrapKey', 'unwrapKey'];
+  const bufferBytes = data => {
+    if (!(data instanceof ArrayBuffer) && !ArrayBuffer.isView(data)) throw new NativeTypeError('buffer required');
+    return bytesOf(data);
+  };
+  const cipherName = kind => asString(kind?.name ?? kind).toUpperCase();
+  let keysFor;  // The round keys, if the key may be used this way.
+  class CryptoKey {
+    #keys; #allowed; #extractable; #algorithm; #usages;
+    static {
+      keysFor = (key, use) => {
+        if (!(key instanceof CryptoKey)) throw new NativeTypeError('key required');
+        return key.#allowed.includes(use) ? key.#keys : refused('InvalidAccessError', 'key not made for this');
+      };
+    }
+    constructor(secret, bytes, extractable, usages) {
+      if (secret !== entryKey) throw new NativeTypeError('Illegal constructor');
+      this.#keys = cipherKeys(bytes);
+      this.#allowed = usages;
+      this.#extractable = !!extractable;
+      this.#algorithm = { name: 'AES-CBC', length: 8 * bytes.length };
+      this.#usages = [...usages];
+    }
+    get type() { return 'secret'; }
+    get extractable() { return this.#extractable; }
+    get algorithm() { return this.#algorithm; }
+    get usages() { return this.#usages; }
+  }
+  const crypt = (use, kind, key, data) => settled(() => {
+    const keys = keysFor(key, use), bytes = bufferBytes(data);
+    if (cipherName(kind) !== 'AES-CBC') refused('InvalidAccessError', 'key not made for this');
+    const start = bufferBytes(kind.iv);
+    if (start.length !== 16) refused('OperationError', 'iv must have 16 bytes');
+    const first = new DataView(start.buffer, start.byteOffset, 16);
+    return use === 'encrypt' ? encryptBlocks(keys.down, first, bytes) : decryptBlocks(keys.up, first, bytes);
+  });
   const subtle = {
+    importKey: (format, data, kind, extractable, usages) => settled(() => {
+      if (format !== 'raw' || cipherName(kind) !== 'AES-CBC') refused('NotSupportedError');
+      const bytes = bufferBytes(data), wanted = [...usages];
+      if (!wanted.length || !wanted.every(use => keyUses.includes(use))) refused('SyntaxError', 'wrong key usages');
+      if (bytes.length === 24) refused('NotSupportedError');
+      if (bytes.length !== 16 && bytes.length !== 32) refused('DataError', 'wrong key length');
+      return new CryptoKey(entryKey, bytes, extractable, keyUses.filter(use => wanted.includes(use)));
+    }),
+    encrypt: (kind, key, data) => crypt('encrypt', kind, key, data),
+    decrypt: (kind, key, data) => crypt('decrypt', kind, key, data),
     digest: (kind, data) => settled(() => {
       const work = digests[asString(kind?.name ?? kind).toUpperCase()];
       if (!work) throw new PageException('digest not supported', 'NotSupportedError');
       return work(ArrayBuffer.isView(data) ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength) : new Uint8Array(data));
     })
   };
+  // A page that finds one of these functions expects all of them.
+  for (const name of ['deriveBits', 'deriveKey', 'exportKey', 'generateKey', 'sign', 'unwrapKey', 'verify', 'wrapKey'])
+    subtle[name] = () => settled(() => refused('NotSupportedError'));
 
   // `Object.prototype.toString` names the kind of an object. By that name libraries tell a node from their own data.
   function tagKinds() {
@@ -414,7 +549,10 @@
         pixelDepth: 24 } })) expose(name, value);
     // An unknown system, which the standard writes as an empty text.
     hostGlobal.navigator.platform = '';
-    if (route.protocol === 'https:') crypto.subtle = subtle;
+    if (route.protocol === 'https:') {
+      crypto.subtle = subtle;
+      expose('CryptoKey', CryptoKey);
+    }
     installTimes(hostGlobal.performance);
     installKinds();
   }

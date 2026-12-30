@@ -9,6 +9,7 @@ import re
 import time
 
 import pytest
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
 from brewdoc import htmlurl
 from brewdoc._urljs import importmap
@@ -24,6 +25,24 @@ LAYOUT = ("offsetWidth offsetHeight offsetTop offsetLeft clientWidth clientHeigh
           "scrollHeight scrollTop scrollLeft")
 XHTML = "-//W3C//DTD XHTML 1.0 Strict//EN"
 LENGTHS = (0, 55, 56, 63, 64, 111, 112, 127, 128, 1000)
+# NIST SP 800-38A: F.2.1 and F.2.5 share start and text.
+CIPHER_KEYS = ("2b7e151628aed2a6abf7158809cf4f3c", "603deb1015ca71be2b73aef0857d77811f352c073b6108d72d9810a30914dff4")
+CIPHER_START = bytes(range(16)).hex()
+CIPHER_TEXT = ("6bc1bee22e409f96e93d7e117393172aae2d8a571e03ac9c9eb76fac45af8e51"
+               "30c81c46a35ce411e5fbc1191a0a52eff69f2445df4f9b17ad2b417be66c3710")
+CIPHER_BLOCKS = ("7649abac8119b246cee98e9b12e9197d5086cb9b507219ee95db113a917678b273bed6b8e3c1743b7116e69e222295163ff1caa1681fac09120eca307586e1a7",
+                 "f58c4c04d6e5f1ba779eabfb5f7bfbd69cfc4e967edb808d679f777bc6702c7d39f23369a9d9bacfa530e26304231461b2eb05e2c39be9fcda6c19078c6a9d1b")
+HEX = ("const hex=b=>[...new Uint8Array(b)].map(n=>n.toString(16).padStart(2,'0')).join(''),"
+       "bytes=t=>Uint8Array.from({length:t.length/2},(_,n)=>parseInt(t.substr(2*n,2),16)),s=crypto.subtle,both=['encrypt','decrypt'];")
+
+
+def encrypted(key: str, plain: bytes) -> str:
+    """Return the text as AES-CBC with full padding, made by another program."""
+    fill = 16 - len(plain) % 16
+    work = Cipher(algorithms.AES(bytes.fromhex(key)), modes.CBC(bytes.fromhex(CIPHER_START))).encryptor()
+    return (work.update(plain + bytes([fill]) * fill) + work.finalize()).hex()
+
+
 NAMES = {
     "listeners-of-the-window": ("const stale=()=>out('stale'),ready=[];addEventListener('DOMContentLoaded',stale);window.removeEventListener('DOMContentLoaded',stale);"
         "window.addEventListener('load',stale);removeEventListener('load',stale);let count=0;addEventListener('stock',()=>count++,{once:true});"
@@ -184,6 +203,34 @@ NAMES = {
         "all+=[...new Uint8Array(b)].map(n=>n.toString(16).padStart(2,'0')).join('')}seen[kind]=all}out(seen)})()" % ",".join(map(str, LENGTHS)),
         {kind: "".join(hashlib.new(kind.replace("-", ""), bytes(n * 7 % 256 for n in range(length))).hexdigest() for length in LENGTHS)
          for kind in ("SHA-1", "SHA-256", "SHA-384", "SHA-512")}),
+    # Each length is a view with an offset. The first 64 bytes of `nist` are the published blocks, the last 16 are padding.
+    "cipher": ("(async()=>{%sconst seen=[];for(const text of ['%s','%s']){const k=await s.importKey('raw',bytes(text),{name:'aes-cbc'},false,['decrypt','encrypt','encrypt']),"
+        "how={name:'AES-CBC',iv:bytes('00%s').subarray(1)},nist=hex(await s.encrypt(how,k,bytes('%s').buffer)),sizes=[];for(const length of [0,1,15,16,17]){"
+        "const plain=Uint8Array.from({length:length+3},(_,n)=>n*73%%256).subarray(3),c=await s.encrypt(how,k,plain),shifted=new Uint8Array(c.byteLength+5);shifted.set(new Uint8Array(c),5);"
+        "const back=await s.decrypt(how,k,shifted.subarray(5));sizes.push([hex(c),hex(back)===hex(plain),back instanceof ArrayBuffer])}"
+        "seen.push([nist.slice(0,128),nist.slice(128),hex(await s.decrypt(how,k,bytes(nist))),sizes,k instanceof CryptoKey,k.type,k.extractable,k.algorithm,k.usages])}out(seen)})()"
+        % (HEX, *CIPHER_KEYS, CIPHER_START, CIPHER_TEXT),
+        [[blocks, encrypted(key, bytes.fromhex(CIPHER_TEXT))[128:], CIPHER_TEXT,
+          [[encrypted(key, bytes(n * 73 % 256 for n in range(3, length + 3))), True, True] for length in (0, 1, 15, 16, 17)],
+          True, "secret", False, {"name": "AES-CBC", "length": 4 * len(key)}, ["encrypt", "decrypt"]]
+         for key, blocks in zip(CIPHER_KEYS, CIPHER_BLOCKS)]),
+    "cipher-refusals": ("(async()=>{%sconst raw=(size,uses=both,name='AES-CBC',format='raw')=>s.importKey(format,new Uint8Array(size),name,true,uses),"
+        "k=await raw(16),only=await raw(32,['decrypt']),iv=new Uint8Array(16),how={name:'AES-CBC',iv},c=await s.encrypt(how,k,iv.subarray(16)),seen={};"
+        "const bent=(at,by)=>{const other=new Uint8Array(16);other[at]=by;return s.decrypt({name:'AES-CBC',iv:other},k,c)};k.usages.length=0;only.usages.push('encrypt');"
+        "for(const [name,work] of Object.entries({format:()=>raw(16,both,'AES-CBC','jwk'),algorithm:()=>raw(16,both,'AES-GCM'),'24 bytes':()=>raw(24),'15 bytes':()=>raw(15),"
+        "'no bytes':()=>raw(0),'no use':()=>raw(16,[]),'other use':()=>raw(16,['encrypt','sign']),'key data':()=>s.importKey('raw','0123456789abcdef','AES-CBC',true,both),"
+        "'use of key':()=>s.encrypt(how,only,iv),'no key':()=>s.encrypt(how,{type:'secret',usages:both},iv),'other name':()=>s.decrypt({name:'AES-GCM',iv},k,c),"
+        "'short start':()=>s.encrypt({name:'AES-CBC',iv:new Uint8Array(12)},k,iv),'no start':()=>s.encrypt({name:'AES-CBC'},k,iv),'nothing':()=>s.decrypt(how,k,new Uint8Array()),"
+        "'uneven':()=>s.decrypt(how,k,new Uint8Array(17)),'padding 0':()=>bent(15,16),'padding 17':()=>bent(15,1),'first padding byte':()=>bent(0,1),'last but one':()=>bent(14,1),"
+        "'text as data':()=>s.encrypt(how,k,'text'),'blob as data':()=>s.encrypt(how,k,new Blob(['text'])),'right':()=>bent(0,0),"
+        "...Object.fromEntries(['deriveBits','deriveKey','exportKey','generateKey','sign','unwrapKey','verify','wrapKey'].map(name=>[name,()=>s[name]('raw',k)]))}))"
+        "{const answer=work();seen[name]=await answer.then(b=>b.byteLength,e=>e.name+' '+(e instanceof DOMException))}try{new CryptoKey()}catch(e){seen.made=e.name}out(seen)})()" % HEX,
+        {**dict.fromkeys(("format", "algorithm", "24 bytes"), "NotSupportedError true"), **dict.fromkeys(("15 bytes", "no bytes"), "DataError true"),
+         **dict.fromkeys(("no use", "other use"), "SyntaxError true"), **dict.fromkeys(("use of key", "other name"), "InvalidAccessError true"),
+         **dict.fromkeys(("key data", "no key", "no start", "text as data", "blob as data"), "TypeError false"),
+         **dict.fromkeys(("short start", "nothing", "uneven", "padding 0", "padding 17", "first padding byte", "last but one"), "OperationError true"),
+         **dict.fromkeys(("deriveBits", "deriveKey", "exportKey", "generateKey", "sign", "unwrapKey", "verify", "wrapKey"), "NotSupportedError true"),
+         "right": 0, "made": "TypeError"}),
     "stream": ("const s=new ReadableStream({start(c){c.enqueue('a');c.enqueue('b');c.close()}}),r=s.getReader(),seen=[s.locked];"
         "(async()=>{for(let i=0;i<3;i++){const {done,value}=await r.read();seen.push([done,value??null])}out(seen)})()",
         [True, [False, "a"], [False, "b"], [True, None]]),
@@ -1056,6 +1103,8 @@ LOOPS = {
         "document.links[i].textContent='z';n++}n+=s.querySelectorAll('a:nth-child(2n)').length;s.remove()", 4500),
     "types-after-an-element": ("n=new DOMParser().parseFromString('<!--a-->'.repeat(10000)+'<p></p>'+'<!DOCTYPE a>'.repeat(10000),'text/html').querySelectorAll('p').length", 1),
     "write-a-long-value": ("d.replaceChildren();d.title='y'.repeat(200000);for(let i=0;i<1500;i++)n+=d.outerHTML.length>200000", 1500),
+    "cipher-both-ways": ("const s=crypto.subtle,how={name:'AES-CBC',iv:new Uint8Array(16)};s.importKey('raw',new Uint8Array(32),'AES-CBC',false,['encrypt','decrypt'])"
+        ".then(async k=>{const c=await s.encrypt(how,k,new Uint8Array(1048576));n=c.byteLength+(await s.decrypt(how,k,c)).byteLength;show()})", 2097168),
     # Page time in tenths of a second: a walk over the unchanged page after each frame would make it 18.
     "frames": ("document.body.append(d);let k=0;const t=performance.now(),go=()=>{if(++k<100)requestAnimationFrame(go);"
         "else{n=Math.round((performance.now()-t)/100);show()}};go()", 17),
