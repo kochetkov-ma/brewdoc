@@ -230,7 +230,7 @@ def test_oversized_import_never_hides_a_hard_violation(monkeypatch, source, viol
         "the size of a later script must not hide what the page did before"
 
 
-def capture_directly(monkeypatch, code, *, memory=False, unread=False, then=None):
+def capture_directly(monkeypatch, code, *, memory=False, unread=False, then=None, starved=None):
     """Run one capture in this process, with one fault that starts when the page stops."""
     from brewdoc._urljs import native
     real, stopped = native.Context.call, []
@@ -247,16 +247,21 @@ def capture_directly(monkeypatch, code, *, memory=False, unread=False, then=None
     def evaluate(self, *args, **options):
         """Change the engine exactly when the page reaches its limit."""
         try:
-            return run(self, *args, **options)
+            value = run(self, *args, **options)
+            if starved == "eval" and args[1] != "installed-bootstrap":
+                raise MemoryError
+            return value
         except native.NativeError:
-            vars(self).update(then)
+            vars(self).update(then or {})
             raise
 
     run = native.Context.eval
     monkeypatch.setattr(native.Context, "call", call)
     monkeypatch.setattr(native, "process_memory", lambda: (htmljs.PROCESS_LIMIT + 1) * bool(memory and stopped))
-    if then:
+    if then or starved:
         monkeypatch.setattr(native.Context, "eval", evaluate)
+    if starved == "import":
+        monkeypatch.setattr(htmljs, "_send", raising(MemoryError()))
     try:
         htmljs._guarded_call(lambda: htmljs._capture("<p>x</p><script>%s</script>" % code, PAGE, None, 5.0,
                                                     time.monotonic() + 30))
@@ -266,12 +271,16 @@ def capture_directly(monkeypatch, code, *, memory=False, unread=False, then=None
 
 @pytest.mark.skipif(not AVAILABLE, reason="Optional public native API is unavailable.")
 @pytest.mark.parametrize("code,fault,expected", [
-    (LIMITS["storage"], {"memory": True}, ("BrewdocError", "JS resource process memory limit exceeded")),
+    (LIMITS["storage"], {"memory": True}, ("NativeError", "resource: process memory limit exceeded")),
+    ("", {"starved": "eval"}, ("NativeError", "resource: process memory exhausted")),
+    (HARD, {"starved": "eval"}, ("BrewdocError", "JS resource scheduler or write limit exceeded")),
+    ("import('/a.js')", {"starved": "import"}, ("NativeError", "resource: process memory exhausted")),
     (LIMITS["storage"], {"unread": True}, ("BrewdocError", "JS page limit check failed")),
     (HARD + HEAP, {"then": TIME_OVER}, ("BrewdocError", "JS resource scheduler or write limit exceeded")),
     (HEAP, {"then": TIME_OVER}, ("NativeError", "resource: native heap limit exceeded")),
     (HARD + HEAP, {"then": MODULE_LATE}, ("BrewdocError", "JS page limit check failed")),
-], ids=["limit-above-process-memory", "limit-without-last-look", "violation-at-the-deadline",
+], ids=["limit-above-process-memory", "no-memory", "violation-before-no-memory", "no-memory-for-an-import",
+        "limit-without-last-look", "violation-at-the-deadline",
         "heap-at-the-deadline", "violation-behind-a-late-module"])
 def test_page_limit_never_hides_what_is_worse(monkeypatch, code, fault, expected):
     # GIVEN a page that stops at a limit while something else is wrong or the loading time is over

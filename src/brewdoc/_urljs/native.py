@@ -444,6 +444,8 @@ class Context:
             finally:
                 self.lib.JS_FreeValue(context, value)
         except Exception as error:
+            if isinstance(error, MemoryError):
+                error = NativeError('process memory exhausted', resource=True, fallback='heap')
             if (isinstance(error, (URLPolicyError, URLResourceError, URLTimeoutError))
                     or isinstance(error, NativeError) and (error.resource or error.timing)):
                 if (self.host_error is None or isinstance(self.host_error, URLTimeoutError)

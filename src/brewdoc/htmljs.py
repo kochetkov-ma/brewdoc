@@ -954,8 +954,8 @@ def _worker(channel, parent_pid):
         from ._urljs.native import NativeError
         try:
             timing = isinstance(exc, URLTimeoutError) or isinstance(exc, NativeError) and exc.timing
-            # Linux refuses memory above the process limit, so a large script beside the data of a page can end here.
-            fallback = 'heap' if isinstance(exc, MemoryError) else isinstance(exc, NativeError) and exc.fallback
+            fallback = isinstance(exc, NativeError) and exc.fallback
+            fallback = 'heap' if fallback == 'size' else fallback  # The parent knows a page above its size limit as a full memory.
             fullest, left = (getattr(exc, name, None) if fallback else None for name in ('fullest', 'left'))
             _send(channel, {'kind': 'error', 'cause': fallback or ('timing' if timing else 'hard'),
                             **({'fullest': fullest} if fullest else {}), **({'left': left} if left else {})})
@@ -1121,7 +1121,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
                 raise NativeError('page tree unreadable', resource=True, fallback='dom') from exc
             reached = reached_limit()
             if process_memory() > PROCESS_LIMIT:
-                raise BrewdocError('JS resource process memory limit exceeded')
+                raise NativeError('process memory limit exceeded', resource=True, fallback='heap')
             if reached:
                 raise NativeError('page limit exceeded', resource=True, fallback=reached)
             return value
@@ -1465,7 +1465,10 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
                     jump = PASS_BATCHES * PASS_MS  # Only messages wait here, and an endless chain must not keep timers from coming due.
                 else:
                     time.sleep(0.005)
-    except (NativeError, URLTimeoutError) as exc:
+    except (NativeError, URLTimeoutError, MemoryError) as exc:
+        if isinstance(exc, MemoryError):  # Linux refuses memory above the process limit, as beside a large script.
+            exc.__traceback__ = None  # Its frames hold that script.
+            exc = NativeError('process memory exhausted', resource=True, fallback='heap')
         if isinstance(exc, NativeError) and not exc.timing:
             if booted and exc.fallback:
                 # One trusted read more, because no stop may hide a hard violation. A slow computer must not fail
@@ -1478,7 +1481,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
                 except (NativeError, URLTimeoutError) as unread:
                     raise BrewdocError('JS page limit check failed') from unread
                 exc.fullest = fullest
-            raise
+            raise exc
         # Refuse an exceeded quota here: once told about timing, the parent may cancel this worker within one second.
         native.recovery_deadline = deadline + 1 if deadline is not None else time.monotonic() + 1
         if booted:

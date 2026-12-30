@@ -153,7 +153,7 @@ Any other `category` is the step that refused, like `dns` or `resource`.
 | The page leads to another one after 300 requests | Refused. `--render-js never` reads the page without its scripts |
 | A script asks for a private address | Only this request fails. `partial` |
 | A script breaks a safety rule | Refused |
-| The page grows above 8 MiB | `page_cut`. If still larger, the last saved state, `partial` with cause `heap`. Refused without one |
+| The page grows above 8 MiB | `page_cut`. If still larger, the last saved state or the original page, `partial` with cause `heap` |
 | The engine crashes or cannot be stopped | Refused |
 
 A page that [scripts can only add to](#when-scripts-run) or with text for screen readers stays as loaded.

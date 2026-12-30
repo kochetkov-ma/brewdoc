@@ -74,6 +74,25 @@ OBJECTS = "for(let n=0;n<100000;n++)held.push({seat:n,free:[n]})"
 BUFFER = "held.push(new Uint8Array(8*1048576).fill(1))"
 ROOMY = HEAP_LIMIT // (8 * 1048576) - 4  # Buffers that leave 32 MiB for the page itself.
 HEAP = {"kind": "limit", "name": "heap", "script_host": None, "script_line": None}
+# Scripts are served as they come from a server: (start, size in MiB, end), and x fills the space between.
+SHOW = "document.getElementById('offer').textContent='Seat 30 EUR, by the window. '.repeat(9);"
+WIDE = "//\U0001f600"  # Python keeps a text with one such character in four bytes per letter.
+FUNCTIONS = "".join("function f%07d(a,b){return a+b*1%06d}\n" % (part, part) for part in range(230000))  # 10 MiB
+HOLD = "window.held=new Uint8Array(%d*1048576).fill(1);"
+FULL = [(HOLD % 170, 0, ""), (FUNCTIONS, 0, ""), (WIDE, 21, "")]
+CLASSIC, MODULE, IMPORT = '<script src="%s"></script>', '<script type="module" src="%s"></script>', '<script type="module">import "%s"</script>'
+OFFER, ROOT = '<main><p id="offer">Loading...</p></main>', '<div id="root"></div>'
+RENDERED, LOADED = ("settled", None, "Seat 30 EUR, by the window."), ("partial", "heap", "Loading...")
+LARGE = {  # name: (page, tag of each script, scripts, outcomes that are right)
+    "beside-a-buffer": (OFFER, CLASSIC, [(SHOW + HOLD % 256 + WIDE, 24, "")], [RENDERED]),
+    "module-beside-a-buffer": (OFFER, MODULE, [(SHOW + HOLD % 256 + WIDE, 24, "")], [RENDERED]),
+    "imported-module": (OFFER, IMPORT, [(SHOW + "//", 24, "")], [("partial", None, RENDERED[2])]),
+    "wide-texts": (OFFER, CLASSIC, [(HOLD % 300, 0, ""), (SHOW + "var a='\U0001f600", 24, "'"), ("var b='\U0001f600", 7, "'")],
+                   [RENDERED, LOADED]),
+    "above-the-limit": (OFFER, CLASSIC, FULL, [LOADED]),
+    "above-the-limit-of-an-empty-page": (ROOT, CLASSIC, [
+        ("document.getElementById('root').innerHTML='<p id=offer></p>';" + SHOW, 0, ""), *FULL], [("partial", "heap", RENDERED[2])]),
+}
 ENGINE = {"name": "quickjs-ng", "version": {"Windows": "0.18.0"}.get(platform.system(), "0.18.0.2"),
           "dom_name": "linkedom", "dom_version": "0.18.14"}
 
@@ -93,13 +112,22 @@ class Stream:
     """Take the place of a socket: keep what is sent and give one answer."""
 
     def __init__(self, answer):
-        self.answer, self.sent = answer, bytearray()
+        self.answer, self.sent = io.BytesIO(answer), bytearray()
 
     def sendall(self, data):
         self.sent += data
 
     def makefile(self, mode):
-        return io.BufferedReader(io.BytesIO(self.answer))
+        return io.BufferedReader(self.answer)
+
+    def recv_into(self, buffer):
+        """Files that are loaded ahead are read this way."""
+        data = self.answer.read(len(buffer))
+        buffer[:len(data)] = data
+        return len(data)
+
+    def settimeout(self, seconds):
+        """The answer is there already."""
 
     def close(self):
         """The answer ends by itself."""
@@ -241,10 +269,41 @@ def test_page_that_fills_the_script_memory_keeps_its_text(monkeypatch, script, e
         "A page may use the script memory up to its limit, and beyond it the worker must hand over the text shown before."
 
 
+@pytest.mark.parametrize("name", LARGE)
+def test_large_scripts_never_cost_the_page(monkeypatch, name):
+    # GIVEN a page with scripts near the size limit, beside much memory that they hold
+    page, tag, scripts, expected = LARGE[name]
+    answers = {"/%d.js" % number: (start + "x" * max(0, size * 1048576 - len((start + end).encode())) + end).encode()
+               for number, (start, size, end) in enumerate(scripts)}
+    html = "<html><body>%s%s</body></html>" % (page, "".join(tag % path for path in answers))
+    answers = {"https://fixture.test" + path: (b"text/javascript", body) for path, body in answers.items()} | {
+        PAGE: (b"text/html", html.encode())}
+    asked = []
+
+    def connect(url, *_):
+        asked.append(url)
+        connection = http.client.HTTPConnection("fixture.test")
+        connection.sock = Stream(b"HTTP/1.1 200 OK\r\nContent-Type: %s\r\nConnection: close\r\n\r\n%s" % answers[url])
+        return connection
+
+    monkeypatch.setattr(htmlurl, "_dns_lookup", lambda *_: ("93.184.216.34",))
+    monkeypatch.setattr(htmlurl, "_connect", connect)
+    assert asked == [], "The transport starts unused."
+    # WHEN the installed worker renders the page
+    code, receipt, body = htmlurl._run_url(PAGE, render_js="always", body_only=True)
+    acquisition = receipt["acquisition"]
+    # THEN the scripts run, or the text from before the full memory stays with its cause
+    text = readable_projection(body).strip()
+    outcome = (acquisition["capture_status"], (acquisition["first_cause"] or {}).get("name"),
+               RENDERED[2] if text.startswith(RENDERED[2]) else text)
+    assert (code, outcome in expected, sorted(asked)) == (0, True, sorted(answers)), \
+        "%s gave %s, %s" % (name, outcome, receipt["reason"])
+
+
 @pytest.mark.parametrize("before,expected", [
     (PEAK, [0, "settled", "30 EUR\n"]),
     (LARGE_STACK, [0, "settled", "30 EUR\n"]),
-    (HEAVY_WORKER, [1, "refused", ""]),
+    (HEAVY_WORKER, [0, "partial", "Loading...\n"]),
 ], ids=["caller-memory", "caller-stack", "worker-memory"])
 def test_limits_count_the_worker_and_not_what_its_caller_did(before, expected):
     # GIVEN a separate process where the caller held much memory or ended a thread with a larger stack, or a heavy worker
@@ -252,7 +311,7 @@ def test_limits_count_the_worker_and_not_what_its_caller_did(before, expected):
     # WHEN that process renders a small page
     child = subprocess.run([sys.executable, "-I", "-c", script], capture_output=True, text=True, timeout=60)
     code, status, markdown = json.loads(child.stdout)
-    # THEN the caller's own memory and stacks never refuse the page, while the worker's memory always does
+    # THEN the caller's own memory and stacks never stop the scripts, while the worker's memory does and leaves the page as loaded
     assert ([code, status, readable_projection(markdown)], child.stderr) == (expected, ""), (
         "Only the worker itself may count against its limits.")
 

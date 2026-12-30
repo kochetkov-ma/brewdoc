@@ -115,14 +115,15 @@ def test_script_that_nests_without_end_gets_an_error_and_the_page_stays(monkeypa
 @pytest.mark.parametrize('script', [
     'const half="\u00e9".repeat(3*1024*1024);document.body.append(half,half)', 'document.body.title="x".repeat(8*1024*1024+1)',
 ], ids=['sum-of-two-byte-letters', 'one-attribute'])
-def test_output_limit_refuses_a_page_even_if_the_computer_is_too_slow_to_write_it(monkeypatch, script):
+def test_page_above_the_output_limit_stays_as_loaded_even_if_the_computer_is_too_slow_to_write_it(monkeypatch, script):
     # GIVEN a page above the limit and a computer that cannot write it in time
     source = '<html><body><p>article</p><script>' + script + '</script></body></html>'
     _replace_worker(monkeypatch, SLOW_WRITER)
     # WHEN the page is captured
-    # THEN the size limit holds as on a fast computer
-    with pytest.raises(BrewdocError, match='^JS resource execution refused$'):
-        render(source, 'https://fixture.test/', lambda request: None, time.monotonic() + 40, soft_window=12)
+    captured = render(source, 'https://fixture.test/', lambda request: None, time.monotonic() + 40, soft_window=12)
+    # THEN the size limit holds as on a fast computer, and the loaded page is kept
+    assert (captured['html'], captured['capture_status'], captured['snapshot_kind']) == (
+        source, 'partial', 'initial_html_heap_fallback'), 'a page must not be refused for its size'
 
 
 @pytest.mark.parametrize('wall,expected', [
