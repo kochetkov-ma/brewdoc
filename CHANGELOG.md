@@ -28,13 +28,15 @@ TODO: live results of 0.15.1 and 0.16.0 on the same pages: facts, lost pages, ti
 - Single dates of Australia, Britain, Canada and New Zealand in usual forms look as in browsers.
 - Each message between scripts is its own task, as in browsers. 50,000 promise jobs and messages may run, before 5,000 jobs. Scripts may use 384 MiB of memory (128), the engine process 768 MiB (448).
 - A page that scripts grow above 8 MiB gives its last saved state as `partial`, if there is one. 0.15.1 refused it.
+- With Python 3.12.0 and 3.12.1 answers on a reused connection no longer get lost, as in 0.15.1.
 - Very long runs of blanks, unclosed texts in scripts and padded `Authorization` headers no longer hold up BrewDoc.
 
 **Fixes, also for local files**
 
 - HTML, mail and EPUB: numbers and words stay apart where a visible sign or form field is left out, numbers also at a picture. `Week 2•10 hours` with a dot hidden from screen readers gave `Week 210 hours`, now `Week 2 10 hours`. [Rules](docs/formats/html.md#what-is-lost)
+- HTML, mail and EPUB: raised or lowered text keeps its position if a picture without a description stands in it. `10⁶` was printed as `106`, `m²` as `m2`.
 - With `--url` text around a left-out ad or cookie banner no longer joins: `Price 12 34 EUR`, not `Price 1234 EUR`.
-- Word and OpenDocument text: numbers and words stay apart where a picture or other object stands in the line. Punctuation and raised or lowered text stay attached.
+- Word and OpenDocument text: numbers and words stay apart where a picture or other object stands in the line. Punctuation and raised or lowered text stay attached to the text before.
 - HTML: all slides of a `slick` slide show are printed, before only the current one. So is the page behind an open dialog that marked it with `data-aria-hidden`. The inspection report no longer calls them hidden.
 
 **Limits:** no PUT, PATCH and DELETE requests, no logins, no pages that need layout or a whole browser. Style sheets and most module imports still load one after another. A page that a script opens does not get the cookies that scripts wrote.
@@ -158,12 +160,10 @@ Web pages that need scripts: on 20 that we know BrewDoc finds 67 of 112 facts, b
 - Word, PowerPoint and OpenDocument: lists, merged cells, links, notes, formulas and descriptions of pictures. Word also heading levels, numbers and emphasis.
 - HTML and EPUB: formulas, powers, code and task lists. HTML files may have up to 32 MiB, before 8, and end in `.htm`.
 - PDF: columns, side boxes and pages set sideways print in reading order, repeated headers and footers once. Form values, raised and lowered text and more complete tables. [Known problems](docs/formats/pdf.md#known-problems)
-- Mail: damaged, mislabelled and multi-part messages convert, and the receipt names what could not be read.
-- Websites: the type of a document comes from its content, page redirects are followed, and refusals name a cause.
 
 **Faster, smaller and easier to use**
 
-- A saved web page takes about 30% less processor work than in 0.11.1. PDF files take from 60% less to 68% more. Longer scripts can take more, small files less.
+- A saved web page takes about 30% less processor work than in 0.11.1. PDF files take from 60% less to 68% more.
 - A Python install needs about 36 instead of 57 MB on an Apple silicon Mac. Standalone downloads are about half as large.
 
 [Full list of 0.12.0](https://github.com/kochetkov-ma/brewdoc/blob/v0.15.0/CHANGELOG.md#0120-2026-12-22)
