@@ -1,4 +1,4 @@
-"""Exercise an installed native worker without network access or sibling fixtures."""
+"""Exercise an installed native worker without sibling fixtures or a server outside this machine (see `_silent_place`)."""
 
 import errno
 import gc
@@ -273,13 +273,13 @@ def _unanswered(place):
 
 def _silent_place():
     """Return a place that answers no connect, and the sockets that keep it so.
-    A system without a route refuses 192.0.2.1 at once. There a listener with a full queue stands in."""
+    That is a listener with a full queue, and 192.0.2.1 only where this listener answers or refuses."""
     full = socket.create_server(("127.0.0.1", 0), backlog=1)
     queue = [socket.socket() for _ in range(8)]
     for stream in queue:
         stream.setblocking(False)
         stream.connect_ex(full.getsockname())
-    place = next(filter(_unanswered, [("192.0.2.1", 443), full.getsockname()]), None)
+    place = next(filter(_unanswered, [full.getsockname(), ("192.0.2.1", 443)]), None)
     assert place, "this system must have a place that answers no connect"
     return place, [full, *queue]
 

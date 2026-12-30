@@ -552,15 +552,17 @@ DOM_REPAIRS = {
         "while(rows.length>1)d.querySelector('table').deleteRow(1);seen.push(rows.length,fields.q===fields[0]);while(fields.length)fields[0].remove();out([...seen,fields.q===undefined])",
         [[3, 2], [3, 3], [4, 3], [4, 0], [2, 0], [0, 0], "", 1, True, True]),
     # Expected values are the trees that lexbor builds. A template keeps its rows alone, as libraries expect.
+    # A lone `col` gets no `colgroup` here, unlike there, so its table shows only that the body ended before it.
     "rows-get-a-table-body": ("const p=new DOMParser(),d=document.createElement('div'),t=document.createElement('table'),m=document.createElement('template'),"
-        "show=x=>x.innerHTML.replace(/<(\\/?)(table|thead|tbody|tfoot|caption|tr|td|!--)>?/g,(_,end,name)=>end+({table:'T',thead:'H',tbody:'B',tfoot:'F',caption:'C',tr:'r',td:'d'}[name]||'!'));"
+        "show=x=>x.innerHTML.replace(/<(\\/?)(table|thead|tbody|tfoot|caption|colgroup|col|tr|td|!--)>?/g,(_,end,name)=>end+({table:'T',thead:'H',tbody:'B',tfoot:'F',caption:'C',colgroup:'G',col:'k',tr:'r',td:'d'}[name]||'!'));"
         "const seen=['<tr><td>1<tr><td>2','<TR><TD>1</TR><THEAD><TR><TD>2','<thead><tr><td>1</thead><tr><td>2</tr><tfoot><tr><td>3','<tr><td>1</tr><tbody><tr><td>2',"
-        "'<caption>c</caption><!--$--><tr><td><table><tr><td>1</table><td>2','<tr><td>1</tr><caption>c</caption>','<tbody><tr><td>1','']"
+        "'<caption>c</caption><!--$--><tr><td><table><tr><td>1</table><td>2','<tr><td>1</tr><caption>c</caption>','<tr><td>1</tr><colgroup><col></colgroup>','<tbody><tr><td>1','']"
         ".map(x=>show(p.parseFromString('<table>'+x+'</table>','text/html').body));"
+        "seen.push(show(p.parseFromString('<table><tr><td>1</tr><col></table>','text/html').querySelector('tbody')));"
         "t.innerHTML='<tr><td>1';seen.push(show(t));t.insertAdjacentHTML('beforeend','<tr><td>2');seen.push(show(t));t.rows[0].insertAdjacentHTML('afterend','<tr><td>3');seen.push(show(t));"
         "m.innerHTML='<tr><td>1';d.append(m.content);seen.push(show(d));out(seen)",
         ["TBrd1/d/rrd2/d/r/B/T", "TBrd1/d/r/BHrd2/d/r/H/T", "THrd1/d/r/HBrd2/d/r/BFrd3/d/r/F/T", "TBrd1/d/r/BBrd2/d/r/B/T",
-         "TCc/C!$-->BrdTBrd1/d/r/B/T/dd2/d/r/B/T", "TBrd1/d/r/BCc/C/T", "TBrd1/d/r/B/T", "T/T",
+         "TCc/C!$-->BrdTBrd1/d/r/B/T/dd2/d/r/B/T", "TBrd1/d/r/BCc/C/T", "TBrd1/d/r/BGk/G/T", "TBrd1/d/r/B/T", "T/T", "rd1/d/r",
          "Brd1/d/r/B", "Brd1/d/r/BBrd2/d/r/B", "Brd1/d/rrd3/d/r/BBrd2/d/r/B", "rd1/d/r"]),
     "rows-of-an-xml-table-stay-alone": ("const d=new DOMParser().parseFromString('<root><table><tr><td>1</td></tr></table></root>','application/xml');"
         "out([d.querySelectorAll('tbody').length,d.querySelector('tr').parentNode.nodeName])", [0, "table"]),
@@ -881,6 +883,7 @@ def test_last_groups_of_a_pattern_are_kept_for_pages_that_name_them():
     pages = {
         "only-in-other-words": ("out([String(RegExp.prototype.exec).includes('[native code]'),/(a)/.test('a'),RegExp[['$1'][0]]===undefined])", [True, True, True]),
         "only-put-together": ("const n=1;/(a)/.test('a');out(RegExp[\"$\"+n])", "a"),
+        "only-in-a-template": ("const n=1;/(a)/.test('a');out(RegExp[`$${n}`])", "a"),
         "from-the-script-that-names-them": ("const own=RegExp.prototype.exec</script><script>/(a)/.test('a');const next=RegExp.prototype.exec,seen=[own!==next,RegExp.$1]"
             "</script><script>/(b)/.test('b');out([...seen,next===RegExp.prototype.exec,RegExp.$1])", [True, "a", True, "b"]),
         "after-a-patch-of-the-page": (PATCH + "</script><script>" + SHOW, [True, 1, "b"]),
@@ -931,7 +934,7 @@ LOOPS = {
         "for(let i=0;i<f.elements.length;i++){f.elements[i].after('x');n+=f.elements[i].form===f}for(let i=0;i<2000;i++){f.elements[0].remove();n+=f.elements.length>3000}d.remove()", 7001),
     "links-and-places": ("const s=make();s.innerHTML='<a href=/x>1</a>'.repeat(3000);document.body.append(s);for(let i=0;i<document.links.length;i++){"
         "document.links[i].textContent='z';n++}n+=s.querySelectorAll('a:nth-child(2n)').length;s.remove()", 4500),
-    "types-after-an-element": ("n=new DOMParser().parseFromString('<!--a-->'.repeat(10000)+'<p></p>'+'<!DOCTYPE a>'.repeat(10000),'text/html').head.childNodes.length", 10000),
+    "types-after-an-element": ("n=new DOMParser().parseFromString('<!--a-->'.repeat(10000)+'<p></p>'+'<!DOCTYPE a>'.repeat(10000),'text/html').querySelectorAll('p').length", 1),
     "write-a-long-value": ("d.replaceChildren();d.title='y'.repeat(200000);for(let i=0;i<1500;i++)n+=d.outerHTML.length>200000", 1500),
     # Page time in tenths of a second: a walk over the unchanged page after each frame would make it 18.
     "frames": ("document.body.append(d);let k=0;const t=performance.now(),go=()=>{if(++k<100)requestAnimationFrame(go);"

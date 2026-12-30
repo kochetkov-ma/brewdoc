@@ -289,7 +289,7 @@ def test_worker_tells_which_requests_come_next():
                                 'for(const url of "abcde")post(url,large).then(()=>{if(url==="a"){post("f");fetch("g")}})</script>',
                                 [['a:a', 'a:b', 'a:c'], 'a:b', 'a:c', ['a:d', 'a:e'], 'a:e', ['a:f', 'a:g'], 'a:g']),
         'links': ('<link rel="x MODULEPRELOAD" href=m.js><link rel=preload as=Script crossorigin href=b.js><link rel=preload as=style href=c.css>'
-                  '<link rel=stylesheet href=d.css><link rel=modulepreload><link rel=modulepreload href=a.js><link rel=modulepreload href=m.js>'
+                  '<link rel=stylesheet href=d.css><link rel=modulepreload><link rel=modulepreload href=' + 'x' * 2049 + '><link rel=modulepreload href=a.js><link rel=modulepreload href=m.js>'
                   + script % 'a.js' + '<script type=module>import "./m.js"</script>',
                   [['s:a.js', 'm:m.js', 's:b.js', 'm:a.js'], 'm:m.js']),
         'links-have-half-of-the-room': (links + script % 'a.js' + '<script type=module>import "./l0.js";import "./l19.js";import "./l5.js"</script>',
@@ -406,10 +406,13 @@ def test_messages_take_turns_with_scripts_and_timers():
         'chain-until-the-last-answer': {'body': chain % ('if(!(window.k>60))%s;else add("end")' % again, '') + (
             '<script>var k=0;const more=()=>k++<60&&fetch("a?"+k).then(more);more()</script>'),
             'answers': {f'https://site.test/a?{number}': ('text/plain', '') for number in range(1, 61)}},
+        'handler-that-throws': '<p>article</p><script>' + add + ('const c=new MessageChannel();c.port1.onmessage=()=>{throw Error("page")};'
+                                'c.port2.postMessage(0);setTimeout(()=>add("timer"),50)</script>'),
         'long-chain': '<p>article</p><script>' + add + 'let n=0;onmessage=()=>{if(++n<6000)postMessage(0);else add(n)};postMessage(0)</script>',
     }
     # WHEN each is captured
     records = capture_pages(pages)
+    failed = records.pop('handler-that-throws')
     # THEN no chain keeps the others from running, a waiting message keeps the page open, and the job limit keeps the fullest text
     assert {name: record.get('stopped') and (record['stopped'], record['text']) or _state(record) for name, record in records.items()} == {
         'without-end': ('jobs', 'article script timer inserted'),
@@ -425,6 +428,10 @@ def test_messages_take_turns_with_scripts_and_timers():
         'chain-until-the-last-answer': ('article script timer end', 'settled', 1, IDLE),
         'long-chain': ('article 6000', 'settled', 0, IDLE),
     }, 'a message is a task of its own'
+    seen = failed.get('stopped') or (failed['text'], *(failed['result'][field] for field in ('capture_status', 'errors', 'first_cause')),
+                                     failed['result']['counts']['timer_callbacks'])
+    assert seen == ('article timer', 'partial', [{'category': 'javascript_callback_failed', 'resource_url': None}],
+                    cause('script_error', host='site.test', line=1), 1), 'a handler that throws must cost only its own message'
     assert records['message-that-waits']['readings'] == 8, 'a chain of messages must not cost a look at the page after each one'
 
 
@@ -443,6 +450,9 @@ def test_saved_state_replaces_only_a_last_one_that_cannot_be_copied():
     change = '<p>article</p><script></script><script>document.querySelector("p").textContent="changed";%s</script>'
     pages['too-large-for-a-while'] = {'body': '<p></p><script>const p=document.querySelector("p");let n=0;(function again(){setTimeout(()=>{'
                                       'if(++n===1)p.innerHTML=("<b>"+"x".repeat(3e5)+"</b>").repeat(30);if(n<13)again();else p.textContent="changed"},20)})()</script>', 'copy_cost': 0.01}
+    # Shows 20,000 characters with too much markup, then 30,000 with little, then only too much markup.
+    pages['less-markup-before-the-last'] = ('<p></p><script>const p=document.querySelector("p"),large="<i title="+"y".repeat(9e6)+"></i>";let n=0;(function again(){setTimeout(()=>{'
+                                            'p.innerHTML=["x".repeat(2e4)+large,"kept "+"z".repeat(3e4),large][n];if(++n<3)again()},20)})()</script>')
     pages['slow-copy-in-time'] = {'body': change % '', 'copy_cost': 0.33, 'soft_window': 100}
     pages['copy-after-the-deadline'] = {'body': change % 'fetch("data")', 'copy_cost': 0.008, 'delay': 39.9, 'soft_window': 100}
     # WHEN each is captured
@@ -454,6 +464,7 @@ def test_saved_state_replaces_only_a_last_one_that_cannot_be_copied():
         **dict.fromkeys(chains, ('article', True, 'partial', 'heap', False)),
         'slow-copy': ('article', False, 'partial', 'time', False), 'no-saved-state': 'size',
         'too-large-for-a-while': ('changed', False, 'settled', None, False),
+        'less-markup-before-the-last': ('kept', False, 'partial', 'heap', False),
         'slow-copy-in-time': ('changed', False, 'settled', None, False),
         'copy-after-the-deadline': ('changed', False, 'partial', 'time', False)}, 'a page must not be lost because it kept growing'
     assert records['slow-copy']['readings'] == 5, 'the saved state needs no second measuring, which could use up the last second'
