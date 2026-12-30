@@ -1481,9 +1481,14 @@ def test_error_status_prints_its_page_and_only_an_answer_without_text_is_refused
         "empty check": (403, (HTML_TYPE, marked), "", nothing(403, "cloudflare")),
         "missing page behind a guard": (404, (HTML_TYPE, guard), "<p>No such kettle</p>", shown("No such kettle")),
         "page that leads on": (404, HTML_TYPE, on, (0, "static", None, [], "Kettles", [PAGE, PAGE.replace("page", "next")], False)),
-        "check that leads on": (403, (HTML_TYPE, marked), on, shown("Moved", challenge="cloudflare"))}
+        "check that leads on": (403, (HTML_TYPE, marked), on, shown("Moved", challenge="cloudflare")),
+        "guard that leads on": (403, (HTML_TYPE, ("X-DataDome", "protected")), on, shown("Moved", challenge="datadome")),
+        "app shell that may be a check, scripts forced": (403, HTML_TYPE, HN_SHELL, "always", shown(
+            "This page will only work with JavaScript enabled", "content_not_confirmed")),
+        **{"%s with %d" % (mark[1], status): (status, (HTML_TYPE, mark), "<p>No such kettle</p>", shown("No such kettle")) for status, mark in (
+            (400, guard), (410, ("X-DataDome", "protected")), (451, ("Server", "QRATOR")), (500, guard))}}
 
-    def answered(status, headers, body):
+    def answered(status, headers, body, mode="implicit"):
         """Return exit code, capture status, check, categories, text or reason, requests and whether scripts ran."""
         ran = []
         headers = headers if isinstance(headers[0], tuple) else (headers,)
@@ -1493,11 +1498,12 @@ def test_error_status_prints_its_page_and_only_an_answer_without_text_is_refused
         from brewdoc import htmljs
         render = htmljs.render
         monkeypatch.setattr(htmljs, "render", lambda *args, **known: (ran.append(1), render(*args, **known))[1])
-        code, receipt, markdown = htmlurl._run_url(PAGE, render_js="implicit", body_only=True)
+        code, receipt, markdown = htmlurl._run_url(PAGE, render_js=mode, body_only=True)
         found = receipt["acquisition"]
         note = ". HTTP status %d. Partial page capture. Some content may be missing." % status
         assert (found["http_status"], receipt["reason"].endswith(note)) == ((status, True) if found["capture_status"] == "partial" else (
             found["http_status"], False)), "the receipt must name the status of a printed page"
+        assert found["mode"] == ("javascript" if ran else "static"), "the receipt must not name an engine that never ran"
         return (code, found["capture_status"], found["challenge"], [error["category"] for error in found["errors"]],
                 readable_markdown(markdown).strip() or receipt["reason"], calls, bool(ran))
 

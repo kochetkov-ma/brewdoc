@@ -1154,7 +1154,8 @@ def _captcha_service(source: str) -> str | None:
 
 
 def _whole_check(parser, title: str, code: str, lowered, fields: set, path: str, blocked: int) -> str | None:
-    """Name the bot check that is a whole page, however long. `blocked` makes marks of DataDome and QRATOR count."""
+    """Name the bot check that is a whole page, however long. A header that names a guard counts only if the guard may have refused."""
+    refused = blocked in (401, 403, 429, 439)
     if ("cf-mitigated", "challenge") in fields or (
             any(value in title for value in ("just a moment", "attention required"))
             and ("/cdn-cgi/challenge-platform/" in code or "_cf_chl_opt" in code)):
@@ -1163,7 +1164,7 @@ def _whole_check(parser, title: str, code: str, lowered, fields: set, path: str,
         return "fastly"
     if path == "/showcaptcha" or parser.css('form[action*="/checkcaptcha"]'):
         return "yandex-smartcaptcha"
-    if blocked and ("captcha-delivery.com" in lowered() or any(key == "x-datadome" for key, _ in fields)):
+    if blocked and "captcha-delivery.com" in lowered() or refused and any(key == "x-datadome" for key, _ in fields):
         return "datadome"
     # The form for the answer and the link of the footer, both only as elements, never as text.
     if ("bwantibot" in lowered() and parser.css('a[href*="bunkerweb.io/"][href*="utm_source=bwantibot"]')
@@ -1173,16 +1174,16 @@ def _whole_check(parser, title: str, code: str, lowered, fields: set, path: str,
     if "anubis_challenge" in lowered() and parser.css("script#anubis_challenge"):
         return "anubis"
     # On an ordinary page the header only names the proxy.
-    if ("server", "ddos-guard") in fields and (blocked or title.strip() == "ddos-guard"):
+    if ("server", "ddos-guard") in fields and (refused or title.strip() == "ddos-guard"):
         return "ddos-guard"
-    return "qrator" if blocked == 439 or (blocked and ("server", "qrator") in fields) else None
+    return "qrator" if blocked == 439 or (refused and ("server", "qrator") in fields) else None
 
 
 def _decide_page(html: str, url: str, headers: tuple[tuple[str, str], ...], *, blocked: int = 0,
                 render_js: str | None = None, before: PageCheck | None = None, sheets=None, parser=None,
                 scripting=False, route_url=None, require_content: bool = False, own: frozenset = frozenset()) -> PageCheck:
     """Decide one page. `before` is the check of the acquired source once JavaScript ran, `own` are the page's hosts.
-    `blocked` is an error status other than 404, where DataDome or QRATOR evidence is definitive."""
+    `blocked` is an error status other than 404, which may come from a guard."""
     auto = render_js == "auto"
     compared = render_js is not None or before is not None
     if parser is None:

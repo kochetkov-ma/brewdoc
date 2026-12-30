@@ -143,6 +143,10 @@ def test_chain_prints_the_page_that_says_most_about_its_end(monkeypatch, tmp_pat
         "login behind a script": ({START: page_hop('<p>Please enable JavaScript</p><div id="root"></div><script>location.href="next"</script>'),
                                    NEXT: page_hop("<title>Login</title><form><input type=password></form>")}, None, (
             "Please enable JavaScript\n", [("page_redirect_not_followed", None), ("content_not_confirmed", START)], "login")),
+        "error behind a note": ({START: first, NEXT: dict(page_hop("<p>No such page</p>"), status=404)}, None,
+                                (soon, [("redirect_stopped", NEXT)], None)),
+        "error behind a button": ({START: stub("0; url=next", "<button>Enter</button>"), NEXT: dict(page_hop("<p>No such page</p>"), status=404)}, None,
+                                  ("No such page\n", [("http_status_error", NEXT)], None)),
         "output is a folder": ({START: first, NEXT: login}, tmp_path, ("output target is not a regular file", [("login_page", NEXT)], "login"))}
 
     def follow(pages, out):
@@ -504,6 +508,11 @@ def test_script_that_leaves_a_nearly_empty_page_is_followed_inside_its_site(monk
                               (0, None, CONVERTED + ". HTTP status 404" + PARTIAL, 1, [START, APP, NEXT])),
         "to a missing page from a note": ({START: leaving("go()", note), NEXT: gone}, (
             0, None, CONVERTED + PARTIAL, 0, [START, APP, NEXT])),
+        **{"to a missing page from " + name: ({START: leaving("go()", body), NEXT: gone}, (
+            0, None, reason + PARTIAL, 0, [START, APP, NEXT])) for name, body, reason in (
+                ("text for readers without scripts", "<noscript>%s</noscript>" % STORY, CONVERTED),
+                ("an article in its data", '<script type="application/ld+json">{"@type":"Article","headline":"Ferry","articleBody":"%s"}</script>' % (
+                    "The ferry leaves at 9. " * 20), CONVERTED.replace("1 text", "2 text")))},
         "from a page with text": ({START: leaving("go()", long), NEXT: story}, (
             0, None, CONVERTED.replace("1 text", "2 text") + PARTIAL, 0, [START, APP]))}
     # WHEN plain URL conversion runs their scripts
@@ -533,6 +542,8 @@ def test_empty_page_with_the_dreamweaver_form_is_followed_inside_its_site(monkey
         "dreamweaver-www-host": (page("'next'", "'https://www.site.test/docs/next'") | {WWW + "/docs/next": page_hop(STORY)}, "implicit",
                                  (0, None, CONVERTED, 1, [START, WWW + "/docs/next"])),
         "dreamweaver-no-render-js": (page(), None, stays),
+        "dreamweaver-with-an-error-status": ({START: dict(page()[START], status=403), NEXT: page_hop(STORY)}, "implicit", (
+            0, None, CONVERTED + ". HTTP status 403" + PARTIAL, 0, [START])),
         "dreamweaver-other-site": (page("'next'", "'https://other.test/a'"), "implicit", stays),
         "dreamweaver-with-text": (page("\n</body>", STORY + "</body>"), "implicit", (0, None, CONVERTED, 0, [START])),
         "dreamweaver-with-noscript": (page("\n</body>", "<noscript><p>Pears</p></noscript></body>"), "implicit", (0, None, CONVERTED, 0, [START])),
@@ -719,6 +730,11 @@ def whole(attributes, reload="location.reload();"):
 def markup(html, *headers):
     """Return the raw answer that carries one HTML page."""
     return answer(html.encode(), *headers).replace(b"text/plain", b"text/html", 1)
+
+
+def refused(raw):
+    """Return the same raw answer with an error status."""
+    return raw.replace(b"200 OK", b"403 Forbidden", 1)
 
 
 def sent_on(target, *headers):
@@ -1110,6 +1126,10 @@ def test_page_with_content_loads_again_once_after_its_guard_cookie_and_one_of_th
         "second answer that leads to itself": row(source, sent_on("?lang=pt"), keeps),
         "second answer that never comes": row(source, None, keeps),
         "no scripts": row(source, markup(new), stays, "--no-render-js"),
+        "error status": ({page: refused(markup(source, choice)), (page, both): markup(new)}, (), read(
+            first, cookie=ABSENT, stored=1, text=long.strip() + "\n", reason=CONVERTED + ". HTTP status 403" + PARTIAL)),
+        "error status of an empty page": ({page: refused(markup(LITERAL)), (page, COOKIE): markup(new)}, (), unread(
+            first, cookie=ABSENT, reason="URL HTTP status refused: 403")),
         "no cookie of the server": row(source, expected=bare, sets=()),
         "server set only a proof of a bot check": row(source, expected=bare, sets=("Set-Cookie: cf_clearance=1; Path=/",)),
         "server set only a cookie for another path": row(source, sets=("Set-Cookie: tongue=pt; Path=/shop",)),

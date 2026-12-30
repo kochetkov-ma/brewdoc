@@ -1679,6 +1679,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                       if key in ("mode", "engine", "unsupported_resources")} | {
             "soft_window_seconds": min(_SOFT_WINDOW, acquisition["timeout_seconds"] / 2),
             "soft_window_origin": "request"}
+        inert = {key: value for key, value in _acquisition(False).items() if key in javascript}
         if render_js == "always":
             acquisition.update(javascript)
         started = _sent["started"] if _sent else time.monotonic()
@@ -1714,7 +1715,10 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
         final_url = response["final_url"]
         jar = jar.copy(final_url)  # Of this document with its files and scripts. A page that follows does not get it.
         acquisition.update(_facts(response, final_url, response["redirects"]))
-        if words_before and not _succeeded(response["status"]):  # An error page takes the place of no words.
+        states = [state for before in budget["pages"] for state in before["states"]]
+        if not _succeeded(response["status"]) and (  # An error page takes the place of no text, but of a title or label.
+                words_before or any(not labels for *_, labels in printable_states(states))
+                or _sent and any(text_before(state.html, state.url) for state in states)):
             raise _status_refusal(response["status"])
         suffix, label = _media_suffix(response["body"], response["headers"], final_url)
         if suffix != ".html":
@@ -1745,8 +1749,9 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
             redirects = response["redirects"]
             own = frozenset(urlsplit(address).hostname for address in (*redirects, final_url))
             blocked = _blocked(response["status"])
-            if blocked:
+            if blocked:  # Scripts may answer an unknown check.
                 render_js, implicit = None, False
+                acquisition.update(inert)
             check = _page_check(source, final_url, response["headers"], render_js=render_js, own=own,
                                 scripting=render_js == "always", blocked=blocked)
             if _succeeded(response["status"]) and check.kind is None and not check.captcha and budget["reload"] and not budget["reloaded"] and (cookie := _guarded_reload(source, final_url, jar.shown())):
@@ -1784,9 +1789,9 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
             # A sparse or thin page is readable. Its scripts run only to be sure, so nothing they do may cost its text.
             kept = check.sparse or check.thin or unseen
             run_scripts = render_js == "always" or render_js == "auto" and (check.kind == "shell" or kept)
-            if check.solving or blocked:  # They would answer the check, or may do so.
+            if check.solving:  # They would answer the check.
                 run_scripts = False
-                acquisition.update({key: value for key, value in _acquisition(False).items() if key in javascript})
+                acquisition.update(inert)
             stands = False  # A thin page to which its scripts added nothing.
             snapshot_kind = "static_html"
             acquisition["capture_status"] = "static"
