@@ -1800,6 +1800,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                         target = _next_hop(final_url, left, [*redirects], acquisition["http_status"],
                                            budget["cookies"], "include", budget["visits"])
                         follow, words = _script_redirect(states, final_url, target)
+                        words = words.union(check.note)  # A login or a few words must not take the place of a longer note.
                         if check.thin and not check.few or not follow:
                             # A page with little text is what the reader asked for, unless it only offers what the script takes.
                             follow, words = _chosen_link(static, final_url, target)

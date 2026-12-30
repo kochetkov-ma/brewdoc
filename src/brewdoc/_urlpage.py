@@ -107,6 +107,9 @@ _NOSCRIPT_NOTES = (*_NO_JAVASCRIPT, "javascript is disabled")  # Noscript blocks
 # A page that forwards within 5 seconds and shows less text than this holds nothing but the forwarding.
 _FORWARD_TEXT_LIMIT = 300
 _LEADS_ON = re.compile(r"\b(?:redirect|weiterleit|weitergeleitet|redirig|redirecion|redireccion|перенаправ)", re.I)
+# The whole text of a page that only leads on. Any other word is content.
+_ONLY_LEADS_ON = re.compile(r"if you are not redirected(?: automatically)?,? (?:please )?(?:click|follow|use)(?: on)? "
+                            r"(?:the|this) link(?: to example| below)? ?[.:!]?", re.I)
 _FORWARD = re.compile(r"""\s*0*[0-5](?:\.[\d.]*)?(?:\s*[;,]\s*|\s+)(?:url\s*=\s*)?(?:"([^"]*)|'([^']*)|(.*))""",
                       re.ASCII | re.IGNORECASE | re.DOTALL)
 # The only whole scripts that set one literal cookie for the whole site and load the page again. Longer pages do more.
@@ -175,6 +178,7 @@ class PageCheck:
     unseen: bool = False  # A shell whose text no browser shows. It may start scripts, but never cost the text.
     thin: bool = False  # A readable page with little text. Its scripts may only add to it, and leave no doubt.
     few: bool = False  # A few words beside an inline script that opens an address: even a thin page may lead there.
+    note: tuple[str, ...] = ()  # The words of a page that says only that it leads on, in ten words or more.
 
 
 def _fallback_in_body(html: str) -> str:
@@ -418,17 +422,6 @@ def _site_key(url: str) -> str:
     return _request_key(url)[0].replace("://www.", "://", 1)
 
 
-def _own_words(body) -> list[str]:
-    """Return the words of a page and a mark for its table cells, but nothing that says that something loads or that the page leads on."""
-    nodes, labels, links = list(_page_nodes(body)), {}, {}
-    leads = any(node.tag == "-text" and _LEADS_ON.search(node.text()) for node in nodes)
-    said = [node.attributes.get("alt") or "" if node.tag == "img" else node.text() for node in nodes
-            if node.tag == "img" or node.tag == "-text" and node.text().strip() and not _is_waiting(node, labels)
-            and not (leads and (_LEADS_ON.search(node.text()) or _inherited(
-                node.parent, links, lambda parent: parent.tag == "a" or None)))]
-    return _WORDS.findall(" ".join(said)) + ["<cell>"] * any(node.tag in ("td", "th") for node in nodes)
-
-
 def _script_redirect(pages: list[str], url: str, target: str) -> tuple[bool, frozenset[str]]:
     """Tell whether to follow scripts to a checked address of the same site, and which words that leaves behind.
     Words count unless they say that something loads or that the page leads on."""
@@ -436,10 +429,16 @@ def _script_redirect(pages: list[str], url: str, target: str) -> tuple[bool, fro
         return False, frozenset()
     words = set()
     for html in pages:
-        parser = htmltext.LexborHTMLParser(_fallback_in_body(html))
+        parser, labels, links = htmltext.LexborHTMLParser(_fallback_in_body(html)), {}, {}
         if not _only_forwards(parser):
             return False, frozenset()
-        parts = _own_words(parser.body)
+        nodes = list(_page_nodes(parser.body))
+        leads = any(node.tag == "-text" and _LEADS_ON.search(node.text()) for node in nodes)
+        said = [node.attributes.get("alt") or "" if node.tag == "img" else node.text() for node in nodes
+                if node.tag == "img" or node.tag == "-text" and node.text().strip() and not _is_waiting(node, labels)
+                and not (leads and (_LEADS_ON.search(node.text()) or _inherited(
+                    node.parent, links, lambda parent: parent.tag == "a" or None)))]
+        parts = _WORDS.findall(" ".join(said)) + ["<cell>"] * any(node.tag in ("td", "th") for node in nodes)
         if not _says_little(parts):
             return False, frozenset()
         words.update(parts)
@@ -1089,11 +1088,12 @@ def _decide_page(html: str, url: str, headers: tuple[tuple[str, str], ...], *, b
     writes, targets, deferred = False, [], False
     shell_text = primary_empty = linked_view = None
     sparse = empty = old_browser = unseen = thin = few = False
+    note = ()
 
     def decided(kind: str | None) -> PageCheck:
         """Return this decision with the evidence collected so far."""
         return PageCheck(kind, tuple(targets), shell_text, primary_empty, linked_view, sparse, empty, old_browser, unseen,
-                         thin, few)
+                         thin, few, note)
 
     if scripts and render_js is not None:
         writes, targets, deferred = _content_writes(parser, scripts)
@@ -1201,9 +1201,10 @@ def _decide_page(html: str, url: str, headers: tuple[tuple[str, str], ...], *, b
     if empty:
         return decided("shell")
     short, thin = _little_text(_main_area(body) or body, busy) if filler else (False, False)
-    few = opens and visible < _SHELL_TEXT_LIMIT and (
+    few = opens and visible < _SHELL_TEXT_LIMIT and bool(
         _says_little(_page_parts(*_snapshot(html, url, sheets=sheets and sheets.copy()))[0])
-        or leaves and not any(map(str.isdigit, text)) and not _own_words(body))
+        or leaves and _ONLY_LEADS_ON.fullmatch(text) and not fallback.strip() and body.css_first("img") is None
+        and (note := tuple(_WORDS.findall(text))))
     sparse = short or bare and (filler or leaves) or few and leaves
     thin = (thin or few) and not sparse and visible < _THIN_PAGE_LIMIT and html.count("<") < _THIN_TAG_LIMIT
     return decided(None)

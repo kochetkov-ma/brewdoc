@@ -384,13 +384,6 @@ def leaving(code, body=""):
 @native_supported
 def test_script_that_leaves_a_nearly_empty_page_is_followed_inside_its_site(monkeypatch):
     # GIVEN pages whose scripts open another address, with and without something to read of their own
-    def noted(old="", new=""):
-        """Return a page of more than ten words, all in a note that it leads on, with one part replaced."""
-        html = ("<script>location='/docs/next'</script><p>If you are not redirected automatically, follow the "
-                "<a href=https://help.test/>link to our example page</a></p>")
-        assert old in html, "the changed part must exist"
-        return {START: page_hop(html.replace(old, new)), NEXT: story}
-
     story = page_hop(STORY)
     gone = {"status": 404, "headers": (("Content-Type", "text/html"),), "entity": b"gone", "body": b"gone"}
     note = "<main><p>One moment</p><div id=more></div></main>"
@@ -455,16 +448,7 @@ def test_script_that_leaves_a_nearly_empty_page_is_followed_inside_its_site(monk
         "to a missing page from a note": ({START: leaving("go()", note), NEXT: gone}, (
             0, None, CONVERTED + PARTIAL, 0, [START, APP, NEXT])),
         "from a page with text": ({START: leaving("go()", long), NEXT: story}, (
-            0, None, CONVERTED.replace("1 text", "2 text") + PARTIAL, 0, [START, APP])),
-        "note-that-leads-on": (noted(), (0, None, CONVERTED, 1, [START, NEXT])),
-        "note-that-leads-on-with-a-number": (noted("If you", "In 5 seconds, or if you"), (0, None, CONVERTED, 0, [START])),
-        "note-that-leads-on-in-a-table": (noted("<p>If", "<table><tr><td>Pears</td></tr></table><p>If"),
-                                          (0, None, CONVERTED.replace("0 tables", "1 tables"), 0, [START])),
-        "note-that-leads-on-beside-other-words": (noted("<p>If", "<p>Museum closed until spring</p><p>If"),
-                                                  (0, None, CONVERTED.replace("1 text", "2 text"), 0, [START])),
-        "note-that-leads-on-location-only-in-a-click": (noted("location='/docs/next'", "function go(){location='/docs/next'}"),
-                                                        (0, None, CONVERTED, 0, [START])),
-        "note-that-leads-on-to-another-site": (noted("/docs/next", "https://other.test/a"), (0, None, CONVERTED + PARTIAL, 0, [START]))}
+            0, None, CONVERTED.replace("1 text", "2 text") + PARTIAL, 0, [START, APP]))}
     # WHEN plain URL conversion runs their scripts
     found, expected = outcomes(table, lambda pages: followed(monkeypatch, START, NAMELESS | pages))
     # THEN only an empty page leads on, by the rules of a redirect, and a failed step costs nothing
@@ -598,6 +582,55 @@ def test_script_never_trades_the_words_of_a_page_for_a_login_or_an_old_browser_p
     found, expected = outcomes(rows, follow)
     # THEN only a few words give way, only to content, and the receipt names the doubt
     assert found == expected, "a login page must not replace what the reader came for"
+
+
+NOTE = "If you are not redirected automatically, follow the link to example"
+
+
+@native_supported
+def test_page_that_is_only_a_note_that_it_leads_on_gives_way_only_to_content(monkeypatch):
+    # GIVEN pages with the usual note of such pages, or with text of their own beside a word about a redirect
+    note, both = NOTE.replace("link to example", "<a href=https://help.test/>link to example</a>"), [START, NEXT]
+    long = ("The ferry leaves at 9 from the old pier. " * 9).strip()
+    left, stays, kept = (("partial", 1, long), 1, both), (("static", 0), 0, [START]), (("partial", 0, NOTE), 1, both)
+    sends = "location='/docs/next'"
+    own = {
+        "flood": "The museum is closed until spring because of a flood in the cellar. You will be redirected to the main page.",
+        "office": "Our office has moved to Rua Augusta in Lisbon, second floor, ask for the porter. You are being redirected.",
+        "mail address": "Write to help@pears.test if the redirect to our new shop does not work, or ask at the front desk please.",
+        "withdrawn": "The page was withdrawn by its author at the request of a court. Redirecting to the start page.",
+        "waiting": "Verifying that you are human. This may take a few seconds. You will be redirected once finished, thanks.",
+        "words before": "Museum closed until spring. " + NOTE, "words after": NOTE + ". Museum closed until spring",
+        "number": NOTE.replace("If", "In 5 seconds, or if")}
+    guides = "Apache rewrite guide", "Nginx return guide", "Caddy handbook for beginners", "Traefik middleware"
+    table = {
+        "note": (sends, note, long, left), "note, login": (sends, note, SIGN_IN, kept),
+        "note, refusal": (sends, note, "Access denied", kept), "note, few words": (sends, note, STORY, kept),
+        "note, only in a click": ("function go(){%s}" % sends, note, long, ((*stays[0], NOTE), *stays[1:])),
+        "note, another site": ("location='https://other.test/a'", note, long, (("partial", 0, NOTE), 1, [START])),
+        "note under a header": (sends, "<header><h1>Harbour museum</h1></header>" + note, long,
+                                ((*stays[0], "# Harbour museum\n\n" + NOTE), *stays[1:])),
+        "note beside a picture": (sends, note + "<img src=/a.png alt='Opening hours'>", long,
+                                  ((*stays[0], NOTE + "![Opening hours](%s/a.png)" % SITE), *stays[1:])),
+        "note beside text for readers without scripts": (sends, note + "<noscript><p>Museum closed until spring</p></noscript>", long,
+                                                         ((*stays[0], NOTE + "\n\nMuseum closed until spring"), *stays[1:])),
+        "links": (sends, "<h1>Redirects</h1>" + "".join("<p><a href=/%d>%s</a></p>" % row for row in enumerate(guides)), long,
+                  ((*stays[0], "\n\n".join(("# Redirects", *guides))), *stays[1:])),
+        **{name: (sends, "<p>%s</p>" % text, long, ((*stays[0], text), *stays[1:])) for name, text in own.items()}}
+
+    def follow(code, body, target):
+        """Return state, hops and text of one start page, its doubts, and what was requested."""
+        with monkeypatch.context() as patch:
+            seen = wire(patch, {START: page_hop("<script>%s</script>%s" % (code, body)), NEXT: page_hop("<div>%s</div>" % target)})
+            _code, receipt, markdown = htmlurl._run_url(START, render_js="implicit", body_only=True, links=False)
+        acquisition = receipt["acquisition"]
+        doubts = [error["category"] for error in acquisition["errors"]].count("content_not_confirmed")
+        return (acquisition["capture_status"], acquisition["redirect_count"], readable_markdown(markdown).strip()), doubts, seen
+
+    # WHEN plain URL conversion reads each
+    found, expected = outcomes(table, follow)
+    # THEN only the bare note gives way, only to content, and the receipt names the doubt
+    assert found == expected, "a note may be left, but never the text of a page or for a login"
 
 
 VALUE, COOKIE = "open7", "gate=open7"
