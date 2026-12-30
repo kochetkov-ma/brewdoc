@@ -170,61 +170,29 @@
       }
     };
 
-    // Entries of a store or an index in order, in parts of at most 128: one long list would move all behind each new entry.
-    const makeTable = fields => ({ __proto__: null, parts: hostList(), bytes: 0, gone: false, ...fields });
-    const firstAt = (length, before) => {
-      let low = 0, high = length;
+    // Entries of a store or an index in one sorted list. The engine itself moves what is behind a new one.
+    const makeTable = fields => ({ __proto__: null, list: hostList(), bytes: 0, gone: false, ...fields });
+    // The place of the first entry from a key on, or behind it. Without a key the start or the end.
+    const seek = (list, key, primary, behind) => {
+      if (!key) return behind ? list.length : 0;
+      let low = 0, high = list.length;
       while (low < high) {
-        const middle = low + high >>> 1;
-        if (before(middle)) low = middle + 1;
+        const middle = low + high >>> 1, entry = list[middle];
+        const order = compareKeys(entry.key, key) || (primary && entry.primary ? compareKeys(entry.primary, primary) : 0);
+        if (order < 0 || behind && !order) low = middle + 1;
         else high = middle;
       }
       return low;
     };
-    // The place of the first entry from a key on, or behind it. Without a key the start or the end.
-    const seek = (parts, key, primary, behind) => {
-      if (!key) return { __proto__: null, part: behind ? parts.length : 0, at: 0 };
-      const before = entry => {
-        const order = compareKeys(entry.key, key) || (primary && entry.primary ? compareKeys(entry.primary, primary) : 0);
-        return order < 0 || behind && !order;
-      };
-      const part = firstAt(parts.length, index => before(parts[index][parts[index].length - 1]));
-      return { __proto__: null, part, at: part < parts.length ? firstAt(parts[part].length, index => before(parts[part][index])) : 0 };
-    };
-    const entryFrom = (parts, key, primary, behind) => { const { part, at } = seek(parts, key, primary, behind); return parts[part]?.[at]; };
-    const entryBefore = (parts, key, primary, behind) => {
-      const { part, at } = seek(parts, key, primary, behind);
-      return at ? parts[part][at - 1] : parts[part - 1]?.[parts[part - 1].length - 1];
-    };
-    const countIn = ({ parts }, { lower, upper, lowerOpen, upperOpen }) => {
-      const from = seek(parts, lower, null, lowerOpen && !!lower), to = seek(parts, upper, null, !upper || !upperOpen);
-      let count = to.at - from.at;
-      for (let part = from.part; part < to.part; part++) count += parts[part].length;
-      return { __proto__: null, ...from, count };
-    };
+    const span = ({ list }, { lower, upper, lowerOpen, upperOpen }) => ({ __proto__: null,
+      from: seek(list, lower, null, !!lower && lowerOpen), to: seek(list, upper, null, !upper || !upperOpen) });
     const insert = (table, entry) => {
-      const { parts } = table;
-      let { part, at } = seek(parts, entry.key, entry.primary, false);
-      if (part === parts.length) {
-        if (!part) parts.push(hostList());
-        else part--;
-        at = parts[part].length;
-      }
-      const list = parts[part];
-      cutList(list, at, 0, entry);
-      if (list.length > 128) {
-        const rest = hostList();
-        for (let index = 64; index < list.length; index++) rest.push(list[index]);
-        list.length = 64;
-        cutList(parts, part + 1, 0, rest);
-      }
+      cutList(table.list, seek(table.list, entry.key, entry.primary, false), 0, entry);
       table.bytes += entry.size;
       storedBytes += entry.size;
     };
     const remove = (table, entry) => {
-      const { parts } = table, { part, at } = seek(parts, entry.key, entry.primary, false);
-      cutList(parts[part], at, 1);
-      if (!parts[part].length) cutList(parts, part, 1);
+      cutList(table.list, seek(table.list, entry.key, entry.primary, false), 1);
       table.bytes -= entry.size;
       storedBytes -= entry.size;
     };
@@ -239,11 +207,11 @@
       undo.push(() => insert(table, entry));
     };
     const dropAll = ({ undo }, table) => {
-      const { parts, bytes } = table;
-      table.parts = hostList();
+      const { list, bytes } = table;
+      table.list = hostList();
       table.bytes = 0;
       storedBytes -= bytes;
-      undo.push(() => { table.parts = parts; table.bytes = bytes; storedBytes += bytes; });
+      undo.push(() => { table.list = list; table.bytes = bytes; storedBytes += bytes; });
     };
     const undoTo = ({ undo }, length) => {
       for (let index = undo.length - 1; index >= length; index--) undo[index]();
@@ -266,14 +234,14 @@
       return kept;
     };
     const sameEntry = (table, { key, primary }) => {
-      const found = entryFrom(table.parts, key, primary, false);
+      const found = table.list[seek(table.list, key, primary, false)];
       return found && !compareKeys(found.key, key) && (!primary || !compareKeys(found.primary, primary)) ? found : undefined;
     };
     const addToIndex = (transaction, index, record) => {
       const list = entriesOf(index, record);
       for (let at = 0; at < list.length; at++) {
         if (sameEntry(index, list[at])) continue;  // A list may name one key twice.
-        if (index.unique && sameEntry(index, { key: list[at].key })) refused('ConstraintError', 'key exists in a unique index');
+        if (index.unique && sameEntry(index, { __proto__: null, key: list[at].key })) refused('ConstraintError', 'key exists in a unique index');
         addEntry(transaction, index, list[at]);
       }
     };
@@ -356,11 +324,11 @@
 
     // Transactions take turns at each store: readers that follow each other together, a writer alone.
     const takeTurn = (transaction, store) => {
-      const reads = transaction.mode === 'readonly', { last } = store;
+      const reads = transaction.mode === 'readonly', { last } = store, ready = !last || last.ready && !last.open;
       let turn = last;
-      if (!last || last.ready && !last.open || !last.reads || !reads) {
-        turn = store.last = { __proto__: null, reads, open: 0, ready: !last || last.ready && !last.open, waiting: hostList(), next: null };
-        if (!turn.ready) last.next = turn;
+      if (ready || !last.reads || !reads) {
+        turn = store.last = { __proto__: null, reads, open: 0, ready, waiting: hostList(), next: null };
+        if (!ready) last.next = turn;
       }
       turn.open++;
       transaction.turns.push(turn);
@@ -487,7 +455,7 @@
       transaction.queue.push(request);
       return make(IDBRequest, request);
     };
-    // `must` is the key that a cursor stands on.
+    // `must` is the key of the record under a cursor.
     const save = (state, value, given, only, must) => {
       const place = here(), { store, transaction } = state, { path } = store;
       if (path ? given !== undefined : given === undefined && !store.automatic && !must) refused('DataError', 'key missing or not allowed');
@@ -511,28 +479,24 @@
     const readOne = (object, query, read) => {
       const state = usable(object), range = rangeOf(query, true);
       return ask(state, () => {
-        const { part, at, count } = countIn(state.table, range);
-        return count ? read(state.table.parts[part][at]) : undefined;
+        const { from, to } = span(state.table, range);
+        return from < to ? read(state.table.list[from]) : undefined;
       });
     };
     const readAll = (object, query, limit, read) => {
       const state = usable(object), range = rangeOf(query, false), most = asNumber(limit) >>> 0 || Infinity;
       return ask(state, () => {
-        const { parts } = state.table, found = [];
-        let { part, at, count } = countIn(state.table, range);
-        for (let index = 0; index < count && index < most; index++, at++) {
-          if (at === parts[part].length) { part++; at = 0; }
-          setOwn(found, index, read(parts[part][at]));
-        }
+        const { from, to } = span(state.table, range), found = [];
+        for (let index = from; index < to && index - from < most; index++) setOwn(found, index - from, read(state.table.list[index]));
         return found;
       });
     };
     const readKey = entry => fromKey(entry.primary ?? entry.key), readValue = entry => cloneValue((entry.record ?? entry).value);
 
     // A cursor finds its next entry by key, because the page may change the records meanwhile.
-    const nextEntry = ({ table: { parts }, range, back, unique }, { key, primary, inclusive }) => {
-      let entry = back ? entryBefore(parts, key, primary, inclusive) : entryFrom(parts, key, primary, !inclusive);
-      if (entry && back && unique) entry = entryFrom(parts, entry.key, null, false);
+    const nextEntry = ({ table: { list }, range, back, unique }, { key, primary, inclusive }) => {
+      let entry = list[back ? seek(list, key, primary, inclusive) - 1 : seek(list, key, primary, !inclusive)];
+      if (entry && back && unique) entry = list[seek(list, entry.key, null, false)];
       return entry && !outside(entry.key, range) ? entry : null;
     };
     const openCursor = (object, query, direction, kind) => {
@@ -541,7 +505,8 @@
       const range = rangeOf(query, false), back = startsWith(way, 'prev'), unique = way.length > 6;
       const state = { __proto__: null, source: object, transaction, store, table, range, way, back, unique, entry: null, ready: false };
       make(kind, state);
-      const start = back ? { key: range.upper, inclusive: !range.upper || !range.upperOpen } : { key: range.lower, inclusive: !range.lower || !range.lowerOpen };
+      const start = { __proto__: null, key: back ? range.upper : range.lower };
+      start.inclusive = !start.key || !(back ? range.upperOpen : range.lowerOpen);
       const request = ask({ object, transaction }, () => moveCursor(state, start, 1));
       state.request = stateOf(request);
       return request;
@@ -599,7 +564,7 @@
       update(value) { const state = standing(this, true); return save(state, value, undefined, false, state.entry.primary ?? state.entry.key); }
       delete() {
         const state = standing(this, true), { transaction, store, entry } = state, key = entry.primary ?? entry.key;
-        return ask(state, () => { const record = sameEntry(store, { key }); if (record) removeRecord(transaction, store, record); });
+        return ask(state, () => { const record = sameEntry(store, { __proto__: null, key }); if (record) removeRecord(transaction, store, record); });
       }
     }
     class IDBCursorWithValue extends IDBCursor {
@@ -614,7 +579,7 @@
       getAllKeys(query, count) { return readAll(this, query, count, readKey); }
       count(query) {
         const state = usable(this), range = rangeOf(query, false);
-        return ask(state, () => countIn(state.table, range).count);
+        return ask(state, () => { const { from, to } = span(state.table, range); return to - from; });
       }
       openCursor(query, direction = 'next') { return openCursor(this, query, direction, IDBCursorWithValue); }
       openKeyCursor(query, direction = 'next') { return openCursor(this, query, direction, IDBCursor); }
@@ -648,8 +613,8 @@
       delete(query) {
         const state = usable(this, true), range = rangeOf(query, true), { transaction, store } = state;
         return ask(state, () => {
-          for (let { count } = countIn(store, range); count; count--)
-            removeRecord(transaction, store, entryFrom(store.parts, range.lower, null, !!range.lower && range.lowerOpen));
+          const { from, to } = span(store, range);
+          for (let index = to - 1; index >= from; index--) removeRecord(transaction, store, store.list[index]);
         });
       }
       clear() { const state = usable(this, true); return ask(state, () => clearStore(state.transaction, state.store)); }
@@ -670,8 +635,7 @@
         queueWork(transaction, () => {
           filled.set(index, index);
           transaction.undo.push(() => { filled.delete(index); });
-          for (let part = 0; part < store.parts.length; part++)
-            for (let at = 0; at < store.parts[part].length; at++) addToIndex(transaction, index, store.parts[part][at]);
+          for (let at = 0; at < store.list.length; at++) addToIndex(transaction, index, store.list[at]);
         });
         return handleOf(transaction, store, index);
       }
