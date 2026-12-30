@@ -308,6 +308,12 @@ def test_only_tags_that_stay_open_count_as_nesting(monkeypatch):
     # and one whose drawing is still open after a harmless part was measured
     rows["measured"] = (htmltext._check_depth, "<svg><foreignObject>" + "<i><b></i></b>" * 600 + "</foreignObject>"
                         + "<input>" * 3000 + "</x>" * 3000, "HTML depth limit exceeded: 256")
+    # and drawings that seem closed by crossed end tags right after a measurement, while the parser keeps them open
+    rows |= {"crossed-drawing %s %s" % (start, tag): (
+        htmltext._check_depth, start + "<b>" + "<i><b></i></b>" * 509 + end + tag * 3000 + "</x>" * 3000,
+        "HTML depth limit exceeded: 256")
+        for start, end in (("<svg><desc>", "</svg></b></desc>"), ("<math><mi>", "</math></b></mi>"))
+        for tag in ("<td>", "<input>", "<option>", "<tr>")}
 
     def early(page):
         assert "</x>" not in page, "the parser must never reach the unknown end tags"
@@ -337,6 +343,9 @@ def test_table_parts_outside_a_table_cost_one_measurement_however_many_they_are(
         # and tables that need no measurement, or are refused by their first one
         "few cells with end tags": ("<td>x</td>" * 300, ("no refusal", 0)),
         "ordinary table": ("<table>" + "<tr><td>x</td><td>y</td></tr>" * 3000 + "</table>", ("no refusal", 0)),
+        # Each icon seems to stay open, so the parser is asked again whenever the number of start tags has doubled
+        "icons before a closed table": ('<a href="/x"><svg><path d="M1 2"/></svg>x</a>' * 600 + "<table>"
+                                        + "<tr><td>x</td><td>y</td></tr>" * 3000 + "</table>", ("no refusal", 8)),
         "tables in tables": ("<table><tr><td>" * 600, (deep, 1)),
     }
     parsed = []

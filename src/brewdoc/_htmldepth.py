@@ -74,6 +74,7 @@ def _check_depth(html: str) -> None:
     stack, step, position, doubted, blind = [], _PARSER_DEPTH, 0, False, False
     drawing = _NOWHERE                                 # index of the outermost open `<svg>` or `<math>`
     grid, skipped, deepest = _NOWHERE, 0, 0            # the same for `<table>` and `<template>`; ignored cells
+    drawn, started, following = False, 0, _PARSER_DEPTH  # start tags since a page with a drawing was doubted
     while mark := _MARK.search(html, position):
         comment, closing, name = mark.groups()
         blind = blind or html.startswith("<![CDATA[", mark.start())
@@ -93,6 +94,11 @@ def _check_depth(html: str) -> None:
                 drawing = _NOWHERE
             if len(stack) <= grid:
                 grid = _NOWHERE
+            if drawn and doubted and not closing:      # the parser may still be in a drawing that seems closed
+                started += 1
+                if started > following:
+                    _measure(html[:position] + "x")
+                    following *= 2
             if name in _CELLS and grid == drawing == _NOWHERE:  # the parser ignores table parts here
                 skipped += not closing
                 continue
@@ -100,7 +106,7 @@ def _check_depth(html: str) -> None:
                 _unwind(stack, (name,), _PASSED.get(name, ()))
                 continue
             if name in ("svg", "math"):
-                drawing = min(drawing, len(stack))
+                drawing, drawn = min(drawing, len(stack)), True
             elif drawing == _NOWHERE:                  # in a drawing these elements nest like all others
                 if name in _CLOSES:
                     _unwind(stack, *_CLOSES[name])
