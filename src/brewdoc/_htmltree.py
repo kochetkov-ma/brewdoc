@@ -94,7 +94,7 @@ def _joins(before: str, text: str, words: bool) -> bool:
     Without `words` only numbers count."""
     start = _STARTS_PART.match(text)
     return start is not None and (before.isalnum() or before in _AFTER_PART) and (
-        words or before.isdigit() or before == "%" or start[0][-1].isdigit())
+        words or before.isdigit() or start[0][-1].isdigit())
 
 
 class _Neighbours:

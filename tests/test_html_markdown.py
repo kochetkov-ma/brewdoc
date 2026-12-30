@@ -555,9 +555,9 @@ LEFT_OUT_TEXT = {
     "invisible text takes room": (
         '<p>1<span style="visibility:hidden">,</span>5 soft<span style="visibility:hidden">null</span>ware</p>', '1 5 software', 1, 0),
     "icons part numbers but no words": (
-        '<p>4.5<i aria-hidden="true"></i>120 2<b aria-hidden="true"><i></i></b>10 99%<i aria-hidden="true"></i>RTP A<i aria-hidden="true"></i>4 '
-        'soft<i aria-hidden="true"></i>ware 3.<svg></svg>5 1,<img>234 5<svg></svg>.5 a.<svg></svg>com $<svg></svg>5</p>',
-        '4.5 120 2 10 99% RTP A 4 software 3. 5 1, 234 5 .5 a.com $5', 1, 0),
+        '<p>4.5<i aria-hidden="true"></i>120 2<b aria-hidden="true"><i></i></b>10 99%RTP<i aria-hidden="true"></i>21 A<i aria-hidden="true"></i>4 '
+        'soft<i aria-hidden="true"></i>ware 3.<svg></svg>5 1,<img>234 5<svg></svg>.5 5<img>km a.<svg></svg>com $<svg></svg>5</p>',
+        '4.5 120 2 10 99%RTP 21 A 4 software 3. 5 1, 234 5 .5 5 km a.com $5', 1, 0),
     "a sign that belongs to the number": (
         '<p>$19<b aria-hidden="true">.</b>99 1<b aria-hidden="true">,</b>234 12<b aria-hidden="true"> : </b>30 a<b aria-hidden="true">:</b>3 '
         '2<b aria-hidden="true">.</b>b 3%s<b aria-hidden="true">.</b>14</p>' % DOT, '$19.99 1,234 12:30 a 3 2 b 3 14', 1, 0),
@@ -573,8 +573,8 @@ LEFT_OUT_TEXT = {
     "signs, decimal points and characters without width": (
         '<p>5\xb0%s-7\xb0 3%s.5 2%s\u200b10 2\u200b%s10</p>' % ((DOT,) * 4), '5\xb0 -7\xb0 3 .5 2 \u200b10 2\u200b 10', 1, 0),
     "powers and formulas": (
-        '<p>10<span hidden>^</span><sup>6</sup>, 10<sup><span aria-hidden="true">^</span>6</sup>, 10<span aria-hidden="true">^</span>6, the '
-        '<span><math><mi>n</mi></math><span aria-hidden="true">n</span></span>th</p>', '10⁶, 10⁶, 10 6, the nth', 1, 0),
+        '<p>10<span hidden>^</span><sup>6</sup>, x<b aria-hidden="true">_</b><sub>2</sub>, 10<input><sup>2</sup>, 10<sup><span aria-hidden="true">^</span>6</sup>, 10<span aria-hidden="true">^</span>6, the '
+        '<span><math><mi>n</mi></math><span aria-hidden="true">n</span></span>th</p>', '10⁶, x₂, 10 ², 10⁶, 10 6, the nth', 1, 0),
     "blanks, lines and blocks": (
         '<div>1<span aria-hidden="true"> </span>2 3<br aria-hidden="true">4 5<span aria-hidden="true"><div></div></span>6</div>',
         '1 2 3 4 5 6', 1, 0),

@@ -212,8 +212,9 @@ SHARED_BODIES = [
                  '2<svg xmlns="http://www.w3.org/2000/svg"><path/></svg>10 soft<svg xmlns="http://www.w3.org/2000/svg"></svg>ware '
                  '2<b aria-hidden="true"><img alt=" "/></b>10 2<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg"></svg>10 '
                  'Yes<img alt="star" aria-hidden="true"/>No 2<img hidden="hidden"/>10 10<img src="x.png"/><sup>6</sup> '
-                 '4.5<i aria-hidden="true"></i>120 soft<i aria-hidden="true"></i>ware 3.<img src="x.png"/>5</p>',
-                 '# 2 10 software\n\n2 10 software 2 10 software 2 10 2 10 Yes No 210 10⁶ 4.5 120 software 3. 5\n',
+                 '4.5<i aria-hidden="true"></i>120 soft<i aria-hidden="true"></i>ware 3.<img src="x.png"/>5 '
+                 '4<i aria-hidden="true"><style>a{}</style></i>8 1<i aria-hidden="true">&#173;</i>2</p>',
+                 '# 2 10 software\n\n2 10 software 2 10 software 2 10 2 10 Yes No 210 10⁶ 4.5 120 software 3. 5 48 12\n',
                  id="left-out-pictures-drawings-and-signs-part-numbers"),
     pytest.param('<img alt="S" srcset="a.png 1x, b.png 2x"/><img alt="Chart"/>',
                  '![S](a.png)\n\nChart\n', id="image-sources"),
