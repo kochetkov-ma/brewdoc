@@ -100,6 +100,10 @@ PAGES = {
         '<section aria-hidden="true"><main><p>H2</p></main></section>'
         '<section style="display:none"><article><p>H3</p></article></section><article hidden><p>H4</p></article>'
         '<article><p>Seen</p></article><p>Out</p>', "Seen", 1, 0, False),
+    "slides of a show belong to their article": (
+        '<article><div class="slick-slide" aria-hidden="false"><p>One</p></div><div class="slick-slide" aria-hidden="true">'
+        '<p>Two</p></div><div class="slick-slide slick-cloned" aria-hidden="true"><p>One</p></div></article><p>Out</p>',
+        "One\n\nTwo", 2, 0, False),
     "main in an aside beats page chrome": (
         '<nav><article><p>Nav</p></article></nav><aside><main><p>Side</p></main></aside><header><article><p>Head</p>'
         '</article></header><footer><article><p>Foot</p></article></footer><form><article><p>Form</p></article></form>',

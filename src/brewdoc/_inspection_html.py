@@ -19,6 +19,7 @@ from urllib.parse import unquote_to_bytes
 from brewdoc._html_runtime import LexborHTMLParser, _PARSER_ERROR, _SUPPORTED_RUNTIME
 from brewdoc._html_encoding import _codec, _decode_html
 from brewdoc._htmldepth import _check_depth
+from brewdoc._htmltree import _aria_hidden
 from brewdoc._ole import ZIP_STARTS
 from brewdoc.common import BrewdocError
 
@@ -316,8 +317,8 @@ class _SourceParser(HTMLParser):
         parent = self.stack[-1][1] if self.stack else ""
         xpath = "%s/%s[%d]" % (parent, tag, counts[tag])
         location = self.location(start, start + len(raw), xpath=xpath)
-        hidden = bool(self.stack and self.stack[-1][3]) or any(
-            key == "hidden" or (key == "aria-hidden" and value == "true") or
+        hidden = bool(self.stack and self.stack[-1][3]) or _aria_hidden(self.source_elements[-1][1]) or any(
+            key == "hidden" or
             (key == "style" and re.search(r"(?:display\s*:\s*none|visibility\s*:\s*hidden)", value or "", re.I))
             for key, value in attrs)
         component = self.context.component(self.document, "html_element", location, tag=tag,
@@ -687,7 +688,7 @@ def _dom(parser):
             location.pop(key, None)
         attrs = node.attributes
         parser.context.charge("records", 1 + len(attrs), location)
-        hidden = (inherited_hidden or "hidden" in attrs or attrs.get("aria-hidden") == "true" or
+        hidden = (inherited_hidden or "hidden" in attrs or _aria_hidden(attrs) or
                   bool(re.search(r"(?:display\s*:\s*none|visibility\s*:\s*hidden)",
                                  attrs.get("style", "") or "", re.I)))
         parser.context.component(parser.document, "dom_node", location, tag=tag,

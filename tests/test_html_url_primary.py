@@ -86,6 +86,10 @@ def test_page_shows_what_its_scripts_left(monkeypatch):
         "hidden": (CATALOG, offer % "<p hidden>Pear 8 EUR</p>", {}, withdrawn),
         "display none": (CATALOG, offer % '<p style="display:none">Pear 8 EUR</p>', {}, withdrawn),
         "aria hidden": (CATALOG, offer % '<p aria-hidden="true">Pear 8 EUR</p>', {}, withdrawn),
+        "slides of a show": (CATALOG, offer % (
+            '<p class="slick-slide">Pear 8 EUR</p><p class="slick-slide" aria-hidden="true">Fig 5 EUR</p>'
+            '<p class="slick-slide slick-cloned" aria-hidden="true">Pear 8 EUR</p>'), {}, (
+            0, "settled", "javascript_dom", [], "Pear 8 EUR\n\nFig 5 EUR\n")),
         "another base": (base % ("original/", "Pear 8 EUR"), base % ("other/", ""), {}, withdrawn),
         "another address": (CATALOG, offer % "", {"route_url": URL + "sold"}, withdrawn),
         "notice in noscript": (

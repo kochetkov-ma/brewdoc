@@ -65,6 +65,14 @@ def _code_script(text: str, position: str) -> str:
     return text.replace(script, written)
 
 
+def _aria_hidden(attributes: dict[str, str | None]) -> bool:
+    """Tell whether `aria-hidden` hides an element. The slides of a `slick` show take turns, so only its copies count."""
+    if (attributes.get("aria-hidden") or "").strip().lower() != "true":
+        return False
+    names = (attributes.get("class") or "").split()
+    return "slick-slide" not in names or "slick-cloned" in names
+
+
 def _display_state(node) -> tuple[str, str]:
     """Resolve visibility and inline display together so table positions and label boundaries agree."""
     attributes, tag = node.attributes, node.tag
@@ -72,7 +80,7 @@ def _display_state(node) -> tuple[str, str]:
         return "removed", ""
     if "style" not in attributes and "aria-hidden" not in attributes and tag != "dialog":
         return "visible", ""
-    state = "hidden" if (attributes.get("aria-hidden") or "").strip().lower() == "true" else "visible"
+    state = "hidden" if _aria_hidden(attributes) else "visible"
     effective = {}
     for declaration in (attributes.get("style") or "").split(";"):
         name, separator, value = declaration.partition(":")

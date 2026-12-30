@@ -209,9 +209,9 @@ If scripts show only the following, you get the summary, else a refusal:
 
 ## Hidden text and style sheets
 
-- Text hidden by its element's own style, `hidden` or `aria-hidden` is left out.
+- Text hidden by `style`, `hidden` or `aria-hidden` is left out, except `slick` slides.
 - Rules for `display` in `<style>` blocks count at a width of 1,024 pixels.
-- `--fetch-css` also loads up to four linked style sheets from the same site, 64 KiB together. If they cannot be used as a whole, the capture is `partial`.
+- `--fetch-css` also loads up to four linked style sheets from the same site, 64 KiB together. If they cannot all be used, the capture is `partial`.
 - `<noscript>` is left out after scripts ran. Closed `<details>` are printed.
 
 ## Known problems

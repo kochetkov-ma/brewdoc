@@ -215,6 +215,18 @@ def test_the_recovered_tree_adds_what_the_source_scan_cannot_see():
         ["text()[1]", "processing-instruction()[1]", "text()[2]"]), "repaired content must be found where a browser shows it"
 
 
+def test_inspection_calls_hidden_what_the_markdown_leaves_out():
+    # GIVEN a slide of a show, its copy, a slide that is hidden twice, and hidden text in capitals
+    source = (b'<p class="slick-slide" aria-hidden="true">slide</p><p class="slick-slide slick-cloned" aria-hidden="true">copy</p>'
+              b'<p class="slick-slide" aria-hidden="true" hidden>twice</p><p aria-hidden=" TRUE ">capitals</p>')
+    # WHEN the source and its recovered tree are inspected
+    context, _document = inspected(source)
+    # THEN both call hidden only the text that is not printed
+    assert [[(item["text"], item["details"]["hidden"]) for item in found(context, kind)]
+            for kind in ("source_text", "dom_text")] == [
+        [("slide", False), ("copy", True), ("twice", True), ("capitals", True)]] * 2, "printed text must not be reported as hidden"
+
+
 @pytest.mark.parametrize("supported,reason", [
     pytest.param(True, "HTML DOM unavailable: native parser binding: simulated failure", id="missing-parser"),
     pytest.param(False, "HTML DOM unavailable: unsupported runtime", id="unsupported-python"),
