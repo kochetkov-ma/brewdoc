@@ -9,7 +9,7 @@
 | Page | Reading and changing elements, events (at most 64 inside each other), custom elements, open shadow roots with slots, also from the server (`shadowrootmode`), `MutationObserver`, `DOMContentLoaded`, `load`, `document.doctype`, handlers in attributes such as `onload` |
 | Forms and tables | Fields, also tied by `form="id"`, rows and their events. Form checks know `required` and messages of the page. Collections find elements by id or name with `namedItem`. A disabled `fieldset` disables its fields. Scripts find the `tbody` that browsers add to a table, and markup after `</body>` inside the body |
 | Built-ins | Scripts may change them, as polyfills do. BrewDoc's own reading, reports and requests stay as they are. `window` is the global object |
-| `RegExp.$1` to `$9` | Work if a script contains `RegExp.$` or `RegExp["$`. In an imported module only in later tasks, such as timers. Unlike in browsers, calls such as `querySelector`, `className` and formats of numbers and dates, change them |
+| `RegExp.$1` to `$9` | Work if a script contains `RegExp.$` or `RegExp["$`. In an imported module only in later tasks, such as timers. Unlike in browsers, calls such as `querySelector`, `className` and formats of numbers and dates change them |
 | Visibility | `IntersectionObserver` reports every shown element as visible, and again when its list grew above it, at most five times on a page |
 | Time | Promises, `setTimeout`, `setInterval`, `requestAnimationFrame`, `requestIdleCallback` |
 | Network | `fetch` and `XMLHttpRequest` with GET, HEAD and [POST](#post-requests). Answers as text, JSON, bytes, `Blob` or document. [Rules](#requests-of-scripts) |
@@ -58,7 +58,7 @@ Redirects and CORS questions, which ask another site for permission, count as re
 | Request | Sent |
 |---|---|
 | GET or HEAD to the page's own scheme and host | With the headers of the script |
-| GET or HEAD to another site | With `Accept`, `Accept-Language`, `Content-Language` and the `Content-Type` of a form or plain text. BrewDoc first asks by OPTIONS for all others, such as `application/json` |
+| GET or HEAD to another site | With `Accept`, `Accept-Language`, `Content-Language` and the `Content-Type` of a form or plain text. BrewDoc first asks by OPTIONS for others, such as `application/json` |
 | A redirect to another site | Without the headers of the script |
 | [POST](#post-requests) | With the same rules for headers |
 | PUT, PATCH, DELETE and other methods | Never |
@@ -80,7 +80,7 @@ These headers stop a request:
 
 ## POST requests
 
-Some pages load content by POST, such as with GraphQL. Scripts may send it in every mode. `--no-allow-post` stops it: then content can be missing and the first cause name `POST`. `--allow-post` is the default, kept for older commands.
+Some pages load content by POST, such as with GraphQL. Scripts that run may send it in every mode. `--no-allow-post` stops it: then content can be missing and the first cause name `POST`. `--allow-post` is the default, for older commands.
 
 - A POST can change things on a server, such as an order or a vote. BrewDoc does not check this.
 - Scripts may send data to any public site, trackers included. Known trackers get nothing from [some pages](web-javascript.md#when-scripts-run).
