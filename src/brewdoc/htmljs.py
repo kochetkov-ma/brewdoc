@@ -506,10 +506,9 @@ def _admitted(request, document_url, base_url, allow_post):
 
 def _host_response(request, fetch, document_url, base_url, allow_post=True):
     """Validate finite request permissions and enforce document-origin CORS. With `allow_post` a POST takes the way of a GET."""
-    post = request.get('method') == 'POST' and allow_post
     admitted = _admitted(request, document_url, base_url, allow_post)
     if isinstance(admitted, str):  # Only this request fails; the caller also counts a POST that never leaves.
-        if post:
+        if request.get('method') == 'POST' and allow_post:
             written = str(request.get('url', ''))
             fetch({'url': _refused_url(base_url, written) or written, 'kind': 'api', 'origin': _origin(document_url),
                    'method': 'POST', 'headers': request.get('headers'), 'body': _post_body(request), 'refused': True})
@@ -1232,8 +1231,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
                 emptied = most > 0  # Too late or too large to measure, so the reader of the capture decides.
             if emptied and len(final['html']) + len(fullest['html']) < BYTE_LIMIT:
                 final['fullest'] = fullest  # The page was nearly emptied after it had shown its content.
-            pages = [state for state in (final, final.get('fullest')) if state]
-            if any([state.pop('cut', False) for state in pages]):
+            if any([state.pop('cut', False) for state in (final, final.get('fullest', {}))]):
                 recorded.insert(0, _PAGE_CUT)  # First, so that the list always holds it.
             left = call('Left')
             return {**final, **({'left': left} if left else {}), **({'ignored_timers': True} if int(call('Ignored')) else {}),
