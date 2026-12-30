@@ -103,13 +103,14 @@
   "release_notes_version": "0.16.0",
   "release_pr": 118,
   "release_features": [
+    "You need to change nothing: all options stay as they are.",
     "**Changed:** `--url` keeps the cookies that a page, its files and its scripts set, and sends them back during the same call. So a site can recognize the requests of one call. 0.15.1 sent only the one cookie of an empty page that reloads. Cookies go only to the site of the page (its host without `www.` and hosts below it), never reach the disk and are gone after the call. BrewDoc does not read those of your browser. There is no switch: `--no-render-js` stops only the cookies of scripts. [Cookies](https://github.com/kochetkov-ma/brewdoc/blob/v0.16.0/docs/web-script-reference.md#cookies).",
     "**Changed:** script files and data load in parallel, at most 13 at once, some before a script asks for them. A page may send 300 requests, before 150, not counting files that no script asks for. One more fails alone. In 0.15.1 it refused the page. [Files loaded ahead](https://github.com/kochetkov-ma/brewdoc/blob/v0.16.0/docs/web-javascript.md#files-loaded-ahead).",
-    "**Changed:** pages with little text now run their scripts, which can only add text there. If a server does not answer, this takes up to 12 seconds, with POSTs up to 22. `--no-render-js` switches it off. [When scripts run](https://github.com/kochetkov-ma/brewdoc/blob/v0.16.0/docs/web-javascript.md#when-scripts-run).",
-    "**Changed:** the receipt counts cookies in `acquisition.cookies` and files that no script asked for in `acquisition.unused_requests`, each only if there were any. It never shows the value of a cookie.",
+    "**Changed:** pages with little text now run their scripts, which can only add text there. If a server does not answer, this takes up to 12 seconds, plus up to a third of `--timeout` for POSTs, so 22 by default. `--no-render-js` switches it off. [When scripts run](https://github.com/kochetkov-ma/brewdoc/blob/v0.16.0/docs/web-javascript.md#when-scripts-run).",
+    "**Changed:** the receipt counts cookies in `acquisition.cookies` and files that no script asked for in `acquisition.unused_requests`, each only if there were any. BrewDoc adds no cookie value to it, but an address in it can hold one.",
     "**Limit:** a page that a script opens does not get the cookies that scripts wrote.",
     "Page scripts find `document.cookie`, `RegExp.$1` and form fields tied by `form=\"id\"`. They may use 384 MiB of memory, before 128, and see a window 1,280 pixels wide, before 1,024.",
-    "On 48 known pages where facts were missing before, 0.16.0 finds 150 of 244 facts, 0.15.1 finds 50. 11 of them still give nothing. No fact was lost on 142 known pages. We wrote 0.16.0 with these pages, so expect less on others. [Live test](https://github.com/kochetkov-ma/brewdoc/blob/v0.16.0/benchmarks/results/0.16.0/README.md).",
+    "On 48 known pages where facts were missing before, 0.16.0 finds 150 of 244 facts, 0.15.1 finds 50. 11 of them still give nothing. By our rule, none of the 115 known pages with a list of facts lost one. We wrote 0.16.0 with these pages, so expect less on others. [Live test](https://github.com/kochetkov-ma/brewdoc/blob/v0.16.0/benchmarks/results/0.16.0/README.md).",
     "TODO: result of the sealed set of unknown pages, one sentence.",
     "All changes are in [CHANGELOG.md](https://github.com/kochetkov-ma/brewdoc/blob/v0.16.0/CHANGELOG.md)."
   ],

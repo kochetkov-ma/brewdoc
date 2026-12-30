@@ -4,31 +4,31 @@ Changes for users, newest first. Versions from 0.9.1 on link to notes and downlo
 
 ## 0.16.0 (draft, not released)
 
-`--url` keeps cookies during one call and loads files in parallel, so it reads more pages that need scripts.
+`--url` keeps cookies during one call and loads files in parallel, so it reads more pages that need scripts. You need to change nothing: all options stay as they are.
 
-**On 48 known pages where facts were missing, it finds 150 of 244, 0.15.1 50.** 11 of them still give nothing. By our rule none of 142 known pages lost a fact. Expect less on others. We claim no gain in speed. [Live test](benchmarks/results/0.16.0/README.md)
+**On 48 known pages where facts were missing, it finds 150 of 244, 0.15.1 50.** 11 of them still give nothing. By our rule, none of the 115 known pages with a list of facts lost one. Expect less on others. We claim no gain in speed. [Live test](benchmarks/results/0.16.0/README.md)
 
 **First: what BrewDoc sends has changed**
 
 - **Cookies** that a page, its files or its scripts set go back to its site during the same call, also with `--no-render-js`. So a site can recognise the requests of one call. They go only to the host of the page without `www.` and hosts below it, never reach the disk and end with the call. BrewDoc never reads the cookies of your browser. 0.15.1 sent only the one cookie of an [empty page that reloads](docs/web-script-reference.md#a-page-that-only-sets-a-cookie). [Details](docs/web-script-reference.md#cookies)
-- The receipt counts them in `cookies`. No value is ever shown, and a name only in `reload_cookie`. Known proofs of a passed bot check, such as `cf_clearance`, are not kept.
+- The receipt counts them in `cookies`. BrewDoc itself adds no value to receipt or text and names only the cookie in `reload_cookie`. But a page can print its cookies or put them in an address. Known proofs of a passed bot check, such as `cf_clearance`, are not kept.
 - Script files and data load in parallel, POSTs too: at most 13 at once, 7 per scheme and host. Some leave before a script asks for them. `unused_requests` in the receipt counts those that none asked for. [Details](docs/web-javascript.md#files-loaded-ahead)
-- A page may send 300 requests, before 150. One more fails alone, in 0.15.1 it refused the page. POSTs keep their own 75 places, CORS questions included.
+- A page may send 300 requests, before 150, not counting files that no script asks for. One more fails alone, in 0.15.1 it refused the page. POSTs keep their own 75 places, CORS questions included.
 - If a script sets a header that browsers drop, such as `Cookie` or `User-Agent`, the request goes out without it. In 0.15.1 the request was not sent.
 
 **These can change your results too**
 
-- Pages with little text now run their scripts, which can only add text there. If a server is silent, this takes up to 12 seconds, with POSTs up to 22. `--no-render-js` switches it off. [Which pages](docs/web-javascript.md#when-scripts-run)
+- Pages with little text now run their scripts, which can only add text there. If a server is silent, this takes up to 12 seconds, plus up to a third of `--timeout` for POSTs, so 22 by default. `--no-render-js` switches it off. [Which pages](docs/web-javascript.md#when-scripts-run)
 - Page scripts and `<style>` rules see a window 1,280 pixels wide, before 1,024.
 
 **Web pages: read now**
 
-- A page with almost no text that reloads itself after its server set a cookie, or whose script opens one of its links, such as a language. More forms of the empty page that sets a cookie and reloads.
+- A page with almost no text whose script opens its own address after the server set a cookie, or opens one of its links, such as a language. `location.reload()` works only if the page links a script file. More forms of the empty page that sets a cookie and reloads.
 - Scripts find `document.cookie`, `RegExp.$1`, `FileList`, the document type, fields tied by `form="id"` and the `tbody` that browsers add.
 - Single dates of Australia, Britain, Canada and New Zealand in usual forms look as in browsers.
 - Each message between scripts is its own task, as in browsers. 50,000 promise jobs and messages may run, before 5,000 jobs. Scripts may use 384 MiB of memory (128), the engine process 768 MiB (448).
 - A page that scripts grow above 8 MiB gives its last saved state as `partial`, if there is one. 0.15.1 refused it.
-- With Python 3.12.0 and 3.12.1 answers on a reused connection no longer get lost, as in 0.15.1.
+- With Python 3.12.0 and 3.12.1, 0.15.1 could lose answers on a reused connection. This is fixed.
 - Very long runs of blanks, unclosed texts in scripts and padded `Authorization` headers no longer hold up BrewDoc.
 
 **Fixes, also for local files**
@@ -105,20 +105,17 @@ Then we fixed more defects. On recordings of these pages, with extra time, 0.14.
 - `--article` keeps blocks of linked pictures or headings unless they follow a longer text. On our 414 and 366 test pages none loses over half of its text any more, in 0.13.0 4 of the 414, two without a mark. More side text stays in return: precision falls by 0.001 to 0.002 and still misses our goal of 0.87. [Rules](docs/formats/html.md#options)
 - Pages nested far too deeply are refused at once. Before, some ended BrewDoc without a message or ran far past `--timeout`.
 - The bot check of BunkerWeb is refused by name, no longer converted.
-- Links that end in an empty `#` or `?` lose it on Python 3.14 and 3.15 too.
 
 **Web pages with scripts**
 
 - Pages built with Vue and similar tools no longer fail when their scripts mark the `style` of an element.
-- Script files that the server labels with a wrong type, such as `text/plain`, run as in browsers.
 - A script request to a refused address, such as another port, fails alone: `partial`. Before, the page was refused.
-- Addresses with `/../` are resolved as in browsers. The label `charset=utf-8,gbk` no longer refuses a page.
 - An `Authorization` header without a value, such as `Bearer null`, is left out. One with a value still stops the request.
-- An `XMLHttpRequest` that sends data is always reported as `request_options_unsupported`, like `fetch`.
 - If a script of an empty page opens another site, the page is refused and `reason` names that site.
-- A page may run 5,000 promise jobs instead of 2,000. Attribute names in capitals, such as `onLoad`, work.
 
 **Still not possible:** pages that get their content by sending data (POST), and pages that need a whole browser. [Tools that read more of them](docs/comparison.md)
+
+[Full list of 0.14.0](https://github.com/kochetkov-ma/brewdoc/blob/v0.15.1/CHANGELOG.md#0140-2026-12-28)
 
 ## [0.13.0](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.13.0) (2026-12-27)
 

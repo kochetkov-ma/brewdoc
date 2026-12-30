@@ -100,7 +100,7 @@ Some pages load content by POST, for example with GraphQL. Scripts that run may 
 
 ## Cookies
 
-Every call starts without cookies and forgets those that a page, its files and scripts set. It never reads those of your browser, and you cannot add your own.
+Every call starts without cookies and forgets those that a page, its files and scripts set. It never reads those of your browser. You cannot add your own.
 
 They go only to the site of the page: its host without `www.`, and hosts below it. Unlike in a browser, a page of `shop.example.com` gives none to `example.com`.
 
@@ -114,11 +114,11 @@ They go only to the site of the page: its host without `www.`, and hosts below i
 - A page that a script opens gets the cookies of earlier pages, but not those that scripts wrote or files set.
 - BrewDoc refuses bot checks that it knows and keeps no proof of a passed one, such as `cf_clearance`. If a page leads on by itself, BrewDoc never returns to it or to one before it, because bot checks work that way. An unknown check can pass unnoticed.
 - Cookies of Google's tags, such as `_ga`, are dropped: they change links in every run.
-- The receipt counts them. Only `reload_cookie` holds a name, none a value.
+- The receipt counts them and names one in `reload_cookie`. BrewDoc adds no value, but an address can hold one.
 
 ## A page that only sets a cookie
 
-Some servers first send an empty page whose only script sets a fixed cookie and reloads. BrewDoc knows a few fixed forms of this script. It does not run them, but sets the cookie and loads the address again. One form also works on a page [with text](web.md#redirects).
+Some servers send an empty page whose only script sets a fixed cookie and reloads. BrewDoc knows a few fixed forms of this script. It does not run them, but sets the cookie and loads the address again. One form also works on a page [with text](web.md#redirects).
 
 - Once per run, counted as a redirect. `--no-render-js` switches it off.
 - The cookie goes only to that host, also with requests for scripts and data.
