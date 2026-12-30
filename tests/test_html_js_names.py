@@ -240,6 +240,12 @@ NAMES = {
         "out([!!(window.File&&window.FileReader&&window.FileList&&window.Blob&&window.FormData),list instanceof FileList,list===f.files,list.length,list.item(0),typeof list[0],"
         "[...list],Array.from(list),Object.prototype.toString.call(list),field('text').files,made()])",
         [True, True, True, 0, None, "undefined", [], [], "[object FileList]", None, "TypeError"]),
+    # Angular refuses an animation of a style that is not found here. Its prefix check asks for the next two.
+    "names-of-styles": ("const s=document.createElement('p').style,known=names=>names.split(' ').filter(name=>name in s);s.color='red';"
+        "out([known('width height opacity transform webkitTransform WebkitAppearance border-radius borderTopLeftRadius backgroundColor marginInlineStart gridTemplateColumns zIndex cssText setProperty'),"
+        "known('foo Width colour borderFoo MozAppearance msTransform OTransform --own 0'),Symbol.iterator in s,s.color,s.width])",
+        ["width height opacity transform webkitTransform WebkitAppearance border-radius borderTopLeftRadius backgroundColor marginInlineStart gridTemplateColumns zIndex cssText setProperty".split(),
+         [], True, "red", ""]),
     "focus-state": ("const p=document.querySelector('p');out([':focus',':hover, :focus',':focus-visible'].map(s=>p.matches(s)))", [False] * 3),
 }
 STOCK = "const seen=[],stock=(target,options)=>target.dispatchEvent(new Event('stock',options));"

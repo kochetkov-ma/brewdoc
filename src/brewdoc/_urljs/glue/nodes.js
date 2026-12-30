@@ -437,6 +437,31 @@
     handler.set = (target, key, value) => typeof key === 'symbol' ? (target[key] = value, true) : set(target, key, value);
     if (deleteProperty) handler.deleteProperty = (target, key) => typeof key === 'symbol' ? delete target[key] : deleteProperty(target, key);
   }
+  // `'width' in element.style`: the styles that CSS has had for years, all known to Chromium 161. Newer names answer false.
+  const sides = '(?:-(?:top|right|bottom|left|(?:block|inline)(?:-(?:start|end))?))?', line = '(?:-(?:color|style|width))?';
+  const styleNames = new RegExp('^(?:' + [
+    'accent-color|all|appearance|aspect-ratio|backdrop-filter|backface-visibility|bottom|clear|clip(?:-path|-rule)?|css-float|cursor|cx|cy|d|direction|display',
+    'color(?:-scheme)?|contain|content(?:-visibility)?|caption-side|caret-color|empty-cells|filter|float|hyphens|isolation|left|length|mix-blend-mode|opacity|order',
+    'letter-spacing|line-(?:break|height)|object-(?:fit|position)|orphans|perspective(?:-origin)?|pointer-events|position|quotes|r|resize|right|rotate|rx|ry|scale|top',
+    'tab-size|table-layout|touch-action|translate|unicode-bidi|user-select|vertical-align|visibility|white-space|widows|will-change|writing-mode|x|y|z-index|zoom',
+    '(?:(?:max|min)-)?(?:width|height|block-size|inline-size)|(?:align|justify|place)-(?:content|items|self)|(?:row-|column-)?gap|(?:page-)?break-(?:after|before|inside)',
+    'animation(?:-(?:delay|direction|duration|fill-mode|iteration-count|name|play-state|timing-function))?|transition(?:-(?:delay|duration|property|timing-function))?',
+    'background(?:-(?:attachment|blend-mode|clip|color|image|origin|position(?:-[xy])?|repeat|size))?|mask(?:-(?:clip|composite|image|mode|origin|position|repeat|size|type))?',
+    'border' + sides + line + '|border-(?:(?:(?:top|bottom)-(?:left|right)|(?:start|end)-(?:start|end))-)?radius|border-(?:collapse|spacing)',
+    'border-image(?:-(?:outset|repeat|slice|source|width))?|box-(?:decoration-break|shadow|sizing)|columns|column-(?:count|fill|rule' + line + '|span|width)',
+    'container(?:-(?:name|type))?|counter-(?:increment|reset|set)|(?:fill|stroke)(?:-opacity)?|fill-rule|stroke-(?:dasharray|dashoffset|linecap|linejoin|miterlimit|width)|stop-(?:color|opacity)',
+    'shape-(?:image-threshold|margin|outside|rendering)|paint-order|print-color-adjust|vector-effect|flex(?:-(?:basis|direction|flow|grow|shrink|wrap))?|font(?:-(?:family|feature-settings|kerning|size(?:-adjust)?|stretch|style|variant(?:-caps|-ligatures|-numeric)?|variation-settings|weight))?',
+    'grid(?:-(?:area|auto-(?:columns|flow|rows)|(?:column|row)(?:-(?:end|gap|start))?|gap|template(?:-(?:areas|columns|rows))?))?|image-(?:orientation|rendering)',
+    'inset(?:-(?:block|inline)(?:-(?:start|end))?)?|(?:scroll-)?(?:margin|padding)' + sides + '|list-style(?:-(?:image|position|type))?|offset(?:-(?:distance|path|rotate))?',
+    'outline(?:-(?:color|offset|style|width))?|overflow(?:-(?:anchor|wrap|x|y))?|overscroll-behavior(?:-[xy])?|scroll-(?:behavior|snap-(?:align|stop|type))|scrollbar-(?:color|gutter|width)',
+    'text-(?:align(?:-last)?|anchor|combine-upright|decoration(?:-(?:color|line|skip-ink|style|thickness))?|emphasis(?:-(?:color|position|style))?|indent|justify|orientation)',
+    'text-(?:overflow|rendering|shadow|transform|underline-(?:offset|position)|wrap)|transform(?:-(?:box|origin|style))?|word-(?:break|spacing|wrap)',
+    '-?webkit-(?:align-(?:content|items|self)|animation(?:-(?:delay|direction|duration|fill-mode|iteration-count|name|play-state|timing-function))?|appearance|order)',
+    '-?webkit-(?:backface-visibility|background-(?:clip|size)|border-radius|box-(?:align|flex|orient|pack|reflect|shadow|sizing)|clip-path|column-(?:count|gap|width)|filter)',
+    '-?webkit-(?:flex(?:-(?:basis|direction|flow|grow|shrink|wrap))?|font-smoothing|justify-content|line-clamp|mask(?:-(?:image|position|repeat|size))?|perspective(?:-origin)?)',
+    '-?webkit-(?:tap-highlight-color|text-(?:fill-color|size-adjust|stroke(?:-color|-width)?)|transform(?:-(?:origin|style))?|user-(?:drag|select))',
+    '-?webkit-transition(?:-(?:delay|duration|property|timing-function))?'].join('|') + ')$');
+  handler$1.has = (target, key) => key in target || matches(/^(?:-?[a-z]|Webkit)/, asString(key)) && matches(styleNames, uhyphen(asString(key)));
   const findBelow = (parent, name, fits, byName = false, attribute = '') => {
     for (let index = 0; index < found.length; index++)
       if (found[index].parent === parent && found[index].name === name) return found[index].view;
