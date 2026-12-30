@@ -10,7 +10,7 @@ from brewdoc._vendor import pdfplumber
 from brewdoc import _pdf_columns, _pdf_layout, common, pdf, selfcheck, service
 from test_contract import PDF_NOT_CARRIED
 from test_inspect_pdf import _pdf
-from test_pdf_regressions import printed, rendered_pages
+from test_pdf_regressions import printed, rendered_pages, table
 
 LEFT = ["The council opened on 7 June and heard", "two letters about the old harbour.", "The first letter lists the price of",
         "timber and paint for the summer.", "The other one thanks 9 sailors."]
@@ -66,7 +66,18 @@ RAISED_ASCII = ["Harbour                 2023         2024          2025", "Alde
 LANES = rows([[line] for line in LEFT] + [["Lane", "control", "", "total"], [], ["Alder", "90", "89", "87"], ["Birch", "4", "5", "6"]], (60, 230, 330, 430))
 LANES += selfcheck._text_op(236.8, 613.1, "0.25ng", 7) + selfcheck._text_op(430, 613.1, "2ug", 7) + placed(((230, 605), "+"), ((270, 605), "-"))
 
+CAPTION_ABOVE = [["Table 3: Landings in tonnes"]]
+FULL = [["Country", "2019", "2020", "2021"], ["Austria", "10.1", "11.2", "12.4"], ["Estonia", "6.2", "6.4", "6.6"]]
+
+
+def below_prose(lines, places=(60, 230, 330, 430)):
+    """Draw five lines of prose, and a table below them."""
+    return rows([[line] for line in LEFT] + [[]] + lines, places)
+
+
 LEVEL = {
+    "caption above a value with a note mark": (below_prose(CAPTION_ABOVE + [FULL[0], ["Austria", "", *FULL[1][2:]], FULL[2]]) + marked(230, 580, "10.1", "1", 19.5), [
+        *JOINED_LEFT, *CAPTION_ABOVE[0], *table("Country/2019/2020/2021", "Austria/10.1\u00b9/11.2/12.4", "Estonia/6.2/6.4/6.6")]),
     "chart above its caption": (placed(*DRAWN, ((60, 606), CAPTION)), [
         "```", "40", "       Alder", "30", "             Birch", "20", "10", "    2019  2020 2021", "```", CAPTION]),
     "chart over a long row of years": (placed(*DRAWN[:-3], ((90, 622), " ".join(map(str, range(2010, 2019))))), [

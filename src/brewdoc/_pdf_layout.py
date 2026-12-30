@@ -175,7 +175,8 @@ def _caption_table(page, band, start: int, end: int, tally: dict, *, preserve_un
     if not tables or _cuts_number(sorted({x for c in tables[0].cells for x in (c[0], c[2])}), _lines(crop.chars)):
         return None
     # The text strategy lays a row edge on every baseline, so widely leaded tables gain empty rows.
-    grid = [row for row in tables[0].extract() if any(cell and cell.strip() for cell in row)]
+    grid = [[_marked(crop, box, cell) if box and cell else cell for box, cell in zip(row.cells, texts, strict=True)]
+            for row, texts in zip(tables[0].rows, tables[0].extract(), strict=True) if any(cell and cell.strip() for cell in texts)]
     if len(grid) < MIN_TABULAR_LINES or max((len(row) for row in grid), default=0) < 2:
         return None
     return _clean_rows(grid, tally, preserve_unicode=preserve_unicode)
