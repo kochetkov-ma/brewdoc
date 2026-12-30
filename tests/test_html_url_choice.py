@@ -122,8 +122,16 @@ def test_unfilled_templates_are_no_words_of_a_short_page(monkeypatch):
         serve(htmlurl, monkeypatch, {URL: page_hop(html)})
         return htmlurl._run_url(URL, body_only=True)[2]
 
-    table = {name: (page % more, after, (0, "partial", kind, ["content_not_confirmed"], text(after if kind == "javascript_dom" else page % more)))
-             for name, more, after, kind in (
+    labels = "<main>%s<div class='list'></div></main><script src='/app.js'></script>"
+    phone = labels % "<p>Phone: {{phone}}</p><p>Author {{author}}</p><p>Museum {{x}}</p>"
+    spring = labels % "<p>{{a}} closed {{b}} until {{c}} spring {{d}}</p>"
+    bare = labels % "<p>{{a}}</p><p>{{b}}</p>"
+    rows = [("labels-to-one-word", phone, "<main><p>Menu</p></main>", "static_html"),
+            ("words-between-templates-to-one-word", spring, "<main><p>Menu</p></main>", "static_html"),
+            ("templates-alone-to-one-word", bare, "<main><p>Menu</p></main>", "static_html"),
+            ("labels-to-99-words", phone, "<main><p>%s</p></main>" % ("pear " * 99), "static_html"),
+            ("labels-to-100-words", phone, "<main><p>%s</p></main>" % ("pear " * 100), "javascript_dom")]
+    rows += [(name, page % more, after, kind) for name, more, after, kind in (
                  ("template-filled", "", filled, "javascript_dom"),
                  ("template-filled-below-20-times", "", filled.replace("<p>Kettle 25 EUR</p>", "", 1), "static_html"),
                  ("template-beside-a-price", "<p>{{name}}</p><p>25 EUR</p>", filled, "static_html"),
@@ -131,7 +139,9 @@ def test_unfilled_templates_are_no_words_of_a_short_page(monkeypatch):
                  ("price-before-a-template", "<p>250{{currency}}</p>", filled, "static_html"),
                  ("sentence-with-a-template", "<p>Dear {{name}}, the museum stays closed until spring</p>", filled, "static_html"),
                  ("template-that-never-ends", "<p>{{name of the museum</p>", filled, "static_html"),
-                 ("template-becomes-a-login", "", login, "static_html"))}
+                 ("template-becomes-a-login", "", login, "static_html"))]
+    table = {name: (loaded, after, (0, "partial", kind, ["content_not_confirmed"], text(after if kind == "javascript_dom" else loaded)))
+             for name, loaded, after, kind in rows}
     # WHEN Auto converts each
     found, expected = outcomes(table, lambda loaded, scripted: shown(monkeypatch, loaded, scripted, mode="auto"))
     # THEN only a page that says little beside its templates gives way

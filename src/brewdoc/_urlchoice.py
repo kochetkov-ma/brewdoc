@@ -37,6 +37,8 @@ _GROWTH = 10
 _WHOLE = 100
 # A page of a few words is a shell beside one with so many times more. A longer page than this is more than a barrier.
 _OUTGROWN, _BARRIER = 20, 400
+# Labels beside unfilled templates count as at least so many words, else one new word would replace them.
+_LABELS = 5
 _CODE = frozenset({"code", "pre"})
 # Beside an error message, a title or a part of the program is no content.
 _ASIDE = _CODE | {"h1", "h2", "h3", "h4", "h5", "h6"}
@@ -236,7 +238,8 @@ def outgrown(static: str, scripted: str, final_url: str, route_url: str, before_
     page, base = _snapshot(scripted, final_url, sheets=styles and styles.copy(), scripting=True, route_url=route_url)
     old, start = _snapshot(_fallback_in_body(static), final_url, sheets=before_styles and before_styles.copy())
     had = [part for unit in _page_units(_page_body(old), start.partition("#")[0], skip=_unfilled)[0] for part in unit]
-    return (_says_little(had) and len(_page_parts(page, base)[0]) >= _OUTGROWN * len(had)
+    least = len(had) if len(had) == len(_page_parts(old, start)[0]) else max(len(had), _LABELS)
+    return (_says_little(had) and len(_page_parts(page, base)[0]) >= _OUTGROWN * least
             and not shows_barrier(page, route_url))
 
 
