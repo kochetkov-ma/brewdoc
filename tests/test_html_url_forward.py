@@ -700,7 +700,7 @@ def test_script_that_reloads_its_page_is_followed_only_after_a_new_cookie_of_the
     module = "<html><body><script>import('/more.js').then(()=>location.reload())</script><script type=module src=/more.js></script></body></html>"
     reloads = answer(b"location.reload()").replace(b"text/plain", b"text/javascript")
     names = "<base href=/docs/><link rel=preload as=script href=../app.js#top>" + page % ""
-    guarded = GUARDED.replace('"lang"', '"docs"') % STORY
+    guarded, larger = GUARDED.replace('"lang"', '"docs"') % STORY, "gate=" + VALUE.ljust(4093, "x")
     table = {
         "server, after the script sent it an answer": (
             {START: markup(solved % "", SETS), SITE + "/solved": answer(b"ok"), again: story}, asked),
@@ -763,6 +763,11 @@ def test_script_that_reloads_its_page_is_followed_only_after_a_new_cookie_of_the
             {START: markup(page % "", SEEN), (START, "seen=1"): markup(guarded, "Set-Cookie: more=2; Path=/"),
              (START, "seen=1; more=2; gate=open7"): markup(STORY * 2)},
             read(first, (APP, "seen=1"), (START, "seen=1"), cookie=ABSENT, stored=2, hops=1)),
+        "literal cookie of 4,097 bytes": (
+            {START: markup(LITERAL.replace(COOKIE, larger)), (START, larger): story}, unread(first, cookie=ABSENT, reason=WAITING, hops=0)),
+        "guard cookie of 4,097 bytes": (
+            {START: markup(guarded.replace(COOKIE, larger), SEEN), (START, "seen=1; " + larger): markup(STORY * 2)},
+            read(first, cookie=ABSENT, stored=1)),
         "script alone": ({START: markup(page % writes), again: story}, unread(first, (APP, None), cookie=ABSENT, reason=EMPTY, hops=0)),
         "nobody": ({START: markup(page % "")}, unread(first, (APP, None), cookie=ABSENT, reason=EMPTY, hops=0))}
     # WHEN plain URL conversion runs their scripts
