@@ -136,8 +136,9 @@
     constructor(form) {
       super(form, '', null);
       this.fits = node => {
-        const name = isField(node) ? rawAttribute(node, 'form') : '';
-        return name === null || isField(node) && (!this.groups || formNamed(this.groups, name) === form);
+        if (!isField(node)) return false;
+        const name = rawAttribute(node, 'form');
+        return name === null || !this.groups || formNamed(this.groups, name) === form;
       };
       this.build = this.byName = true;
       this.attribute = 'form';
