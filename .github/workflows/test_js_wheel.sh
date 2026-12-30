@@ -41,7 +41,7 @@ if [ -n "$image" ]; then
   COPYFILE_DISABLE=1 tar --no-xattrs -C "$work" -cf - . | docker run --rm --init -i -e MACHINE "$image" \
     sh -ec 'mkdir /probe; cd /probe; tar -xf -; sh smoke.sh python'
 else
-  uv python install -q 3.12.16
+  uv python install -q --no-bin 3.12.16
   "$(uv python find --managed-python 3.12.16)" -m venv env
   python=env/bin/python
   if [ "$3" = windows ]; then python=env/Scripts/python.exe; fi

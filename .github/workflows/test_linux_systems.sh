@@ -24,7 +24,7 @@ case $libc in
 esac
 # A full name also gives the Python for musl on a glibc machine, which cannot start it.
 python=cpython-$version-linux-$machine-$abi
-uv python install -q "$python"
+uv python install -q --no-bin "$python"
 python=$(realpath "$(uv python dir)/$python")
 logs=$(mktemp -d)
 trap 'rm -rf "$logs"' EXIT
