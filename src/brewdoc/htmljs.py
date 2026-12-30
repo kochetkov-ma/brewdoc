@@ -1079,7 +1079,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
         names = ('ParseStart', 'ParseResume', 'ParseEnd', 'Boot', 'Requests', 'Complete', 'Timers',
                  'RunTimer', 'Clock', 'Task', 'Waiting', 'Shown', 'Errors', 'Ready', 'Shadow',
                  'Loaded', 'StartScript', 'EndScript', 'AbortScript',
-                 'Scripts', 'ScriptDone', 'Styles', 'Base', 'SettleBase', 'BoundBase', 'SetBase', 'Route', 'Pending', 'Policy', 'Violation',
+                 'Scripts', 'ScriptDone', 'Styles', 'Base', 'BoundBase', 'SetBase', 'Route', 'Pending', 'Policy', 'Violation',
                  'Blame', 'Note', 'Refused', 'Cause', 'Lacks', 'OwnPromise', 'Left', 'Ignored', 'Message', 'Messages', 'LastMatch',
                  'Cookies', 'Ahead')
         names += ('RawRoot', 'RawKey')
@@ -1110,7 +1110,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
         def call(name, *args):
             """Use trusted native handles and enforce sticky host limits."""
             if (native.recovery_deadline is not None and name not in
-                    ('AbortScript', 'Shown', 'Errors', 'Pending', 'Timers', 'Snapshot', 'Route', 'SettleBase', 'BoundBase', 'Cause',
+                    ('AbortScript', 'Shown', 'Errors', 'Pending', 'Timers', 'Snapshot', 'Route', 'BoundBase', 'Cause',
                      'Lacks', 'Left', 'Ignored', 'Messages')):
                 raise BrewdocError('JS resource recovery callback refused')
             if name in _TASKS:
@@ -1160,8 +1160,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
             if fullest and whole is not None:
                 native.recovery_deadline = whole - (whole - time.monotonic()) / 3
             try:
-                call('SettleBase')
-                snapshot, route = call('Snapshot'), call('Route')
+                route, snapshot = call('Route'), call('Snapshot')
                 cut = {'cut': True} if native.snapshot_cut else {}
                 return {'html': snapshot, **cut, **({'route_url': route, 'bound_base': call('BoundBase')} if route != url else {})}
             finally:
