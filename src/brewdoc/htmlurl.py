@@ -1886,7 +1886,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                     html = html[:html.rfind(">") + 1]
                     shorter = replace(state, html=html[:_certain_end(html)])
                     less[id(shorter)] = state
-                elif over or _too_deep(state.html):
+                elif "depth limit" in reason or not over and _too_deep(state.html):
                     shorter = replace(state, html=_shallow(state.html))
                 owners[id(state)] = owners[id(shorter)] = owner
                 (flat if _too_deep(shorter.html) else sound).append(shorter)
