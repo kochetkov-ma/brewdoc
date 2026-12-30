@@ -164,6 +164,9 @@ def test_capture_waits_only_for_work_that_can_add_missing_content():
                                      (ends + ' Late', 'settled', 1, IDLE)),
         'write-into-a-copied-slide': (shop.replace('id="rows"', 'id="rows" class="slick-slide slick-cloned" aria-hidden="true"') + late % 850,
                                       (ends, 'partial', 0, {**IDLE, 'timers': 1})),
+        'write-into-a-slide-that-a-script-made-a-copy': (
+            shop.replace('id="rows"', 'id="rows" class="slick-slide" aria-hidden="true"') + late % 850
+            + '<script>document.getElementById("rows").className+=" slick-cloned"</script>', (ends, 'partial', 0, {**IDLE, 'timers': 1})),
         'write-into-a-hidden-place-behind-a-dialog': (
             shop.replace('id="rows"', 'id="rows" aria-hidden="true" data-aria-hidden="true"') + late % 850,
             (ends, 'partial', 0, {**IDLE, 'timers': 1})),

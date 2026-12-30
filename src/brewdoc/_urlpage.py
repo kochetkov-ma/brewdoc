@@ -13,7 +13,6 @@ from urllib.parse import urlsplit
 
 from brewdoc import htmltext
 from brewdoc._urlcss import apply_display
-from brewdoc._urljs import COOKIE_BYTES
 from brewdoc._urlpolicy import (_BODY_LIMIT, _CONTENT_TAGS, _WRITES, URLPolicyError, URLResourceError, URLSyntaxError,
                                 _browser_target, _error, _request_key, _script_kind, _stored_writes, _validate_url)
 from brewdoc.common import BrewdocError, _joined_url, new_tally
@@ -476,7 +475,7 @@ def _reload_cookie(html: str, url: str, headers: tuple[tuple[str, str], ...]) ->
         return None
     code = scripts[0].text()
     match = _COOKIE_LITERAL.fullmatch(code) or _COOKIE_TEXT.fullmatch(code) or _COOKIE_HELPER.fullmatch(code)
-    if match is None or len(match["name"]) + len(match["value"]) > COOKIE_BYTES:
+    if match is None:
         return None
     for node in parser.root.traverse(include_text=True):
         if (node.parent.tag not in ("script", "title") and node.text().strip() if node.tag == "-text" else
@@ -495,8 +494,7 @@ def _guarded_reload(html: str, url: str, shown: str) -> tuple[str, str] | None:
         if (match and "src" not in node.attributes and match["word"] in url
                 and _script_kind(node.attributes.get("type"), "nomodule" in node.attributes) == "script"
                 and not any(parent.tag == "noscript" for parent in htmltext._ancestors(node))
-                and match["name"] not in (pair.partition("=")[0] for pair in shown.split("; "))
-                and len(match["name"]) + len(match["value"]) <= COOKIE_BYTES):
+                and match["name"] not in (pair.partition("=")[0] for pair in shown.split("; "))):
             return match["name"], match["value"]
     return None
 
