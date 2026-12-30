@@ -103,7 +103,7 @@ They go only to the site of the page: its host without `www.`, and hosts below i
 
 - `document.cookie` reads and writes them, except `HttpOnly` ones. The next request that is not [loaded ahead](web-javascript.md#files-loaded-ahead) carries what a script wrote.
 - A page that a script opens gets the cookies of earlier pages, but not those set by scripts or files.
-- BrewDoc refuses bot checks that it knows and keeps no proof of a passed one, such as `cf_clearance`. If a page leads on by itself, BrewDoc never returns to it or to one before it, because bot checks work that way. An unknown check can pass unnoticed.
+- BrewDoc refuses bot checks that it knows and keeps no proof of a passed one, such as `cf_clearance`. If a page leads on by itself, BrewDoc never returns to it or to one before it, because bot checks work that way. An unknown check can pass unnoticed. Scripts cannot send results to the check of AWS WAF.
 - Cookies of Google's tags, such as `_ga`, are dropped: they change links in every run.
 - The receipt counts them and names one in `reload_cookie`. BrewDoc adds no value, but an address can hold one.
 

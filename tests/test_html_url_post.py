@@ -133,6 +133,7 @@ def allow(names):
 
 
 OWN_D, OTHER_D = ("a.test", "/d"), ("b.test", "/d")
+WAF = "https://a1.edge.sdk.awswaf.com"
 SIGNED = "Access-Control-Allow-Credentials: true"
 NAMED = answer(b"ok", GRANT, SIGNED, "Set-Cookie: session=1; Secure")
 INCLUDE = {"credentials": "include"}
@@ -272,6 +273,12 @@ FAILS_ALONE = {  # name: (requests before the other content, answers, (text show
     "other-port": ([post(A + ":8443/d", "a=1"), post(A + ":8443/d#top", "a=1"), post(A + ":8443/e", "a=1")], {}, ("failed;" * 3, [], tally(0, 2))),
     "other-port-and-a-header-that-browsers-drop": (
         [post(A + ":8443/d", "a=1"), post(A + ":8443/d", "a=1", headers={"Host": "a.test"})], {}, ("failed;" * 2, [], tally(0, 1))),
+    "results-of-a-bot-check": (  # Only its script and other names of the host may be asked.
+        [post(WAF + path, "a=1") for path in ("/a1/mp_verify?region=eu", "/a1/report", "/a1/telemetry", "/voucher", "/a1/reports")]
+        + [post("https://notawswaf.com/report", "a=1")],
+        {WAF + "/a1/reports": OPEN, "https://notawswaf.com/report": OPEN},
+        ("failed;" * 4 + "ok;" * 2, [sent(WAF + "/a1/reports", b"a=1"), sent("https://notawswaf.com/report", b"a=1")],
+         tally(2, 4, (WAF[8:], "/a1/reports"), ("notawswaf.com", "/report")))),
     "insecure-address": ([post("http://a.test/d", "a=1")], {}, ("failed;", [], tally(0, 1))),
     "body-above-the-limit": ([post("/d", "a" * MIB), post("/d", "a" * (MIB + 1))], {},
                              ("ok;failed;", [sent(A + "/d", b"a" * MIB)], tally(1, 1, OWN_D))),

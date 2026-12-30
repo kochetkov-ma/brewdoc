@@ -91,6 +91,8 @@ _LEAVES = re.compile(r"(?<![\w$.\-])(?:(?:window|document|self|top|parent)\s?\.\
                      r"(?:(?:\.href)?\s*=(?![=>])|\.(?:replace|assign)\s*\()")
 _TRACKERS = re.compile(r"google-analytics|googletagmanager|googlesyndication|doubleclick|cloudflareinsights|"
                        r"connect\.facebook|hotjar|mc\.yandex|matomo|plausible\.io", re.I)
+# Where the bot check of AWS WAF sends its results, by host and path. BrewDoc answers no check, so nothing goes there.
+_CHECK_RESULTS = re.compile(r"(?:[^/]*\.)?awswaf\.com\.?/(?:.*/)?(?:mp_verify|report|telemetry|voucher)")
 _SOURCE_HOST = re.compile(r"(?:https?:)?//([^/?#:]+)", re.I)
 # What a page shows instead of its content when it finds the engine too old.
 _OLD_BROWSER = re.compile(r"browser (?:is |version is )?(?:unsupported|not supported|no longer supported|out of date|"

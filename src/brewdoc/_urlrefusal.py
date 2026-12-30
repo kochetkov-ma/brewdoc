@@ -89,7 +89,7 @@ REASONS = {
     "URL page content was not produced by the bounded JavaScript engine": _SAVE,
     "URL page shows only %s after its scripts": _SAVE,
     **dict.fromkeys((
-        "URL child request policy refused", "URL controlled XHR marker refused",
+        "URL answer to a bot check refused", "URL child request policy refused", "URL controlled XHR marker refused",
         "URL page request not permitted by its server", "URL request Origin refused",
         "URL request kind refused", "URL POST redirect refused",
         "URL stylesheet origin refused", "URL stylesheet request repeated"), _NO_SCRIPTS),

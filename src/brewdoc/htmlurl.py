@@ -41,7 +41,7 @@ from brewdoc._inspection_common import InspectionContext
 from brewdoc._ole import embedded_document_name
 from brewdoc._urlcookie import MODES, Cookie, CookieJar
 from brewdoc._urlcss import MAX_CSS, stylesheet_hrefs
-from brewdoc._urlpage import (_RECEIPT_ERROR_LIMIT, _TRACKERS, PageCheck, _acquisition, _chosen_link, _client_redirect,
+from brewdoc._urlpage import (_CHECK_RESULTS, _RECEIPT_ERROR_LIMIT, _TRACKERS, PageCheck, _acquisition, _chosen_link, _client_redirect,
                               _failed_startup, _guarded_reload, _html_syntax, _lacks_text,
                               _no_text_refusal, _onload_target, _own_host, _page_base, _page_check, _page_refusal,
                               _primary_collapsed, _quiet, _record_partial, _reload_cookie, _runnable_scripts,
@@ -1686,6 +1686,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                     """Return what a request gets that never leaves, else None."""
                     address = request["url"].partition("#")[0]
                     host = urlsplit(address).hostname
+                    if _CHECK_RESULTS.fullmatch(host + urlsplit(address).path):
+                        return _error("URL answer to a bot check refused", "url")
                     if (check.sparse or check.thin or check.empty) and not _own_host(host, own) and _TRACKERS.search(host):
                         return {"status": 204, "headers": (("Access-Control-Allow-Origin", "*"),), "body": b"",
                                 "final_url": address}
