@@ -7,7 +7,7 @@ import re
 
 from brewdoc._vendor import pdfplumber
 
-from brewdoc import _pdf_columns, _pdf_layout, common, selfcheck, service
+from brewdoc import _pdf_columns, _pdf_layout, common, pdf, selfcheck, service
 from test_contract import PDF_NOT_CARRIED
 from test_inspect_pdf import _pdf
 from test_pdf_regressions import printed, rendered_pages
@@ -48,6 +48,21 @@ def placed(*texts):
     return "".join(selfcheck._text_op(x, y, text) for (x, y), text in texts)
 
 
+def marked(x, y, base, mark, width, rise=4):
+    """Draw a 10 pt text that is `width` wide, and a 6 pt mark that stands `rise` over its baseline directly behind it."""
+    return selfcheck._text_op(x, y, base) + selfcheck._text_op(x + width, y + rise, mark, 6)
+
+
+RAISED = rows([[line] for line in LEFT], (60,)) + placed(
+    ((60, 625), "Harbour"), ((230, 625), "2023"), ((330, 625), "2024"), ((430, 625), "2025"), ((60, 610), "Alder"), ((330, 610), "12.4"),
+    ((60, 595), "Birch"), ((330, 595), "7.5"), ((430, 595), "8.25"), ((230, 580), "3.5"), ((330, 580), "4.5"), ((430, 580), "5.5"))
+RAISED += "".join(marked(*mark) for mark in ((230, 610, "11.0", "1", 19.5), (430, 610, "13.1", "2", 19.5), (230, 595, "10", "-6", 11.1),
+                                             (60, 580, "CO", "2", 15, -3)))
+RAISED_ROWS = ["Harbour                 2023         2024          2025", "Alder                   11.0\u00b9        12.4          13.1\u00b2",
+               "Birch                   10\u207b\u2076         7.5           8.25", "CO\u2082                     3.5          4.5           5.5"]
+RAISED_ASCII = ["Harbour                 2023         2024          2025", "Alder                   11.0^1       12.4          13.1^2",
+                "Birch                   10^(-6)      7.5           8.25", "CO_2                    3.5          4.5           5.5"]
+
 LEVEL = {
     "chart above its caption": (placed(*DRAWN, ((60, 606), CAPTION)), [
         "```", "40", "       Alder", "30", "             Birch", "20", "10", "    2019  2020 2021", "```", CAPTION]),
@@ -56,6 +71,7 @@ LEVEL = {
     "chart with an axis on each side": (placed(*DRAWN, *(((200, y), str(int(text) + 40)) for (_, y), text in AXIS)), [
         "```", "40                 80", "       Alder", "30                 70", "             Birch", "20                 60", "10                 50",
         "    2019  2020 2021", "```"]),
+    "table with raised marks below prose": (RAISED, ["```", *LEFT, *RAISED_ROWS, "```"]),
     "table without rules": (rows(FIGURES, (60, 230, 330, 430)), [" ".join(line) for line in FIGURES]),
     "labels and values": (rows(DETAILS, (60, 300)), [" ".join(line) for line in DETAILS]),
     "columns of prose": (rows(SIDES, (60, 300)), [*JOINED_LEFT, *JOINED_RIGHT]),
@@ -74,6 +90,10 @@ def test_level_lines_are_columns_only_when_sentences_run_on(tmp_path):
     _, receipt, actual = rendered_pages(tmp_path, {name: drawing for name, (drawing, _) in LEVEL.items()})
     # THEN prose reads column by column, a value stays on the line of its label, and no page is left out
     assert (actual, receipt["not_carried"]) == ({name: expected for name, (_, expected) in LEVEL.items()}, PDF_NOT_CARRIED), "a value without its label has no meaning"
+    # THEN ASCII text keeps a raised mark apart from its number and every value in its column
+    folded = pdf.render_pdf(tmp_path / "pages.pdf")[0]
+    assert selfcheck.chapter_lines(folded, "Page %d" % (list(LEVEL).index("table with raised marks below prose") + 1)) == [
+        "```", *LEFT, *RAISED_ASCII, "```"], "a note mark may not become a digit of the value"
 
 
 FORMS = {

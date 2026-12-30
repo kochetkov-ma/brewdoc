@@ -20,7 +20,7 @@ from pdfminer.pdftypes import PDFStream, dict_value, list_value, resolve1, strea
 from pdfminer.psparser import KWD, LIT, PSException, PSLiteral
 from pdfminer.utils import apply_matrix_pt, get_bound
 from brewdoc._vendor.pdfplumber.page import Page, PDFPageAggregatorWithMarkedContent
-from brewdoc._vendor.pdfplumber.utils import extract_text, get_bbox_overlap, resolve_and_decode
+from brewdoc._vendor.pdfplumber.utils import extract_text, extract_words, get_bbox_overlap, resolve_and_decode
 from brewdoc._vendor.pdfplumber.utils.exceptions import PdfminerException
 
 from brewdoc._inspection_common import InspectionContext, InspectionLimit
@@ -28,13 +28,13 @@ from brewdoc._pdf_columns import RULE, charts, page_boxes, reading_order
 from brewdoc._pdf_content import ContentError, iter_content
 from brewdoc._pdf_fonts import PDF_FONT_GLYPHS, type1_encoding
 from brewdoc._pdf_forms import add_form_values
-from brewdoc._pdf_lines import (SUBSCRIPT, WORD_GAP, _baseline_lines, _clean, _line_chars, _lines, _prose_runs, _split_runs,
-                                _tabular_run, is_tabular, margin_band, space_unit)
+from brewdoc._pdf_lines import (SUBSCRIPT, WORD_GAP, _baseline_lines, _clean, _line_chars, _lines, _prose_runs, _script_units,
+                                _scripts, _spaced, _split_runs, _tabular_run, is_tabular, margin_band, space_unit)
 from brewdoc._pdf_structure import Line, one_line, styled_line
 from brewdoc._pdf_tables import SNAP as RULE_SNAP
 from brewdoc._pdf_tables import (AMOUNT, YEAR, Component, Resolved, _bold, _cell_text, _continues, _cuts_number, components, paired_component,
                                  resolve)
-from brewdoc.common import CID_RE
+from brewdoc.common import CID_RE, _ascii_notation
 
 # Layout thresholds, measured on real documents.
 WIDE_TABLE = 0.60        # a ruled table this wide stands in no column of the page
@@ -92,8 +92,33 @@ def _bands(lines) -> list[list]:
     return bands
 
 
-def _layout_block(page, band, tally: dict, *, preserve_unicode: bool) -> list[str]:
+def _with_scripts(chars, band, *, preserve_unicode: bool) -> list:
+    """Glyphs of a layout block; the first one of a raised or lowered run holds the whole script on the line of its base."""
+    spaces, written, gone = {c["_source_index"]: c for c in chars if c["text"].isspace()}, {}, set()
+    for line in band:
+        marks = _scripts(line["chars"])
+        if not marks:
+            continue
+        for word in extract_words(_spaced(line["chars"], spaces), y_tolerance=2 * max(c["size"] for c in line["chars"]),
+                                  return_chars=True, **WORD_GAP):
+            text, plain = "", [c for c in word["chars"] if c["_source_index"] not in marks]
+            for unit, index in _script_units(word["chars"], marks):
+                if index in marks:
+                    # ASCII notation is longer, so it must take its room before the columns are laid out.
+                    unit = unit if preserve_unicode else _ascii_notation(unit, text[-1:])
+                    first = next(c for c in word["chars"] if c["_source_index"] == index)
+                    base = min(plain or [first], key=lambda c: abs(c["x0"] - first["x0"]))
+                    written[index] = {"text": " " * text.endswith(" ") + unit, "top": base["top"], "bottom": base["bottom"]}
+                text += unit
+            gone.update(c["_source_index"] for c in word["chars"] if c["_source_index"] in marks)
+    return [dict(c, **written.get(c["_source_index"], {})) for c in chars if c["_source_index"] in written or c["_source_index"] not in gone]
+
+
+def _layout_block(page, band, tally: dict, *, preserve_unicode: bool, scripts: bool = False) -> list[str]:
+    """Print a band with its places kept; `scripts` is for lines of `_baseline_lines`, whose glyphs share one baseline."""
     crop = _line_crop(page, band)
+    if scripts and crop:
+        crop.objects["char"] = _with_scripts(crop.chars, band, preserve_unicode=preserve_unicode)
     text = _clean((crop or page).extract_text(layout=True, **WORD_GAP) or "", tally,
                   keep_layout=True, preserve_unicode=preserve_unicode)
     rows = [row for row in text.split("\n") if row.strip()]
@@ -193,7 +218,7 @@ def _band_blocks(page, band, flags: list[bool], tally: dict, margins: list,
                        ("text", lines(band[last:]))]
             tally["tables"] += 1
         else:
-            blocks.append(("block", _layout_block(page, band, tally, preserve_unicode=preserve_unicode)))
+            blocks.append(("block", _layout_block(page, band, tally, preserve_unicode=preserve_unicode, scripts=True)))
     else:
         blocks.append(("text", lines(band)))
     return [block for block in blocks if block[1]]
@@ -249,7 +274,7 @@ def _text_region(page, chars, bars, tally: dict, margins: list,
             part = [line for _, line in part]
             if listed:
                 tally["text_regions"] += 1
-                blocks.append(("block", _layout_block(page, part, tally, preserve_unicode=preserve_unicode)))
+                blocks.append(("block", _layout_block(page, part, tally, preserve_unicode=preserve_unicode, scripts=True)))
                 continue
             flags = [is_tabular(line, unit) for line in part]
             blocks += _band_blocks(page, part, flags, tally, margins, columns, preserve_unicode=preserve_unicode)
