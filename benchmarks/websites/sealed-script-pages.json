@@ -8,11 +8,18 @@
  "drand": {
   "chain": "52db9ba70e0cc0f6eaf7803dd07447a1f5477735fd3f661792ba94600c84e971",
   "genesis_time": 1692803367,
-  "period": 3
+  "period": 3,
+  "delay_seconds": 3600
  },
  "known_hosts": {
-  "count": 17691,
-  "sha256": "d619ef570e80d379dafbb991c77734fc332b83ba271b54986b6522403ac6d279"
+  "count": 24633,
+  "sha256": "44d2cb238a7f550ff2a1d11a95b3a5595e452613b5c907dcd23c31f0b81fe0c5"
+ },
+ "unknown_program": {
+  "shared_scripts": 5,
+  "not_counted": ["youtube.com", "google.com", "gstatic.com", "googleapis.com", "doubleclick.net", "googlesyndication.com",
+   "googletagmanager.com", "google-analytics.com", "googleadservices.com", "adtrafficquality.google", "tiktok.com",
+   "facebook.net", "clarity.ms", "hotjar.com", "yandex.ru", "cloudflare.com", "cloudflareinsights.com"]
  },
  "browser": {
   "playwright": "1.66.1",

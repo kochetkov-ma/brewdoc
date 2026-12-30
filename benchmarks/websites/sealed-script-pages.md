@@ -1,83 +1,68 @@
 # Sealed script pages
 
-Sixty pages that scripts build and 15 reserves decide once whether the BrewDoc release after 0.13.0 shows more of
-such pages than 0.13.0. We tune BrewDoc on known pages, so a gain there proves little. This is the second set. The rules
-on this page and the [selection program](sealed-script-pages/select.mjs) were committed before the draw and before any
-candidate was opened. [sealed-script-pages.json](sealed-script-pages.json) holds every number and pattern that they use.
+Sixty pages that scripts build and 15 reserves decide once whether BrewDoc 0.16.0 shows more of such pages than the
+public 0.15.1. We tune BrewDoc on known pages, so a gain there proves little. This is the third set. We commit the rules
+on this page before the draw. The [selection program](sealed-script-pages/select.mjs) is that of the second set,
+unchanged. [sealed-script-pages.json](sealed-script-pages.json) holds the numbers and patterns that the programs use.
 
-## Result
+**Nothing is drawn yet.** We publish the result whatever it shows: a gain, a loss or neither.
 
-**Sealed on 2026-12-28 at 12:12 UTC and opened the same day for 0.14.0: a gain is not proved.** 3 pages are better than with
-0.13.0 and none is worse, but without worse pages the rules ask for 6 better ones. A candidate of 0.14.0 finds 128 of 300
-facts, 0.13.0 finds 113. The three better pages belong to one platform, which the first set also held.
-[Every page, the hosts left out and what we found about the three better pages](../results/0.14.0/sealed-script-pages/README.md)
+## What is compared
 
-This set is used up. The rules below are unchanged.
+| Version | Build | SHA-256 of the wheel |
+|---|---|---|
+| Old | public BrewDoc 0.15.1 | `61b22c2d447b105bc88f550ba42d842a7d1d9f47bdae049643534934594c27f7` |
+| Candidate | BrewDoc 0.16.0, commit `6270200` | `476a03cd41f81693e7167660aa65933a1e1e46ed4ff8764c6ee2d64c9ea077e1` |
 
-## The sealed set
+If a check of known pages forces another candidate, its commit and hash replace these before the opening. The rules and
+the drawn pages stay. Chromium is the browser that chooses the facts and shows whether a page still has them.
 
-| Item | Value |
-|---|---|
-| Time `T` | 2026-12-28 09:04:59 UTC, commit time of the rules |
-| drand quicknet round | 35215112 |
-| SHA-256 of `result.tgz.enc` | `c1af0c53267e6e1020dd99e38f29020c34bca437c2859bdeb398539b7fc4d761` |
-| Pages 1 to 60 | React 20, Vue 19, other 15, Angular 6, with 300 facts |
-| Reserves 61 to 75 | React 5, other 4, Vue 4, Angular 1, web components 1, with 74 facts |
+## The earlier sets
 
-The reviewer struck one advertisement. No page had to be replaced. The first 9,425 hosts of the draw were examined.
+Both are used up. In both a gain is not proved.
 
-| Hosts left out, by reason | Count |
-|---|---:|
-| Raw HTML has more than 60 words | 3,139 |
-| No answer | 2,939 |
-| Known to us | 971 |
-| `robots.txt` refuses | 682 |
-| Status other than 200 | 649 |
-| Leads to another site | 530 |
-| Few words in the browser | 122 |
-| Check page | 85 |
-| No script | 64 |
-| Limits | 46 |
-| Login | 38 |
-| Not HTML | 35 |
-| Few candidate lines | 26 |
-| Adult content | 20 |
-| Network error in the selection program | 2 |
-| Browser failed | 1 |
-| Few lines in both loads | 1 |
+| Set | Compared | Pages | Better | Worse | Facts found | Details |
+|---|---|---:|---:|---:|---|---|
+| First, 2026-12-27 | candidate of 0.13.0 with 0.12.1 | 30 | 9 | 2 | 68 and 32 of 150 | [result](../results/0.13.0/sealed-script-pages/README.md), [rules and seal](https://github.com/kochetkov-ma/brewdoc/blob/v0.13.0/benchmarks/websites/sealed-script-pages.md) |
+| Second, 2026-12-28 | candidate of 0.14.0 with 0.13.0 | 60 | 3 | 0 | 128 and 113 of 300 | [result](../results/0.14.0/sealed-script-pages/README.md), [rules and seal](https://github.com/kochetkov-ma/brewdoc/blob/v0.14.0/benchmarks/websites/sealed-script-pages.md) |
 
-## The first set
-
-**Opened on 2026-12-27 for 0.13.0: a gain is not proved.** 9 pages are better than with 0.12.1 and 2 are worse, 19 are
-equal. 0.13.0 finds 68 of 150 facts, 0.12.1 finds 32. That set is used up.
-[Every page and the hosts left out](../results/0.13.0/sealed-script-pages/README.md) ·
-[its rules and seal](https://github.com/kochetkov-ma/brewdoc/blob/v0.13.0/benchmarks/websites/sealed-script-pages.md)
-
-It taught us what to change:
+They taught us what to change:
 
 - **30 pages were too few.** With as many better and worse pages in proportion, 30 pages prove a gain in 47 of 100
-  draws, 60 pages in 84.
-- **One site sent two different answers to the same request**, 351,670 or 4,045,640 bytes. Rule 5 is new.
-- **Two news pages had lost their facts nine hours after the seal.** One hour after the first load they still showed 23
-  of 23 and 32 of 34 lines, so no such check would have found them. There are 15 reserves instead of 10.
+  draws, 60 pages in 84. The second and third set have 60.
+- **One site sent two different answers to the same request**, 351,670 or 4,045,640 bytes. Rule 5 came with the second set.
+- **Pages lose their facts within hours.** Two news pages did so in the first set. There are 15 reserves since then
+  instead of 10.
+- **All three better pages of the second set run one program**, which the first set also held under other host names.
+  Rule 8 is new.
+- **The round was known too early.** In both sets it came at most 3 seconds after `T`, before anybody else could see the
+  rules. Now it comes 60 minutes later.
+- **Posts of private people do not belong in a public list of facts.** Rule 6 now lets the reviewer strike them.
 
 ## The draw
 
-1. **List:** Tranco list [49PKX](https://tranco-list.eu/list/49PKX/1000000) of 2026-12-26, ranks 1 to 100,000, as for the
-   first set. The JSON file gives the SHA-256 of `top-1m.csv`.
+1. **List:** Tranco list [49PKX](https://tranco-list.eu/list/49PKX/1000000) of 2026-12-26, ranks 1 to 100,000, as for both
+   earlier sets. The JSON file gives the SHA-256 of `top-1m.csv`.
 2. **Chance:** drand chain `52db9ba70e0cc0f6eaf7803dd07447a1f5477735fd3f661792ba94600c84e971` (quicknet, one round every
-   3 seconds). `T` is the committer time of the commit that adds the rules of this set. The first round after `T` counts:
-   number `floor((T - 1692803367) / 3) + 2`. Its `randomness` value, 64 lowercase hexadecimal digits, is `R`.
+   3 seconds). `T` is the committer time of the commit that adds the rules of this set, as pushed before the draw. The
+   first round later than 60 minutes after `T` counts: number `floor((T + 3600 - 1692803367) / 3) + 2`. Its `randomness`
+   value, 64 lowercase hexadecimal digits, is `R`. Nobody can know it when the rules become public.
 3. **Order:** the hosts are examined by rising SHA-256 of the text `R:host`.
 
-`https://api.drand.sh/<chain>/public/<round>` returns the round. Anyone can repeat this order.
+`https://api.drand.sh/<chain>/public/<round>` returns the round. Anyone can repeat this order. To check that the rules came
+first, compare `created_at` of the `ci` run in
+`https://api.github.com/repos/kochetkov-ma/brewdoc/actions/runs?head_sha=<commit>` with the time of the round,
+`1692803367 + 3 * (number - 1)` in Unix seconds: the run has to be earlier. After the draw we name the commit, `T`, the
+round and this run here.
+[How to run the selection program](README.md#how-the-sealed-pages-were-chosen). Nobody else can repeat the whole choice:
+sites change, and rules 1 and 8 need files that we keep private.
 
 ## Rules for a page
 
 1. **Unknown to us.** A host is left out if an earlier BrewDoc test, document, report or candidate list names it, its
-   parent or one of its subdomains. The list has 17,691 hosts: the 6,452 of the first set, every host examined for that
-   set, and all that this repository, its issues and our working notes have named since. The JSON file gives its
-   SHA-256.
+   parent or one of its subdomains. The list has 24,633 hosts. It covers every host examined for the first two sets,
+   7,106 and 9,425, and what this repository, its issues, pull requests and releases and our working notes have named
+   until now. The list stays private, the JSON file gives its SHA-256. After the opening we name the hosts that it removed.
 2. **Allowed and open.**
    - The site answers with HTTPS under its own name, with or without `www`, and does not lead to another site.
    - `robots.txt` permits `*`. Status 401, 402, 403, 418, 429 or 5xx for `robots.txt` counts as a refusal.
@@ -99,9 +84,23 @@ It taught us what to change:
    - Navigation, header, footer, dialogs and consent notices do not count.
    - The candidates nearest to 10, 30, 50, 70 and 90% of the reading order are the five facts. A page with fewer than
      five candidates is left out.
-   - A reviewer may strike advertisements and cookie lines but add nothing. A page with fewer than four facts left is
-     replaced by the next one.
-7. **Limits.** Pages are taken in the order of the draw. A page that would break a limit is left out.
+   - A reviewer may strike advertisements, cookie lines and posts of private people but add nothing. A page with fewer
+     than four facts left is replaced by the next one.
+7. **Limits.** Pages are taken in the order of the draw, first the 60, then the reserves from those left. A page that would
+   break a limit is left out.
+8. **Unknown program.** After the second load a page is left out if it shares five or more script files, compared by
+   SHA-256, with a recorded known page or with one chosen earlier in this draw.
+   - A script file counts if it came with status 200 and a JavaScript type. Empty files and files of services that any
+     site can embed, such as YouTube or Google Analytics, do not count. The JSON file lists these services. Their
+     subdomains are included.
+   - The chosen pages are compared in the order 1 to 75. The first one that shares too much is left out, the pages are
+     chosen again by rule 7, and so on until none is left out.
+   - The rule has a limit: it can only match pages that we have recorded and that load at least five script files that
+     count. We have recorded 133 known pages, 60 of them from the second set. 73 of the 133 load that many. We no longer
+     have the recordings of the first set, so only its host names are left out.
+   - On the second set the rule leaves out two of the three pages with one program and keeps the other 58.
+
+The limits of rule 7:
 
 | Limit | Pages 1 to 60 | Reserves 61 to 75 |
 |---|---:|---:|
@@ -119,21 +118,39 @@ No BrewDoc version runs on a candidate. Every host that is left out is recorded 
 
 ## What is public when
 
-| Now | After the opening |
-|---|---|
-| These rules and patterns, the selection program | Addresses, classes, site types and facts |
-| After the selection: time `T`, drand round, SHA-256 of the encrypted archive, pages per class, hosts left out per rule | Hosts left out with their rule, results of every page |
+| Now | After the selection | After the opening |
+|---|---|---|
+| These rules and patterns, the selection program, hashes of both wheels | Commit of the rules, its CI run, time `T`, drand round, SHA-256 of the encrypted archive, pages per class, hosts left out per rule | Addresses, classes, site types and facts, hosts left out with their rule, results of every page |
 
 The archive holds the list, facts, browser text and a recording of each page. The coordinator keeps its key. The
-developers of the web engine see only totals.
+developers of the web engine see only totals until the opening is complete.
+
+The files `round.json` and `STRIKES.tsv` beside the selection program belong to the second set until the result of this
+one is public. Two programs are private. Their SHA-256 shows later whether we changed them after the draw:
+
+| Program | SHA-256 |
+|---|---|
+| Rule 8, `unknown_program.py` | `878146151f563d3b2bf7661a869d1db0fbe0fa8e83a32f78b1b2ac56ee2ae767` |
+| The opening, `open_set.py` | `f93c3a41701c7e7bba229145a8dab8cd76ac41b52d5fdda888666190929dd5a3` |
 
 ## The opening
 
 The archive is opened once, on the release candidate, after all reviews. The first complete result counts.
 
-- The published 0.13.0, the candidate and a browser load every page twice, in turn. The better load counts.
-- A page counts if the browser still finds three of its facts. Otherwise the first unused reserve of the same class
-  replaces it, or the first unused reserve if that class has none.
-- A page is better if the candidate shows more of its facts than 0.13.0, and worse if it shows fewer.
-- The gain is proved if an exact two-sided sign test over the better and worse pages gives at most 5%, for example 6 to 0,
-  10 to 2 or 17 to 6.
+- 0.15.1, the candidate and Chromium load every page twice, in turn. Both BrewDoc versions run plain `--url` without
+  options that change how a page is read. The better load of each counts.
+- A page counts if Chromium still finds three of its facts. Otherwise the first unused reserve of the same class
+  replaces it, or the first unused reserve if that class has none. Without a reserve the set gets smaller.
+- A page is **better** if the candidate shows more of its facts than 0.15.1, **worse** if it shows fewer, otherwise equal.
+  A refused page shows no fact.
+
+An exact two-sided sign test over the better and worse pages decides. Equal pages do not enter it.
+
+| Result | Condition |
+|---|---|
+| Gain proved | The test gives at most 5%, and more pages are better than worse |
+| Loss proved | The test gives at most 5%, and more pages are worse than better |
+| Gain not proved | Everything else, also if the candidate finds more facts in total |
+
+A gain needs at least 6 better pages with no worse one, 8 with 1, 10 with 2 or 17 with 6. We publish the result, every
+worse page and every page that fell out in each of the three cases, also if 0.16.0 is not released.
