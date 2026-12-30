@@ -111,11 +111,11 @@
     "**Limit:** a page that a script opens does not get the cookies that scripts wrote.",
     "Page scripts find `document.cookie`, `RegExp.$1` and form fields tied by `form=\"id\"`. They may use 384 MiB of memory, before 128, and see a window 1,280 pixels wide, before 1,024.",
     "On 48 known pages where facts were missing before, 0.16.0 finds 150 of 244 facts, 0.15.1 finds 50. 11 of them still give nothing. By our rule, none of the 115 known pages with a list of facts lost one. We wrote 0.16.0 with these pages, so expect less on others. [Live test](https://github.com/kochetkov-ma/brewdoc/blob/v0.16.0/benchmarks/results/0.16.0/README.md).",
-    "TODO: result of the sealed set of unknown pages, one sentence.",
+    "**On 60 pages that need scripts, drawn by lot and unknown to us, 0.16.0 finds 187 of 297 facts, 0.15.1 finds 155.** 8 pages are better, none is worse. By the rules that we published before the draw, this proves a gain on pages drawn like this. Many facts are still missing: 110 of 297, and 20 pages give none. [Results](https://github.com/kochetkov-ma/brewdoc/blob/v0.16.0/benchmarks/results/0.16.0/sealed-script-pages/README.md).",
     "All changes are in [CHANGELOG.md](https://github.com/kochetkov-ma/brewdoc/blob/v0.16.0/CHANGELOG.md)."
   ],
   "release_fixes": [
-    "HTML, mail and EPUB: numbers and words stay apart where a sign or form field is left out, numbers also at a picture. `Week 2•10 hours` with a dot hidden from screen readers gave `Week 210 hours`, now `Week 2 10 hours`.",
+    "HTML, mail and EPUB: numbers and words stay apart where a visible sign or form field is left out, numbers also at a picture. `Week 2•10 hours` with a dot hidden from screen readers gave `Week 210 hours`, now `Week 2 10 hours`.",
     "HTML, mail and EPUB: raised and lowered text keeps its position if a picture without a description stands in it. `10⁶` was printed as `106`.",
     "Word and OpenDocument text: numbers and words stay apart where a picture or other object stands in the line.",
     "HTML: all slides of a `slick` slide show are printed, before only the current one.",

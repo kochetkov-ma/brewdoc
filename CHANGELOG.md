@@ -2,11 +2,13 @@
 
 Changes for users, newest first. Versions from 0.9.1 on link to notes and downloads.
 
-## 0.16.0 (draft, not released)
+## [0.16.0](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.16.0) (2026-12-30)
 
-`--url` keeps cookies during one call and loads files in parallel, so it reads more pages that need scripts. You need to change nothing: all options stay as they are.
+`--url` keeps cookies during one call and loads files in parallel, so it reads more pages that need scripts. All options stay as they are. Help and docs now say when to use `--render-js always`: for the most complete text, as Auto runs no scripts on a page that looks complete.
 
 **On 48 known pages where facts were missing, it finds 150 of 244, 0.15.1 50.** 11 of them still give nothing. By our rule, none of the 115 known pages with a list of facts lost one. Expect less on others. We claim no gain in speed. [Live test](benchmarks/results/0.16.0/README.md)
+
+**On 60 unknown pages that need scripts, drawn by lot, it finds 187 of 297 facts, 0.15.1 155.** 8 pages are better, none worse: by rules published before the draw a proved gain on pages drawn like this. 110 facts are still missing, and 20 pages give none. [Results](benchmarks/results/0.16.0/sealed-script-pages/README.md)
 
 **First: what BrewDoc sends has changed**
 
@@ -28,7 +30,7 @@ Changes for users, newest first. Versions from 0.9.1 on link to notes and downlo
 - Single dates of Australia, Britain, Canada and New Zealand in usual forms look as in browsers.
 - Each message between scripts is its own task, as in browsers. 50,000 promise jobs and messages may run, before 5,000 jobs. Scripts may use 384 MiB of memory (128), the engine process 768 MiB (448).
 - A page that scripts grow above 8 MiB gives its last saved state as `partial`, if there is one. 0.15.1 refused it.
-- With Python 3.12.0 and 3.12.1, 0.15.1 could lose answers on a reused connection. This is fixed.
+- With Python 3.12.0 and 3.12.1 answers on a reused connection no longer get lost.
 - Very long runs of blanks, unclosed texts in scripts and padded `Authorization` headers no longer hold up BrewDoc.
 
 **Fixes, also for local files**
@@ -104,14 +106,11 @@ Then we fixed more defects. On recordings of these pages, with extra time, 0.14.
 - Scripts write numbers, percent and common currencies in 26 languages as browsers do: `1.234,50 €` in German, before `1234.50 EUR`. Such pages are no longer `partial`. Dates, other currencies and regions such as Swiss German stay as they were, `partial`. [Other languages](docs/web-script-reference.md#other-languages)
 - `--article` keeps blocks of linked pictures or headings unless they follow a longer text. On our 414 and 366 test pages none loses over half of its text any more, in 0.13.0 4 of the 414, two without a mark. More side text stays in return: precision falls by 0.001 to 0.002 and still misses our goal of 0.87. [Rules](docs/formats/html.md#options)
 - Pages nested far too deeply are refused at once. Before, some ended BrewDoc without a message or ran far past `--timeout`.
-- The bot check of BunkerWeb is refused by name, no longer converted.
 
 **Web pages with scripts**
 
-- Pages built with Vue and similar tools no longer fail when their scripts mark the `style` of an element.
 - A script request to a refused address, such as another port, fails alone: `partial`. Before, the page was refused.
 - An `Authorization` header without a value, such as `Bearer null`, is left out. One with a value still stops the request.
-- If a script of an empty page opens another site, the page is refused and `reason` names that site.
 
 **Still not possible:** pages that get their content by sending data (POST), and pages that need a whole browser. [Tools that read more of them](docs/comparison.md)
 
