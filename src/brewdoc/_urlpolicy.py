@@ -25,7 +25,7 @@ _DROPPED = re.compile(
     r"expect|upgrade|connection|keep-alive|content-length|transfer-encoding|accept-(?:charset|encoding)")
 # Those, and all that name a user, the sender or another method: a page never sets them.
 _NEVER = re.compile(
-    _DROPPED.pattern + r"|set-cookie2|authorization|access-control-.*|forwarded|x-forwarded-.*|x-real-ip|"
+    _DROPPED.pattern + r"|set-cookie2|authorization|forwarded|x-forwarded-.*|x-real-ip|"
     r"x-http-method(?:-override)?|x-method-override")
 _NO_CREDENTIAL = re.compile(r"(?:(?:basic|bearer|jwt|token)\s*)?(?:null|undefined)?", re.I)
 # Values that a browser sends to another site without asking it; every other header needs its permission.

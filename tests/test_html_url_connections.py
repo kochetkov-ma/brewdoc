@@ -519,6 +519,9 @@ def ask(url, headers="", method="GET"):
 
 OWN, SIMPLE = "'X-Client':'web','Accept':'application/json'", "'Accept':'application/json','Accept-Language':'pt','Content-Language':'pt'"
 CLIENT_HEADER = "'X-Client':'web'"
+# Headers of an answer that pages set on requests by mistake, one of them misspelled.
+MISTAKEN, MISTAKEN_SENT = "'Access-Control-Allow-Origin':'*','Access-Control-Allow-Header':'*'", {
+    "access-control-allow-origin": "*", "access-control-allow-header": "*"}
 OWN_SENT, SIMPLE_SENT = {"x-client": "web", "accept": "application/json"}, {
     "accept": "application/json", "accept-language": "pt", "content-language": "pt"}
 OPEN = answer(b"ok", GRANT)
@@ -528,6 +531,11 @@ WITH_CLIENT = ("GET", B + "/d", ANY | FROM_A | {"x-client": "web"})
 REQUESTS = {  # name: (script, answers, text shown, what left)
     "own-site": (ask("/d", OWN), {}, "200 ok;", [("GET", A + "/d", OWN_SENT)]),
     "own-site-other-marker": (ask("/d", "'X-Requested-With':'app'"), {}, "200 ok;", [("GET", A + "/d", ANY | {"x-requested-with": "app"})]),
+    "own-site-headers-of-an-answer": (ask("/d", MISTAKEN), {}, "200 ok;", [("GET", A + "/d", ANY | MISTAKEN_SENT)]),
+    "other-site-headers-of-an-answer": (
+        ask(B + "/d", MISTAKEN), {("OPTIONS", B + "/d"): answer(b"", GRANT, "Access-Control-Allow-Headers: " + ", ".join(MISTAKEN_SENT)), B + "/d": OPEN},
+        "200 ok;", [("OPTIONS", B + "/d", ANY | FROM_A | ASK | {"access-control-request-headers": ",".join(sorted(MISTAKEN_SENT))}),
+                    ("GET", B + "/d", ANY | FROM_A | MISTAKEN_SENT)]),
     "other-site-other-marker": (ask(B + "/d", "'X-Requested-With':'app'"), {B + "/d": OPEN}, "failed;",
                                 [("OPTIONS", B + "/d", ANY | FROM_A | ASK | {"access-control-request-headers": "x-requested-with"})]),
     "own-site-redirect-inside": (ask("/d", OWN), {A + "/d": hop("/e")}, "200 ok;", [("GET", A + "/d", OWN_SENT), ("GET", A + "/e", OWN_SENT)]),
@@ -602,7 +610,7 @@ def test_only_plain_content_types_go_to_another_site_without_its_permission():
 DROPPED = ["Cookie", "Cookie2", "Set-Cookie", "Host", "Origin", "Referer", "User-Agent", "Proxy-Authorization", "Proxy-Connection",
            "Sec-Fetch-Site", "Sec-Ch-Ua", "Access-Control-Request-Method", "Access-Control-Request-Headers", "Connection", "Keep-Alive",
            "Content-Length", "Transfer-Encoding", "Upgrade", "TE", "Trailer", "Via", "Expect", "Date", "DNT", "Accept-Charset", "Accept-Encoding"]
-NEVER = ["Authorization", "Set-Cookie2", "Access-Control-Allow-Origin", "Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Real-IP",
+NEVER = ["Authorization", "Set-Cookie2", "Access_Control_Request_Method", "Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Real-IP",
          "X-HTTP-Method", "X-HTTP-Method-Override", "X-Method-Override", "X_Forwarded_For", "Proxy_Authorization", "Sec_Fetch_Site",
          "X.HTTP.Method.Override", "X~Forwarded~For"]
 MALFORMED = {"X-" + "a" * 63: "forged", "X Client": "forged", "X-Client:": "forged", "X-Cli\u00ebnt": "forged", "": "forged",

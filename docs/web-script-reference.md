@@ -73,7 +73,7 @@ Headers that browsers drop are left out, such as `Cookie`, `Host`, `Origin`, `Re
 
 These headers stop a request:
 
-- `Authorization` with a value, `Forwarded`, `X-Forwarded-*`, `X-Real-IP`, other `Access-Control-*`
+- `Authorization` with a value, `Forwarded`, `X-Forwarded-*`, `X-Real-IP`
 - Those for another method, such as `X-HTTP-Method-Override`
 - Look-alikes of these and the dropped ones, such as `Proxy_Authorization`
 - A name over 64 or a value over 1,024 characters, over 16 KiB together, or characters outside ASCII
