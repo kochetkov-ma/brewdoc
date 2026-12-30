@@ -274,8 +274,16 @@
     damaged.set(this, true);
   });
   setMethod(HTMLImageElement.prototype, 'decode', () => promiseResolve());  // Pages preload with it and show nothing after a refusal.
+  // No text track is ever loaded, so the list stays empty. Players listen to it and use a track that they add without asking first.
+  class TextTrackList extends DOMEventTarget { length = 0; onchange = null; getTrackById() { return null; } *[Symbol.iterator]() {} }
+  class TextTrack extends DOMEventTarget {
+    mode = 'hidden'; cues = [];
+    addCue(cue) { this.cues.push(cue); }
+    removeCue(cue) { if (this.cues.includes(cue)) this.cues.splice(this.cues.indexOf(cue), 1); }
+  }
   for (const { prototype } of [HTMLVideoElement, HTMLAudioElement]) {
-    for (const name of ['addTextTrack', 'fastSeek', 'load', 'pause']) setMethod(prototype, name, () => {});
+    setMethod(prototype, 'addTextTrack', (kind, label = '', language = '') => Object.assign(new TextTrack(), { kind, label, language }));
+    for (const name of ['fastSeek', 'load', 'pause']) setMethod(prototype, name, () => {});
     setMethod(prototype, 'canPlayType', () => '');
     setMethod(prototype, 'play', () => {
       const refused = promiseReject(new DOMException('playing is not allowed', 'NotAllowedError'));
@@ -283,7 +291,8 @@
       return refused;
     });
     for (const [name, value] of entries({ paused: true, ended: false, muted: false, currentTime: 0, duration: NaN, volume: 1, playbackRate: 1,
-      readyState: 0, networkState: 0, error: null, buffered: { length: 0 }, played: { length: 0 }, textTracks: [] })) setMethod(prototype, name, value);
+      readyState: 0, networkState: 0, error: null, buffered: { length: 0 }, played: { length: 0 },
+      seekable: { length: 0 }, textTracks: new TextTrackList() })) setMethod(prototype, name, value);
   }
 
   // An animation changes nothing here, but it takes its time, so what waits for its end goes on. One timer serves all.

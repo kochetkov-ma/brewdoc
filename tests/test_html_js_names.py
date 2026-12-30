@@ -255,6 +255,13 @@ ITEMS = ("const d=document.createElement('ul');d.innerHTML='<li>1</li><li>2</li>
          "seen=[],see=()=>seen.push(d.textContent);")
 PICTURE = "'data:image/gif;base64,R0lGODlhAQABAAAAACw='"
 DOM_REPAIRS = {
+    # Video players listen to the list, copy it and use the track that they add. hls.js asks by a timer if `onchange` is missing.
+    "text-tracks": ("const seen=[],see=()=>{};for(const kind of ['video','audio']){const player=document.createElement(kind),{textTracks:list}=player;"
+        "list.addEventListener('change',see);list.removeEventListener('change',see);const track=player.addTextTrack('subtitles','Text','en');track.mode='disabled';"
+        "track.addEventListener('cuechange',see);const {cues}=track;for(const id of ['a','b','c'])track.addCue({id});track.removeCue({});"
+        "for(let turn=0;cues.length>1&&turn<9;turn++)track.removeCue(cues[0]);seen.push([list===player.textTracks,list instanceof EventTarget,'onchange' in list,list.length,"
+        "Array.from(list),[...list],list.getTrackById('a'),player.seekable.length,track.kind,track.label,track.language,track.mode,track.cues])}out(seen)",
+        [[True, True, True, 0, [], [], None, 0, "subtitles", "Text", "en", "disabled", [{"id": "c"}]]] * 2),
     # A page that adds a member to the prototype of one of these objects must not add it to every object.
     "prototypes-of-window-objects": ("const seen=[],objects={navigator,screen,location,history,performance,crypto,document,window};"
         "for(const [name,object] of Object.entries(objects)){const kind=Object.getPrototypeOf(object);kind.added=name;if('added' in {})seen.push(name);delete kind.added}"
