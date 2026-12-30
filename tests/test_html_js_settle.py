@@ -347,14 +347,20 @@ def test_worker_tells_the_static_imports_of_a_module():
         'inline-module': ('<script type=module>import "./b.js";import "./c.js"</script>', {}, [['m:b.js', 'm:c.js'], 'm:c.js']),
         # One place gets free with each file, and the engine loads the imports of an import before the next file.
         'imports-of-an-import-first': (module % 'a.js', {'a.js': many, 's1.js': 'import "./f.js";import "./g.js"'},
-                                       ['m:a.js', ['m:s0.js', *('m:s%d.js' % number for number in range(1, 33))], 'm:s1.js', ['m:f.js', 'm:g.js'],
-                                        'm:g.js', ['m:s2.js', 'm:s33.js'], *('m:s%d.js' % number for number in range(3, 34))]),
+                                       ['m:a.js', ['m:s0.js', *('m:s%d.js' % number for number in range(1, 25))], 'm:s1.js', ['m:f.js', 'm:g.js'],
+                                        'm:g.js', *(['m:s%d.js' % number, 'm:s%d.js' % (number + 23)] for number in range(2, 11)),
+                                        *('m:s%d.js' % number for number in range(11, 34))]),
         'import-map-and-blocked-name': ('<script type=importmap>{"imports":{"lib":"/l.js","no":null}}</script>' + module % 'a.js',
                                         {'a.js': 'import "./b.js";import "lib";import "bare";import "no"'}, ['m:a.js', ['m:b.js', 'm:l.js'], 'm:l.js']),
         'import-loaded-before': (module % 'a.js' + module % 'b.js', {'a.js': 'import "./c.js"', 'b.js': 'import "./d.js";import "./c.js";import "./e.js"'},
                                  [['m:a.js', 'm:b.js'], 'm:c.js', 'm:b.js', ['m:d.js', 'm:e.js'], 'm:e.js']),
         'import-in-a-string': (module % 'a.js', {'a.js': 'import "./b.js";const text=\'import "./x.js"\''}, ['m:a.js', ['m:b.js', 'm:x.js']]),
         'dynamic-import': (module % 'a.js', {'a.js': 'import("./x.js").then(()=>import("./y.js"))'}, ['m:a.js', 'm:x.js', 'm:y.js']),
+        # Nobody asks for the told files any more, so they must leave places for data.
+        'data-after-forty-imports-that-failed': (
+            module % 'a.js' + '<script type=module>for(const name of "xyz")fetch(name)</script>',
+            {'a.js': ''.join('import "./s%d.js";' % number for number in range(40)), 's0.js': '}'},
+            ['m:a.js', ['m:s0.js', *('m:s%d.js' % number for number in range(1, 25))], ['a:x', 'a:y', 'a:z'], 'a:y', 'a:z']),
         'rest-of-a-failed-module': (module % 'a.js' + '<script type=module>fetch("d")</script>', {'a.js': 'import "bare";import "./b.js"'}, ['m:a.js', 'a:d']),
     }
     pages = {name: {'body': '<p>article</p>' + page, 'answers': {

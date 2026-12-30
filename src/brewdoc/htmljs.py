@@ -69,6 +69,7 @@ _REPORTED = tuple({'category': name} for name in (
     'inline_style_only', 'ephemeral_storage_only', 'request_options_unsupported', 'request_headers_unsupported',
     'page_redirect_not_followed', 'scroll_loading_limited', 'browser_function_unavailable', *_FORMATS))
 _LINK_HINTS = 16  # Files that only a link names take at most half of the places for hints: scripts may never ask for them.
+_GUESSES = 24  # Those and imports, together: a failed module never asks for the rest of its imports.
 _LISTED = 20  # The receipt lists so many errors and counts the others.
 _COUNT_LIMIT = 2_000_000  # No count of errors or open work in the receipt goes higher.
 _KEEP_BELOW = HEAP_LIMIT - 8 * 1048576  # Above this engine memory no copy of the page is saved.
@@ -963,7 +964,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
     written = []  # What scripts wrote to `document.cookie` and the parent does not know yet.
     coming, links = deque(), deque()  # Requests that follow for sure, and files that links name. The parent knows none of them.
     imports = deque()  # Files that loaded modules import, in the order in which the engine asks for them.
-    hinted, known = {}, set()  # Told but not yet asked -> whether only a link names it. All that was told or asked.
+    hinted, known = {}, set()  # Told but not yet asked -> its queue. All that was told or asked.
     def identity(record):
         """Name a request: data by its number, a file by kind and address, None without a usable address."""
         if record['kind'] == 'api':
@@ -982,17 +983,20 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
         if record['kind'] != 'module':
             imports.clear()  # No module loads now, so these belong to one that failed.
         if record.get('method') == 'POST':
-            hinted.setdefault(asked, False)  # It takes a place too, because the parent loads it like its hints.
+            hinted.setdefault(asked, coming)  # It takes a place too, because the parent loads it like its hints.
+        def room(source):
+            """Tell whether one more of this queue may wait."""
+            linked, imported = (sum(told is queue for told in hinted.values()) for queue in (links, imports))
+            return len(hinted) < HINT_LIMIT and (source is coming or linked + imported < _GUESSES and (source is imports or linked < _LINK_HINTS))
         for source in (imports, coming, links):
-            linked = source is links
-            while source and len(hinted) < HINT_LIMIT and not (linked and sum(hinted.values()) >= _LINK_HINTS):
+            while source and room(source):
                 if source[0].get('method') == 'POST' and source[0]['round'] != record.get('round'):
                     break  # It may follow from an answer that the page has only now.
                 hint = source.popleft()
                 key = identity(hint)
                 if key is None or key == asked or key in (hinted if source is coming else known):
                     continue
-                hinted[key] = linked
+                hinted[key] = source
                 known.add(key)
                 hints.append(hint)
         hinted.pop(asked, None)
