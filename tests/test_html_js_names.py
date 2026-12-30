@@ -262,8 +262,12 @@ DOM_REPAIRS = {
         "for(let turn=0;cues.length>1&&turn<9;turn++)track.removeCue(cues[0]);seen.push([list===player.textTracks,list instanceof EventTarget,'onchange' in list,list.length,"
         "Array.from(list),[...list],list.getTrackById('a'),player.seekable.length,track.kind,track.label,track.language,track.mode,track.cues])}out(seen)",
         [[True, True, True, 0, [], [], None, 0, "subtitles", "Text", "en", "disabled", [{"id": "c"}]]] * 2),
+    # Loggers call these without asking first.
+    "console-of-the-standard": ("const names=['assert','clear','count','countReset','debug','dir','dirxml','error','group','groupCollapsed','groupEnd','info',"
+        "'log','table','time','timeEnd','timeLog','trace','warn'];out([names.map(name=>console[name]('x',new Error('y'))).every(answer=>answer===undefined),"
+        "Object.keys(console).sort().join()===names.join()])", [True, True]),
     # A page that adds a member to the prototype of one of these objects must not add it to every object.
-    "prototypes-of-window-objects": ("const seen=[],objects={navigator,screen,location,history,performance,crypto,document,window};"
+    "prototypes-of-window-objects": ("const seen=[],objects={navigator,screen,location,history,performance,crypto,console,document,window};"
         "for(const [name,object] of Object.entries(objects)){const kind=Object.getPrototypeOf(object);kind.added=name;if('added' in {})seen.push(name);delete kind.added}"
         "const listed=[];for(const key in navigator)listed.push(key);Navigator.prototype.vendorSubs='x';"
         "out([seen,Object.keys(navigator),listed.includes('userAgent'),navigator.vendorSubs,navigator instanceof Navigator,String(navigator),navigator.language,navigator.sendBeacon('/x')])",

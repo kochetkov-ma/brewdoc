@@ -123,8 +123,10 @@
     defineProperty(view.document, 'defaultView', { configurable: true, enumerable: true, get: () => hostGlobal });
     globalThis.document = view.document;
     Object.defineProperty(view.document, 'currentScript', { get: () => currentScript ?? null });
-    const silent = () => {};
-    globalThis.console = { log: silent, info: silent, warn: silent, error: logError, debug: silent };
+    // All methods of the Console Standard.
+    globalThis.console = { error: logError };
+    for (const name of ['assert', 'clear', 'count', 'countReset', 'debug', 'dir', 'dirxml', 'group', 'groupCollapsed', 'groupEnd', 'info',
+      'log', 'table', 'time', 'timeEnd', 'timeLog', 'trace', 'warn']) console[name] = () => {};
     globalThis.URL = URL;
     globalThis.URLSearchParams = URLSearchParams;
     pageDocument = view.document;
@@ -348,7 +350,7 @@
     installNames(view);
     globalThis.navigator = new Navigator();
     // A page that writes to the prototype of one of these must not change every object.
-    for (const object of [hostGlobal, screen, performance, crypto]) setPrototype(object, {});
+    for (const object of [hostGlobal, console, screen, performance, crypto]) setPrototype(object, {});
     tagKinds();
     nameFunctions();
     parseState = 'bound';
