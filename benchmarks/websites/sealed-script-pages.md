@@ -200,8 +200,23 @@ No BrewDoc version runs on a candidate. Every host that is left out is recorded 
 The archive holds the list, facts, browser text and a recording of each page. The coordinator keeps its key. The
 developers of the web engine see only totals until the opening is complete.
 
-The files `round.json` and `STRIKES.tsv` beside the selection program belong to the second set. Five private programs apply
-rule 8 and open the set. Their SHA-256 shows whether we changed them:
+The files [round.json](sealed-script-pages/round.json) and [STRIKES.tsv](sealed-script-pages/STRIKES.tsv) beside the selection
+program belong to this set, byte for byte as in the archive. Those of the second set are at `v0.14.0`:
+[round.json](https://github.com/kochetkov-ma/brewdoc/blob/v0.14.0/benchmarks/websites/sealed-script-pages/round.json),
+[STRIKES.tsv](https://github.com/kochetkov-ma/brewdoc/blob/v0.14.0/benchmarks/websites/sealed-script-pages/STRIKES.tsv).
+
+Each line of `STRIKES.tsv` is the place of a host in the draw, counted from 0, and the number of a fact. It holds no text. Its 124
+lines on 32 pages are of three kinds:
+
+| Kind | Pages | Lines |
+|---|---:|---:|
+| Facts that the reviewer struck. Six of these pages stay in the set with four facts, six are left out by rule 6 | 12 | 24 |
+| Check pages found by reading, rule 2, all five facts each. The reviewer had struck three of these facts as well | 16 | 80 |
+| Unknown program, rule 8, all five facts each | 4 | 20 |
+
+[left-out.json](../results/0.16.0/sealed-script-pages/left-out.json) names each host that is left out under its rule.
+
+Five private programs apply rule 8 and open the set. Their SHA-256 shows whether we changed them:
 
 | Program | SHA-256 |
 |---|---|

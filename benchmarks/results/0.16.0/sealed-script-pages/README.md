@@ -9,8 +9,9 @@ was 27, 4 and 29. A browser finds 294 facts, all of them on 57 pages.
 
 **One of our programs failed during the opening and was changed before we went on.** [What happened](#what-happened-during-the-opening)
 
-We wrote the rules before the pages were drawn. They let the developers of the web engine see only totals until this result. A reviewer
-had read the facts, to strike cookie lines and lines about private people. The set was opened on 2026-12-30 at 10:46 UTC and complete at
+We wrote the rules before the pages were drawn. Until the opening was complete, the developers and the coordinator saw only totals and, after
+the error, the number of loads per version, but no facts found. A reviewer had read the facts, to strike
+cookie lines and lines about private people. The set was opened on 2026-12-30 at 10:46 UTC and complete at
 11:16 UTC. [One page fell out](#the-page-that-fell-out), one reserve took its place.
 
 ## Every page

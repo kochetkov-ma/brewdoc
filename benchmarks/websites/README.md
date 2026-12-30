@@ -128,19 +128,21 @@ while python3 benchmarks/websites/replay.py run --store "$store" --source . --js
 [select.mjs](sealed-script-pages/select.mjs) and [page.js](sealed-script-pages/page.js) draw the
 [sealed script pages](sealed-script-pages.md) and pick their facts. The second and the third set use the same two files,
 byte for byte those of the second set's archive.
-`round.json` and `STRIKES.tsv` beside them belong to the second set, whose
-[result](../results/0.14.0/sealed-script-pages/README.md) is public. Its
+`round.json` and `STRIKES.tsv` beside them belong to the third set, whose
+[result](../results/0.16.0/sealed-script-pages/README.md) is public. So is the
+[result of the second set](../results/0.14.0/sealed-script-pages/README.md). Its
+[round](https://github.com/kochetkov-ma/brewdoc/blob/v0.14.0/benchmarks/websites/sealed-script-pages/round.json),
+[strikes](https://github.com/kochetkov-ma/brewdoc/blob/v0.14.0/benchmarks/websites/sealed-script-pages/STRIKES.tsv),
 [rules](https://github.com/kochetkov-ma/brewdoc/blob/v0.14.0/benchmarks/websites/sealed-script-pages.md) and
 [numbers](https://github.com/kochetkov-ma/brewdoc/blob/v0.14.0/benchmarks/websites/sealed-script-pages.json) are at `v0.14.0`.
 The files of the first set are in
 [v0.13.0](https://github.com/kochetkov-ma/brewdoc/tree/v0.13.0/benchmarks/websites/sealed-script-pages),
-its [result](../results/0.13.0/sealed-script-pages/README.md) is public. So is the
-[result of the third set](../results/0.16.0/sealed-script-pages/README.md).
+its [result](../results/0.13.0/sealed-script-pages/README.md) is public.
 
 The program expects four more files in its folder:
 
 - `rules.json`: a copy of [sealed-script-pages.json](sealed-script-pages.json), which holds the rules of the third set.
-  For the second set take the file at `v0.14.0`.
+  For the second set take this file, `round.json` and `STRIKES.tsv` at `v0.14.0`.
 - `round.json`: the answer of drand for the round that the rules name.
 - `tranco/49PKX.csv`: the Tranco list named in the rules.
 - `known-hosts.txt`: the hosts that we knew. We do not publish this list. It is checked against its SHA-256, so the
