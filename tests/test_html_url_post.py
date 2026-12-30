@@ -276,6 +276,10 @@ FAILS_ALONE = {  # name: (requests before the other content, answers, (text show
         ("ok;" * 38 + "failed;" * 2, [sent(A + "/0", b"a"), sent(A + "/1", b"a"), *[line for index in range(36) for line in (
             asked("%s/%d" % (B, index)), sent("%s/%d" % (B, index), b"{}", JSON))], asked(B + "/36")],
          tally(38, 2, ("a.test", "/0"), ("a.test", "/1"), *[("b.test", "/%d" % index) for index in range(36)]))),
+    "own-site-above-the-limit": (
+        [*[post("/%d" % index, "{}", JSON) for index in range(75)], post("/late", "a")], {},
+        ("ok;" * 75 + "failed;", [sent("%s/%d" % (A, index), b"{}", JSON) for index in range(75)],
+         tally(75, 1, *[("a.test", "/%d" % index) for index in range(75)]))),
     "answers-of-32-mib": (  # Each is one byte too large. The last one has left when the others have used up all bytes.
         [post("/%d" % index, "a") for index in range(5)], {"%s/%d" % (A, index): answer(b"a" * (8 * MIB + 1), length=False) for index in range(5)},
         ("failed;" * 5, [sent("%s/%d" % (A, index), b"a") for index in range(5)], tally(5, 0, *[("a.test", "/%d" % index) for index in range(5)]))),
@@ -936,6 +940,31 @@ def test_question_and_start_of_a_load_never_send_a_post_twice(monkeypatch):
     # THEN each has left once, in the receipt in the order of the questions
     assert (sorted(url for _, _, url, *_ in server.seen), budget["post_places"], budget["post_requests"], budget["unused_requests"]) == (
         sorted(urls), [("a.test", url[14:]) for url in urls], 400, 0), "a second order or vote would be real"
+
+
+AT_ONCE = {  # name: (addresses and content type of the POSTs, how many leave before a script asks)
+    "own-site": ([A], JSON, 15), "other-site-without-a-question": ([B], TEXT, 15), "other-site-with-a-question": ([B], JSON, 7),
+    "both-sites": ([B, A], JSON, 10),
+}
+
+
+@pytest.mark.parametrize("hosts,kind,expected", [pytest.param(*row, id=name) for name, row in AT_ONCE.items()])
+def test_told_post_takes_a_second_place_only_for_a_question(monkeypatch, hosts, kind, expected):
+    # GIVEN a page that has sent 60 of its 75 POSTs, and room for any number of loads at once
+    monkeypatch.setattr(htmlurl, "_LOAD_LIMIT", 100)
+    monkeypatch.setattr(htmlurl, "_HOST_LOAD_LIMIT", 100)
+    urls = ["%s/%d" % (hosts[index % len(hosts)], index) for index in range(20)]
+    server = Server(monkeypatch, {("OPTIONS", url): allow("Content-Type") for url in urls})
+    budget, jar = htmlurl._new_budget(htmlurl._Connections()) | {"post_requests": 60}, CookieJar(A + "/")
+    # WHEN it tells of 20 more
+    with ahead_of(budget) as ahead:
+        for url in urls:
+            ahead.hint(url, jar, kind="api", method="POST", origin=A, body=b"{}", page_headers={"content-type": kind})
+        idle(ahead)
+    budget["connections"].close()
+    # THEN the first ones leave, as many as fit with the questions of browsers
+    assert sorted(url for method, url, _ in server.sent if method == "POST") == sorted(urls[:expected]), \
+        "a place that nobody needs must not make the other POSTs wait for each other"
 
 
 def test_open_loads_keep_their_places(monkeypatch):

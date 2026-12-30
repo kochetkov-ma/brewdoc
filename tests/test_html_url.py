@@ -56,11 +56,15 @@ class Socket:
         self.peer = peer
         self.connections = []
         self.timeouts = []
+        self.options = []
         self.handshakes = []
         self.closed = False
 
     def settimeout(self, value):
         self.timeouts.append(value)
+
+    def setsockopt(self, *option):
+        self.options.append(option)
 
     def connect(self, address):
         self.connections.append(address)

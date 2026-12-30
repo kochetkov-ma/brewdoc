@@ -364,6 +364,8 @@ def _connect(url: str, address: str, deadline: float, connect_deadline: float | 
         if budget <= 0:
             raise _connect_failed(deadline)
         stream.settimeout(budget)
+        with contextlib.suppress(OSError):  # http.client sends headers and body apart. Without this the body waits a round trip.
+            stream.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         try:
             stream.connect((address, port))
         except OSError as exc:
@@ -1002,6 +1004,12 @@ def _post_entry(budget: dict) -> dict:
             "destinations": [{"host": host, "path": path} for host, path in dict.fromkeys(places)]}
 
 
+def _asked_for(url: str, origin: str | None, page_headers: dict[str, str] | None) -> list[str]:
+    """Name the headers that another site must permit before they are sent to this address."""
+    own_site = origin == "%s://%s" % urlsplit(url)[:2]
+    return [] if own_site else _needs_permission(page_headers or {})
+
+
 def _ask_permission(url: str, deadline: float, origin: str, method: str, names: list[str], budget: dict, hops: list[_Hop],
                     credentials: bool = False) -> None:
     """Ask another site by a CORS preflight whether a page may send it these headers."""
@@ -1072,7 +1080,7 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
                 page_headers = own["page_headers"] = None  # For good: own headers are for the first site.
             if mode == "same-origin" and origin != site:
                 mode = "omit"  # For good, as in browsers, also after a redirect back.
-            if page_headers and origin != site and (names := _needs_permission(page_headers)):
+            if names := _asked_for(current, origin, page_headers):
                 _ask_permission(current, deadline, origin, method, names, budget, hops, mode == "include")
             carried = cookies.header(current, mode)
             hop = _Hop(current, post, bool(carried))
@@ -1185,7 +1193,9 @@ class _Load:
         self.user_agent = ahead.connections.user_agent
         self.budget = _new_budget()
         self.queued = self.wanted = self.over = False
-        self.places = 0  # Of the limit of POSTs, held until its script asks.
+        # Of the limit of POSTs: what it needs, one more if a question goes before it, and what it holds until its script asks.
+        self.needs = self.post and 1 + bool(_asked_for(url, options["origin"], options.get("page_headers")))
+        self.places = 0
         self.held = self.result = None  # `held` is the stream or DNS child that `end` cuts.
         self.begun = self.sent = self.received = 0  # `begun` also has a request that is about to leave.
         self.began: float | None = None  # When its thread started.
@@ -1276,10 +1286,10 @@ class _Ahead:
                 return
             load = self.loads[key] = _Load(self, url, cookies.copy(), options)
             # Without room it waits for its script, but keeps its cookies: they must not depend on timing.
-            if load.post:  # Two for each, because a question may go before it. Unused files count too, which refuses nothing.
+            if load.post:  # Those without room count as well, so that none overtakes them. So do unused files, which refuses nothing.
                 counted = self.budget["post_requests"] + self.budget["unused_requests"]
-                load.queued = counted + 2 * len(self.loads) <= POST_REQUEST_LIMIT
-                load.places = 2 * load.queued
+                load.queued = counted + sum(other.needs for other in self.loads.values()) <= POST_REQUEST_LIMIT
+                load.places = load.needs * load.queued
                 self.budget["post_held"] += load.places
             else:
                 counted = self.budget["accepted_requests"] - self.budget["post_requests"] + self.budget["unused_requests"]

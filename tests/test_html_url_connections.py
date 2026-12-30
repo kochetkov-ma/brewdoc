@@ -483,6 +483,17 @@ def test_slow_plain_http_answer_may_use_the_whole_remaining_time(monkeypatch):
         "a server that thinks for some seconds must not fail"
 
 
+def test_connection_sends_a_body_at_once(monkeypatch):
+    # GIVEN a system that gives a new stream
+    stream = Socket(PUBLIC)
+    monkeypatch.setattr(htmlurl.socket, "socket", lambda *args: stream)
+    # WHEN the connection is open
+    htmlurl._connect("http://a.test/1", PUBLIC, soon())
+    # THEN the system does not hold back a body until the server confirms the headers
+    assert (stream.connections, stream.options) == ([(PUBLIC, 80)], [(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)]), \
+        "headers and body are sent one after the other, and each POST would wait one more round trip"
+
+
 CLIENT = {"host", "user-agent", "accept-encoding", "connection"}  # The client sets these itself on every request.
 GRANT = "Access-Control-Allow-Origin: " + A
 SHOW = ".then(async r=>{show(r.status+' '+(await r.text()||r.headers.get('content-type')))}).catch(()=>show('failed'));"
@@ -901,7 +912,7 @@ def test_loads_keep_to_their_limits_and_ask_for_a_host_once(monkeypatch):
         "loading ahead must not flood a server"
 
 
-@pytest.mark.parametrize("method,sent", [("GET", 300), ("POST", 74)])
+@pytest.mark.parametrize("method,sent", [("GET", 300), ("POST", 75)])
 def test_files_that_no_page_asks_for_count_on_the_pages_that_follow(monkeypatch, method, sent):
     # GIVEN eleven pages of one call
     server, budget = Server(monkeypatch, {}), htmlurl._new_budget(htmlurl._Connections())
@@ -912,7 +923,7 @@ def test_files_that_no_page_asks_for_count_on_the_pages_that_follow(monkeypatch,
                 ahead.hint(A + "/%d-%d" % (page, index), CookieJar(A + "/"), kind="api", method=method, origin=A)
             assert reached(ahead, lambda: not ahead.running), "every load must end"
     budget["connections"].close()
-    # THEN together they send no more than one page may. A POST needs room for the question before it too
+    # THEN together they send no more than one page may
     assert (len(server.seen), budget["unused_requests"], server.finished()) == (sent, sent, True), \
         "a chain of pages must not get the limit again and again"
 
