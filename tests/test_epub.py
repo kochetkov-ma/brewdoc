@@ -222,7 +222,7 @@ SHARED_BODIES = [
                  '4<i aria-hidden="true"><style>a{}</style></i>8 1<i aria-hidden="true">&#173;</i>2</p>'
                  '<p>%s; 19 <b>€</b><img src="x.png"/>10; 19\n    €&#8203;<img src="x.png"/>10</p>' % "; ".join(PICTURE.join(pair) for pair in PRICES),
                  '# 2 10 software 2 10 2 10\n\n2 10 software 2 10 software 2 10 2 10 Yes No 210 10⁶ 4.5 120 4.5 120 software 3. 5 48 12\n\n'
-                 '19 € 10; 19€ 10; 19 ₽ 10; 1.000,00 € 5; 19 € 10 €; 19$ 10; 19 €x; $5; US$5; €10; 19 $10; 19 £x; 19 €.; 19 €/kg; 5 +3; '
+                 '19 € 10; 19€ 10; 19 ₽ 10; 1.000,00 € 5; 19 € 10 €; 19$ 10; 19 €x; $5; US$5; €10; 19 $10; 19 £x; 19 €.; 19 €/kg; 5 +3; 5 € -10 €; ١٩ € ١٠; '
                  '19 **€** 10; 19 €\u200b 10\n',
                  id="left-out-pictures-drawings-and-signs-part-numbers"),
     pytest.param('<p>10<sup>2</sup>%s3 CO<sub>2</sub>%semissions 10<sup>2</sup>%s/3 10%s<sup>6</sup> 10<sub>2</sub>%s<sup>3</sup> 3%s,5 1%s:30 10<sup>2</sup>%s,5, '

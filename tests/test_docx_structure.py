@@ -158,7 +158,8 @@ PHOTO = drawing("picture", "")
 ROOMLESS = "\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"     # marks of the writing direction
 # Text before and behind a picture: a price ends before it, a sign without a number or `$` behind a space does not.
 PRICES = (("19 €", "10"), ("19€", "10"), ("19 ₽", "10"), ("1.000,00 €", "5"), ("19 €", "10 €"), ("19$", "10"), ("19 €", "x"), ("$", "5"),
-          ("US$", "5"), ("€", "10"), ("19 $", "10"), ("19 £", "x"), ("19 €", "."), ("19 €", "/kg"), ("5 +", "3"))
+          ("US$", "5"), ("€", "10"), ("19 $", "10"), ("19 £", "x"), ("19 €", "."), ("19 €", "/kg"), ("5 +", "3"),
+          ("5 €", "-10 €"), ("١٩ €", "١٠"))
 RAISED = '<w:vertAlign w:val="superscript"/>'
 LOWERED = RAISED.replace("super", "sub")
 
@@ -409,8 +410,9 @@ CASES = {
         + par(run("19 ") + run("€") + PHOTO + run("10; 19") + run(" ") + run("€\u200b") + PHOTO + run("10")), {},
         [" ".join(["2 10"] * len(ROOMLESS)),
          "नदी है வீடு இது ที่ นี่ كتابٌ جديد cafe\u0301 noir 5‰ 6 5′ 6 5″ 6 $5 5‰,",
-         "19 € 10; 19€ 10; 19 ₽ 10; 1.000,00 € 5; 19 € 10 €; 19$ 10; 19 € x; $5; US$5; €10; 19 $10; 19 £x; 19 €.; 19 €/kg; 5 +3;",
-         "19 € 10; 19 € 10"], ["pictures without alternative text: 38"]),
+         "19 € 10; 19€ 10; 19 ₽ 10; 1.000,00 € 5; 19 € 10 €; 19$ 10; 19 € x; $5; US$5; €10; 19 $10; 19 £x; 19 €.; 19 €/kg; 5 +3; "
+         "5 € -10 €; ١٩ € ١٠;",
+         "19 € 10; 19 € 10"], ["pictures without alternative text: 40"]),
     # A damaged file can hold several bodies; lists, fields, chapters and notes run on through them.
     "several-bodies": (
         listed("One", 1) + "<w:sectPr/></w:body><w:body>" + listed("Two", 1) + par(run("Same") + cite("footnote", 1))

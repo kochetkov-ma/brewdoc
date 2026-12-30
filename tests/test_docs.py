@@ -112,7 +112,8 @@ LIMITS = {
     "Office and OpenDocument files": [
         number(ZIP["members"]), size(ZIP["member_bytes"]), size(ZIP["consumed_bytes"]),
         number(ZIP["document_elements"]), number(ZIP["total_elements"]), number(ZIP["document_characters"]),
-        number(ZIP["total_characters"]), number(ZIP["depth"]), number(common.ADDED_CELLS), *TABLE_LIMITS, number(odf.EXPANDED_MAX_CHARACTERS)],
+        number(ZIP["total_characters"]), number(ZIP["depth"]),
+        number(common.ADDED_CELLS), *TABLE_LIMITS, number(odf.EXPANDED_MAX_CHARACTERS)],
     "Workbooks": [number(_inspection_workbook.MAX_GRID_CELLS), number(sheets.MAX_DENSE_CELLS),
                   size(sheets.MAX_VBA_PROJECT_BYTES)],
     "HTML": [size(htmltext._INPUT_BYTE_LIMIT), number(htmltext._ELEMENT_LIMIT), number(htmltext._DEPTH_LIMIT),

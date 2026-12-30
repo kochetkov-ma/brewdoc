@@ -143,7 +143,8 @@ class _Neighbours:
         place = self.place if apart else None
         number = self.shown and self.left in (".", ",", ":") and self.before[-1:].isdigit() and text[0].isdigit()
         self.sign = self.left if number else " "
-        self.before = re.sub(r"\s+", " ", self.before + text[-64:])[-3:]         # enough for a price on two lines
+        # 64 characters are enough for a price on two lines; what stands before a longer text is no neighbour.
+        self.before = re.sub(r"\s+", " ", (self.before if len(text) < 64 else "") + text[-64:])[-3:]
         self.level, self.place, self.shown, self.left = level, None, False, ""
         return place
 

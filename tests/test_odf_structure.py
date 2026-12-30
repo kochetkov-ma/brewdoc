@@ -222,9 +222,9 @@ DRAWINGS = [
                  ["pictures without alternative text: 27", "form controls: 1"], id="objects-in-the-line"),
     pytest.param(p("2\u200e" + PHOTO + "10 नदी" + PHOTO + "है 5‰" + PHOTO + "6 $" + PHOTO + "5")
                  + p("; ".join(PHOTO.join(pair) for pair in PRICES)) + p("19 " + span("€", "B") + PHOTO + "10; 19 €\u200b" + PHOTO + "10"),
-                 "2 10 नदी है 5‰ 6 $5\n\n19 € 10; 19€ 10; 19 ₽ 10; 1.000,00 € 5; 19 € 10 €; 19$ 10; 19 € x; $5; US$5; €10; 19 $10; 19 £x; 19 €.; 19 €/kg; 5 +3\n\n"
+                 "2 10 नदी है 5‰ 6 $5\n\n19 € 10; 19€ 10; 19 ₽ 10; 1.000,00 € 5; 19 € 10 €; 19$ 10; 19 € x; $5; US$5; €10; 19 $10; 19 £x; 19 €.; 19 €/kg; 5 +3; 5 € -10 €; ١٩ € ١٠\n\n"
                  "19 **€** 10; 19 € 10\n",
-                 ["pictures without alternative text: 21"], id="marks-beside-objects-in-the-line"),
+                 ["pictures without alternative text: 23"], id="marks-beside-objects-in-the-line"),
     pytest.param("<draw:frame%s><draw:image/>%s</draw:frame>" % (NAMED, alt("Plan", "")) + "<draw:frame%s><draw:image/></draw:frame>" % NAMED,
                  'Image: alt="Plan"\n', ["pictures without alternative text: 1"], id="pictures"),
 ]

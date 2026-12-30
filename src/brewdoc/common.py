@@ -1047,7 +1047,7 @@ _UNSEEN = "\xad\u200b\u200c\u200d\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u206
 _AFTER_PART = ".,:;!?%\xb0\u2026)]}\xbb\u201d\u2030\u2032\u2033"
 _STARTS_PART = re.compile(r"[^\W_]|[$\xa2-\xa5\u20a0-\u20cf]|[-+.\u2212][0-9]")
 # A price ends in its sign. `$`, `\xa3` and `\xa5` behind a space belong to the next number, as in `5 $10`.
-_PRICE = re.compile(r"[0-9](?:[$\xa3\xa5]|[ \xa0\u202f]?[\xa2\xa4\u20a0-\u20cf])\Z")
+_PRICE = re.compile(r"\d(?:[$\xa3\xa5]|[ \xa0\u202f]?[\xa2\xa4\u20a0-\u20cf])\Z")
 
 
 def _fuses(before: str, text: str, words: bool) -> bool:
