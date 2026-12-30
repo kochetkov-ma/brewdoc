@@ -47,12 +47,12 @@ The default runs no scripts on a page that looks complete, because that takes lo
 
 ## Files loaded ahead
 
-While a page waits for a script file or data, BrewDoc loads in parallel: script files found together, static imports of modules, requests of scripts, and script files that links name with `modulepreload` or `preload`. Scripts still run in order.
+While a page waits for a script file or data, BrewDoc loads in parallel: script files found together, static module imports, requests of scripts, and script files of `modulepreload` or `preload` links. Scripts still run in order.
 
-- At most 12 load at once, 6 per scheme and host, plus the one a script waits for. Up to 32 may wait until a script asks for them, 24 of them imports or named only by links, at most 16 by links. At 32 MiB of answers this pauses.
-- Up to 300 files that no script asks for come on top of the [300 requests](limits.md#web-addresses). A POST sent ahead counts in `sent` of the [receipt](receipt.md#web-addresses).
-- As in browsers, a request sent ahead lacks cookies that an earlier file or script sets later.
-- Names ending in `.local` are never looked up for scripts: the request fails.
+- At most 12 load at once, 6 per scheme and host, plus the one a script waits for. Up to 32 wait until a script asks for them, at most 24 of them imports or links, 16 links. At 32 MiB of answers this pauses.
+- Up to 300 files no script asks for come on top of the [300 requests](limits.md#web-addresses). A POST sent ahead counts in `sent` of the [receipt](receipt.md#web-addresses).
+- As in browsers, requests sent ahead lack cookies that earlier files or scripts set later.
+- `.local` names are never looked up for scripts: the request fails.
 - `import()` and style sheets load one by one.
 
 ## When the capture ends
