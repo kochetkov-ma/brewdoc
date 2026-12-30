@@ -120,12 +120,12 @@ def test_unread_relative_base_changed_after_push_cannot_publish_stale_links(monk
     assert output.read_bytes() == b"previous", "The destination must start with an independent document."
     # WHEN rendering ends without another request to trigger base validation
     code, receipt, text = htmlurl._run_url(PAGE, out=output, render_js="always")
-    # THEN the unsupported base change must refuse before publishing a misresolved target
+    # THEN the page as loaded is published, whose link never saw the unsupported base change
     capture = receipt["acquisition"]
-    assert (code, capture["capture_status"], capture["refusal_stage"], capture["snapshot"],
-            text, output.read_bytes(), calls) == (
-        1, "refused", "javascript", {"kind": None, "bytes": None, "sha256": None}, "", b"previous", [PAGE],
-    ), "An ambiguous post-route base must not publish the old document's link."
+    assert (code, capture["capture_status"], capture["snapshot"]["kind"], [error["category"] for error in capture["errors"]],
+            "/assets/info)" in text, "/doc/rel/" in text, output.read_text(encoding="utf-8") == text, calls) == (
+        0, "partial", "initial_html_content_fallback", ["engine_stopped"], True, False, True, [PAGE],
+    ), "An ambiguous post-route base must not publish a misresolved link."
 
 
 def test_fetch_and_xhr_freeze_the_base_before_a_later_history_change(monkeypatch):

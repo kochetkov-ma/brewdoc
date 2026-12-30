@@ -13,7 +13,6 @@ from inspection_contract import readable_markdown
 from test_html_js import AVAILABLE
 from test_html_url import HTML_TYPE, moved, ok, page_hop
 from test_html_url_forward import wire
-from test_html_url_refusals import BLAMED
 
 PAGE, SCRIPT = "https://site.test/", "https://site.test/a.js"
 TEXT = "Lisbon to Porto costs 25 EUR."
@@ -57,7 +56,7 @@ STOPS = {
     "storage-article": ("storage", ARTICLE, "always", (0, True, "partial", None, 1)),
     "jobs-shell-auto": ("jobs", SHELL, "auto", (0, True, "partial", None, 1)),
     "size-shell-default": ("script_size", SHELL, "implicit", (0, True, "partial", None, 1)),
-    "storage-loading-text": ("storage", LOADING, "implicit", (1, False, "refused", "javascript_required", 0)),
+    "storage-loading-text": ("storage", LOADING, "implicit", (0, False, "partial", None, 1)),
 }
 
 
@@ -75,31 +74,37 @@ def test_page_quota_keeps_only_acquired_html_that_has_content(monkeypatch, runti
         results[name] = (code, TEXT in text or DESCRIPTION in text, acquisition["capture_status"],
                          acquisition["refusal_stage"],
                          [error["category"] for error in acquisition["errors"]].count(LABELS[quota]))
-    # THEN content survives as partial with the quota named once, and a page without content refuses
+    # THEN content survives as partial with the quota named once, and a page without content shows its label
     assert results == {name: expected for name, (*_, expected) in STOPS.items()}, \
         "a page quota must not lose content that the static mode converts, nor invent any"
 
 
 SUB_REQUESTS = {
-    "module-answered-as-html": (SCRIPT, "module", {SCRIPT: ok((HTML_TYPE,), b"x=1")}, "media", "URL module content type refused"),
+    "module-answered-as-html": (SCRIPT, "module", {SCRIPT: ok((HTML_TYPE,), b"x=1")}, {}, "media", "URL module content type refused"),
+    "total-bytes": (SCRIPT, "script", {SCRIPT: script(b"x" * 900)}, {"_AGGREGATE_LIMIT": 1000}, "resource",
+                    "URL aggregate byte limit exceeded: 1000"),
+    "api-size": (SCRIPT, "api", {SCRIPT: ok((HTML_TYPE,), b"x" * 900)}, {"_BODY_LIMIT": 800}, "bytes",
+                 "URL response byte limit exceeded: 800"),
 }
 
 
-def test_refused_sub_request_refuses_the_page_and_blames_its_script(monkeypatch, runtime):
+def test_refused_or_exhausted_sub_request_refuses_the_page_and_blames_its_script(monkeypatch, runtime):
     # GIVEN a readable page whose script asks for something outside the rules
     results = {}
     # WHEN scripts are forced
-    for name, (address, kind, pages, *_expected) in SUB_REQUESTS.items():
+    for name, (address, kind, pages, limits, *_) in SUB_REQUESTS.items():
         with monkeypatch.context() as patch:
             calls = wire(patch, {PAGE: page_hop(ARTICLE % SOURCE)} | pages)
             runtime(lambda source, url, fetch, *args, **options: fetch({"kind": kind, "url": address}))
-            code, receipt, markdown = htmlurl._run_url(PAGE, render_js="always")
-        results[name] = (code, receipt["acquisition"]["refusal_stage"], receipt["reason"], receipt["hint"], markdown,
-                         "connect" in calls)
-    # THEN the page refuses at the rule, no connection opens and the hint offers the page without its scripts
-    assert results == {name: (1, stage, reason, BLAMED, "", False)
-                       for name, (*_, stage, reason) in SUB_REQUESTS.items()}, \
-        "a request outside the rules must be named"
+            for limit, value in limits.items():
+                patch.setattr(htmlurl, limit, value)
+            code, receipt, markdown = htmlurl._run_url(PAGE, render_js="always", body_only=True)
+        results[name] = (code, receipt["acquisition"]["capture_status"], receipt["acquisition"]["errors"],
+                         TEXT in readable_markdown(markdown), "connect" in calls)
+    # THEN the page as loaded is printed, no connection opens and the receipt names the address
+    assert results == {name: (0, "partial", [{"category": "engine_stopped", "resource_url": address}], True, False)
+                       for name, (address, *_) in SUB_REQUESTS.items()}, \
+        "a script outside the rules must not cost the page"
 
 
 @pytest.mark.parametrize("kind,location", [("module", None), ("script", "/b.js")], ids=["module", "script-after-redirect"])
@@ -170,10 +175,11 @@ def test_page_limit_never_hides_a_hard_violation_of_the_same_script(monkeypatch,
     calls = wire(monkeypatch, {PAGE: page_hop(ARTICLE % source)})
     assert calls == [], "acquisition starts without a request"
     # WHEN the real engine runs it
-    status, receipt, markdown = htmlurl._run_url(PAGE, render_js="always")
-    # THEN the page refuses as it does for the violation alone
-    assert (status, receipt["acquisition"]["refusal_stage"], markdown, calls) == (1, "javascript", "", [PAGE]), \
-        "a partial result must not hide a hard violation"
+    status, receipt, markdown = htmlurl._run_url(PAGE, render_js="always", body_only=True)
+    # THEN the page as loaded is printed under the name of the violation
+    assert (status, [error["category"] for error in receipt["acquisition"]["errors"]], TEXT in readable_markdown(markdown), calls) == (
+        0, ["engine_stopped"], True, [PAGE]), \
+        "a page limit must not hide a hard violation"
 
 
 PRICE = b"document.querySelector('p').textContent='Porto costs 30 EUR.'//"
@@ -210,7 +216,7 @@ def test_one_script_may_be_three_times_as_large_as_a_page(monkeypatch):
 
 @pytest.mark.skipif(not AVAILABLE, reason="Optional public native API is unavailable.")
 @pytest.mark.parametrize("violation,expected", [
-    (HARD, (1, "javascript", None, [{"category": "javascript", "resource_url": PAGE}])),
+    (HARD, (0, None, "initial_html_content_fallback", [{"category": "engine_stopped", "resource_url": None}])),
     ("", (0, None, "initial_html_script_size_fallback",
           [{"category": "initial_html_script_size_fallback", "resource_url": SCRIPT}])),
 ], ids=["hard-first", "size-only"])
@@ -224,7 +230,7 @@ def test_oversized_import_never_hides_a_hard_violation(monkeypatch, source, viol
     # WHEN the real engine runs it
     code, receipt, _markdown = htmlurl._run_url(PAGE, render_js="always")
     acquisition = receipt["acquisition"]
-    # THEN the violation refuses the page, and the size alone keeps it and names the script
+    # THEN the violation is named as such, and the size alone names the script
     assert (code, acquisition["refusal_stage"], (acquisition["snapshot"] or {}).get("kind"),
             acquisition["errors"], calls) == (*expected, [PAGE, SCRIPT]), \
         "the size of a later script must not hide what the page did before"

@@ -715,7 +715,7 @@ COVERED = {  # Body, and the body of its snapshot where that differs.
                                         for app in (HALL, SHOWN_HALL)),
     "parts-without-a-place-beside-app": tuple(
         '<meta itemprop="name" content="Hall"><noscript><iframe src="/tag"></iframe></noscript>' + app
-        + '<link rel="stylesheet" href="/late.css"><br><input type="hidden" value="7">' + OFFER for app in (HALL, SHOWN_HALL)),
+        + '<link rel="stylesheet" href="/late.css"><br><hr><input type="hidden" value="7">' + OFFER for app in (HALL, SHOWN_HALL)),
     "captcha-frame-beside-app": tuple(app + '<div style="visibility:hidden"><div><iframe src="/bframe"></iframe></div></div>' + OFFER
                                       for app in (HALL, SHOWN_HALL)),
     "other-parts-stay-hidden": tuple(app + '<div aria-hidden="true" style="display:none">Tip</div><p hidden="">Old</p>' + OFFER
@@ -797,14 +797,14 @@ def page_base(href):
         return str(refusal)
 
 
-def test_unreadable_base_is_ignored_and_a_foreign_kind_of_base_refuses():
+def test_unusable_base_is_ignored():
     # GIVEN bases that no browser can parse, and bases outside the URL rules
     broken = ["http://[", "http://a b/"]
-    refused = ["file:///etc/", "javascript:alert(1)", "https://user:secret@example.com/", "https://example.com:444/"]
+    foreign = ["file:///etc/", "javascript:alert(1)", "https://user:secret@example.com/", "https://example.com:444/"]
     # WHEN each page is frozen
-    found = {href: page_base(href) for href in broken + refused}
-    # THEN the page address stands in for a broken base only
-    assert found == dict.fromkeys(broken, PAGE) | dict.fromkeys(refused, "URL page base refused"), \
+    found = {href: page_base(href) for href in broken + foreign}
+    # THEN the page address stands in for each
+    assert found == dict.fromkeys(broken + foreign, PAGE), \
         "links must never resolve against an unsafe base"
 
 
@@ -835,7 +835,7 @@ def test_script_gain_counts_every_part_a_reader_had():
         "dash filled": ("<p>Fare: -</p>", "<p>Fare: 25 \u20ac</p>", (True, False)),
         "few words translated": ("<p>Shop Home</p>", "<p>Loja</p>" + "<p>Kettle 25 EUR</p>" * 20, (False, False)),
         "number among few words lost": ("<p>Fare 25</p>", "<p>word</p>" * 60, (False, False)),
-        "unusable base": (CONTACT, '<base href="ftp://a.test/">' + filled, (False, False))}
+        "unusable base": (CONTACT, '<base href="ftp://a.test/">' + filled, (True, False))}
     # WHEN each pair is compared
     found = {name: gain(static, scripted) for name, (static, scripted, _result) in pages.items()}
     # THEN a script may add text, but every lost sign, link, picture or cell counts

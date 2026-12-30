@@ -144,14 +144,14 @@ def test_page_shows_what_its_scripts_left(monkeypatch):
     offer = "<main>%s</main>"
     base = '<html><head><base href="%s"></head><body><main>%s</main></body></html>'
     notice = '<body><noscript>Please enable JavaScript.</noscript><main id="root">%s</main><script></script></body>'
-    withdrawn = (1, "refused", None, ["no_readable_text"], "URL page has no readable text")
+    withdrawn = (0, "partial", "static_html", ["content_not_confirmed"], "Pear 8 EUR\n")
     outdated, advice = "<h1>Your browser is unsupported, sorry.</h1>", offer % "<p>Update your browser: how to do it.</p><p>%s</p>"
     table = {
         "emptied": (CATALOG, offer % "", {}, (0, "partial", FALLBACK, [FALLBACK], "Pear 8 EUR\n")),
         "loading": (CATALOG, offer % "Loading…", {}, (0, "partial", FALLBACK, [FALLBACK], "Pear 8 EUR\n")),
         "old browser": (CATALOG, outdated, {}, (0, "partial", FALLBACK, [FALLBACK], "Pear 8 EUR\n")),
         "old browser, nothing before": ("<div id=app></div><script></script>", outdated, {}, (
-            1, "refused", None, ["javascript_required"], "URL page content was not produced by the bounded JavaScript engine")),
+            0, "partial", "javascript_dom", ["content_not_confirmed"], "# Your browser is unsupported, sorry.\n")),
         "page about browsers": (advice % "", advice % "Step 1", {}, (
             0, "settled", "javascript_dom", [], "Update your browser: how to do it.\n\nStep 1\n")),
         "new price": (CATALOG, offer % "Pear 9 EUR", {}, (0, "settled", "javascript_dom", [], "Pear 9 EUR\n")),
@@ -170,8 +170,8 @@ def test_page_shows_what_its_scripts_left(monkeypatch):
             notice % "", notice % "Bus 5", {}, (0, "settled", "javascript_dom", [], "Bus 5\n"))}
     # WHEN each is converted
     found, expected = outcomes(table, lambda body, after, capture: shown(monkeypatch, body, after, **capture))
-    # THEN a withdrawn or moved offer never comes back, and a page that only lost its text does
-    assert found == expected, "an explicit withdrawal must not restore a superseded offer"
+    # THEN a page without text gives the page as loaded, and never as complete
+    assert found == expected, "a page that its scripts emptied must be printed in doubt"
 
 
 def test_auto_preserves_noscript_link_only_after_failed_startup(monkeypatch):
@@ -213,32 +213,21 @@ def test_restored_original_is_identified_by_its_exact_bytes(monkeypatch):
         "a restored page must be the acquired one"
 
 
-def test_refusal_after_the_scripts_keeps_the_output(monkeypatch, tmp_path):
+def test_login_or_unusable_base_after_the_scripts_costs_no_text(monkeypatch):
     # GIVEN a readable catalog that its scripts turn into a login or a page with an unusable base
-    output = tmp_path / "catalog.md"
-    output.write_bytes(b"previous")
     form = "<form><input type=password></form>"
     base = '<html><head><base href="ftp://test.test/"></head><body><main>%s</main></body></html>'
+    before = (0, "partial", "static_html", ["login_page"], "Pear 8 EUR\n")
     table = {
-        "login": ("<title>Sign in</title>" + form, {}, ("challenge", "login")),
-        "login in a document": ("<html><head><title>Sign in</title></head><body>%s</body></html>" % form, {}, (
-            "challenge", "login")),
-        "base": (base % "Gone", {}, ("snapshot", None)), "base of an emptied page": (base % "", {}, ("snapshot", None))}
-
-    def refuse(after, capture):
-        """Return stage and challenge of one refusal that keeps the output and the HTTP address."""
-        serve(htmlurl, monkeypatch, {URL: page_hop(CATALOG)})
-        played(monkeypatch, after, **capture)
-        code, receipt, markdown = htmlurl._run_url(URL, out=output, render_js="always")
-        acquisition = receipt["acquisition"]
-        assert (code, markdown, output.read_bytes(), acquisition["capture_status"], acquisition["final_url"],
-                acquisition["snapshot"]["kind"]) == (1, "", b"previous", "refused", URL, None), "the catalog must stay on disk"
-        return acquisition["refusal_stage"], acquisition["challenge"]
+        "login": ("<title>Sign in</title>" + form, before),
+        "login in a document": ("<html><head><title>Sign in</title></head><body>%s</body></html>" % form, before),
+        "base": (base % "Pear 9 EUR", (0, "settled", "javascript_dom", [], "Pear 9 EUR\n")),
+        "base of an emptied page": (base % "", (0, "partial", "static_html", ["content_not_confirmed"], "Pear 8 EUR\n"))}
 
     # WHEN each is converted
-    found, expected = outcomes(table, refuse)
-    # THEN the refusal outranks any recoverable catalog
-    assert found == expected, "a page behind a login must not pass for the catalog"
+    found, expected = outcomes(table, lambda after: shown(monkeypatch, CATALOG, after))
+    # THEN the catalog stands for a login, and the receipt names it
+    assert found == expected, "a page behind a login must not hide the catalog"
 
 
 @native_supported
@@ -399,6 +388,10 @@ NEST = ";let node=root;for(let i=0;i<700;i++)node=node.appendChild(document.crea
 CONSENT = '<div class="cookie-consent"><p>%s</p></div>' % ("We use cookies, you may accept or decline them. " * 20)
 
 
+NOTICE_LEFT = (0, "partial", "javascript_dom", ["content_not_confirmed"], "We use cookies, you may accept or decline them. " * 19 +
+               "We use cookies, you may accept or decline them.\n")
+
+
 @native_supported
 @pytest.mark.parametrize("first,later,expected", [
     pytest.param(TRIPS, "root.innerHTML=''", EARLIER, id="emptied-later"),
@@ -407,16 +400,14 @@ CONSENT = '<div class="cookie-consent"><p>%s</p></div>' % ("We use cookies, you 
     pytest.param(TRIPS + "<p>Port 11</p>", "root.innerHTML='<p>Loading</p>'",
                  (*EARLIER[:4], EARLIER[4] + "\nPort 11\n"), id="label-later"),
     pytest.param(TRIPS, "root.innerHTML=''" + NEST, EARLIER, id="too-deep-later"),
-    pytest.param(CONSENT, "root.innerHTML=''" + NEST, (1, "refused", None, ["javascript_required"],
-                 "URL page content was not produced by the bounded JavaScript engine"), id="too-deep-after-a-cookie-notice"),
+    pytest.param(CONSENT, "root.innerHTML=''" + NEST, (*NOTICE_LEFT[:3], ["conversion", *NOTICE_LEFT[3]], NOTICE_LEFT[4]), id="too-deep-after-a-cookie-notice"),
     pytest.param(TRIPS, "root.innerHTML+='<p>Port 11</p>'", (0, "settled", "javascript_dom", [], "# Trips\n\nPort 7\n\nPort 9\n\nPort 11\n"),
                  id="more-later"),
     pytest.param(CONSENT, TRAM, SETTLED, id="page-after-a-cookie-notice"),
     pytest.param("<p>%s</p>" % ("Something went wrong. " * 40), TRAM, SETTLED, id="page-after-an-error"),
     pytest.param("<p>%s</p>" % ("While you wait, read how we clean our trams. " * 20), TRAM, SETTLED, id="page-after-a-welcome-text"),
     pytest.param("<ul>%s</ul>" % ("<li>Tram of the northern network</li>" * 40), TRAM, SETTLED, id="page-after-a-list"),
-    pytest.param(CONSENT, "root.innerHTML=''", (1, "refused", None, ["javascript_required"],
-                 "URL page content was not produced by the bounded JavaScript engine"), id="nothing-after-a-cookie-notice"),
+    pytest.param(CONSENT, "root.innerHTML=''", NOTICE_LEFT, id="nothing-after-a-cookie-notice"),
 ])
 def test_earlier_state_of_a_shell_stands_only_for_a_later_one_without_content(monkeypatch, first, later, expected):
     # GIVEN a shell that its script fills at once and changes again in a later timer

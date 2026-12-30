@@ -219,7 +219,7 @@ def test_native_worker_sends_the_post_of_a_page_unless_forbidden(monkeypatch, ca
 
 
 @pytest.mark.parametrize("fault,expected", [
-    ('document.write("x".repeat(8*1024*1024+1))', (1, "refused", "javascript", None, "", True)),
+    ('document.write("x".repeat(8*1024*1024+1))', (0, "partial", None, "initial_html_content_fallback", "Loading...\n", False)),
     ('for(let n=0;n<201;n++)localStorage.setItem(n,"")',
      (0, "partial", None, "initial_html_storage_fallback", "Loading...\n", False)),
 ], ids=["hard-violation", "page-limit"])
@@ -242,7 +242,7 @@ def test_native_worker_reaps_a_runaway_script_after_a_caught_fault(monkeypatch, 
     # WHEN native execution reaches its CPU limit
     code, receipt, body = htmlurl._run_url(PAGE, out=destination, render_js="always", body_only=True)
     acquisition = receipt["acquisition"]
-    # THEN the worker is reaped before returning and only the page limit replaces the destination
+    # THEN the worker is reaped before returning and the page as loaded replaces the destination
     assert (code, acquisition["capture_status"], acquisition["refusal_stage"], acquisition["snapshot"]["kind"],
             readable_projection(body), destination.read_bytes() == b"previous", calls,
             [child.returncode in STOPPED for child in processes]) == (*expected, [PAGE], [True]), \
@@ -319,7 +319,7 @@ def test_limits_count_the_worker_and_not_what_its_caller_did(before, expected):
     # WHEN that process renders a small page
     child = subprocess.run([sys.executable, "-I", "-c", script], capture_output=True, text=True, timeout=60)
     code, status, markdown = json.loads(child.stdout)
-    # THEN the caller's own memory and stacks never stop the scripts, while the worker's memory does and leaves the page as loaded
+    # THEN the caller's own memory and stacks never stop the scripts, while the worker's memory always does and leaves the page as loaded
     assert ([code, status, readable_projection(markdown)], child.stderr) == (expected, ""), (
         "Only the worker itself may count against its limits.")
 

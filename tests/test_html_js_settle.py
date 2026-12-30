@@ -789,7 +789,7 @@ htmljs._worker_fd""")
 
 @pytest.mark.parametrize(('script', 'expected'), [
     pytest.param('try{document.write("x".repeat(8*1024*1024+1))}catch(e){}while(true){}',
-                 (1, 'refused', 'javascript', None, ''), id='hard-violation-refuses'),
+                 (0, 'partial', None, 'initial_html_content_fallback', 'Catalog\n'), id='hard-violation'),
     pytest.param('try{for(let n=0;n<201;n++)localStorage.setItem(n,"")}catch(e){}while(true){}',
                  (0, 'partial', None, 'initial_html_storage_fallback', 'Catalog\n'), id='page-limit-names-itself'),
     pytest.param('while(true){}', (0, 'partial', None, 'initial_html_timeout_fallback', 'Catalog\n'),
@@ -804,24 +804,24 @@ def test_stop_cause_survives_a_worker_stalled_after_its_timing_stop(monkeypatch,
     # WHEN the CPU limit interrupts the script.
     code, receipt, markdown = rendering_result(htmlurl._run_url(URL, render_js='always', body_only=True))
     acquisition = receipt['acquisition']
-    # THEN a hard violation still refuses, a page limit keeps its own name and pure timing publishes the original HTML.
+    # THEN a hard violation gives the page as loaded, a page limit keeps its own name and pure timing publishes the original HTML.
     assert (code, acquisition['capture_status'], acquisition['refusal_stage'], acquisition['snapshot']['kind'],
             markdown, len(processes)) == (
         *expected, 1,
-    ), 'a parent cancellation must never turn a hard refusal into a successful fallback'
+    ), 'a parent cancellation must never hide why the engine stopped'
 
 
 _PRODUCT_WORKER = 'import os,sys\nfrom brewdoc import htmljs\nhtmljs._worker_fd(int(sys.argv[1]),os.getppid())\n'
-_REFUSED = (1, 'refused', 'javascript', '')
+_LOADED = (0, 'partial', None, 'Catalog\n')
 
 
 @pytest.mark.parametrize(('worker', 'expected'), [
     pytest.param(_PRODUCT_WORKER, (0, 'settled', None, 'Iron\n', [0]), id='finished-result'),
-    pytest.param(_PRODUCT_WORKER + 'os._exit(3)', (*_REFUSED, [3]), id='crash-after-result'),
-    pytest.param(WORKER_BOOT + 'import os\nos.write(int(sys.argv[1]),b"\\0\\0\\1\\0{")', (*_REFUSED, [0]), id='truncated-result'),
-    pytest.param(WORKER_BOOT + 'import os\n_send(channel,{"kind":"error","cause":"heap"})\nos._exit(3)', (*_REFUSED, [3]),
+    pytest.param(_PRODUCT_WORKER + 'os._exit(3)', (*_LOADED, [3]), id='crash-after-result'),
+    pytest.param(WORKER_BOOT + 'import os\nos.write(int(sys.argv[1]),b"\\0\\0\\1\\0{")', (*_LOADED, [0]), id='truncated-result'),
+    pytest.param(WORKER_BOOT + 'import os\n_send(channel,{"kind":"error","cause":"heap"})\nos._exit(3)', (*_LOADED, [3]),
                  id='crash-after-a-page-limit'),
-    pytest.param(WORKER_BOOT, (*_REFUSED, [0]), id='exit-without-result'),
+    pytest.param(WORKER_BOOT, (*_LOADED, [0]), id='exit-without-result'),
 ])
 def test_result_sent_before_worker_exit_survives_a_paused_parent(monkeypatch, worker, expected):
     # GIVEN a parent that polls too early and resumes only after its worker has exited.
@@ -840,10 +840,10 @@ def test_result_sent_before_worker_exit_survives_a_paused_parent(monkeypatch, wo
     # WHEN the parent checks the exit of a worker whose answer it has not seen.
     code, receipt, markdown = rendering_result(htmlurl._run_url(URL, render_js='always', body_only=True))
     acquisition = receipt['acquisition']
-    # THEN a complete result from a clean exit is kept, and every crash or missing answer still refuses.
+    # THEN a complete result from a clean exit is kept, and every crash or missing answer leaves the page as loaded.
     assert (code, acquisition['capture_status'], acquisition['refusal_stage'], markdown,
             [process.returncode for process in processes]) == expected, (
-        'a scheduling pause must neither discard a finished result nor accept a failed worker')
+        'a scheduling pause must neither discard a finished result nor take one of a failed worker')
 
 
 def cause(kind, name='other', host=None, line=None):

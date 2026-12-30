@@ -1630,11 +1630,11 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
             owner = owners[id(state)]
             acquisition.update(before | state.facts | {"errors": [*before["errors"]], "refusal_stage": None,
                                                        "effective_base_url": _display_url(base)})
-            for category, resource in owner["causes"] or [(kept_category(BrewdocError(""), stage, True), None)]:
+            for category, resource in owner["causes"] or pages[-1]["causes"] or [(kept_category(BrewdocError(""), stage, True), None)]:
                 _record_partial(acquisition, category, resource and _display_url(resource) or acquisition["final_url"])
             if labels:
                 _record_partial(acquisition, "labels_only", acquisition["final_url"])
-            if challenge := owner["challenge"]:
+            if challenge := owner["challenge"] or pages[-1]["challenge"]:
                 acquisition["challenge"] = challenge
                 if challenge != "login":
                     acquisition["first_cause"] = cause("captcha", challenge)

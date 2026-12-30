@@ -17,7 +17,7 @@ BrewDoc uses the network only for `--url`.
 
 **Pages that build their content with scripts often fail.** On 20 that we know 0.16.0 found [90 of 112 facts](../benchmarks/results/0.16.0/README.md), nothing on 3. On another day Lightpanda with `--wait-until networkidle` found [all 112](benchmarks.md#which-tool-finds-the-facts-on-live-web-pages).
 
-**For the most complete text use `--render-js always`.** Auto, the default, does not run scripts on a page that looks complete, because that takes long. With `always` some pages give less or are refused: compare with the default.
+**For the most complete text use `--render-js always`.** Auto, the default, does not run scripts on a page that looks complete, because that takes long. With `always` some pages give less: compare with the default.
 
 | Option | What happens |
 |---|---|
@@ -74,6 +74,8 @@ A page with little text needs the last, or the second and an inline script openi
 
 ## When a page is refused
 
+BrewDoc prints every page that shows something. A login, notice or stopped script gives exit code 0, `partial` and the cause in `errors`.
+
 | `reason` starts with | Cause | What to do |
 |---|---|---|
 | `URL scheme refused` | `https://` is missing | Write the full address |
@@ -82,10 +84,9 @@ A page with little text needs the last, or the second and an inline script openi
 | `URL deadline exceeded` | Too slow | Raise `--timeout` |
 | `URL TLS certificate refused` | Expired or unknown | Check the address |
 | `URL HTTP status refused: 404` | No such page | Check the address |
-| `URL login page refused` | A page titled only `Login`, `Log in` or `Sign in` with a password field | Save it in your browser and convert it |
-| `URL captcha or bot challenge refused` | An error status blocks programs | Same |
+| `URL captcha or bot challenge refused` | An error status blocks programs | Save it in your browser and convert it |
 | `URL page has no readable text, only a captcha` | As it says | Same |
-| `URL page shows only`, `URL page content was not produced by the bounded JavaScript engine` | The page needs a real browser, or shows [no content](web-javascript.md#pages-that-start-empty) | Same |
+| `URL page content was not produced by the bounded JavaScript engine` | The page needs a real browser | Same |
 | `URL document does not match its media type` | Wrong label | Download the file and correct its ending |
 | `URL page has no readable text without its scripts` | The scripts did not run | Try `--render-js always` |
 | `URL page has no readable text`, nothing after it | Only menus, forms and pictures, or its scripts fail here | Open it in a browser |

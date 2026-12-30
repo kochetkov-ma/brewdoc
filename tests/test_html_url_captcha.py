@@ -79,7 +79,7 @@ def test_page_with_a_check_is_printed_as_far_as_a_reader_sees_it(monkeypatch):
             "bunkerweb", "# COMPUTING PROOF OF WORK\n\nYour browser is solving a small puzzle. No action needed, you will be redirected.", False)),
         "blocked by its status": ((human,), {"status": 403, "headers": (("cf-mitigated", "challenge"),)}, (
             1, "refused", "cloudflare", None, BLOCKED, False)),
-        "empty bot check": ((CLOUDFLARE,), {}, nothing("cloudflare", False)),
+        "empty bot check": ((CLOUDFLARE,), {}, shown("cloudflare", "Enable JavaScript and cookies to continue", False)),
         "scripts off": ((CONTACT % BOX["cloudflare"],), never, shown("cloudflare", TEXT, False)),
         "scripts off, only a box": ((BOX["cloudflare"],), never, nothing("cloudflare", False)),
         "article": ((CONTACT % BOX["recaptcha"],), {"article": True}, shown("recaptcha", TEXT, False))}

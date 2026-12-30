@@ -1015,19 +1015,13 @@ def test_sub_request_refusal_keeps_the_main_document_status_and_redirect_count(h
     monkeypatch.setattr(htmljs, "_check_runtime", lambda **options: None)
     monkeypatch.setattr(htmljs, "render", lambda source, final_url, fetch, *args, **options: fetch(
         {"kind": "script", "url": script}))
-    response = {"entity_bytes": len(body), "entity_sha256": sha256(body),
-                "body_bytes": len(body), "body_sha256": sha256(body)}
-    expected = dict(refused(ROUTES[".html"], url, url, "redirect", script, **JS_ENVELOPE, final_url=page,
-                            response=response, counts={"requests": 3, "promise_jobs": 0, "timer_callbacks": 0},
-                            http_status=200, redirect_count=1, charset="UTF-8", charset_source="default"),
-                    reason="URL HTTPS downgrade refused",
-                    hint="A script of the page caused this. Use --render-js never to read the page without its "
-                         "scripts.")
     assert calls == [], "acquisition starts without a request"
     # WHEN JS acquisition fails on the script's redirect
-    result = htmlurl._run_url(url, render_js=True)
+    code, receipt, _markdown = htmlurl._run_url(url, render_js=True)
+    capture = receipt["acquisition"]
     # THEN status and redirect count describe the 200 page after one redirect, not the 302 script
-    assert (result, calls) == ((1, expected, ""), [url, page, script]), \
+    assert (code, capture["http_status"], capture["redirect_count"], capture["final_url"], capture["errors"], calls) == (
+        0, 200, 1, page, [{"category": "engine_stopped", "resource_url": script}], [url, page, script]), \
         "sub-request errors must not overwrite the main-document status or redirect count"
 
 
@@ -1436,21 +1430,20 @@ def played(monkeypatch, html, *asks, errors=(), running=0, **capture):
 @pytest.mark.parametrize("hops,final,shown,challenge,reason,redirect_count,charset_source", [
     ({PAGE: moved("/showcaptcha?cc=1"), CAPTCHA_URL: page_hop('<meta charset="utf-8"><form action="/checkcaptcha"></form>')}, CAPTCHA_URL,
      "https://example.com/showcaptcha?cc=[redacted]", "yandex-smartcaptcha", ONLY_CAPTCHA % "yandex-smartcaptcha", 1, "meta"),
-    ({PAGE: page_hop(LOGIN_FORM % "Sign in")}, PAGE, PAGE, "login", LOGIN, 0, "default"),
-], ids=["captcha-behind-a-redirect", "login"])
-def test_static_page_check_refuses_empty_captcha_and_login_pages_with_a_plain_reason(
+], ids=["captcha-behind-a-redirect"])
+def test_static_page_check_refuses_an_empty_captcha_page_with_a_plain_reason(
         htmlurl, monkeypatch, hops, final, shown, challenge, reason, redirect_count, charset_source):
-    # GIVEN a login page, or one with nothing but a captcha, answered with HTTP 200
+    # GIVEN a page with nothing but a captcha, answered with HTTP 200
     calls = serve(htmlurl, monkeypatch, hops)
-    expected = page_refused(shown, hops[final]["body"], "challenge" if reason == LOGIN else "no_readable_text", reason, redirect_count=redirect_count,
+    expected = page_refused(shown, hops[final]["body"], "no_readable_text", reason, redirect_count=redirect_count,
                             challenge=challenge, charset_source=charset_source,
-                            first_cause=None if reason == LOGIN else captcha_cause(challenge))
+                            first_cause=captcha_cause(challenge))
     assert calls == [], "acquisition starts without a request"
     # WHEN static URL acquisition checks the decoded page
     result = htmlurl._run_url(PAGE)
     # THEN it refuses, names the challenge and keeps the main-document status
     assert (result, calls) == ((1, expected, ""), list(hops)), \
-        "a captcha or login page must refuse with its name instead of converting as content"
+        "a mere captcha must refuse with its name instead of converting as content"
 
 
 def test_non_success_html_names_a_recognized_challenge_and_otherwise_keeps_the_status_refusal(htmlurl, monkeypatch):
@@ -1512,14 +1505,14 @@ def test_success_html_on_an_unsupported_html_runtime_refuses_at_prerequisites_be
         "an unsupported HTML runtime must refuse a 2xx page at prerequisites, never parse or convert it"
 
 
-def test_static_shell_page_refuses_at_javascript_required_and_names_the_auto_retry(htmlurl, monkeypatch):
+def test_static_shell_page_shows_its_notice_in_doubt(htmlurl, monkeypatch):
     # GIVEN a page that holds only an empty root and a script, and an observable JS runtime
     calls = scripted(htmlurl, monkeypatch, {PAGE: page_hop(HN_SHELL)}, RENDERED_HN)
     assert calls == [], "acquisition starts without a request"
     # WHEN static URL acquisition checks it
-    result = htmlurl._run_url(PAGE)
-    # THEN it refuses without a look at the engine and points at the mode that can help
-    assert (result, calls) == ((1, page_refused(PAGE, HN_SHELL.encode(), "javascript_required", STATIC_SHELL), ""), [PAGE]), \
+    result = htmlurl._run_url(PAGE, body_only=True)
+    # THEN its notice is printed in doubt without a look at the engine
+    assert (printed_in_doubt(result), calls) == ((0, "This page will only work with JavaScript enabled\n", ["content_not_confirmed"], None), [PAGE]), \
         "an empty shell must not count as content"
 
 
@@ -1589,18 +1582,37 @@ def test_auto_keeps_an_ordinary_page_static(htmlurl, monkeypatch, tmp_path, mode
     ), "auto must stay static when the page is not a JavaScript shell"
 
 
-def test_auto_refuses_a_shell_that_the_engine_did_not_fill(htmlurl, monkeypatch):
+AWS_WAF_TEXT = ("# JavaScript is disabled\n\nIn order to continue, we need to verify that you're not a robot. This requires JavaScript. "
+                "Enable JavaScript and then reload the page.\n")
+
+
+def printed_in_doubt(result):
+    """Return exit code, text, error categories and challenge of a page that is printed as partial."""
+    code, receipt, markdown = result
+    acquisition = receipt["acquisition"]
+    assert (acquisition["capture_status"], acquisition["refusal_stage"]) == ("partial", None), "the page must be in doubt"
+    return code, readable_markdown(markdown), [error["category"] for error in acquisition["errors"]], acquisition["challenge"]
+
+
+def test_login_page_is_printed_with_its_name(htmlurl, monkeypatch):
+    # GIVEN a page with nothing but a login form
+    calls = serve(htmlurl, monkeypatch, {PAGE: page_hop(LOGIN_FORM % "Sign in")})
+    # WHEN static URL acquisition reads it
+    result = htmlurl._run_url(PAGE, body_only=True)
+    # THEN what a reader sees is printed, and the receipt names the login
+    assert (printed_in_doubt(result), calls) == ((0, "Sign in\n\nContinue\n", ["login_page", "labels_only"], "login"), [PAGE]), "a login page must not be refused"
+
+
+def test_auto_shows_the_notice_of_a_shell_that_the_engine_did_not_fill(htmlurl, monkeypatch):
     # GIVEN a static shell whose JS capture is still a shell
     events = scripted(htmlurl, monkeypatch, {PAGE: page_hop(HN_SHELL)}, HN_SHELL)
-    expected = page_refused(PAGE, HN_SHELL.encode(), "javascript_required", JS_SHELL, **(JS_ENVELOPE | {
-        "engine": RAN_ENGINE, "pending": SETTLED, "render_js": "auto",
-        "counts": {"requests": 1, "promise_jobs": 2, "timer_callbacks": 1}}))
     assert events == [], "acquisition starts without events"
     # WHEN URL acquisition runs JS on it
-    result = htmlurl._run_url(PAGE, render_js="auto")
-    # THEN it refuses with the JS shell reason and keeps the run's engine and work counts
-    assert (result, events) == ((1, expected, ""), ["runtime", PAGE, ("render", HN_SHELL, PAGE)]), \
-        "an empty JS capture must refuse instead of converting the shell"
+    result = htmlurl._run_url(PAGE, render_js="auto", body_only=True)
+    # THEN its notice is all there is to print, and the receipt says so
+    assert (printed_in_doubt(result), events) == (
+        (0, "This page will only work with JavaScript enabled\n", ["content_not_confirmed"], None), ["runtime", PAGE, ("render", HN_SHELL, PAGE)]), \
+        "an empty JS capture must not pass for a page with content"
 
 
 def test_static_shell_with_embedded_page_text_converts_a_partial_embedded_data_snapshot(htmlurl, monkeypatch, tmp_path):
@@ -1632,23 +1644,20 @@ def test_embedded_data_comes_from_the_static_source_when_the_capture_is_still_a_
     ), "a shell JS capture must fall back to embedded data from the static page, not the rendered DOM"
 
 
-@pytest.mark.parametrize("render_js,envelope,expected_events", [
-    ("implicit", {"render_js": "auto"}, [PAGE]), ("auto", {"render_js": "auto"}, ["runtime", PAGE]),
-    (True, {"render_js": "always"}, ["runtime", PAGE]),
+@pytest.mark.parametrize("render_js,expected_events", [
+    ("implicit", [PAGE]), ("auto", ["runtime", PAGE]), (True, ["runtime", PAGE]),
 ], ids=["default", "auto", "always"])
-def test_javascript_modes_refuse_an_empty_challenge_before_running_any_script(
-        htmlurl, monkeypatch, render_js, envelope, expected_events):
+def test_javascript_modes_print_a_challenge_before_running_any_script(
+        htmlurl, monkeypatch, render_js, expected_events):
     # GIVEN a challenge that looks like a page shell, answered with HTTP 202, and an observable JS runtime
     html = aws_waf(AWS_WAF_GOKU)
     events = scripted(htmlurl, monkeypatch, {PAGE: dict(page_hop(html), status=202)}, RENDERED_HN)
-    expected = page_refused(PAGE, html.encode(), "no_readable_text", ONLY_CAPTCHA % "aws-waf", challenge="aws-waf",
-                            http_status=202, first_cause=captcha_cause("aws-waf"), **envelope)
     assert events == [], "acquisition starts without events"
     # WHEN URL acquisition checks the decoded page
-    result = htmlurl._run_url(PAGE, render_js=render_js)
-    # THEN the challenge is named with its status before any script runs
-    assert (result, events) == ((1, expected, ""), expected_events), \
-        "a challenge must refuse by its name, never as a JavaScript shell"
+    result = htmlurl._run_url(PAGE, render_js=render_js, body_only=True)
+    # THEN what it shows is printed under its name before any script runs
+    assert (printed_in_doubt(result), result[1]["acquisition"]["http_status"], events) == (
+        (0, AWS_WAF_TEXT, ["captcha"], "aws-waf"), 202, expected_events), "a challenge must be named, never read as a JavaScript shell"
 
 
 @pytest.mark.parametrize("render_js,envelope", [
@@ -1671,28 +1680,27 @@ def test_javascript_modes_check_the_runtime_before_any_request(htmlurl, monkeypa
     assert (result, calls) == ((1, expected, ""), []), "explicit JS must refuse before HTTP"
 
 
-def test_auto_without_a_started_engine_refuses_a_page_without_text(htmlurl, monkeypatch):
+def test_auto_without_a_started_engine_shows_the_page_in_doubt(htmlurl, monkeypatch):
     # GIVEN an empty shell and a loading placeholder, and an engine that is absent or gets no time to start
     from brewdoc import htmljs
 
     placeholder = '<main><p>Loading...</p></main><script src="app.js"></script>'
-    absent, missing = lambda: htmljs.JSUnavailableError("JS runtime unavailable"), "URL page needs JavaScript and the engine is unavailable"
-    table = {"empty root": (HN_SHELL, absent, ("prerequisites", missing)),
-             "placeholder": (placeholder, absent, ("prerequisites", missing)),
+    absent = lambda: htmljs.JSUnavailableError("JS runtime unavailable")
+    table = {"empty root": (HN_SHELL, absent, ("This page will only work with JavaScript enabled\n", ["javascript_unavailable"], None)),
+             "placeholder": (placeholder, absent, ("Loading...\n", ["javascript_unavailable"], None)),
              "placeholder without time": (placeholder, lambda: htmlurl.URLTimeoutError("startup deadline"),
-                                          ("javascript_required", JS_SHELL))}
+                                          ("Loading...\n", ["initial_html_timeout_fallback", "content_not_confirmed"], None))}
 
     def started(html, make):
-        """Return exit code, text, stage, reason and requests of one page."""
+        """Return the outcome and requests of one page."""
         calls = serve(htmlurl, monkeypatch, {PAGE: page_hop(html)})
         monkeypatch.setattr(htmljs, "_check_runtime", failing(lambda: make()))
-        code, receipt, markdown = htmlurl._run_url(PAGE, render_js="implicit")
-        return code, markdown, receipt["acquisition"]["refusal_stage"], receipt["reason"], calls
+        return *printed_in_doubt(htmlurl._run_url(PAGE, render_js="implicit", body_only=True)), calls
 
     # WHEN Auto detects the missing content
     found, facts = outcomes(table, started)
-    # THEN neither passes as a page, and nothing is requested twice
-    assert found == {name: (1, "", *fact, [PAGE]) for name, fact in facts.items()}, "a placeholder is no content"
+    # THEN each shows what it has in doubt, and nothing is requested twice
+    assert found == {name: (0, *fact, [PAGE]) for name, fact in facts.items()}, "a placeholder must not pass for content"
 
 
 @pytest.mark.parametrize("failure,expected", [
@@ -1701,9 +1709,9 @@ def test_auto_without_a_started_engine_refuses_a_page_without_text(htmlurl, monk
     (lambda js, url: url.URLTimeoutError("startup deadline"),
      (0, "Opening hours\n", "partial", "initial_html_timeout_fallback", "initial_html_timeout_fallback", True)),
     (lambda js, url: BrewdocError("engine identity differs"),
-     (1, "", "refused", None, "prerequisites", False)),
+     (0, "Opening hours\n", "partial", "static_html", "javascript_unavailable", True)),
 ], ids=["unavailable", "deadline", "integrity"])
-def test_auto_preserves_useful_static_text_only_for_recoverable_startup_failures(
+def test_auto_preserves_useful_static_text_when_the_engine_does_not_start(
         htmlurl, monkeypatch, failure, expected):
     # GIVEN visible opening hours and a separate empty target for a script
     from brewdoc import htmljs
@@ -1716,11 +1724,11 @@ def test_auto_preserves_useful_static_text_only_for_recoverable_startup_failures
     # WHEN the engine fails after the complete HTML arrives
     code, line, text = rendering_result(htmlurl._run_url(PAGE, render_js="implicit", body_only=True))
     capture = line["acquisition"]
-    # THEN a hard failure still refuses and a partial result carries a warning
+    # THEN the text stands, and the partial result names the failure and carries a warning
     assert (calls, code, text, capture["capture_status"], capture["snapshot"]["kind"],
             capture["errors"][0]["category"], line["reason"].endswith(PARTIAL_NOTICE)) == (
         [PAGE], *expected,
-    ), "Auto must preserve usable HTML only when startup failure allows recovery"
+    ), "Auto must preserve usable HTML whatever stops the engine"
 
 
 def test_auto_without_a_runtime_preserves_embedded_content_with_a_warning(htmlurl, monkeypatch, tmp_path):

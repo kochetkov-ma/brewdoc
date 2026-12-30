@@ -79,7 +79,7 @@ def test_auto_reuses_styles_without_changing_script_input(monkeypatch):
 
 
 PAGE_ONLY = {
-    "challenge": (LINK + CLOUDFLARE, "refused", 1),
+    "challenge": (LINK + CLOUDFLARE, "partial", 0),
     "alternate": (LINK.replace("stylesheet", "alternate stylesheet") + SHOP, "static", 0),
     "foreign": (LINK.replace("/catalog/", "//foreign.example/") + SHOP, "partial", 0),
     "foreign-base": ('<base href="https://foreign.example/">' + LINK + SHOP, "partial", 0),

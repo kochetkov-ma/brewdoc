@@ -25,6 +25,7 @@ SECRET = "/private/secret-7f3a"
 OFFICE = "application/vnd.openxmlformats-officedocument."
 STORY = "<main><p>The ferry leaves at 9.</p></main>"
 BLAMED = "A script of the page caused this. Use --render-js never to read the page without its scripts."
+FERRY, KETTLE = "The ferry leaves at 9.", "A steel kettle for two litres of water."
 SHELL = '<div id="root"></div><script src="/app.js"></script>'
 FED_SHELL = ('<html><head><title>Kettle</title><script type="application/ld+json">{"@type":"Product","description":"%s"}'
              '</script></head><body>%s</body></html>' % (" ".join(["A steel kettle for two litres of water."] * 8), SHELL))
@@ -78,10 +79,6 @@ ANSWERS = {
     "charset": (ok((("Content-Type", "text/html; charset=iso-2022-kr"),), b"<p>x</p>"), "URL html encoding refused",
                 "character set"),
     "empty": (page_hop("<body></body>"), "URL page has no readable text", "empty"),
-    "base-port": (page_hop('<base href="https://example.com:8080/"><p>Fares</p>'), "URL page base refused",
-                  "The page builds"),
-    "base-scheme-beside-refresh": (page_hop('<base href="data:,"><p>Press refresh for new fares.</p>'),
-                                   "URL page base refused", "The page builds"),
 }
 
 
@@ -310,32 +307,42 @@ def test_engine_that_cannot_start_is_named_as_the_cause(monkeypatch):
 
 
 STOPPED = {
-    "crash": (lambda: BrewdocError("JS child crash refused"), STORY, "always", "JavaScript engine crashed"),
-    "no-stop": (lambda: BrewdocError("JS child cancellation unproved"), STORY, "always", "JavaScript engine did not stop"),
+    "crash": (lambda: BrewdocError("JS child crash refused"), STORY, "always", FERRY),
+    "no-stop": (lambda: BrewdocError("JS child cancellation unproved"), STORY, "always", FERRY),
     "limit": (lambda: BrewdocError("JS resource execution refused"), FED_SHELL, "implicit",
-              "JavaScript limit or safety rule stopped the page"),
+              KETTLE),
     "other-resource": (lambda: htmlurl.URLResourceError("JS resource response byte limit exceeded " + SECRET), STORY, "always",
-                       "JavaScript capture failed"),
+                       FERRY),
     "policy": (lambda: htmlurl.URLPolicyError("JS resource history origin invalid"), FED_SHELL, "implicit",
-               "JavaScript capture failed"),
+               KETTLE),
 }
 
 
-def test_engine_stop_refuses_a_readable_page_and_is_named_as_the_cause(monkeypatch):
+def test_engine_stop_leaves_a_readable_page_and_is_named_as_the_cause(monkeypatch):
     # GIVEN readable pages whose script run ends in an engine stop outside the four page quotas
     results = {}
     monkeypatch.setattr(htmljs, "_check_runtime", lambda **options: None)
     # WHEN their scripts run
-    for name, (make, html, mode, _reason) in STOPPED.items():
+    for name, (make, html, mode, text) in STOPPED.items():
         serve(htmlurl, monkeypatch, {PAGE: page_hop(html)})
         monkeypatch.setattr(htmljs, "render", failing(make))
         code, receipt, markdown = htmlurl._run_url(PAGE, render_js=mode)
-        results[name] = (code, receipt["acquisition"]["capture_status"], receipt["acquisition"]["refusal_stage"],
-                         receipt["reason"], receipt["hint"], markdown)
-    # THEN no partial result hides it, the listed reason is shown and the static mode is offered
-    assert results == {name: (1, "refused", "javascript", reason, BLAMED, "")
-                       for name, (_make, _html, _mode, reason) in STOPPED.items()}, \
-        "integrity and containment failures must stay refusals and be explained in the reader's words"
+        results[name] = (code, receipt["acquisition"]["capture_status"], receipt["acquisition"]["errors"][0]["category"],
+                         text in markdown, SECRET in json.dumps(receipt))
+    # THEN the page as loaded is printed, and the receipt says that the engine stopped
+    assert results == {name: (0, "partial", "engine_stopped", True, False) for name in STOPPED}, \
+        "a failed engine must neither cost the page nor pass for a complete run"
+
+
+def test_defect_of_our_own_stays_visible(monkeypatch):
+    # GIVEN a readable page and an engine call that fails by a mistake of BrewDoc
+    monkeypatch.setattr(htmljs, "_check_runtime", lambda **options: None)
+    monkeypatch.setattr(htmljs, "render", failing(lambda: ValueError(SECRET)))
+    serve(htmlurl, monkeypatch, {PAGE: page_hop(STORY)})
+    # WHEN its scripts run
+    code, receipt, markdown = htmlurl._run_url(PAGE, render_js="always")
+    # THEN no page hides it
+    assert (code, receipt["reason"], markdown) == (1, "URL acquisition refused during javascript", ""), "a defect must be seen"
 
 
 def test_every_reason_that_url_code_raises_is_in_the_closed_list():

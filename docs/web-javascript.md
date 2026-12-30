@@ -41,9 +41,9 @@ A page with a captcha is read like any other: `partial`, named in `challenge`. T
 - Scripts of a mere bot check do not run: they would answer it.
 - Requests, redirects and navigations to a known check fail.
 
-Some [login pages](web.md#when-a-page-is-refused) are refused too. Articles or footers about enabling JavaScript make no page empty.
+Articles or footers about enabling JavaScript make no page empty.
 
-The default runs no scripts on a page that looks complete, because that takes long: the [first cause](#the-first-cause) is `scripts_not_started`. For the most complete text use `--render-js always`. Some pages then [give less or are refused](#what-happens-when-something-fails).
+The default runs no scripts on a page that looks complete, because that takes long: the [first cause](#the-first-cause) is `scripts_not_started`. For the most complete text use `--render-js always`. Some pages then [give less](#what-happens-when-something-fails).
 
 ## Files loaded ahead
 
@@ -96,21 +96,23 @@ After 12 seconds of real time from the start of the call, or half of `--timeout`
 - `request_headers_unsupported`: A request had a refused header
 - `resource_encoding_unsupported`: A loaded file is binary, or not UTF-8 without a header that names its encoding
 - `csp_policy_unsupported`: The page has a `Content-Security-Policy` in a header or its HTML. BrewDoc ignores it
-- `ephemeral_storage_only`: A script used `localStorage` or `sessionStorage`
+- `ephemeral_storage_only`: Browser storage was used
 - `browser_function_unavailable`: A script waited for a `Worker` or `indexedDB`, or loaded a `FontFace`, not just tested for them. These always fail. `first_cause` names it if nothing else failed
 - `inline_style_only`: A script asked for computed styles. Only an element's own styles are known
 - `page_redirect_not_followed`: A script opened an address and BrewDoc [stayed](web.md#redirects)
 - `scroll_loading_limited`: An endless list was stopped after five more parts
 - `format_language_unsupported`, `format_time_zone_unsupported`, `format_option_unsupported`: BrewDoc lacks [a format](web-script-reference.md#other-languages) that a script used
 - `content_not_confirmed`: This may not be the right text. Scripts of a short page failed or removed text, a part of it is still `aria-busy`, all text is for screen readers, or an empty page lost its text again. Or the page [replaced readable words](web.md#redirects), or led to a worse one
-- `capture_timeout`: The time for scripts was over
+- `capture_timeout`: Time over
 - `page_cut`: Long `data:` addresses were cut
 - `stylesheet_unavailable`: `--fetch-css` could not use the style sheets
-- `javascript_unavailable`: The engine is missing
+- `javascript_unavailable`, `engine_stopped`: The engine is missing, or gave nothing
+- `login_page`, `notice_only`, `captcha`, `labels_only`: All that the page shows
+- `redirect_stopped`: The next page did not load
 - `javascript_required`: Only the summary for search engines was found
 - `initial_html_…_fallback`: The original page was converted. [Names](#what-happens-when-something-fails) say why
 
-Any other `category` is the step that refused, like `dns` or `resource`.
+Any other is the refusing step, like `dns`.
 
 ## The first cause
 

@@ -839,8 +839,7 @@ def test_request_target_reaches_the_server_as_written(monkeypatch, target):
 
 
 FARES = "<main><h1>Fares</h1><p>%s</p></main>" % ("Lisbon to Porto costs 25 EUR. " * 40)
-ENGINE_FAILURES = {"JS child cancellation unproved": "JavaScript engine did not stop", "JS child crash refused": "JavaScript engine crashed",
-                   "JS installed native prerequisites unsupported": "JavaScript capture failed"}
+ENGINE_FAILURES = ("JS child cancellation unproved", "JS child crash refused", "JS installed native prerequisites unsupported")
 
 
 # A script gives the page an own base for as long as it asks for something below it.
@@ -882,8 +881,8 @@ def test_refused_request_of_a_script_fails_alone(monkeypatch, script, answers):
 
 
 @native_supported
-@pytest.mark.parametrize("failure,reason", ENGINE_FAILURES.items())
-def test_engine_that_cannot_be_trusted_refuses_a_readable_page(monkeypatch, failure, reason):
+@pytest.mark.parametrize("failure", ENGINE_FAILURES)
+def test_engine_that_cannot_be_trusted_leaves_the_page_as_loaded(monkeypatch, failure):
     # GIVEN a readable page and an engine that crashed, may still run or is not the installed one
     def render(*args, **options):
         """Fail as the parent process does."""
@@ -893,8 +892,9 @@ def test_engine_that_cannot_be_trusted_refuses_a_readable_page(monkeypatch, fail
     Server(monkeypatch, {A + "/": answer(("<html><body>%s<script>1</script></body></html>" % FARES).encode()).replace(b"text/plain", b"text/html")})
     # WHEN its scripts are asked for
     code, receipt, markdown = htmlurl._run_url(A + "/", render_js="always", body_only=True)
-    # THEN the page is refused under the public name of that failure
-    assert (code, receipt["reason"], markdown) == (1, reason, ""), "a failed engine must not pass for a page without scripts"
+    # THEN the page as loaded is printed, and the receipt says that the engine stopped
+    assert (code, receipt["acquisition"]["capture_status"], [error["category"] for error in receipt["acquisition"]["errors"]],
+            readable_markdown(markdown)) == (0, "partial", ["engine_stopped"], "# Fares\n\n%s\n" % ("Lisbon to Porto costs 25 EUR. " * 40).strip()), "a failed engine must not pass for a page without scripts"
 
 
 def named_requests(monkeypatch, **options):
