@@ -6,6 +6,7 @@ import json
 import re
 import subprocess
 import sys
+import time
 
 import pytest
 
@@ -506,6 +507,16 @@ def test_empty_page_with_the_dreamweaver_form_is_followed_inside_its_site(monkey
     found, expected = outcomes(table, lambda pages, mode: followed(monkeypatch, START, pages, mode))
     # THEN only the exact form on an empty page leads on, inside its site and not without scripts
     assert found == expected, "no other page may be left because of its onload"
+
+
+def test_blanks_after_the_dreamweaver_call_are_read_once():
+    # GIVEN a call with 15,000 blanks before a wrong end, just under the size limit of such pages
+    html = DREAMWEAVER.replace('MM_returnValue">', "MM_returnValue" + " " * 15_000 + 'x">')
+    # WHEN the page is read
+    started = time.thread_time()
+    target = htmlurl._onload_target(html, START, ())
+    # THEN it leads nowhere and costs milliseconds, where a second search per blank took over half a second
+    assert (target, time.thread_time() - started < 0.2) == (None, True), "each blank must be read once"
 
 
 HOURS = "<main><table><tr><td>Mon</td><td>9-17</td></tr></table></main>"

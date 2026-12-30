@@ -141,7 +141,7 @@ _ONLOAD_FUNCTION = re.compile(
     r"\s*+(?:<!--[ \t]*+[\r\n]\s*+)?function\s+MM_goToURL\(\)\s*\{\s*//v3\.0[ \t]*+[\r\n]\s*var\s+i\s*,\s*args\s*=\s*MM_goToURL\.arguments\s*;"
     r"\s*document\.MM_returnValue\s*=\s*false\s*;\s*for\s*\(i\s*=\s*0\s*;\s*i\s*<\s*\(args\.length\s*-\s*1\)\s*;\s*i\s*\+=\s*2\)"
     r"""\s*eval\(args\[i\]\s*\+\s*"\.location='"\s*\+\s*args\[i\+1\]\s*\+\s*"'"\)\s*;\s*\}\s*(?://[ \t]*-->\s*)?""", re.ASCII)
-_ONLOAD_CALL = re.compile(r"\s*+MM_goToURL\('parent',\s*'([^'\\\r\n]+)'\)\s*;\s*return document\.MM_returnValue\s*;?\s*", re.ASCII)
+_ONLOAD_CALL = re.compile(r"\s*+MM_goToURL\('parent',\s*'([^'\\\r\n]+)'\)\s*;\s*return document\.MM_returnValue\s*+;?\s*", re.ASCII)
 # A `<noscript>` counts only without content: it may hold the only text of the page, which a failed reload would lose.
 _BLANK_PAGE = frozenset(("html", "head", "body", "meta", "title", "script", "noscript", "-comment"))
 _VOID_ELEMENTS = frozenset("area base br col embed hr img input link meta param source track wbr".split())
