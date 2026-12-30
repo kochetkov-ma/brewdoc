@@ -341,6 +341,10 @@ def test_worker_tells_the_static_imports_of_a_module():
     # GIVEN pages with modules, and the text of each file that is not empty
     module = '<script type=module src=%s></script>'
     many = ''.join('import "./s%d.js";' % number for number in range(34))
+    def named(count):
+        """Return an import map with so many names and scopes."""
+        names = {'n%d' % number: '/n.js' for number in range(count - 3)}
+        return '<script type=importmap>%s</script>' % json.dumps({'imports': names, 'scopes': {'/x/': {'n': '/n.js'}}})
     cases = {
         'static-imports': (module % 'a.js', {'a.js': 'import "./b.js";import{c}from"./c.js";export*from"./d.js"', 'c.js': 'export const c=1'},
                            ['m:a.js', ['m:b.js', 'm:c.js', 'm:d.js'], 'm:c.js', 'm:d.js']),
@@ -361,6 +365,13 @@ def test_worker_tells_the_static_imports_of_a_module():
             module % 'a.js' + '<script type=module>for(const name of "xyz")fetch(name)</script>',
             {'a.js': ''.join('import "./s%d.js";' % number for number in range(40)), 's0.js': '}'},
             ['m:a.js', ['m:s0.js', *('m:s%d.js' % number for number in range(1, 25))], ['a:x', 'a:y', 'a:z'], 'a:y', 'a:z']),
+        'module-after-forty-imports-that-failed': (
+            module % 'a.js' + module % 'b.js', {'a.js': 'import "bare";' + ''.join('import "./s%d.js";' % number for number in range(40)),
+                                                'b.js': 'import "./c.js";import "./d.js";import "./e.js"'},
+            [['m:a.js', 'm:b.js'], 'm:b.js', ['m:c.js', 'm:d.js', 'm:e.js'], 'm:d.js', 'm:e.js']),
+        # Each import is compared with every name of the map, so a large map would cost more than the hints save.
+        'import-map-at-its-limit': (named(1000) + module % 'a.js', {'a.js': 'import "./b.js";import "./c.js"'}, ['m:a.js', ['m:b.js', 'm:c.js'], 'm:c.js']),
+        'import-map-above-its-limit': (named(1001) + module % 'a.js', {'a.js': 'import "./b.js";import "./c.js"'}, ['m:a.js', 'm:b.js', 'm:c.js']),
         'rest-of-a-failed-module': (module % 'a.js' + '<script type=module>fetch("d")</script>', {'a.js': 'import "bare";import "./b.js"'}, ['m:a.js', 'a:d']),
     }
     pages = {name: {'body': '<p>article</p>' + page, 'answers': {
@@ -398,13 +409,14 @@ def test_static_imports_are_found_without_reading_the_script():
 
 @pytest.mark.parametrize('delay', [0, 0.1])
 def test_told_imports_change_neither_order_nor_output(monkeypatch, delay):
-    # GIVEN modules behind a redirect, and imports that no script may request
+    # GIVEN a module and an import behind a redirect, and imports that no script may request
     refused = ['https://printer.local/x.js', 'https://10.0.0.1/x.js', 'https://inside.test/x.js', 'http://a.test/x.js', 'https://a.test:22/x.js']
     texts = {'/x/a.js': 'import "./b.js";import {c} from "./c.js";document.querySelector("p").append(" a"+c)',
-             '/x/b.js': 'import "./d.js";import "./e.js";document.querySelector("p").append(" b")',
-             '/x/c.js': 'export const c=1', '/x/d.js': 'document.querySelector("p").append(" d")', '/x/e.js': '', '/x/f.js': '',
+             '/x/y/b.js': 'import "./d.js";import "./e.js";document.querySelector("p").append(" b")',
+             '/x/c.js': 'export const c=1', '/x/y/d.js': 'document.querySelector("p").append(" d")', '/x/y/e.js': '', '/x/f.js': '',
              '/r.js': 'import "./x/f.js";' + ''.join('import "%s";' % url for url in refused)}
-    answers = {A + path: answer(text.encode()).replace(b'text/plain', b'text/javascript', 1) for path, text in texts.items()} | {A + '/a.js': hop('/x/a.js')}
+    answers = {A + path: answer(text.encode()).replace(b'text/plain', b'text/javascript', 1) for path, text in texts.items()} | {
+        A + '/a.js': hop('/x/a.js'), A + '/x/b.js': hop('/x/y/b.js')}
     page = b'<main><p>Seats</p></main><script type=module src=/a.js></script><script type=module src=/r.js></script>'
     fetch, load, hint = htmlurl._Ahead.fetch, htmlurl._fetch, htmlurl._Ahead.hint
 
@@ -423,9 +435,9 @@ def test_told_imports_change_neither_order_nor_output(monkeypatch, delay):
     # WHEN it is converted with and without files told ahead
     (plain, *_), (told, ahead, looked_up, sent) = visited(False), visited(True)
     # THEN order and output are the same, private addresses end before a connection, and nothing forbidden is looked up or sent
-    paths = ['/', '/a.js', '/r.js', '/x/a.js', '/x/b.js', '/x/c.js', '/x/d.js', '/x/e.js', '/x/f.js']
+    paths = ['/', '/a.js', '/r.js', '/x/a.js', '/x/b.js', '/x/c.js', '/x/f.js', '/x/y/b.js', '/x/y/d.js', '/x/y/e.js']
     assert (told, readable_markdown(told[3]), ahead, looked_up, sent) == (
-        plain, 'Seats d b a1\n', [A + '/r.js', A + '/x/c.js', A + '/x/e.js', *refused[1:3]], set(), [A + path for path in paths]), \
+        plain, 'Seats d b a1\n', [A + '/r.js', A + '/x/c.js', A + '/x/y/e.js', *refused[1:3]], set(), [A + path for path in paths]), \
         'an import that is told may only save time'
 
 

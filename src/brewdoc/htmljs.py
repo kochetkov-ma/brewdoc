@@ -52,6 +52,7 @@ _IMPORT = re.compile(r'(?<![\w$.#])(?:import|export)(?=[\s{*"\'])')
 _CLAUSE = re.compile(r'''(?:import|export)\s*+(?:(?:[\w$]++\s*+,?\s*+)?(?:\*\s*+(?:as\s++[\w$]++\s*+)?|\{[^{}()"'`;=<>]{0,20000}+\}\s*+)?from\s*+)?'''
                      r'''(?:"([^"\\\n]{1,2048})"|'([^'\\\n]{1,2048})')''')
 _FILE_IMPORTS, _WAITING_IMPORTS = 300, 4096  # Imports taken of one file, and those that wait to be told.
+_MAP_NAMES = 1000  # Each import is compared with all names and scopes of the import map, so above this none is told.
 # Host calls that run page code. Each is a task of its own, like each script and each drain of promise jobs.
 _TASKS = frozenset(('EndScript', 'ScriptDone', 'Styles', 'Ready', 'Loaded', 'Complete', 'RunTimer', 'Message'))
 # How far page time may jump in total: for a page without its main content, and for all others.
@@ -1003,12 +1004,12 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
         return hints
     def announce(text, base):
         """Take the files that a module imports for the next requests, because the engine asks for one after the other."""
+        if len(native.import_map) + sum(map(len, native.import_map.values())) > _MAP_NAMES:
+            return
         found = []
         for specifier in _static_imports(text):
             with contextlib.suppress(ValueError):  # The engine names the reason if the module really imports it.
-                record = {'url': native.module_address(base, specifier), 'kind': 'module'}
-                if identity(record) not in known:
-                    found.append(record)
+                found.append({'url': native.module_address(base, specifier), 'kind': 'module'})
         imports.extendleft(reversed(found))
         while len(imports) > _WAITING_IMPORTS:
             imports.pop()
@@ -1299,6 +1300,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
             files = {script['index']: {'url': script['src'], 'kind': script['kind'], **binding} for script in accepted if script['src']}
             coming.extend(files.values())
             for position, script in enumerate(accepted):
+                imports.clear()  # The rest belongs to a module that failed.
                 text = script['text']
                 name = script_base.partition('#')[0] + '#inline-' + str(script['index'])
                 success = False
