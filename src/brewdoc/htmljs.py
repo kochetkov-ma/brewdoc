@@ -1362,7 +1362,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
             if not unmeasured:
                 keep()
             added = discover()
-            for timer in sorted(json.loads(call('Timers')), key=lambda item: (item['due'], item['id'])):
+            for timer in sorted(json.loads(call('Timers', 0, 1)), key=lambda item: (item['due'], item['id'])):
                 if timer['due'] > now:
                     continue
                 if time.monotonic() >= soft_end:

@@ -176,15 +176,18 @@
     }
     return size;
   });
-  globalThis.__smallTimers = checkContent => {
-    const waiting = create(null), found = hostList();
+  // Written by hand, because the host asks twice per pass and a page may keep 1,000 timers.
+  globalThis.__smallTimers = (checkContent, onlyDue) => {
+    const waiting = create(null);
+    let found = '';
     timers.each(({ due, delay, ticked, frame, targets }, id) => {
+      if (onlyDue && due > clock) return;
       let content = false;
       for (let index = 0; checkContent && index < targets.length; index++)
         content ||= waiting[targets[index]] ??= needsContent(targets[index]);
-      found.push({ id, due, repeat: !!ticked, frame, moving: frame || !!ticked && delay <= 100, content });
+      found += `${found && ','}{"id":${id},"due":${due},"repeat":${!!ticked},"frame":${frame},"moving":${frame || !!ticked && delay <= 100},"content":${content}}`;
     });
-    return controlJSON(found);
+    return `[${found}]`;
   };
   // Tells whether the callback ran, because an earlier one may have cancelled it.
   globalThis.__smallRunTimer = id => {
