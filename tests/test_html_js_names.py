@@ -672,6 +672,10 @@ DOM_REPAIRS = {
         "e.setAttribute('form','f');seen.push(f.elements.length,e.form===f);e.setAttribute('form','');out([...seen,f.elements.length,o.elements.length,e.form])", [0, 1, True, 0, 0, None]),
     "form-that-gets-its-id-after-a-read": ("const f=document.createElement('form');f.innerHTML='<input form=late>';document.body.append(f);const l=f.elements,seen=[l.length];"
         "f.id='late';seen.push(l.length,l[0]===f.firstChild);f.remove();out(seen)", [0, 1, True]),
+    "form-that-gets-the-id-of-its-field-beside-another": ("const d=document.createElement('div');d.innerHTML='<form id=a></form><input form=a><form></form>';document.body.append(d);const f=d.lastChild,l=f.elements,seen=[l.length];"
+        "f.innerHTML='<input form=late>';f.id='late';seen.push(l.length,l[0]===f.firstChild);d.remove();out(seen)", [0, 1, True]),
+    "form-in-a-template-is-not-named": ("const d=document.createElement('div');d.innerHTML='<template><form id=a></form><input form=a></template><form id=a></form><input form=a>';document.body.append(d);const f=d.children[1],n=f.elements.length;"
+        "d.remove();out([n,d.children[2].form===null])", [1, True]),
     "field-by-its-name": ("const f=document.createElement('form');f.innerHTML='<input name=q><input id=r>';const l=f.elements;"
         "out([l.namedItem('q')===l[0],l.namedItem('r')===l[1],l.namedItem('zz'),l.namedItem(''),'namedItem' in f.childNodes])", [True, True, None, None, False]),
     "submit-with-a-button": ("const f=document.createElement('form'),seen=[];f.innerHTML='<button name=b>go</button>';f.onsubmit=e=>seen.push(e.submitter&&e.submitter.name);"
@@ -934,13 +938,15 @@ LOOPS = {
         "for(let i=0;i<3000;i++)s.append(make());n=s.childNodes.length", 3000),
     "forms-of-table-rows": ("d.innerHTML=[...Array(1000).keys()].map(k=>'<p><form id=f'+k+'></form><input form=f'+k+' name=a><button form=f'+k+'></button></p>').join('');document.body.append(d);"
         "for(const f of d.querySelectorAll('form')){f.append('x');for(const e of f.elements){e.value='4';n+=e.form===f}}d.remove()", 2000),
-    "table-rows-that-read-their-form": ("const b=document.createElement('table');document.body.append(b);for(let i=0;i<1000;i++){const r=b.insertRow(),f=document.createElement('form'),"
-        "e=document.createElement('input');f.id='f'+i;e.setAttribute('form',f.id);r.append(f,e);n+=f.elements[0]===e}b.remove()", 1000),
-    "table-rows-whose-fields-read-their-form": ("const b=document.createElement('table');document.body.append(b);for(let i=0;i<2000;i++){const r=b.insertRow(),f=document.createElement('form'),"
-        "e=document.createElement('input');f.id='f'+i;e.setAttribute('form',f.id);r.append(f,e);n+=e.form===f}b.remove()", 2000),
+    "table-rows-that-read-their-form": ("const b=document.createElement('table');document.body.append(b);for(let i=0;i<1000;i++){const r=document.createElement('tr'),f=document.createElement('form'),"
+        "e=document.createElement('input');f.id='f'+i;e.setAttribute('form',f.id);b.append(r);r.append(f,e);n+=f.elements[0]===e}b.remove()", 1000),
+    "table-rows-whose-fields-read-their-form": ("const b=document.createElement('table');document.body.append(b);for(let i=0;i<2000;i++){const r=document.createElement('tr'),f=document.createElement('form'),"
+        "e=document.createElement('input');f.id='f'+i;e.setAttribute('form',f.id);b.append(r);r.append(f,e);n+=e.form===f}b.remove()", 2000),
     "table-rows-before-a-button-that-names-a-form": ("const b=document.createElement('table'),z=document.createElement('button');z.setAttribute('form','z');document.body.append(b,z);"
-        "for(let i=0;i<1000;i++){const r=b.insertRow(),f=document.createElement('form'),e=document.createElement('input');f.id='f'+i;e.setAttribute('form',f.id);"
-        "r.append(f,e,'x');f.elements.length}n=b.textContent.length;b.remove()", 1000),
+        "for(let i=0;i<1000;i++){const r=document.createElement('tr'),f=document.createElement('form'),e=document.createElement('input');f.id='f'+i;e.setAttribute('form',f.id);"
+        "b.append(r);r.append(f,e,'x');f.elements.length}n=b.textContent.length;b.remove()", 1000),
+    "fields-before-a-button-that-read-their-form": ("d.innerHTML='<form id=f></form><p></p><button form=f></button>';document.body.append(d);"
+        "for(let i=0;i<1000;i++){const e=document.createElement('input');e.setAttribute('form','f');d.children[1].append(e);n+=e.form===d.firstChild}d.remove()", 1000),
     "large-changes-beside-a-named-form": ("d.innerHTML='<form><input></form><p></p>'+'<b>x</b>'.repeat(10000);document.body.append(d);const [f,p]=d.children;make().setAttribute('form','q');"
         "p.innerHTML='<i></i>'.repeat(300);for(let i=0;i<1000;i++){d.append(p);n+=f.elements.length}d.remove()", 1000),
     "form-beside-large-changes": ("d.innerHTML='<form><input></form><p></p>'+'<b>x</b>'.repeat(10000);document.body.append(d);const [f,p]=d.children;"

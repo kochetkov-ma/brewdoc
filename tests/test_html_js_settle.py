@@ -450,9 +450,9 @@ def test_saved_state_replaces_only_a_last_one_that_cannot_be_copied():
     change = '<p>article</p><script></script><script>document.querySelector("p").textContent="changed";%s</script>'
     pages['too-large-for-a-while'] = {'body': '<p></p><script>const p=document.querySelector("p");let n=0;(function again(){setTimeout(()=>{'
                                       'if(++n===1)p.innerHTML=("<b>"+"x".repeat(3e5)+"</b>").repeat(30);if(n<13)again();else p.textContent="changed"},20)})()</script>', 'copy_cost': 0.01}
-    # Shows 20,000 characters with too much markup, then 30,000 with little, then only too much markup.
-    pages['less-markup-before-the-last'] = ('<p></p><script>const p=document.querySelector("p"),large="<i title="+"y".repeat(9e6)+"></i>";let n=0;(function again(){setTimeout(()=>{'
-                                            'p.innerHTML=["x".repeat(2e4)+large,"kept "+"z".repeat(3e4),large][n];if(++n<3)again()},20)})()</script>')
+    # Shows 20,000 characters beside a comment that is too large, then 30,000 alone, then only the comment.
+    pages['less-markup-before-the-last'] = ('<p></p><script>const p=document.querySelector("p"),large=document.createComment("y".repeat(9e6));let n=0;(function again(){setTimeout(()=>{'
+                                            'p.replaceChildren(...[["x".repeat(2e4),large],["kept "+"z".repeat(3e4)],[large]][n]);if(++n<3)again()},20)})()</script>')
     pages['slow-copy-in-time'] = {'body': change % '', 'copy_cost': 0.33, 'soft_window': 100}
     pages['copy-after-the-deadline'] = {'body': change % 'fetch("data")', 'copy_cost': 0.008, 'delay': 39.9, 'soft_window': 100}
     # WHEN each is captured
