@@ -3,6 +3,7 @@
 
   // `indexedDB` in memory: empty at the start, gone at the end of the call. Every step is one message in `posted`,
   // never a timer or a promise job, so a page can add a request in a promise before its transaction ends.
+  // Parts: keys, key paths, tables, events, turns, classes of the page, and `serve`, which opens and deletes.
   function installDatabase() {
     const secret = {}, inside = new WeakMap(), databases = hostMap();
     const sortNames = saved(Array.prototype.sort), cutList = saved(Array.prototype.splice), iterator = Symbol.iterator, listValues = Array.prototype[iterator];
@@ -278,24 +279,28 @@
     };
 
     // Events go from the request over its transaction to its database.
+    let threw = false;  // Whether a listener of the last event failed, which ends its transaction.
     const send = (event, ...path) => {
+      threw = false;
       const steps = hostList();
       for (let index = 0; index < path.length; index++) if (path[index]) steps.push({ __proto__: null, node: path[index], target: path[0] });
       const type = event.type;
       event._path = steps;
-      for (let index = steps.length - 1; index >= 0 && !event.cancelBubble; index--) callListeners(steps[index], event, type, true);
+      for (let index = steps.length - 1; index >= 0 && !event.cancelBubble; index--) threw = callListeners(steps[index], event, type, true) || threw;
       for (let index = 0; index < steps.length && !event.cancelBubble; index++)
-        if (!index || event.bubbles) callListeners(steps[index], event, type, false);
+        if (!index || event.bubbles) threw = callListeners(steps[index], event, type, false) || threw;
       event._path = [];
       setOwn(event, 'eventPhase', 0);
       setOwn(event, 'currentTarget', null);
       return !event.defaultPrevented;
     };
+    const stopped = () => new PageException('a listener failed', 'AbortError');
     const answerRequest = (request, result, failure = null) => {
       request.done = true;
       request.result = result;
       request.error = failure;
       const { transaction } = request;
+      threw = false;
       if (!request.object) return true;  // A deleted store, which no request of the page stands for.
       return send(failure ? new PageEvent('error', { bubbles: true, cancelable: true }) : new PageEvent('success'),
         request.object, transaction?.object, transaction?.connection.object);
@@ -369,7 +374,9 @@
       request.work = null;
       const full = failure?.name === 'QuotaExceededError';
       if (full) lack('indexedDB', request.place);
-      if (answerRequest(request, result, failure) && failure || full) abort(transaction, failure);
+      const unhandled = answerRequest(request, result, failure) && failure;
+      if (threw) abort(transaction, stopped());
+      else if (unhandled || full) abort(transaction, failure);
       post(() => advance(transaction));
     };
     const abort = (transaction, failure) => {
@@ -428,7 +435,11 @@
         const store = transaction.scope.get(wanted) ?? refused('NotFoundError', 'no such store in this transaction');
         return handleOf(transaction, store);
       }
-      commit() { const transaction = stateOf(this); active(transaction); transaction.closing = true; }
+      commit() {
+        const transaction = stateOf(this);
+        if (transaction.ended || transaction.closing || transaction.copying) refused('InvalidStateError', 'transaction is over');
+        transaction.closing = true;
+      }
       abort() {
         const transaction = stateOf(this);
         if (transaction.ended || transaction.closing) refused('InvalidStateError', 'transaction is over');
@@ -762,6 +773,7 @@
       request.done = true;
       request.result = connection.object;
       send(new IDBVersionChangeEvent('upgradeneeded', { oldVersion: old, newVersion: wanted }), request.object);
+      if (threw) abort(transaction, stopped());
       startLater(transaction);
     };
     const line = (name, version, deletes) => {
