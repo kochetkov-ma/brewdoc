@@ -205,7 +205,8 @@ def test_page_with_repeated_framing_headers_neither_waits_nor_shares_its_connect
     page, results = b"<h1>Tea</h1><p>Fee: 25 EUR</p>", {}
     chunks, size = b"%x\r\n%s\r\n0\r\n\r\n" % (len(page), page), len(page)
     answers = {"same length": (["Content-Length: %d, %d" % (size, size)], page), "chunks": (["Transfer-Encoding: chunked"] * 2, chunks),
-               "other length": (["Content-Length: %d" % size, "Content-Length: 900"], page)}
+               "other length": (["Content-Length: %d" % size, "Content-Length: 900"], page),
+               "no number": (["Content-Length: +5"], page)}
     # WHEN one capture reads each page and then a file of the same host
     for name, (framing, body) in answers.items():
         raw = "\r\n".join(["HTTP/1.1 200 OK", "Content-Type: text/html", *framing, "", ""]).encode() + body
@@ -218,7 +219,7 @@ def test_page_with_repeated_framing_headers_neither_waits_nor_shares_its_connect
         budget["connections"].close()
     # THEN the text arrives long before the time limit, and doubtful bytes reach no other answer
     assert results == {"same length": (page, True, [], [1, 2]), "chunks": (page, True, ["headers_contradict"], [1, 2]),
-                       "other length": (page, True, ["headers_contradict"], [1, 2])}, "framing must cost neither time nor certainty"
+                       **{name: (page, True, ["headers_contradict"], [1, 2]) for name in ("other length", "no number")}}, "framing must cost neither time nor certainty"
 
 
 HINTS = b"HTTP/1.1 103 Early Hints\r\nLink: </a.css>; rel=preload\r\nContent-Length: 0\r\n\r\n"

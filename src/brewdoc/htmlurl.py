@@ -586,7 +586,7 @@ def _read_response(response, deadline: float, limit: int | None = None, *, text:
                    load: _Load | None = None, flaws: dict | None = None, stream=None) -> tuple[bytes, bytes]:
     """Bound transferred and inflated entity bytes while enforcing response framing. `text` expects no packed file.
     `load` waits while the page holds too much. `flaws` is for a page: it gets what is wrong, and what came is returned.
-    Of several lengths the smallest may be right: then `stream` waits only shortly for more."""
+    Of several lengths the smallest may be right: then `stream` waits only shortly for more, as without a readable one."""
     limit = _BODY_LIMIT if limit is None else limit
     if load:
         load.check()  # Headers that a cut ended look complete.
@@ -609,6 +609,8 @@ def _read_response(response, deadline: float, limit: int | None = None, *, text:
         return b"", b""
     if lengths and min(lengths) > limit and (flaws is None or limit > _BODY_LIMIT):  # A page is cut at its limit.
         raise _too_large(limit)
+    # A length that is no number says nothing about the end, so silence has to.
+    unsure = flaws and not lengths and all(name.lower() != "transfer-encoding" for name, _ in headers)
     received, size = io.BytesIO(), 0
     try:
         while True:
@@ -616,7 +618,8 @@ def _read_response(response, deadline: float, limit: int | None = None, *, text:
             if load:
                 load.grant()
             # `read` takes a negative chunk size as "all there is" and loses what came before a break.
-            if ending := stream and len(lengths) > 1 and size >= min(lengths):
+            if ending := stream and (len(lengths) > 1 and size >= min(lengths) or
+                                     size and unsure):
                 stream.settimeout(min(_remaining(deadline), _QUIET_SECONDS))
             try:
                 chunk = response.read1(min(65536, limit + 1 - size))
