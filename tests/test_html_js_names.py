@@ -588,17 +588,20 @@ DOM_REPAIRS = {
         "while(rows.length>1)d.querySelector('table').deleteRow(1);seen.push(rows.length,fields.q===fields[0]);while(fields.length)fields[0].remove();out([...seen,fields.q===undefined])",
         [[3, 2], [3, 3], [4, 3], [4, 0], [2, 0], [0, 0], "", 1, True, True]),
     # Expected values are the trees that lexbor builds. A template keeps its rows alone, as libraries expect.
-    # A lone `col` gets no `colgroup` here, unlike there, so its table shows only that the body ended before it.
     "rows-get-a-table-body": ("const p=new DOMParser(),d=document.createElement('div'),t=document.createElement('table'),m=document.createElement('template'),"
         "show=x=>x.innerHTML.replace(/<(\\/?)(table|thead|tbody|tfoot|caption|colgroup|col|tr|td|!--)>?/g,(_,end,name)=>end+({table:'T',thead:'H',tbody:'B',tfoot:'F',caption:'C',colgroup:'G',col:'k',tr:'r',td:'d'}[name]||'!'));"
         "const seen=['<tr><td>1<tr><td>2','<TR><TD>1</TR><THEAD><TR><TD>2','<thead><tr><td>1</thead><tr><td>2</tr><tfoot><tr><td>3','<tr><td>1</tr><tbody><tr><td>2',"
-        "'<caption>c</caption><!--$--><tr><td><table><tr><td>1</table><td>2','<tr><td>1</tr><caption>c</caption>','<tr><td>1</tr><colgroup><col></colgroup>','<tbody><tr><td>1','']"
+        "'<caption>c</caption><!--$--><tr><td><table><tr><td>1</table><td>2','<tr><td>1</tr><caption>c</caption>','<tr><td>1</tr><colgroup><col></colgroup>','<tbody><tr><td>1','',"
+        "'<col>','<col><col><tr><td>1','<tr><td>1</tr><col><tr><td>2','<colgroup><col><thead><tr><td>1','<colgroup><col><colgroup><col>','<caption>c</caption><col><!--$--><col><tbody><tr><td>1',"
+        "'<colgroup><template></template><col></colgroup><col>','<colgroup><col></colgroup><tr><td><table><col><tr><td>1</table>']"
         ".map(x=>show(p.parseFromString('<table>'+x+'</table>','text/html').body));"
-        "seen.push(show(p.parseFromString('<table><tr><td>1</tr><col></table>','text/html').querySelector('tbody')));"
+        "t.innerHTML='<col><tr><td>1';seen.push(show(t));"
         "t.innerHTML='<tr><td>1';seen.push(show(t));t.insertAdjacentHTML('beforeend','<tr><td>2');seen.push(show(t));t.rows[0].insertAdjacentHTML('afterend','<tr><td>3');seen.push(show(t));"
         "m.innerHTML='<tr><td>1';d.append(m.content);seen.push(show(d));out(seen)",
         ["TBrd1/d/rrd2/d/r/B/T", "TBrd1/d/r/BHrd2/d/r/H/T", "THrd1/d/r/HBrd2/d/r/BFrd3/d/r/F/T", "TBrd1/d/r/BBrd2/d/r/B/T",
-         "TCc/C!$-->BrdTBrd1/d/r/B/T/dd2/d/r/B/T", "TBrd1/d/r/BCc/C/T", "TBrd1/d/r/BGk/G/T", "TBrd1/d/r/B/T", "T/T", "rd1/d/r",
+         "TCc/C!$-->BrdTBrd1/d/r/B/T/dd2/d/r/B/T", "TBrd1/d/r/BCc/C/T", "TBrd1/d/r/BGk/G/T", "TBrd1/d/r/B/T", "T/T",
+         "TGk/G/T", "TGkk/GBrd1/d/r/B/T", "TBrd1/d/r/BGk/GBrd2/d/r/B/T", "TGk/GHrd1/d/r/H/T", "TGk/GGk/G/T", "TCc/CGk!$-->k/GBrd1/d/r/B/T",
+         "TG<template></template>k/GGk/G/T", "TGk/GBrdTGk/GBrd1/d/r/B/T/d/r/B/T", "Gk/GBrd1/d/r/B",
          "Brd1/d/r/B", "Brd1/d/r/BBrd2/d/r/B", "Brd1/d/rrd3/d/r/BBrd2/d/r/B", "rd1/d/r"]),
     "rows-of-an-xml-table-stay-alone": ("const d=new DOMParser().parseFromString('<root><table><tr><td>1</td></tr></table></root>','application/xml');"
         "out([d.querySelectorAll('tbody').length,d.querySelector('tr').parentNode.nodeName])", [0, "table"]),

@@ -877,15 +877,18 @@
     if (this.htmlMode && this.foreignContext.length > 1) this.tagname = svgNames[this.tagname] ?? this.tagname;
     applyFunction(endOpenTag, this, [implied]);
   });
-  // Browsers put the rows of a table without `tbody` into one, and end it before a head, a caption or columns.
+  // Browsers put the rows of a table without `tbody` into one, and end it before a head, a caption or columns. A lone `col` gets a `colgroup`.
   setMethod(Parser$1.prototype, 'emitOpenTag', function (name) {
+    const close = tag => { this.stack.shift(); this.cbs.onclosetag(tag, true); };
+    if (this.htmlMode && this.stack[0] === 'colgroup' && !matches(/^(?:col|template)$/, name)) close('colgroup');
     const open = this.stack[0] ?? around;
     if (this.htmlMode && name === 'tr' && open === 'table') {
       applyFunction(emitOpenTag, this, ['tbody']);
       this.endOpenTag(true);
-    } else if (this.htmlMode && this.stack[0] === 'tbody' && matches(/^(?:thead|caption|colgroup|col)$/, name)) {
-      this.stack.shift();
-      this.cbs.onclosetag('tbody', true);
+    } else if (this.htmlMode && this.stack[0] === 'tbody' && matches(/^(?:thead|caption|colgroup|col)$/, name)) close('tbody');
+    if (this.htmlMode && name === 'col' && (this.stack[0] ?? around) === 'table') {
+      applyFunction(emitOpenTag, this, ['colgroup']);
+      this.endOpenTag(true);
     }
     applyFunction(emitOpenTag, this, [name]);
   });
