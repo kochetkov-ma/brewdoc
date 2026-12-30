@@ -1026,14 +1026,17 @@ _UNSEEN = "\xad\u200b\u200c\u200d\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u206
 # Behind one of these a number or a word starts anew.
 _AFTER_PART = ".,:;!?%\xb0\u2026)]}\xbb\u201d\u2030\u2032\u2033"
 _STARTS_PART = re.compile(r"[^\W_]|[$\xa2-\xa5\u20a0-\u20cf]|[-+.\u2212][0-9]")
+# A price ends in its sign. `$`, `\xa3` and `\xa5` behind a space belong to the next number, as in `5 $10`.
+_PRICE = re.compile(r"[0-9](?:[$\xa3\xa5]|[ \xa0\u202f]?[\xa2\xa4\u20a0-\u20cf])\Z")
 
 
 def _fuses(before: str, text: str, words: bool) -> bool:
-    """Tell whether `text` right behind `before` would read as one word or number, although something stood between.
-    Without `words` only numbers count."""
-    start = _STARTS_PART.match(text)
-    ends = before.isalnum() or before in _AFTER_PART or unicodedata.category(before)[0] == "M"   # `है` ends in one
-    return start is not None and ends and (words or before.isdigit() or start[0][-1].isdigit())
+    """Tell whether `text` right behind `before`, up to 3 characters, would read as one word or number, although
+    something stood between. Without `words` only numbers count."""
+    start, last = _STARTS_PART.match(text), before[-1]
+    ends = (last.isalnum() or last in _AFTER_PART or unicodedata.category(last)[0] == "M"        # `है` ends in one
+            or _PRICE.search(before) is not None)
+    return start is not None and ends and (words or last.isdigit() or start[0][-1].isdigit())
 
 
 def _part_at_objects(runs: list[TextRun], places: list[int]) -> list[TextRun]:
@@ -1047,8 +1050,11 @@ def _part_at_objects(runs: list[TextRun], places: list[int]) -> list[TextRun]:
         text = runs[index].text.strip(_UNSEEN)
         if not text:
             continue
-        if waiting and after and runs[index].position.startswith(position) and _fuses(text[-1], after, True):
-            runs[index] = replace(runs[index], text=runs[index].text + " ")
+        if waiting and after and runs[index].position.startswith(position):
+            # The number, the space and the sign of a price may be runs of their own.
+            before = "".join(run.text.strip(_UNSEEN)[-3:] for run in runs[max(index - 2, 0):index + 1])[-3:]
+            if _fuses(before, after, True):
+                runs[index] = replace(runs[index], text=runs[index].text + " ")
         after, position, waiting = (text + after)[:2], runs[index].position, False
     return runs
 

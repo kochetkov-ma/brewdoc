@@ -97,7 +97,7 @@ _LEVELS = {"sup": "^", "sub": "_"}
 
 
 class _Neighbours:
-    """Remember the last character of a line and what was left out behind it, for HTML and EPUB trees alike.
+    """Remember the last 3 characters of a line and what was left out behind it, for HTML and EPUB trees alike.
     `sign` goes to the place that `read` returns."""
 
     __slots__ = ("before", "level", "place", "shown", "left", "sign")
@@ -141,9 +141,10 @@ class _Neighbours:
         power = not self.level.startswith(level) and self.left.strip() in ("", "^", "_")
         apart = self.place is not None and self.before and not power and _fuses(self.before, text, self.shown)
         place = self.place if apart else None
-        number = self.shown and self.left in (".", ",", ":") and self.before.isdigit() and text[0].isdigit()
+        number = self.shown and self.left in (".", ",", ":") and self.before[-1:].isdigit() and text[0].isdigit()
         self.sign = self.left if number else " "
-        self.before, self.level, self.place, self.shown, self.left = text[-1], level, None, False, ""
+        self.before = re.sub(r"\s+", " ", self.before + text[-64:])[-3:]         # enough for a price on two lines
+        self.level, self.place, self.shown, self.left = level, None, False, ""
         return place
 
 
