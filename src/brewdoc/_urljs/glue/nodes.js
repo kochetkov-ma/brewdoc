@@ -88,11 +88,12 @@
       asked.id = asked.name = true;
       this.fresh();
       const now = building ? -1 : treeChanges + attributeChanges;
-      if (now < 0 || this.names?.version !== now) this.names = { __proto__: null, version: now, nodes: hostMap(), read: 0, all: false };
+      if (now < 0 || this.names?.version !== now) this.names = { __proto__: null, version: now, nodes: hostMap(), read: 0 };
       const names = this.names, { nodes } = names;
-      while (!names.all && !nodes.has(name)) {
-        const node = this.read(names.read++);
-        if (!node) { names.all = true; break; }
+      while (!nodes.has(name)) {
+        const node = this.read(names.read);
+        if (!node) return undefined;
+        names.read++;
         const id = rawAttribute(node, 'id'), other = rawAttribute(node, 'name');
         if (id && !nodes.has(id)) nodes.set(id, node);
         if (other && !nodes.has(other)) nodes.set(other, node);
