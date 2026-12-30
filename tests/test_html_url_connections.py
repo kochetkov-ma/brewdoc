@@ -577,6 +577,10 @@ OPEN = answer(b"ok", GRANT)
 PERMIT = answer(b"", GRANT, "Access-Control-Allow-Headers: X-Client", status="204 No Content")
 ASKED = ("OPTIONS", B + "/d", ANY | FROM_A | ASK)
 WITH_CLIENT = ("GET", B + "/d", ANY | FROM_A | {"x-client": "web"})
+TOKEN, WITH_TOKEN = "'Authorization':'Bearer x'", ANY | {"authorization": "Bearer x"}
+PERMIT_TOKEN = answer(b"", GRANT, "Access-Control-Allow-Headers: Authorization", status="204 No Content")
+PERMIT_ALL = answer(b"", "Access-Control-Allow-Origin: *", "Access-Control-Allow-Headers: *")
+ASKED_TOKEN = ("OPTIONS", B + "/d", ANY | FROM_A | ASK | {"access-control-request-headers": "authorization"})
 REQUESTS = {  # name: (script, answers, text shown, what left)
     "own-site": (ask("/d", OWN), {}, "200 ok;", [("GET", A + "/d", OWN_SENT)]),
     "own-site-other-marker": (ask("/d", "'X-Requested-With':'app'"), {}, "200 ok;", [("GET", A + "/d", ANY | {"x-requested-with": "app"})]),
@@ -612,6 +616,34 @@ REQUESTS = {  # name: (script, answers, text shown, what left)
     "other-site-refuses-with-a-status": (ask(B + "/d", CLIENT_HEADER), {
         ("OPTIONS", B + "/d"): PERMIT.replace(b"204 No Content", b"403 Forbidden"), B + "/d": OPEN}, "failed;", [ASKED]),
     "other-site-redirects-the-question": (ask(B + "/d", CLIENT_HEADER), {("OPTIONS", B + "/d"): hop("/e", GRANT), B + "/d": OPEN}, "failed;", [ASKED]),
+    "auth-own-site": (ask("/d", TOKEN), {}, "200 ok;", [("GET", A + "/d", WITH_TOKEN)]),
+    "auth-own-site-post": (ask("/d", TOKEN, "POST"), {}, "200 ok;", [("POST", A + "/d", WITH_TOKEN | FROM_A | {"content-length": "0"})]),
+    "auth-other-site-permitted": (ask(B + "/d", TOKEN), {("OPTIONS", B + "/d"): PERMIT_TOKEN, B + "/d": OPEN}, "200 ok;",
+                                  [ASKED_TOKEN, ("GET", B + "/d", WITH_TOKEN | FROM_A)]),
+    "auth-other-site-silent": (ask(B + "/d", TOKEN), {B + "/d": OPEN}, "failed;", [ASKED_TOKEN]),
+    "auth-other-site-permits-all": (ask(B + "/d", TOKEN), {("OPTIONS", B + "/d"): PERMIT_ALL, B + "/d": OPEN}, "failed;", [ASKED_TOKEN]),
+    "auth-other-site-permits-all-and-the-name": (ask(B + "/d", TOKEN + "," + CLIENT_HEADER), {
+        ("OPTIONS", B + "/d"): answer(b"", "Access-Control-Allow-Origin: *", "Access-Control-Allow-Headers: *, AUTHORIZATION"), B + "/d": OPEN}, "200 ok;",
+        [("OPTIONS", B + "/d", ANY | FROM_A | ASK | {"access-control-request-headers": "authorization,x-client"}),
+         ("GET", B + "/d", WITH_TOKEN | FROM_A | {"x-client": "web"})]),
+    "auth-other-site-post-permits-all": (ask(B + "/d", TOKEN, "POST"), {("OPTIONS", B + "/d"): PERMIT_ALL, B + "/d": OPEN}, "failed;",
+                                         [("OPTIONS", B + "/d", ASKED_TOKEN[2] | {"access-control-request-method": "POST"})]),
+    "auth-include-with-star": (
+        "fetch('%s/d',{credentials:'include',headers:{%s}})%s" % (B, TOKEN, SHOW),
+        {("OPTIONS", B + "/d"): answer(b"", "Access-Control-Allow-Origin: *", "Access-Control-Allow-Credentials: true",
+                                       "Access-Control-Allow-Headers: Authorization"), B + "/d": OPEN},
+        "failed;", [ASKED_TOKEN]),
+    "auth-redirect-inside": (ask("/d", TOKEN), {A + "/d": hop("/e")}, "200 ok;", [("GET", A + "/d", WITH_TOKEN), ("GET", A + "/e", WITH_TOKEN)]),
+    "auth-redirect-outside": (ask("/d", TOKEN), {A + "/d": hop(B + "/e"), B + "/e": OPEN}, "200 ok;",
+                              [("GET", A + "/d", WITH_TOKEN), ("GET", B + "/e", ANY | FROM_A)]),
+    "auth-redirect-out-and-back": (ask("/d", TOKEN), {A + "/d": hop(B + "/e"), B + "/e": hop(A + "/f", GRANT)}, "200 ok;",
+                                   [("GET", A + "/d", WITH_TOKEN), ("GET", B + "/e", ANY | FROM_A), ("GET", A + "/f", ANY)]),
+    "auth-permitted-then-redirect": (ask(B + "/d", TOKEN), {
+        ("OPTIONS", B + "/d"): PERMIT_TOKEN, B + "/d": hop("https://c.test/e", GRANT), "https://c.test/e": answer(b"ok", "Access-Control-Allow-Origin: *")},
+        "200 ok;", [ASKED_TOKEN, ("GET", B + "/d", WITH_TOKEN | FROM_A), ("GET", "https://c.test/e", ANY | FROM_A)]),
+    "auth-to-http": (ask("http://a.test/d", TOKEN), {}, "failed;", []),
+    "auth-by-userinfo": (ask("https://user:secret@a.test/d"), {}, "failed;", []),
+    "auth-without-a-value": (ask(B + "/d", "Authorization:'Bearer null'"), {B + "/d": OPEN}, "200 ok;", [("GET", B + "/d", ANY | FROM_A)]),
     "head-own-site": (ask("/d", method="HEAD"), {A + "/d": answer(b"", "Content-Length: 5", length=False)}, "200 text/plain;", [("HEAD", A + "/d", ANY)]),
     "head-own-site-redirect-outside": (ask("/d", CLIENT_HEADER, "HEAD"), {A + "/d": hop(B + "/e"), B + "/e": answer(b"", GRANT, "Content-Length: 5", length=False)},
                                        "200 text/plain;", [("HEAD", A + "/d", ANY | {"x-client": "web"}), ("HEAD", B + "/e", ANY | FROM_A)]),
@@ -659,7 +691,7 @@ def test_only_plain_content_types_go_to_another_site_without_its_permission():
 DROPPED = ["Cookie", "Cookie2", "Set-Cookie", "Host", "Origin", "Referer", "User-Agent", "Proxy-Authorization", "Proxy-Connection",
            "Sec-Fetch-Site", "Sec-Ch-Ua", "Access-Control-Request-Method", "Access-Control-Request-Headers", "Connection", "Keep-Alive",
            "Content-Length", "Transfer-Encoding", "Upgrade", "TE", "Trailer", "Via", "Expect", "Date", "DNT", "Accept-Charset", "Accept-Encoding"]
-NEVER = ["Authorization", "Set-Cookie2", "Access_Control_Request_Method", "Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Real-IP",
+NEVER = ["Set-Cookie2", "Access_Control_Request_Method", "Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Real-IP",
          "X-HTTP-Method", "X-HTTP-Method-Override", "X-Method-Override", "X_Forwarded_For", "Proxy_Authorization", "Sec_Fetch_Site",
          "X.HTTP.Method.Override", "X~Forwarded~For"]
 MALFORMED = {"X-" + "a" * 63: "forged", "X Client": "forged", "X-Client:": "forged", "X-Cli\u00ebnt": "forged", "": "forged",
@@ -685,7 +717,7 @@ fetch('%s/plain')%s""" % (json.dumps(headers), site, site, site, SHOW)
     arrived = {url for _, url, _ in server.sent[1:]}
     assert (readable_markdown(markdown), leaked, arrived) == (
         "200 ok;\n", [], {site + "/plain", *["%s/%s%d" % (site, kind, index) for kind in ("fetch", "xhr") for index in range(len(DROPPED))]}), \
-        "a page must never set a header that names a user, a connection or another method"
+        "a page must never set a header that names a sender, a connection or another method"
 
 
 CHANGES = ["{method:'%s',body:'x=1'}" % method for method in ("PUT", "PATCH", "DELETE")] + [
@@ -820,6 +852,9 @@ OWN_BASE = "<script>const b=document.createElement('base');b.href=%s;document.he
     pytest.param("<script type=module src='https://[::1]/a.js'></script>", {}, id="module-on-this-computer"),
     pytest.param("<script>fetch('https://[::ffff:169.254.169.254]/',{method:'HEAD'}).catch(()=>{})</script>", {}, id="mapped-metadata-by-head"),
     pytest.param("<script>fetch('https://10.0.0.1/',{headers:{'X-Client':'web'}}).catch(()=>{})</script>", {}, id="question-to-a-private-host"),
+    pytest.param("<script>fetch('https://10.0.0.1/',{headers:{Authorization:'Bearer x'}}).catch(()=>{})</script>", {}, id="token-to-a-private-host"),
+    pytest.param("<script>fetch('/d',{headers:{Authorization:'Bearer x'}}).catch(()=>{})</script>", {A + "/d": hop("https://10.0.0.1/d")},
+                 id="token-sent-on-to-a-private-host"),
     pytest.param("<script>fetch('/d',{headers:{'X-Client':'web'}}).catch(()=>{})</script>",
                  {A + "/d": hop("https://[::ffff:10.0.0.1]/d")}, id="own-header-sent-to-a-private-host"),
     pytest.param("<script src='/a.js'></script>", {A + "/a.js": hop("http://b.test/b.js")}, id="script-sent-to-http"),

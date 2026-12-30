@@ -78,11 +78,17 @@ def test_only_fixed_request_headers_reach_the_host():
         'json-type': ({'Accept': 'application/json, text/plain, */*'}, 'api', data, ({**ANSWERED, 'url': data}, sent(False, headers={
             'accept': 'application/json, text/plain, */*'}))),
         'marker': ({'Accept': '*/*', **marker}, 'api', data, ({**ANSWERED, 'url': data}, sent(True))),
-        'authorization': ({'Authorization': 'secret'}, 'api', data, (UNSUPPORTED, [])),
+        'authorization': ({'Authorization': 'secret'}, 'api', data, ({**ANSWERED, 'url': data}, sent(False, headers={'authorization': 'secret'}))),
         'authorization-of-nobody': ({'Authorization': '', 'Accept': '*/*'}, 'api', data, ({**ANSWERED, 'url': data}, sent(False))),
         'authorization-without-a-token': ({'authorization': 'Bearer null'}, 'api', data, ({**ANSWERED, 'url': data}, sent(False))),
-        'authorization-with-a-short-token': ({'authorization': 'Bearer nullable'}, 'api', data, (UNSUPPORTED, [])),
-        'authorization-with-value': ({'Host': 'a', 'Authorization': 'Bearer x'}, 'api', data, (UNSUPPORTED, [])),
+        'authorization-that-names-only-a-scheme': ({'authorization': 'token'}, 'api', data, ({**ANSWERED, 'url': data}, sent(False))),
+        'authorization-with-a-short-token': ({'authorization': 'Bearer nullable'}, 'api', data, (
+            {**ANSWERED, 'url': data}, sent(False, headers={'authorization': 'Bearer nullable'}))),
+        'authorization-with-value': ({'Host': 'a', 'Authorization': 'Bearer x'}, 'api', data, (
+            {**ANSWERED, 'url': data}, sent(False, headers={'authorization': 'Bearer x'}))),
+        'authorization-on-a-script': ({'Authorization': 'Bearer x'}, 'script', data, (UNSUPPORTED, [])),
+        'authorization-look-alike': ({'Proxy_Authorization': 'Bearer x'}, 'api', data, (UNSUPPORTED, [])),
+        'authorization-with-a-line-break': ({'Authorization': 'Bearer x\r\nCookie: a'}, 'api', data, (UNSUPPORTED, [])),
         'authorization-with-a-long-value': ({'authorization': 'Bearer' + ' ' * 64000 + 'x'}, 'api', data, (UNSUPPORTED, [])),
         'cookie': ({'Cookie': 'secret'}, 'api', data, ({**ANSWERED, 'url': data}, sent(False))),
         'host-among-own': ({'Host': 'a.test', 'X-Client': 'web', 'Sec-Fetch-Site': 'none'}, 'api', data, (
@@ -111,7 +117,7 @@ def test_only_fixed_request_headers_reach_the_host():
 
     # WHEN each request passes the host boundary
     found, expected = outcomes(cases, ask)
-    # THEN only data requests carry headers of the page, and none that names a user or is not well formed
+    # THEN only data requests carry headers of the page, and none that names a sender or is not well formed
     assert found == expected, 'the parent must decide which headers of a page may be sent'
 
 
@@ -169,7 +175,7 @@ BAD_HINTS = {
     'number-as-route': {'route_url': 5}, 'two-bases': {'route_url': 'https://fixture.test/', 'base_href': '/x/'}, 'long-base': {'url': 'x', 'base_href': 'a' * 8193 + '/'},
     'half-character': {'url': '/\ud800'}, 'half-character-in-base': {'url': 'x', 'base_href': '/\ud800/'}, 'other-method': {'method': 'PUT'}, 'list-as-method': {'method': ['GET']},
     'body': {'body_present': True}, 'no-cors': {'mode': 'no-cors'}, 'manual': {'redirect': 'manual'}, 'credentials': {'credentials': {}},
-    'refused-header': {'headers': {'Authorization': 'Bearer x'}}, 'number-as-header': {'headers': {'x-a': 1}}, 'list-of-headers': {'headers': ['x-a']},
+    'refused-header': {'headers': {'Forwarded': 'for=a'}}, 'number-as-header': {'headers': {'x-a': 1}}, 'list-of-headers': {'headers': ['x-a']},
     'file-with-headers': {'kind': 'script', 'headers': {'x-a': '1'}}, 'no-base64': {'method': 'POST', 'body_present': True, 'body': '%'},
     'own-site-only': {'url': 'https://b.test/x', 'mode': 'same-origin'},
 }

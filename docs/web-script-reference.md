@@ -69,9 +69,11 @@ With `credentials: 'include'` a page reads the answer of another host only if th
 
 Left out are headers that browsers drop, such as `Cookie`, `Host`, `Origin`, `Referer`, `User-Agent`, `Proxy-*`, `Sec-*`, `Access-Control-Request-*`, and those for connection, length, encoding and date, and an `Authorization` without a value (empty, `Bearer null`, `token`).
 
+Scripts may send their own `Authorization`, to another site only if it names it, not just `*`. So a token in the address you give can reach the site's API, as in a browser.
+
 These headers stop a request:
 
-- `Authorization` with a value, `Forwarded`, `X-Forwarded-*`, `X-Real-IP`
+- `Forwarded`, `X-Forwarded-*`, `X-Real-IP`
 - Those for another method, such as `X-HTTP-Method-Override`
 - Look-alikes of these and the dropped ones, such as `Proxy_Authorization`
 - A name over 64 or a value over 1,024 characters, over 16 KiB together, or characters outside ASCII
@@ -83,7 +85,7 @@ Some pages load content by POST, such as with GraphQL. Scripts that run may send
 - A POST can change things on a server, such as an order or a vote. BrewDoc does not check what it does.
 - Scripts may send data to any public site, trackers included, as in a browser. Known trackers get nothing from [some pages](web-javascript.md#when-scripts-run).
 - Two runs send everything twice.
-- Your logins, your browser's cookies and a POST with a login in the header `Authorization` are not sent. Keys that the page puts into the data or other headers are.
+- Your logins and your browser's cookies are not sent. Keys that the page puts into the data or headers are.
 - Each POST goes out once per run. The same one, sent again after its answer, such as to ask if a job is done, gets the first answer. The capture is then `partial`, with the first cause `repeated_post` if there is no other. Same means equal address, body, headers and site of the page, cookies aside.
 - A POST fails alone, and the page goes on, if it is above a limit, has a stream as body or a refused header, goes to a refused port, a private address or a `.local` name, gets no permission or no answer, or is redirected.
 - Answers to POST and the wait for them have their own [limits](limits.md#web-addresses). The wait costs scripts no time.

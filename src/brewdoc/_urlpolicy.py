@@ -25,9 +25,9 @@ _REPEATABLE = frozenset({"content-type", "content-length", "content-disposition"
 _DROPPED = re.compile(
     r"cookie2?|set-cookie|host|origin|referer|user-agent|proxy-.*|sec-.*|access-control-request-.*|via|date|dnt|te|trailer|"
     r"expect|upgrade|connection|keep-alive|content-length|transfer-encoding|accept-(?:charset|encoding)")
-# Those, and all that name a user, the sender or another method: a page never sets them.
+# Those, and all that name the sender or another method: a page never sets them.
 _NEVER = re.compile(
-    _DROPPED.pattern + r"|set-cookie2|authorization|forwarded|x-forwarded-.*|x-real-ip|"
+    _DROPPED.pattern + r"|set-cookie2|forwarded|x-forwarded-.*|x-real-ip|"
     r"x-http-method(?:-override)?|x-method-override")
 _NO_CREDENTIAL = re.compile(r"(?:(?:basic|bearer|jwt|token)\s*)?(?:null|undefined)?", re.I)
 # Values that a browser sends to another site without asking it; every other header needs its permission.
@@ -222,7 +222,7 @@ def _needs_permission(headers: dict[str, str]) -> list[str]:
 
 def _permits(status: int, headers: tuple[tuple[str, str], ...], origin: str, names: list[str],
              credentials: bool = False) -> bool:
-    """Read the answer to a CORS preflight. For a request with credentials it must name all, and `*` permits nothing."""
+    """Read the answer to a CORS preflight. `*` never permits `authorization`, and for a request with credentials nothing."""
     try:
         allowed = _header(headers, "access-control-allow-origin")
         if credentials and (allowed == "*" or _header(headers, "access-control-allow-credentials") != "true"):
@@ -231,7 +231,8 @@ def _permits(status: int, headers: tuple[tuple[str, str], ...], origin: str, nam
         return False
     listed = {item.strip().lower() for key, value in headers if key.lower() == "access-control-allow-headers"
               for item in value.split(",")}
-    return 200 <= status < 300 and allowed in ("*", origin) and ("*" in listed and not credentials or listed.issuperset(names))
+    needed = {"authorization"}.intersection(names) if "*" in listed and not credentials else names
+    return 200 <= status < 300 and allowed in ("*", origin) and listed.issuperset(needed)
 
 
 def _request_target(parts) -> str:

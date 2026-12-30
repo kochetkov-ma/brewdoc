@@ -186,6 +186,9 @@ SENT = {  # name: (requests of the page, answers, (text shown, what left, receip
         [post("/d", "a=1"), post("/d", "a=2"), post("/d?b", "a=1"), post("/d", "a=1", headers={"X-Client": "web"}), {"url": "/d"}], {},
         ("ok;" * 5, [sent(A + "/d", b"a=1"), sent(A + "/d", b"a=2"), sent(A + "/d?b", b"a=1"),
                          sent(A + "/d", b"a=1", **{"x-client": "web"}), ("GET", A + "/d", ANY, b"")], tally(4, 0, OWN_D))),
+    "same-one-with-another-token": (
+        [post("/d", "a=1", headers={"Authorization": "Bearer " + token}) for token in ("x", "y", "x")], {},
+        ("ok;ok;ok;", [sent(A + "/d", b"a=1", authorization="Bearer x"), sent(A + "/d", b"a=1", authorization="Bearer y")], tally(2, 0, OWN_D))),
     "same-one-in-another-spelling": (
         [post("/d|?|", "a=1", headers={"X-Client": "web"}), post("/d%7C?%7C", "a=1", headers={"X-Client": " web "})], {},
         ("ok;ok;", [sent(A + "/d%7C?%7C", b"a=1", **{"x-client": "web"})], tally(1, 0, ("a.test", "/d%7C")))),
@@ -669,18 +672,20 @@ def test_post_has_a_connection_of_its_own(monkeypatch):
 
 
 def test_receipt_and_diagnostics_never_hold_what_was_sent(monkeypatch, capsys):
-    # GIVEN requests that succeed, are refused, break off or lack permission, each with a secret in every place
+    # GIVEN requests by GET and POST that succeed, are refused, break off or lack permission, each with a secret in every place
     def secret(url, kind=TEXT, **headers):
         """Return one POST with a secret in its query, fragment, body and own header."""
-        return post(url + "?key=secret-1#secret-2", "secret-3", headers={"Content-Type": kind, "X-Key": "secret-4"} | headers)
+        return post(url + "?key=secret-1#secret-2", "secret-3", headers={"Content-Type": kind, "X-Key": "secret-4", "Authorization": "Bearer secret-7"} | headers)
 
     requests = [secret("/d"), secret("/broken"), secret("/moved"), secret(B + "/d", JSON), secret("/login", Cookie="secret-5"), secret(A + ":8443/d")]
+    requests += [{"url": url, "headers": {"Authorization": value}} for url, value in (
+        ("/ok", "Bearer secret-7"), ("/broken?key=secret-1", "Bearer secret-7"), (B + "/d", "secret-7"), ("/long", "secret-7" * 200))]
     answers = {A + "/broken?key=secret-1": None, A + "/moved?key=secret-1": hop("/e?key=secret-6")}
     # WHEN the page is rendered with POST allowed
     server, _, receipt, text = capture(monkeypatch, {A + "/": page(*requests), **answers})
     # THEN the receipt names the places alone
     assert (text, receipt["acquisition"]["post"]["destinations"], re.findall(r"secret-\d", json.dumps(receipt)), capsys.readouterr()) == (
-        "ok;" + "failed;" * 3 + "ok;failed;", tally(0, 0, OWN_D, ("a.test", "/broken"), ("a.test", "/moved"), ("a.test", "/login"))["destinations"], [], ("", "")), \
+        "ok;" + "failed;" * 3 + "ok;failed;ok;" + "failed;" * 3, tally(0, 0, OWN_D, ("a.test", "/broken"), ("a.test", "/moved"), ("a.test", "/login"))["destinations"], [], ("", "")), \
         "a receipt is shared more freely than a form"
 
 
