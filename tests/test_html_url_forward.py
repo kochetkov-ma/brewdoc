@@ -643,7 +643,6 @@ def test_cookies_of_servers_go_back_to_their_site_along_a_chain_of_pages(monkeyp
     broken = "Set-Cookie: gate=open7\r\n X-Page: 1", "Set-Cookie: gate=open7\0"
     table = {
         "to itself": (START, itself, (), read(first, again, cookie=ABSENT, stored=1)),
-        "to itself in the next call": (START, itself, (), read(first, again, cookie=ABSENT, stored=1)),
         "to itself without scripts": (START, itself, ("--no-render-js",), read(first, again, cookie=ABSENT, stored=1)),
         "over another address": (START, {START: sent_on("next"), NEXT: sent_on("/docs/", SETS), again: story}, (),
                                  read(first, (NEXT, None), again, cookie=ABSENT, stored=1)),

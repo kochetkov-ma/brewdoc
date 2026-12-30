@@ -210,7 +210,7 @@ def _from_root(node, memo: dict, judge):
 
 
 def _inherited(node, memo: dict, judge) -> bool:
-    """Tell the first answer other than None from the root down to a node."""
+    """Tell whether the first answer other than None, from the root down to a node, is true."""
     return bool(_from_root(node, memo, lambda element, outer: judge(element) if outer is None else outer))
 
 
