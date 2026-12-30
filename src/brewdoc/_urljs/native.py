@@ -86,6 +86,9 @@ _ENDS_CODE = re.compile('<(?=/(?:script|style))', re.IGNORECASE)
 _OPENS_CODE = re.compile('<(?=script)', re.IGNORECASE)
 _ENDS_COMMENT = re.compile('((?:^-?|--!?))>')
 _NO_ATTRIBUTE = re.compile(r'[\s/>]')
+_PAGE_LIMIT = 8 * 1024 * 1024  # Bytes of a rendered page, and of one text that the engine hands over.
+# These hold words of the page, so not even a value that begins like an embedded file is cut there.
+_WORDED = frozenset('alt aria-description aria-label content label placeholder srcdoc summary title value'.split())
 # The engine looks at the limit after 10,000 calls and loop rounds. This function uses up all but the last one.
 _USE_UP = b'(function () { let left = 9997; while (left--); })'
 LONE_SURROGATE = re.compile('[\ud800-\udfff]')
@@ -98,6 +101,19 @@ def _decoded(data):
         return data.decode('utf-8')
     except UnicodeDecodeError:
         return LONE_SURROGATE.sub('\ufffd', data.decode('utf-8', 'surrogatepass'))
+
+
+def _without_file(name, value):
+    """Return the attribute without its embedded file, or None if it holds none or a short one."""
+    if len(value) <= 1024 or value[:5].lower() != 'data:' or name.lower() in _WORDED or ',' not in value:
+        return None
+    # Without the comma the inspection names a gap; an empty value would claim an empty file.
+    return _attribute(name, value[:200].partition(',')[0])
+
+
+def _attribute(name, value):
+    """Write one attribute with its value."""
+    return ' ' + name + '="' + value.replace('&', '&amp;').replace('"', '&quot;') + '"'
 
 
 def _library() -> ctypes.CDLL:
@@ -243,7 +259,7 @@ class Context:
         self._active_deadline = None
         self.interrupted = False
         self.host_error = None
-        self.snapshot_refused = False
+        self.snapshot_refused = self.snapshot_cut = False
         self.module_bases = {}
         self.import_map = {}
         if not self.runtime:
@@ -486,8 +502,10 @@ class Context:
             self._check_limits()
             raise NativeError('native string conversion failed', timing=self.interrupted)
         try:
-            if size.value > 8 * 1024 * 1024:
-                raise NativeError('native string bytes exceeded', resource=True, fallback=fallback)
+            if size.value > _PAGE_LIMIT:
+                error = NativeError('native string bytes exceeded', resource=True, fallback=fallback)
+                error.start = ctypes.string_at(pointer, 2048).decode('utf-8', 'ignore')
+                raise error
             return _decoded(ctypes.string_at(pointer, size.value))
         finally:
             self.lib.JS_FreeCString(self.context, pointer)
@@ -652,11 +670,14 @@ class Context:
             setattr(descriptor, name, _UNDEFINED)
 
     def snapshot(self):
-        """Write the page as HTML from own data of its nodes, so that no getter, method or trap of the page runs."""
+        """Write the page as HTML from own data of its nodes, so that no getter, method or trap of the page runs.
+        A page above its size limit loses its embedded files (`snapshot_cut`) and is refused only if that is not enough."""
+        self.snapshot_cut = False
         root = self.call_raw('__smallRawRoot')
         links = [self.call_raw('__smallRawKey', index) for index in range(4)]
         following, closing, opening, content = links
         out, written, seen, stack = [], 0, set(), []
+        files = []  # Place and short form of each attribute that holds an embedded file.
         opened, raw, code = False, 0, False  # An open tag still takes attributes; `raw` counts open elements with plain text.
 
         def data(node, key):
@@ -689,12 +710,44 @@ class Context:
             return found.u.integer
 
         def put(piece):
-            """Keep one piece and stop at once if the page is above its size limit."""
+            """Keep one piece. Above the size limit of the page cut its files, and stop at once if it stays above."""
             nonlocal written
             written += len(piece.encode('utf-8'))
-            if written > 8 * 1024 * 1024:
-                raise NativeError('native string bytes exceeded', resource=True, fallback='size')
             out.append(piece)
+            if written > _PAGE_LIMIT:
+                cut()
+                if written > _PAGE_LIMIT:
+                    raise NativeError('native string bytes exceeded', resource=True, fallback='size')
+
+        def cut():
+            """Shorten all embedded files so far; later ones are never kept whole."""
+            nonlocal written
+            for place, short in files:
+                written -= len(out[place].encode('utf-8')) - len(short.encode('utf-8'))
+                out[place] = short
+                self.snapshot_cut = True
+            files.clear()
+
+        def attribute(node, name):
+            """Put one attribute with its value, and remember an embedded file."""
+            whole = True
+            try:
+                value = text(node, content)
+            except NativeError as error:
+                value, whole = getattr(error, 'start', ''), False
+                if error.fallback != 'size' or _without_file(name, value) is None:
+                    raise
+            short = _without_file(name, value)
+            if short is not None and (self.snapshot_cut or not whole):
+                cut()
+                self.snapshot_cut = True
+                put(short)
+            elif value or name not in _EMPTY_ATTRIBUTES:
+                if short is not None:
+                    files.append((len(out), short))
+                put(_attribute(name, value))
+            elif name not in ('id', 'class', 'style'):
+                put(' ' + name)
 
         try:
             node = root
@@ -720,13 +773,9 @@ class Context:
                         opened = False
                 elif kind == 2:
                     if opened and not raw or opened and stack[-1][3]:
-                        name, value = text(node, 'name'), text(node, content)
-                        if _NO_ATTRIBUTE.search(name):
-                            pass  # A browser refuses such a name, and here it would end the tag.
-                        elif value or name not in _EMPTY_ATTRIBUTES:
-                            put(' ' + name + '="' + value.replace('&', '&amp;').replace('"', '&quot;') + '"')
-                        elif name not in ('id', 'class', 'style'):
-                            put(' ' + name)
+                        name = text(node, 'name')
+                        if not _NO_ATTRIBUTE.search(name):  # A browser refuses such a name, and here it would end the tag.
+                            attribute(node, name)
                 elif kind in (1, 9, 11):
                     name, plain = '', False
                     if kind == 1:

@@ -611,6 +611,38 @@ def test_saved_state_replaces_only_a_last_one_that_cannot_be_copied():
     assert records['slow-copy']['readings'] == 5, 'the saved state needs no second measuring, which could use up the last second'
 
 
+def test_page_above_the_size_limit_loses_only_its_embedded_files():
+    # GIVEN pages with embedded files below and above 8 MiB, and pages whose long part is text, a style or a list of files
+    make = '<p>article</p><script>const large=n=>"A".repeat(n),head="data:image/png;base64,",put=(tag,name,value)=>{const e=document.createElement(tag);%s</script>'
+    put = 'e.setAttribute(name,value);document.body.append(e)};'
+    text = 'e[name]=value;document.body.append(e)};'
+    pictures = 'for(let i=0;i<%d;i++)put("img","src",head+large(1e6));put("img","src",head+"short");'
+    pages = {
+        'below': make % (put + pictures % 8),
+        'above': make % (put + pictures % 9),
+        'text-above': make % (put + pictures % 1 + 'document.body.append(head+large(9e6))'),
+        'one-file-above': make % (put + 'put("img","src",head+large(9e6))'),
+        'no-comma': make % (put + 'for(let i=0;i<9;i++)put("img","src","data:image/png;base64"+large(1e6))'),
+        'words': make % (put + 'put("img","alt",head+large(2e3));put("img","style","background:url("+head+large(3e3)+")");'
+                         'put("img","srcset","a.png 1x, "+head+large(4e3));document.body.append(head+large(5e3));' + pictures % 9),
+        'words-above': make % (put + 'for(let i=0;i<9;i++)put("img","alt",head+large(1e6))'),
+        'style-above': make % (text + 'put("style","textContent","p{background:url("+head+large(9e6)+")}")'),
+    }
+    # WHEN each is captured
+    records = capture_pages(pages)
+    # THEN a page that fits stays whole, a larger one keeps the kind of each long file and says so, and words are never cut
+    kept = {name: record.get('stopped') or ([len(run) for run in re.findall('A{1000,}', record['result']['html'])],
+                                            record['result']['html'].count('src="data:image/png;base64"'),
+                                            record['result']['html'].count('src="data:image/png;base64,short"'),
+                                            [error['category'] for error in record['result']['errors']], record['result']['capture_status'])
+            for name, record in records.items()}
+    assert kept == {
+        'below': ([1_000_000] * 8, 0, 1, [], 'settled'), 'above': ([], 9, 1, ['page_cut'], 'partial'),
+        'text-above': 'size', 'one-file-above': ([], 1, 0, ['page_cut'], 'partial'), 'no-comma': 'size',
+        'words': ([2000, 3000, 4000, 5000], 9, 1, ['page_cut'], 'partial'),
+        'words-above': 'size', 'style-above': 'size'}, 'a page must not be lost because of files that nobody reads'
+
+
 def test_text_is_measured_after_every_tenth_late_callback_and_at_the_end():
     # GIVEN pages whose timers add text, empty the page at the end, or show an answer in the last callback
     ticks = ('<p></p><script>const p=document.querySelector("p");let n=0;'

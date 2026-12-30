@@ -131,7 +131,7 @@ Tables in `.odt` and `.odp`:
 | Time for scripts from the start of the call, the smaller value. Waiting for POSTs does not count | 12 s, or half of `--timeout` |
 | Processor time of one step of page code, or of reading its result | 2 s |
 | Processor time of the engine process (scripts: 40 s) | 45 s |
-| Page after its scripts, and any text that they hand over at once | 8 MiB |
+| Page after its scripts, [without embedded files](web-javascript.md#what-happens-when-something-fails) if larger, and any text that they hand over at once | 8 MiB |
 | Memory for scripts | 384 MiB |
 | Memory of the engine process | 768 MiB |
 | Stack for several thousand nested calls. A deeper one gets a `RangeError`, as in browsers | 8 MiB |

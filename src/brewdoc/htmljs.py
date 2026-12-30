@@ -69,6 +69,7 @@ _FORMATS = ('format_language_unsupported', 'format_time_zone_unsupported', 'form
 _REPORTED = tuple({'category': name} for name in (
     'inline_style_only', 'ephemeral_storage_only', 'request_options_unsupported', 'request_headers_unsupported',
     'page_redirect_not_followed', 'scroll_loading_limited', 'browser_function_unavailable', *_FORMATS))
+_PAGE_CUT = {'category': 'page_cut', 'resource_url': None}  # Embedded files of a page above its size limit were left out.
 _LINK_HINTS = 16  # Files that only a link names take at most half of the places for hints: scripts may never ask for them.
 _GUESSES = 24  # Those and imports, together: a failed module never asks for the rest of its imports.
 _LISTED = 20  # The receipt lists so many errors and counts the others.
@@ -772,6 +773,8 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
                 if asked:
                     quota.fullest, quota.left = fullest, left
                     raise quota
+                if fullest and fullest.pop('cut', False):
+                    parent_errors, parent_error_count = [_PAGE_CUT, *parent_errors], parent_error_count + 1
                 return _initial_capture(source, soft_window, parent_errors, parent_error_count, stop) | (
                     {'fullest': fullest} if fullest else {}) | ({'left': left} if left else {})
             else:
@@ -863,7 +866,7 @@ def _validate_capture(result, soft_window, document_url=None):
                   'script_execution_failed', 'javascript_callback_failed', 'unhandled_promise_rejection',
                   'csp_policy_unsupported', 'inline_style_only', 'ephemeral_storage_only',
                   'page_redirect_not_followed', 'scroll_loading_limited', 'capture_timeout',
-                  'browser_function_unavailable', 'promise_completion_unobservable', *_FORMATS}
+                  'browser_function_unavailable', 'promise_completion_unobservable', 'page_cut', *_FORMATS}
     errors = result['errors']
     valid = valid and isinstance(errors, list) and len(errors) <= 20
     valid = valid and all(isinstance(error, dict) and set(error) == {'category', 'resource_url'}
@@ -1142,7 +1145,8 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
                 native.recovery_deadline = whole - (whole - time.monotonic()) / 3
             try:
                 snapshot, route = call('Snapshot'), call('Route')
-                return {'html': snapshot, **({'route_url': route, 'bound_base': call('BoundBase')} if route != url else {})}
+                cut = {'cut': True} if native.snapshot_cut else {}
+                return {'html': snapshot, **cut, **({'route_url': route, 'bound_base': call('BoundBase')} if route != url else {})}
             finally:
                 native.recovery_deadline = whole
         def shown():
@@ -1212,6 +1216,9 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
                 emptied = most > 0  # Too late or too large to measure, so the reader of the capture decides.
             if emptied and len(final['html']) + len(fullest['html']) < BYTE_LIMIT:
                 final['fullest'] = fullest  # The page was nearly emptied after it had shown its content.
+            pages = [state for state in (final, final.get('fullest')) if state]
+            if any([state.pop('cut', False) for state in pages]):
+                recorded.insert(0, _PAGE_CUT)  # First, so that the list always holds it.
             left = call('Left')
             return {**final, **({'left': left} if left else {}), **({'ignored_timers': True} if int(call('Ignored')) else {}),
                     'capture_status': 'partial' if timed or recorded or first or any(pending.values()) or unknown_modules else 'settled',

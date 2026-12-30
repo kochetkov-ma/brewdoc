@@ -104,6 +104,7 @@ After 12 seconds of real time from the start of the call, or half of `--timeout`
 - `format_language_unsupported`, `format_time_zone_unsupported`, `format_option_unsupported`: BrewDoc lacks [a format](web-script-reference.md#other-languages) that a script used
 - `content_not_confirmed`: This may not be the right text. Scripts of a short page failed or removed text, a part of it is still `aria-busy`, all text is for screen readers, or an empty page lost its text again. Or the page [replaced readable words](web.md#redirects), or led to a worse one
 - `capture_timeout`: The time for scripts was over
+- `page_cut`: Long `data:` addresses of a page above 8 MiB were cut
 - `stylesheet_unavailable`: `--fetch-css` could not use the style sheets
 - `javascript_unavailable`: The engine is missing
 - `javascript_required`: Only the summary for search engines was found
@@ -152,7 +153,7 @@ Any other `category` is the step that refused, like `dns` or `resource`.
 | The page needs over 32 MiB, or leads to another one after 300 requests | Refused. `--render-js never` reads the page without its scripts |
 | A script asks for a private address | Only this request fails. `partial` |
 | A script breaks a safety rule | Refused |
-| The page grows above 8 MiB | The last saved state, `partial` with cause `heap`. Refused without one |
+| The page grows above 8 MiB | `page_cut`. If still larger, the last saved state, `partial` with cause `heap`. Refused without one |
 | The engine crashes or cannot be stopped | Refused |
 
 A page that [scripts can only add to](#when-scripts-run) or with text for screen readers stays as loaded.
