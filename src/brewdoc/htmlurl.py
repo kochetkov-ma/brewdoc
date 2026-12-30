@@ -343,8 +343,8 @@ def _connect_failed(deadline: float) -> BrewdocError:
 
 
 def _connect(url: str, address: str, deadline: float, connect_deadline: float | None = None,
-             load: _Load | None = None) -> http.client.HTTPConnection:
-    """Connect numerically, verify the peer, and retain original TLS hostname checks.
+             load: _Load | None = None, *, insecure: bool = False) -> http.client.HTTPConnection:
+    """Connect numerically, verify the peer, and retain original TLS hostname checks unless `insecure`.
     `connect_deadline` bounds only TCP connect; TLS keeps the overall deadline. `load` may cut the stream."""
     parts = urlsplit(url)
     port = 443 if parts.scheme == "https" else 80
@@ -377,7 +377,11 @@ def _connect(url: str, address: str, deadline: float, connect_deadline: float | 
             raise _error("URL connection peer refused", "connect", URLPolicyError)
         stream.settimeout(_remaining(deadline))
         if parts.scheme == "https":
-            context = truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)  # OS trust store; never inject_into_ssl()
+            if insecure:  # Not truststore: even with CERT_NONE it asks the system, which can still refuse.
+                context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+                context.check_hostname, context.verify_mode = False, ssl.CERT_NONE
+            else:
+                context = truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)  # OS trust store; never inject_into_ssl()
             context.set_alpn_protocols(["http/1.1"])  # WordPress.com edge answers 403 to a ClientHello without ALPN
             if load:
                 load.hold()  # While the handle changes its owner, no cut may close it.
@@ -408,6 +412,7 @@ class _Connections:
     def __init__(self):
         self.user_agent, self.addresses, self.idle = _USER_AGENT, {}, {}
         self.lock, self.lookups, self.closed = threading.Lock(), {}, False
+        self.insecure = False  # Whether TLS accepts any certificate.
         self.scarce = False  # The system gave no thread or process, so from then on nothing is loaded ahead.
 
     def lookup(self, host: str, port: int, deadline: float, *hold: Callable) -> tuple[str, ...]:
@@ -604,7 +609,8 @@ def _request_once(url: str, deadline: float, accept: str, origin: str | None = N
             try:
                 connection = _connect(url, address, deadline, connect_end if last else
                                       now + min((connect_end - now) / (len(candidates) - index), _CONNECT_SLICE),
-                                      *([load] if load else []))
+                                      *([load] if load else []),
+                                      **({"insecure": True} if connections and connections.insecure else {}))
                 break
             except BrewdocError as exc:
                 if last or type(exc) is not BrewdocError or getattr(exc, "acquisition_stage", None) != "connect":
@@ -1192,7 +1198,7 @@ class _Load:
     def __init__(self, ahead: _Ahead, url: str, cookies: CookieJar, options: dict):
         self.ahead, self.url, self.cookies, self.options = ahead, url, cookies, options
         self.origin, self.post = urlsplit(url)[:2], options.get("method") == "POST"
-        self.user_agent = ahead.connections.user_agent
+        self.user_agent, self.insecure = ahead.connections.user_agent, ahead.connections.insecure
         self.budget = _new_budget()
         self.queued = self.wanted = self.over = False
         # Of the limit of POSTs: what it needs, one more if a question goes before it, and what it holds until its script asks.
@@ -1493,9 +1499,9 @@ def _stylesheets(parser, final_url: str, budget: dict, deadline: float, scriptin
 def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets=None, fetch_css: bool = False,
              artifact_outputs=None, timeout: int | float = _DEFAULT_TIMEOUT,
              article: bool = False, body_only: bool = False, links: bool = True, user_agent: str | None = None,
-             allow_post: bool = True, _sent: dict | None = None) -> tuple[int, dict, str]:
-    """Acquire a frozen URL snapshot, then reuse local conversion and output transactions.
-    Implicit Auto delays engine checks. `allow_post` lets page scripts send POST, `_sent` is the page that leads here."""
+             allow_post: bool = True, insecure: bool = False, _sent: dict | None = None) -> tuple[int, dict, str]:
+    """Acquire a frozen URL snapshot, then reuse local conversion and output transactions. Implicit Auto delays engine checks.
+    `allow_post` lets page scripts send POST, `insecure` accepts any certificate, `_sent` is the page that leads here."""
     mode, implicit = render_js, render_js == "implicit"
     if implicit:
         render_js = "auto"
@@ -1519,7 +1525,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
     def lead(target: str, words: frozenset[str], unsure: bool, least: int) -> tuple[int, dict, str]:
         """Convert the page to which this one leads, unless it is worse than these words."""
         return _run_url(target, out, render_js=mode, fetch_css=fetch_css, timeout=timeout, article=article,
-                        body_only=body_only, links=links, user_agent=user_agent, allow_post=allow_post, _sent={
+                        body_only=body_only, links=links, user_agent=user_agent, allow_post=allow_post, insecure=insecure, _sent={
                             "requested": requested, "started": started, "budget": budget, "redirects": (*redirects, final_url),
                             "words": words | words_before, "unsure": unsure, "least": least, "repeated": repeated})
 
@@ -1546,6 +1552,10 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
             raise BrewdocError("fetch_css must be True or False")
         if type(allow_post) is not bool:
             raise BrewdocError("allow_post must be True or False")
+        if type(insecure) is not bool:
+            raise BrewdocError("insecure must be True or False")
+        if insecure:
+            connections.insecure, acquisition["tls_verified"] = True, False
         if user_agent is not None:
             user_agent = connections.user_agent = _user_agent(user_agent)
         if sheets is not None or artifact_outputs:

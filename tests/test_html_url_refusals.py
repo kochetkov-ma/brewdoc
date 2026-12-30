@@ -42,6 +42,7 @@ BEFORE_CONNECTING = {
     "mode": (PAGE, {"render_js": "bogus"}, "options", 'render_js must be None, False, True, "auto" or "always"', "option"),
     "styles": (PAGE, {"fetch_css": 1}, "options", "fetch_css must be True or False", "option"),
     "post": (PAGE, {"allow_post": "yes"}, "options", "allow_post must be True or False", "option"),
+    "certificate": (PAGE, {"insecure": 1}, "options", "insecure must be True or False", "option"),
 }
 
 

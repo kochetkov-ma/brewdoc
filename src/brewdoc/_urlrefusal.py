@@ -27,6 +27,7 @@ REASONS = {
     'render_js must be None, False, True, "auto" or "always"': _OPTION,
     "fetch_css must be True or False": _OPTION,
     "allow_post must be True or False": _OPTION,
+    "insecure must be True or False": _OPTION,
     "user_agent must be printable ASCII text": _OPTION,
     "URL timeout must be a finite positive number": "Give --timeout a number of seconds, such as 30.",
     "URL timeout exceeds supported clock range (maximum %s seconds)": "Give --timeout a smaller number of seconds.",
@@ -46,7 +47,8 @@ REASONS = {
     "URL connect failed": "The server does not accept a connection. Check the address or try again later.",
     "URL connection peer refused": "The connection reached another address than the host name has. Check your network.",
     "URL transport failed": "The connection broke off. Try again later.",
-    "URL TLS certificate refused": "The certificate is expired, not trusted or made for another name. Check the address.",
+    "URL TLS certificate refused": "The certificate is expired, not trusted or made for another name. Check the address. "
+                                   "If you know the site, --insecure skips this check.",
     "URL TLS failed": "No secure connection was possible. Try again later.",
     "URL deadline exceeded": "The page did not load in time. Raise --timeout or try again later.",
     "URL deadline exceeded while connecting": "The server does not answer. Check the address or raise --timeout.",

@@ -8,6 +8,7 @@ brewdoc --url https://example.com/ --out page.md
 brewdoc --url https://example.com/post --article --out post.md       # main article
 brewdoc --url https://arxiv.org/pdf/1706.03762 --out paper.md        # an online PDF
 brewdoc --url https://example.com/ --render-js always --out page.md  # most complete, slower
+brewdoc --url https://example.com/ --insecure --out page.md          # any certificate
 ```
 
 BrewDoc uses the network only for `--url`.
@@ -98,7 +99,7 @@ BrewDoc never solves a captcha or logs in. It knows captchas only by fixed marks
 - No passwords or proxy settings of your system, no browser cookies.
 - [Cookies](web-script-reference.md#cookies) that a page sets go back only to its own site, also with `--no-render-js`. They never reach the disk and end with the call.
 - `--no-allow-post` stops only POST: scripts can still send data to any public site by GET and HEAD. `--no-render-js` turns all scripts off.
-- Your system's trust store checks certificates. macOS and Windows may fetch a missing intermediate one outside BrewDoc's address checks.
+- Your system's trust store checks certificates. macOS and Windows may fetch a missing intermediate one outside BrewDoc's address checks. `--insecure` (`-k`) skips the check for the whole call: others on the way can read and change the page and what scripts send. Only for sites you know.
 - A failed request is not repeated. [Limits](limits.md#web-addresses): 300 requests and 32 MiB, for POST 75 and 32 MiB more. Files loaded ahead that no script uses come on top.
 - Pictures, fonts and videos are not loaded. Style sheets only with `--fetch-css`, from the same site.
 - Scripts cannot reach your files or programs. The engine has its own process with time and memory limits, but is no full sandbox against its flaws.

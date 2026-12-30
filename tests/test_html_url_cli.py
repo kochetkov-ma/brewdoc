@@ -55,6 +55,8 @@ WRONG_MODES = {
     "post-without-scripts": (["--url", URL, "--allow-post", "--no-render-js"], "--allow-post needs page scripts"),
     "no-post-without-address": (["--no-allow-post"], "--no-allow-post requires --url"),
     "post-on-and-off": (["--url", URL, "--allow-post", "--no-allow-post"], "argument --no-allow-post: not allowed with argument --allow-post"),
+    "insecure-without-address": (["--insecure"], "--insecure requires --url"),
+    "short-insecure-with-a-file": (["page.html", "-k"], "--insecure requires --url"),
     "name-without-address": (["--user-agent", "Ferry/1.0"], "--user-agent requires --url"),
     "name-only-spaces": (["--url", URL, "--user-agent", "  "], NO_NAME),
     "name-line-break": (["--url", URL, "--user-agent", "Ferry\r\nCookie: a=b"], NO_NAME),
@@ -96,6 +98,8 @@ MODES = {
         "render_js": "implicit", "user_agent": "Ferry/1.0 (plan; +https://example.com/)"},
     ("--user-agent=-", "--render-js", "never"): {"render_js": None, "user_agent": "-"},
     ("--user-agent", "x" * 5000, "--allow-post"): {"render_js": "implicit", "user_agent": "x" * 5000},
+    ("--insecure",): {"render_js": "implicit", "insecure": True},
+    ("-k", "--no-render-js"): {"render_js": None, "insecure": True},
     ("--no-links",): {"render_js": "implicit", "links": False},
     ("--article",): {"render_js": "implicit", "article": True},
     ("--body-only", "--fetch-css"): {"render_js": "implicit", "body_only": True, "fetch_css": True},
@@ -113,7 +117,7 @@ def test_url_cli_forwards_its_options_and_prints_exact_receipt_then_unicode(monk
         found[flags] = (cli.main(["--url", URL, *flags]), calls.copy(), capsys.readouterr().out)
     # THEN it is forwarded once and stdout preserves the exact result
     options = {"timeout": 30.0, "sheets": None, "artifact_outputs": None, "article": False, "body_only": False, "links": True,
-               "fetch_css": False, "allow_post": True, "user_agent": None}
+               "fetch_css": False, "allow_post": True, "user_agent": None, "insecure": False}
     printed = json.dumps(RECEIPT, ensure_ascii=True, sort_keys=True) + "\n" + MARKDOWN
     assert found == {flags: (0, [(URL, None, options | changed)], printed) for flags, changed in MODES.items()}, \
         "URL CLI must preserve Unicode and the acquisition receipt"

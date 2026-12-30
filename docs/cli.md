@@ -56,7 +56,7 @@ For the most complete text of a web page use `--render-js always`. Auto, the def
 
 By default the scripts of a web page may send POST requests. They can [change something on a server](web-script-reference.md#post-requests), such as an order or a vote, and send data to any public site. `--no-allow-post` stops POST. `--allow-post` means the default and stays for older commands. It does not work with `--no-render-js`.
 
-`--no-allow-post`, `--allow-post` and `--user-agent` must be written in full, and all three need `--url`.
+`--no-allow-post`, `--allow-post`, `--user-agent` and [`--insecure`](web.md#what-it-sends-and-to-whom) must be written in full, and all four need `--url`.
 
 To convert many files, run BrewDoc once for each:
 
@@ -139,6 +139,9 @@ web pages, only with --url:
                         default 30
   --user-agent TEXT     name that servers and page scripts see, any printable
                         ASCII text; default is the name and version of BrewDoc
+  --insecure            accept any certificate, also an expired or false one;
+                        others on the way can then read and change everything;
+                        only for a site you know; -k means the same
 
 other:
   --self-check          test this installation offline; exit code 0 means it

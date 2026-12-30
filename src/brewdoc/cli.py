@@ -67,7 +67,7 @@ License, PolyForm Shield 1.0.0:
   requests. Legal rights:
   https://github.com/kochetkov-ma/brewdoc/blob/v%s/LICENSE""" % (__version__, __version__)
 
-FULL_ONLY = ("--allow-post", "--no-allow-post", "--user-agent")  # Never abbreviated, so that --u stays --url.
+FULL_ONLY = ("--allow-post", "--no-allow-post", "--user-agent", "--insecure")  # Never abbreviated, so that --u stays --url.
 
 
 def _printable(text: str) -> str:
@@ -186,6 +186,9 @@ def build_parser() -> _Parser:
     web.add_argument("--user-agent", action="append", type=_user_agent, metavar="TEXT",
                      help="name that servers and page scripts see, any printable ASCII text; default is the name "
                           "and version of BrewDoc")
+    web.add_argument("--insecure", action="store_true",
+                     help="accept any certificate, also an expired or false one; others on the way can then read "
+                          "and change everything; only for a site you know; -k means the same")
     other = parser.add_argument_group("other")
     other.add_argument("--self-check", action="store_true",
                        help="test this installation offline; exit code 0 means it works")
@@ -199,8 +202,8 @@ def _parse_arguments(parser: _Parser, argv) -> argparse.Namespace:
     """Parse one request; wrong options exit 2, with a hint where the fix is known."""
     words = list(sys.argv[1:] if argv is None else argv)
     end = words.index("--") if "--" in words else len(words)
-    # A registered -o would read -out=a.md as the file ut=a.md and swallow names such as "-old report.txt".
-    words[:end] = [re.sub(r"\A(-o|--output)(?=\Z|=)", "--out", word) for word in words[:end]]
+    # A registered -o would read -out=a.md as the file ut=a.md and swallow names such as "-old report.txt". So would -k.
+    words[:end] = ["--insecure" if word == "-k" else re.sub(r"\A(-o|--output)(?=\Z|=)", "--out", word) for word in words[:end]]
     args, extras = parser.parse_known_args(words)
     if extras:
         parser.error("unrecognized arguments: " + " ".join(extras), _extras_hint(parser, extras))
@@ -214,7 +217,8 @@ def _parse_arguments(parser: _Parser, argv) -> argparse.Namespace:
         parser.error("--url cannot be combined with a local document or --self-check")
     url_only = {"--render-js": args.render_js, "--no-render-js": args.no_render_js,
                 "--allow-post": args.allow_post, "--no-allow-post": args.no_allow_post,
-                "--fetch-css": args.fetch_css, "--timeout": args.timeout, "--user-agent": args.user_agent}
+                "--fetch-css": args.fetch_css, "--timeout": args.timeout, "--user-agent": args.user_agent,
+                "--insecure": args.insecure}
     for name, value in url_only.items():
         if value and args.url is None:
             parser.error("%s requires --url" % name)
@@ -290,7 +294,7 @@ def _run_command(argv) -> int:
             timeout=_DEFAULT_TIMEOUT if args.timeout is None else args.timeout,
             sheets=args.sheet, artifact_outputs=args.artifact, article=args.article,
             body_only=args.body_only, links=args.links, fetch_css=args.fetch_css,
-            allow_post=not args.no_allow_post, user_agent=args.user_agent)
+            allow_post=not args.no_allow_post, user_agent=args.user_agent, insecure=args.insecure)
     elif not args.document:
         parser.print_usage()
         return EXIT_USAGE
