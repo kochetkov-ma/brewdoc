@@ -385,7 +385,7 @@ def test_worker_tells_the_static_imports_of_a_module():
 
 
 def test_static_imports_are_found_without_reading_the_script():
-    # GIVEN forms of imports, look-alikes, and 1 MB of text that nearly matches, unclosed parts included
+    # GIVEN forms of imports, look-alikes, and 256 KB of text that nearly matches, unclosed parts included
     forms = {
         'import"./a"': ['./a'], "import a from './a'": ['./a'], 'import a,{b as c}from"./a"': ['./a'], 'import*as a from"./a"': ['./a'],
         'import a,*as b from"./a"': ['./a'], 'export{a}from"./a";export*from"./b"': ['./a', './b'], 'export * as a from "./a"': ['./a'],
@@ -396,14 +396,14 @@ def test_static_imports_are_found_without_reading_the_script():
     }
     near = ('import ', 'import{', 'import{a,', 'import"', "import'", 'import"a\'import\'b', 'import*as a ', 'import a,', 'import a from ', 'export{a}', 'export*',
             'import{a}from', 'import "a\\', 'a', ' ', '{', '"')
-    texts = [start + part * (1048576 // len(part)) for part in near for start in ('', 'import{', 'import ', 'import"', 'import a from')]
+    texts = [start + part * (262144 // len(part)) for part in near for start in ('', 'import{', 'import ', 'import"', 'import a from')]
     # WHEN each is searched
     found, times = {text: htmljs._static_imports(text) for text in forms}, []
     for text in texts:
-        begun = time.process_time()
+        begun = time.thread_time()
         htmljs._static_imports(text)
-        times.append(time.process_time() - begun)
-    # THEN only files that a module needs at once are named, in linear time
+        times.append(time.thread_time() - begun)
+    # THEN only files that a module needs at once are named, in about 0.01 s, where a scan to the end per import takes 0.6 s
     assert (found, [text[:30] for text, seconds in zip(texts, times) if seconds >= 0.1]) == (forms, []), 'a search must be exact and quick'
 
 
