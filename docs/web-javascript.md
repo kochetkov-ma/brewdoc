@@ -210,9 +210,9 @@ If scripts show only the following, you get the summary, else a refusal:
 
 ## Hidden text and style sheets
 
-- Text hidden by `style`, `hidden` or `aria-hidden` is left out, except `slick` slides and what an open dialog covers, even the whole rest of the page if that has text beside links and buttons (with `--article` only behind a notice or a few words).
-- Rules for `display` in `<style>` blocks count at a width of 1,280 pixels.
-- `--fetch-css` also loads up to four linked sheets of the same site, 64 KiB together. If not all can be used: `partial`.
+- Text hidden by `style`, `hidden` or `aria-hidden` is left out, except `slick` and `tiny-slider` slides and what an open dialog covers, even the rest of the page if that has text beside links and buttons (with `--article` only behind a notice or a few words).
+- `display` rules in `<style>` blocks count at 1,280 pixels width.
+- `--fetch-css` loads up to four linked sheets of the same site, 64 KiB together. If not all can be used: `partial`.
 - `<noscript>` is left out after scripts ran. Closed `<details>` are printed.
 
 ## Known problems

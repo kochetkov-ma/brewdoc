@@ -131,7 +131,7 @@
     if (rawAttribute(node, 'data-aria-hidden') === 'true')
       for (let next = node[NEXT]; next.name !== 'aria-hidden'; next = next[NEXT]) if (next.name === 'data-aria-hidden') return false;
     const names = rawAttribute(node, 'class') ?? '';
-    return !matches(/(?:^|\s)slick-slide(?!\S)/, names) || matches(/(?:^|\s)slick-cloned(?!\S)/, names);
+    return !matches(/(?:^|\s)(?:slick-slide|tns-item)(?!\S)/, names) || matches(/(?:^|\s)(?:slick|tns-slide)-cloned(?!\S)/, names);
   }
   // The selector library needs built-ins that a page may have broken. Then nothing counts as found.
   const firstMatch = selector => { try { return queryOne(selector); } catch { return null; } };

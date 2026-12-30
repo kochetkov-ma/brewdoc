@@ -68,6 +68,11 @@ PAGE_PARTS = {
         '<div class="slick-slide-note tab-panel" aria-hidden="true"><p>Panel</p></div>'
         '<div aria-hidden="true"><div class="slick-slide" aria-hidden="true"><p>Menu</p></div></div>',
         "One\n\nTwo", 2, 0),
+    "slides-of-tiny-slider": ('<div class="tns-item tns-slide-cloned" aria-hidden="true"><p>Two</p></div>'
+        '<div class="tns-item tns-slide-active"><p>One</p></div><div class="card tns-item" aria-hidden="true"><p>Two</p></div>'
+        '<div class="tns-item" aria-hidden="true" hidden><p>Attribute</p></div>'
+        '<div class="tns-item tns-slide-cloned" aria-hidden="true"><p>One</p></div>'
+        '<div class="tns-item-note tns-nav" aria-hidden="true"><p>Panel</p></div>', "One\n\nTwo", 2, 0),
     # The library `aria-hidden` sets its mark first, also on what the page hid before.
     "page-behind-an-open-dialog": ('<main data-aria-hidden="true" aria-hidden="true"><p>Page <i aria-hidden="true">icon</i></p></main>'
         '<div aria-hidden="true" data-aria-hidden="true"><p>Menu</p></div>'

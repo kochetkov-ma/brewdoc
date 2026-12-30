@@ -1779,6 +1779,7 @@ def test_left_out_ads_and_banners_part_the_texts_around_them(htmlurl, monkeypatc
         "ad in a number": ("<p>Price 12%s34 EUR</p>" % ad, "Price 12 34 EUR"),
         "dialog between words": ("<div>Opening%shours</div>" % consent, "Opening hours"),
         "ad as a slide": ("<p>New</p>" + slide, "New"),
+        "ad as a slide of tiny-slider": ("<p>New</p>" + slide.replace("slick-slide", "tns-item"), "New"),
         "ad behind a dialog": ("<p>New</p>" + ad.replace("<ins", "<ins " + covered), "New"),
         "only a dialog": (consent, "Cookies"), "only a dialog behind another": (consent.replace("<div", "<div " + covered), "Cookies"),
         "only a closed dialog": (consent.replace("<div", '<div aria-hidden="true"'), "URL page has no readable text")}
