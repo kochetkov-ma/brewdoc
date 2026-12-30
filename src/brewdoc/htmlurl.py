@@ -641,6 +641,7 @@ def _request_once(url: str, deadline: float, accept: str, origin: str | None = N
             if watchdog is not None:
                 watchdog.cancel()  # Another thread may use the connection from here on.
                 watchdog.join()
+            response.close()  # Python before 3.12.2 does not after the last byte, and would refuse the next answer.
             kept.put((parts.scheme, parts.hostname), connection)
             connection = None
         return {"status": response.status, "headers": headers, "entity": entity, "body": content}

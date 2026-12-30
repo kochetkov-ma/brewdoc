@@ -216,6 +216,23 @@ def test_a_file_never_gets_the_bytes_of_an_earlier_answer(monkeypatch, first, la
         [body, "window.second=2"], [(1, A + "/1"), (2, A + "/2")], True), "one file must never hold another file's content"
 
 
+def test_connection_is_free_after_an_answer_that_python_leaves_open(monkeypatch):
+    # GIVEN Python 3.12.0 or 3.12.1, whose `read1` does not close an answer after its last byte
+    def read1(response, size):
+        """Read as those versions do."""
+        data = response.fp.read1(min(size, response.length))
+        response.length -= len(data)
+        return data
+
+    monkeypatch.setattr(http.client.HTTPResponse, "read1", read1)
+    server = Server(monkeypatch, {})
+    # WHEN three files of one host are requested
+    bodies = asked(server, [A + "/1", A + "/2", A + "/3"])
+    # THEN one connection brings all three
+    assert (bodies, [number for number, *_ in server.seen], server.finished()) == (["ok"] * 3, [1, 1, 1], True), \
+        "an answer must not be lost after its request has left"
+
+
 def test_kept_connection_gets_the_time_limit_of_each_request(monkeypatch):
     # GIVEN a connection that a file loaded ahead with 30 seconds has opened
     server, connections, limits = Server(monkeypatch, {}), htmlurl._Connections(), []
