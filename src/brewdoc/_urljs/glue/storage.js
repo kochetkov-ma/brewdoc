@@ -90,6 +90,10 @@
     return controlJSON(writes);
   };
 
+  let storageUsed = false;
+  function noteStorage() {
+    if (!storageUsed) { storageUsed = true; errors.push({ category: 'ephemeral_storage_only' }); }
+  }
   class Storage {}
   for (const name of ['getItem', 'setItem', 'removeItem', 'clear', 'key'])
     defineProperty(Storage.prototype, name, { configurable: true, writable: true, value(...args) { return this[name](...args); } });
@@ -101,9 +105,7 @@
       stored.each((text, key) => { keys.push(key); });
       return keys;
     };
-    const touch = () => {
-      if (!quota.used) { quota.used = true; errors.push({ category: 'ephemeral_storage_only' }); }
-    };
+    const touch = noteStorage;
     const dataKey = value => {
       if (typeof value === 'symbol') throw new TypeError('storage symbol key unsupported');
       const key = asString(value);

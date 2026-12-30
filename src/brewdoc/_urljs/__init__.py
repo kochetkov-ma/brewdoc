@@ -17,6 +17,7 @@ THREAD_STACK = SCRIPT_STACK + 262144
 STEP_SECONDS = 2.0
 SCRIPT_LIMIT = 24 * 1048576  # Bytes of one script file or module.
 STORAGE_LIMIT = 1048576
+DATABASE_LIMIT = 8 * 1048576  # All databases of a page together: keys, values and 64 bytes for each record.
 POST_BODY_LIMIT = 1048576  # Decoded bytes of one body.
 COOKIE_LIMIT = 100
 COOKIE_BYTES = 4096  # Name and value together, as in browsers.
@@ -45,8 +46,9 @@ GLUE_FILES = tuple(Path(__file__).with_name("glue") / name for name in (
     "names.js",    # timers, text encoding, cloning, messages, observers, random numbers
     "streams.js",  # ReadableStream of the page's own data
     "response.js",  # Response
-    "browser.js",  # databases, fonts, times, digest, members of document and navigator
+    "browser.js",  # fonts, times, digest, members of document and navigator
     "kinds.js",  # events, files, connections and other common names, members of window and document
+    "database.js",  # `indexedDB` in memory
     "elements.js",  # members of tables, forms, media, drawings and text
     "formats.js",  # number, date and sort formats of Intl: English ones, neutral ones for the rest
     "boot.js",     # canvas, installation of all names on the page, XMLHttpRequest
@@ -56,7 +58,7 @@ GLUE_FILES = tuple(Path(__file__).with_name("glue") / name for name in (
 
 def glue_source() -> str:
     """Join the browser layer into the one function that its files share."""
-    names = ("STORAGE_LIMIT", "WAITING_TIMER_LIMIT", "POST_BODY_LIMIT",
+    names = ("STORAGE_LIMIT", "DATABASE_LIMIT", "WAITING_TIMER_LIMIT", "POST_BODY_LIMIT",
              "COOKIE_LIMIT", "COOKIE_BYTES", "COOKIE_WRITES", "COOKIE_WRITE_BYTES")
     limits = "  const " + ", ".join("%s = %d" % (name, globals()[name]) for name in names) + ";\n"
     trackers = "  const TRACKER_COOKIES = /^(?:%s)$/;\n" % TRACKER_COOKIES

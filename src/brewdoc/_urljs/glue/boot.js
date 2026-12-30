@@ -114,7 +114,7 @@
     const view = parsedView;
     parsedView = undefined;
     allowPost = !!mayPost;
-    const storageQuota = { bytes: 0, keys: 0, used: false };
+    const storageQuota = { bytes: 0, keys: 0 };
     installStorage('localStorage', storageQuota);
     installStorage('sessionStorage', storageQuota);
     // The page is the top window. It has no frames and no opener.

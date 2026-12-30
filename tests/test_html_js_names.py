@@ -865,7 +865,7 @@ def test_browser_names_answer_as_pages_expect():
     # THEN each name gives the expected values, nothing is left open, and each incomplete surface is named once
     assert (found, captured["capture_status"], captured["errors"], captured["pending"], requests) == (
         expected, "partial", [{"category": name, "resource_url": None} for name in (
-            "inline_style_only", "ephemeral_storage_only", *["browser_function_unavailable"] * 3)],
+            "inline_style_only", "ephemeral_storage_only", *["browser_function_unavailable"] * 2)],
         IDLE, ["https://site.test/data"]), "a missing or wrong name stops the whole page"
 
 
