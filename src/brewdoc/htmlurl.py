@@ -1135,11 +1135,9 @@ def _wrote(jar: CookieJar, cookie: tuple[str, str], url: str) -> bool:
     return "=".join(cookie) in jar.header(url, "include").split("; ")
 
 
-def _forward(page: str, url: str, headers: tuple[tuple[str, str], ...], scripts: bool) -> str | None:
-    """Return the target of a page that only forwards, where the HTML parser is available. `scripts` allows the known form of one."""
-    if not htmltext._SUPPORTED_RUNTIME or htmltext.LexborHTMLParser is None:
-        return None
-    return _client_redirect(page, url, headers) or (_onload_target(page, url, headers) if scripts else None)
+def _no_parser() -> bool:
+    """Tell whether this Python has no HTML parser."""
+    return not htmltext._SUPPORTED_RUNTIME or htmltext.LexborHTMLParser is None
 
 
 @dataclass(slots=True)
@@ -1190,7 +1188,7 @@ def _blocked(status: int) -> int:
 def _unprintable(response: dict, url: str) -> BrewdocError:
     """Refuse an error status whose answer is empty or no page, and name its bot check."""
     check = None
-    if htmltext._SUPPORTED_RUNTIME and htmltext.LexborHTMLParser is not None:
+    if not _no_parser():
         with contextlib.suppress(BrewdocError):  # An unreadable one keeps the plain reason.
             source = _bounded(_page_source(response["body"], response["headers"], _charset(response["headers"]))[0])
             check = _page_check(source, url, response["headers"], blocked=_blocked(response["status"])).captcha
@@ -1415,10 +1413,11 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
                     raise _unprintable(response, current) from None
                 if not succeeded and not response["body"].strip():
                     raise _unprintable(response, current)
-                if page and _too_deep(page):
-                    page = None  # It is printed as plain text, and no parser may look for where it leads.
-                location = page and _forward(page, current, response["headers"], budget["scripts"] and succeeded
-                                             and _runs_scripts(response["headers"]))
+                if page and (_no_parser() or _too_deep(page)):
+                    page = None  # It is printed as plain text or refused, and no parser may look for where it leads.
+                runs = page and succeeded and _runs_scripts(response["headers"])
+                location = page and (_client_redirect(page, current, response["headers"]) or (
+                    _onload_target(page, current, response["headers"]) if budget["scripts"] and runs else None))
                 if location and _blocked(response["status"]) and _page_check(
                         page, current, response["headers"], blocked=response["status"]).captcha:
                     location = None  # It may be the way to answer the check.
@@ -1437,7 +1436,7 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
                     redirects.append(current)
                     current = target
                     continue
-                if (page and succeeded and _runs_scripts(response["headers"]) and budget["reload"] and len(redirects) < _REDIRECT_LIMIT
+                if (runs and budget["reload"] and len(redirects) < _REDIRECT_LIMIT
                         and (cookie := _reload_cookie(page, current, response["headers"])) and _wrote(cookies, cookie, current)
                         and cookies.header(current, mode) not in visits[_request_key(current)]):
                     budget.update(reload=False, reload_cookie=cookie[0])
@@ -2010,7 +2009,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
             snapshot_kind = "document"
         else:
             stage = "prerequisites"
-            if not htmltext._SUPPORTED_RUNTIME or htmltext.LexborHTMLParser is None:
+            if _no_parser():
                 raise BrewdocError("URL HTML parser unavailable")
             stage = "encoding"
             source, acquisition["charset"], acquisition["charset_source"], uncertain = _page_source(

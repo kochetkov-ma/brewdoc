@@ -1525,13 +1525,15 @@ def test_non_success_html_on_an_unsupported_html_runtime_keeps_the_status_refusa
         "an unsupported HTML runtime must never parse a non-2xx page to name its challenge"
 
 
-def test_success_html_on_an_unsupported_html_runtime_refuses_at_prerequisites_before_decoding(htmlurl, monkeypatch):
-    # GIVEN an ordinary 200 article while the HTML runtime is unsupported but the parser imported
-    from brewdoc import htmltext
+@pytest.mark.parametrize("article", (ARTICLE, "<div>" * 600 + ARTICLE), ids=("flat", "deep"))
+def test_success_html_on_an_unsupported_html_runtime_refuses_at_prerequisites_before_decoding(htmlurl, monkeypatch, article):
+    # GIVEN a 200 article while the HTML runtime is unsupported, but the parser imported except where depth is measured
+    from brewdoc import _htmldepth, htmltext
 
-    calls = serve(htmlurl, monkeypatch, {PAGE: page_hop(ARTICLE)})
+    calls = serve(htmlurl, monkeypatch, {PAGE: page_hop(article)})
     monkeypatch.setattr(htmltext, "_SUPPORTED_RUNTIME", False)
-    expected = page_refused(PAGE, ARTICLE.encode(), "prerequisites", "URL HTML parser unavailable",
+    monkeypatch.setattr(_htmldepth, "LexborHTMLParser", None)
+    expected = page_refused(PAGE, article.encode(), "prerequisites", "URL HTML parser unavailable",
                             charset=None, charset_source=None)
     assert (calls, htmltext.LexborHTMLParser is None) == ([], False), \
         "the parser stays importable; only runtime support is off"

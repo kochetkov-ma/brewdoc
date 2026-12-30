@@ -519,8 +519,7 @@ def _client_redirect(html: str, url: str, headers: tuple[tuple[str, str], ...]) 
 
 def _blank_page_script(html: str, needed: str) -> tuple[str, str] | None:
     """Return the code of the one inline script of an empty page, and the `onload` of its body."""
-    if (len(html) > _RELOAD_PAGE_LIMIT or needed not in html
-            or not htmltext._SUPPORTED_RUNTIME or htmltext.LexborHTMLParser is None):
+    if len(html) > _RELOAD_PAGE_LIMIT or needed not in html:
         return None
     parser = htmltext.LexborHTMLParser(_fallback_in_body(html))
     scripts = parser.css("script")
