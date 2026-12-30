@@ -36,6 +36,7 @@ _DOM_BUNDLE = f'LinkeDOM {LINKEDOM_VERSION}'
 # LinkeDOM ends each element that has `ownerSVGElement` as ` />`. HTML reads that as open and hides what follows.
 _SHORT_END = re.compile(r"""if\s*\(["']ownerSVGElement["']\s*in start\)\s*out\.push\(["'] />["']\);\s*else if""")
 BYTE_LIMIT = 8 * 1048576
+_PROCESSOR_SECONDS, _PROCESSOR_SPENT = 45, 24  # Limit of the worker, and its exit code when that ends it.
 IPC_LIMIT = 18 * 1048576
 SETTLE_MS = 500
 # Page time in milliseconds: a start-up and a request take a fixed time, and a jump is at least one pass or frame.
@@ -619,6 +620,13 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
         """Wait for a kill in progress, because its effect can be visible before it is recorded."""
         with cancellation_lock:
             return cancelled
+    def ran_out():
+        """Tell whether time ended the worker: our own kill, or its exit when its processor time was used up."""
+        if was_cancelled():
+            return True
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            process.wait(1)
+        return process.returncode == _PROCESSOR_SPENT
     def tell(record):
         """Write to the worker; if it is gone, the next read finds the reason."""
         with contextlib.suppress(OSError):
@@ -637,7 +645,7 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
                     # The worker may have answered and exited after the empty poll. Read until its pipe is spent.
                     if _poll(parent, 0):
                         continue
-                    if was_cancelled():
+                    if ran_out():
                         fallback = True
                         return _initial_capture(source, soft_window, parent_errors, parent_error_count)
                     raise BrewdocError('JS child crash refused')
@@ -653,7 +661,7 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
             try:
                 message = _receive(parent)
             except BrewdocError as exc:
-                if isinstance(exc.__cause__, (EOFError, ConnectionResetError)) and was_cancelled():
+                if isinstance(exc.__cause__, (EOFError, ConnectionResetError)) and ran_out():
                     fallback = True
                     return _initial_capture(source, soft_window, parent_errors, parent_error_count)
                 raise
@@ -765,6 +773,7 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
             terminate()
             with contextlib.suppress(subprocess.TimeoutExpired):
                 process.wait(1)
+        timed = cancelled and process.returncode == cancel_code or process.returncode == _PROCESSOR_SPENT
         try:
             if process.returncode is None:
                 raise BrewdocError('JS child cancellation unproved')
@@ -775,14 +784,14 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
                     try:
                         terminal = _receive(parent)
                     except BrewdocError as exc:
-                        if isinstance(exc.__cause__, EOFError) or cancelled and isinstance(exc.__cause__, ConnectionResetError):
+                        if isinstance(exc.__cause__, EOFError) or (cancelled or timed) and isinstance(exc.__cause__, ConnectionResetError):
                             break
                         raise
                     if terminal.get('kind') != 'timing' and terminal != {'kind': 'error', 'cause': 'timing'}:
                         raise BrewdocError('JS resource terminal refusal prohibits fallback')
-            if process.returncode != 0 and not (cancelled and process.returncode == cancel_code):
+            if process.returncode != 0 and not timed:
                 raise BrewdocError('JS child crash refused')
-            if fallback and not reported and not (cancelled and process.returncode == cancel_code):
+            if fallback and not reported and not timed:
                 raise BrewdocError('JS child cancellation unproved')
         finally:
             if job is not None:
@@ -886,15 +895,17 @@ def _worker_fd(descriptor, parent_pid):
 
 def _worker(channel, parent_pid):
     """Own one native runtime and exit promptly when its parent disappears."""
-    def parent_watchdog():
-        """Exit even when native module IPC is blocked after parent death."""
+    def watchdog():
+        """Exit after the parent's death or the last of the processor time, even while native code runs."""
         while os.getppid() == parent_pid:
+            if time.process_time() >= _PROCESSOR_SECONDS:
+                os._exit(_PROCESSOR_SPENT)
             time.sleep(0.05)
         os._exit(1)
     if sys.platform != 'win32':
-        threading.Thread(target=parent_watchdog, daemon=True).start()
+        threading.Thread(target=watchdog, daemon=True).start()
         import resource
-        resource.setrlimit(resource.RLIMIT_CPU, (45, 45))
+        resource.setrlimit(resource.RLIMIT_CPU, (_PROCESSOR_SECONDS + 1,) * 2)  # Only if the watchdog fails: the parent calls this a crash.
         resource.setrlimit(resource.RLIMIT_NOFILE, (64, 64))
         if sys.platform == 'linux':
             resource.setrlimit(resource.RLIMIT_AS, (PROCESS_LIMIT, PROCESS_LIMIT))

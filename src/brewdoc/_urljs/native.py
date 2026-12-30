@@ -18,6 +18,7 @@ from .importmap import resolve
 
 # Promise jobs and messages of one page: a live page used 14,237. Light endless chains end here, others by work, time or memory.
 JOB_LIMIT = 50_000
+SCRIPTS_SECONDS = 40.0  # Processor time before the last copy of the page. After 45 s the worker is ended.
 
 
 class NativeError(RuntimeError):
@@ -235,6 +236,7 @@ class Context:
         self.deadline = 0
         self.steps = 0  # The engine calls back after a fixed amount of work, equal on every computer.
         self.loading_deadline = loading_deadline
+        self.processor_end = time.thread_time() + SCRIPTS_SECONDS
         self.recovery_deadline = None
         self._active_deadline = None
         self.interrupted = False
@@ -321,7 +323,8 @@ class Context:
         self.interrupted = time.thread_time() >= self.deadline or (
             self._active_deadline is not None and time.monotonic() >= self._active_deadline)
         if self.interrupted and self.overrun is None:
-            late = self._active_deadline is not None and time.monotonic() >= self._active_deadline
+            late = (self._active_deadline is not None and time.monotonic() >= self._active_deadline
+                    or time.thread_time() >= self.processor_end)
             self.overrun = 'time' if late else 'cpu_step'
         # Promises, iterators and error hooks drop a stop. This lets the next call or loop round of any caller stop too.
         use_up = self.handles.pop('_useUp', None) if self.interrupted else None  # Absent while it runs itself.
@@ -456,6 +459,9 @@ class Context:
         if self._active_deadline is not None and time.monotonic() >= self._active_deadline:
             self.interrupted = True
             raise NativeError('execution deadline exceeded', timing=True)
+        if not recovery and time.thread_time() >= self.processor_end:
+            self.interrupted = True
+            raise NativeError('processor time exceeded', timing=True)
         self.deadline = time.thread_time() + budget
         self.interrupted = False
 

@@ -129,7 +129,7 @@ A POST above a limit fails alone, like request 301. After 32 MiB a GET refuses t
 |---|---:|
 | Time for scripts, without POSTs | 12 s, or half of `--timeout` |
 | Processor time of one step of page code, or of reading its result | 2 s |
-| Processor time of the engine process | 45 s |
+| Processor time of the engine process (scripts: 40 s) | 45 s |
 | Page after its scripts, and any text that they hand over at once | 8 MiB |
 | Memory for scripts | 384 MiB |
 | Memory of the engine process | 768 MiB |
@@ -142,7 +142,7 @@ A POST above a limit fails alone, like request 301. After 32 MiB a GET refuses t
 
 Each message is its own step. An endless chain ends at 50,000 or when the time for scripts ends.
 
-A huge built-in operation, like sorting a giant list, outlasts the limit of its step. The total wait ends it with the page as loaded, or the 45 s with a refusal.
+A huge built-in call, such as a giant sort, outlasts the 2 s. The total wait or the 45 s leave the page as loaded. On Windows the 45 s refuse it.
 
 If a container with less memory kills the engine, BrewDoc refuses the page.
 

@@ -44,16 +44,16 @@ def sleep(seconds):
     else:
         clock[0]+=seconds
 Context.__init__=start
-htmljs.time=SimpleNamespace(monotonic=lambda:clock[0],sleep=sleep)
+htmljs.time=SimpleNamespace(monotonic=lambda:clock[0],sleep=sleep,process_time=time.process_time)
 native.time=SimpleNamespace(monotonic=lambda:clock[-1],thread_time=lambda:0.0)
 htmljs._worker_fd(int(sys.argv[1]),os.getppid())
 """
-# Capture many pages in one process on that clock. An answer takes `delay` seconds, a look at the clock `busy` and a timer
-# callback `timer_cost`, a field read for a copy `copy_cost`. Only a page that `may_sleep` waits, for work of its own timers.
+# Capture many pages in one process on that clock. Seconds: `delay` per answer, `busy` per look at the clock, `timer_cost` per timer,
+# `copy_cost` per field of a copy, `processor` per script, only of processor time. Only a page that `may_sleep` waits, for its timers.
 PAGES_WORKER = SIMULATED_CLOCK.rpartition("htmljs._worker_fd")[0] + """
 import json
 htmljs._CHILD_ONLY=True
-invoke,ask,field=Context._invoke,Context.call,Context.own_descriptor
+invoke,ask,field,run_script=Context._invoke,Context.call,Context.own_descriptor,Context.eval
 def capture(page):
     def step(self,name,arguments,**options):
         clock[0]+=page['timer_cost']*(name=='__smallRunTimer')
@@ -68,7 +68,12 @@ def capture(page):
     def read(self,value,key):
         clock[0]+=page['copy_cost']
         return field(self,value,key)
-    Context._invoke,Context.call,Context.own_descriptor=step,answer,read
+    used=[0.0]
+    def evaluate(self,*args,**options):
+        used[0]+=page['processor']
+        return run_script(self,*args,**options)
+    native.time=SimpleNamespace(monotonic=lambda:clock[0],thread_time=lambda:used[0])
+    Context._invoke,Context.call,Context.own_descriptor,Context.eval=step,answer,read,evaluate
     def boot(self,*args,**options):
         start(self,*args,**options)
         self.allocated_bytes+=page['heap_used']
@@ -116,7 +121,7 @@ print(json.dumps({name:capture(page) for name,page in json.load(sys.stdin).items
 
 def capture_pages(pages, **shared):
     """Return the visible text and the raw record of every page; a page is its HTML body or a dictionary of options."""
-    defaults = {"url": "https://site.test/", "answers": {}, "delay": 0, "busy": 0, "timer_cost": 0, "copy_cost": 0, "soft_window": 12.0, "heap_used": 0, "targets": (),
+    defaults = {"url": "https://site.test/", "answers": {}, "delay": 0, "busy": 0, "timer_cost": 0, "copy_cost": 0, "processor": 0, "soft_window": 12.0, "heap_used": 0, "targets": (),
                 "may_sleep": False, "silent": None}
     ready = {}
     for name, page in pages.items():
@@ -222,6 +227,17 @@ def test_soft_window_stops_every_kind_of_request():
     assert {name: ([address.removeprefix(SITE) for address in record['asked']], record['text'], record['result']['errors'],
                    record['result']['pending'], record['result']['capture_status']) for name, record in records.items()} == {
         name: (*expected, 'partial') for name, (_, expected) in cases.items()}, 'the soft window must stop serial loading of every kind'
+
+
+def test_scripts_stop_before_the_system_ends_the_worker():
+    # GIVEN 30 scripts that take 1.5 s of processor time each, as much as the start before them
+    page = '<p>0</p>' + '<script>document.querySelector("p").textContent++</script>' * 30
+    # WHEN the clock stands still, so that neither the window nor the deadline ends
+    record = capture_pages({'page': {'body': page, 'processor': 1.5}})['page']
+    # THEN the scripts within 40 s have run, and the page keeps their text under the name of the limit
+    assert (record['text'], record['result']['capture_status'], record['result']['first_cause'], record['result']['errors']) == (
+        '25', 'partial', cause('limit', 'time'), [{'category': 'capture_timeout', 'resource_url': None}]), \
+        'a page that computes too long must keep its text'
 
 
 def _file(name, kind='script', **base):
@@ -637,6 +653,28 @@ def test_result_sent_before_worker_exit_survives_a_paused_parent(monkeypatch, wo
 def cause(kind, name='other', host=None, line=None):
     """Return the receipt entry for the first thing that stopped a page."""
     return {'kind': kind, 'name': name, 'script_host': host, 'script_line': line}
+
+
+@pytest.mark.parametrize(('limit', 'script', 'exit_code'), [
+    # One search by the engine, far longer than the limit, never looks at the clock.
+    pytest.param('htmljs._PROCESSOR_SECONDS=1', '"a".repeat(4e6).indexOf("a".repeat(2e6)+"b")', 24, id='one-native-call'),
+    # The limit for all scripts ends within the 2 s of the first step.
+    pytest.param('native.SCRIPTS_SECONDS=1', 'while(true){}', 0, id='endless-loop'),
+])
+def test_scripts_that_use_up_the_processor_time_leave_the_page(monkeypatch, limit, script, exit_code):
+    # GIVEN a page that computes without end, and a worker with one second of processor time instead of 45 or 40
+    body = ('<html><body><p>Catalog</p><script>%s</script></body></html>' % script).encode()
+    monkeypatch.setattr(htmlurl, '_fetch', lambda url, **options: _html_response(body, **options))
+    processes = _replace_worker(monkeypatch, _PRODUCT_WORKER.replace(
+        'htmljs._w', 'from brewdoc._urljs import native\n%s\nhtmljs._w' % limit))
+    assert processes == [], 'the worker must belong to this capture'
+    # WHEN it is converted with far more total time than the worker may compute
+    code, receipt, markdown = rendering_result(htmlurl._run_url(URL, render_js='always', body_only=True, timeout=120))
+    acquisition = receipt['acquisition']
+    # THEN the page keeps its text, and the receipt names the time, neither a crash nor the limit of one step
+    assert (code, acquisition['capture_status'], acquisition['refusal_stage'], acquisition.get('first_cause', 'absent'), markdown,
+            [process.returncode for process in processes]) == (
+        0, 'partial', None, cause('limit', 'time'), 'Catalog\n', [exit_code]), 'a page that computes without end must keep its text'
 
 
 CDN = 'https://cdn.test/app.js'

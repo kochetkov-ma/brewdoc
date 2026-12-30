@@ -66,6 +66,7 @@ def used():
     spent[0]+=slow[0]
     return spent[0]
 native.Context._invoke,native.Context.eval,native.Context.snapshot=step,load,write
+native.SCRIPTS_SECONDS=float('inf')  # Every look adds a second to that step, which is no time of the whole page.
 native.time=SimpleNamespace(monotonic=lambda:time.monotonic()+wall*slow[0],thread_time=used)
 htmljs._worker_fd(int(sys.argv[1]),os.getppid())
 """
