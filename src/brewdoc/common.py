@@ -1027,6 +1027,8 @@ _STARTS_PART = re.compile(r"[^\W_]|[$\xa2-\xa5\u20a0-\u20cf]|[-+.\u2212][0-9]")
 def _fuses(before: str, text: str, words: bool) -> bool:
     """Tell whether `text` right behind `before` would read as one word or number, although something stood between.
     Without `words` only numbers count."""
+    if before.isdigit() and text[0] in ",:" and text[1:2].isdigit():
+        return True
     start = _STARTS_PART.match(text)
     return start is not None and (before.isalnum() or before in _AFTER_PART) and (
         words or before.isdigit() or start[0][-1].isdigit())
@@ -1034,7 +1036,7 @@ def _fuses(before: str, text: str, words: bool) -> bool:
 
 def _part_at_objects(runs: list[TextRun], places: list[int]) -> list[TextRun]:
     """Put a space at each in-line object, given as the number of runs before it, if the text around it would join.
-    Raised, lowered and normal text stay attached to each other, as in `x`, a picture and a raised `n`."""
+    A raised or lowered text stays attached to what it belongs to, as in `x`, a picture and a raised `n`."""
     if not places:
         return runs
     places, after, position, waiting = set(places), "", "", False
@@ -1043,8 +1045,7 @@ def _part_at_objects(runs: list[TextRun], places: list[int]) -> list[TextRun]:
         text = runs[index].text.strip(_UNSEEN)
         if not text:
             continue
-        value = text[-1].isdigit() and after[:1] in (",", ":") and after[1:2].isdigit()
-        if waiting and runs[index].position == position and (value or _fuses(text[-1], after, True)):
+        if waiting and after and runs[index].position.startswith(position) and _fuses(text[-1], after, True):
             runs[index] = replace(runs[index], text=runs[index].text + " ")
         after, position, waiting = (text + after)[:2], runs[index].position, False
     return runs

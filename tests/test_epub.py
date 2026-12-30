@@ -103,6 +103,7 @@ CODE_SPLIT_IMAGE_AND_BLANK_LINK = [
 
 MATHML = '<math xmlns="http://www.w3.org/1998/Math/MathML"%s>%s</math>'
 LINK_TO_T, LINKED_T = '<p><a href="#t">t</a></p>', '\n[t](#brewdoc-chapter-000001-fragment-000001)\n'
+PICTURE = '<img src="x.png"/>'
 # One expected body for both readers.
 SHARED_BODIES = [
     pytest.param('<p>about 10<sup>6</sup> cells, 2019<sup>3</sup></p>', 'about 10⁶ cells, 2019³\n', id="prose"),
@@ -218,6 +219,17 @@ SHARED_BODIES = [
                  '4<i aria-hidden="true"><style>a{}</style></i>8 1<i aria-hidden="true">&#173;</i>2</p>',
                  '# 2 10 software 2 10 2 10\n\n2 10 software 2 10 software 2 10 2 10 Yes No 210 10⁶ 4.5 120 4.5 120 software 3. 5 48 12\n',
                  id="left-out-pictures-drawings-and-signs-part-numbers"),
+    pytest.param('<p>10<sup>2</sup>%s3 CO<sub>2</sub>%semissions 10<sup>2</sup>%s/3 10%s<sup>6</sup> 10<sub>2</sub>%s<sup>3</sup> 3%s,5 1%s:30, '
+                 '10<sup>2%s3</sup> 10<sup><i>2</i>%s3</sup> 10<sup>2</sup>%s<sup>3</sup> 2<sup>1%s<sup>3</sup></sup> 2<sup>1<sup>3</sup>%s4</sup></p>'
+                 % ((PICTURE,) * 12), '10² 3 CO₂ emissions 10²/3 10⁶ 10₂³ 3 ,5 1 :30, 10^(2 3) 10^(2 3) 10² ³ 2^(1³) 2^(1³ 4)\n',
+                 id="pictures-beside-and-between-scripts"),
+    pytest.param('<p>10<sup>%s6</sup> m<sup>2%s</sup> 10<sup><img alt=" "/>6</sup> 10<sup><img alt="x" hidden=""/>6</sup> 10<sup><a id="q"></a>6</sup> 10<sup><a id="r">6</a></sup> '
+                 '10<sup><a href="#t"></a>6</sup> 10<sup><a href="https://x.test/">%s</a>6</sup> 10<sup><code></code>6</sup> 10<sup>%s6</sup> '
+                 '10<sup><svg xmlns="http://www.w3.org/2000/svg"><path/></svg>6</sup></p>' % (PICTURE, PICTURE, PICTURE, MATHML % ("", "")),
+                 '10⁶ m² 10⁶ 10⁶ 10⁶ 10⁶ 10⁶ 10⁶ 10⁶ 10⁶ 10⁶\n', id="scripts-with-parts-that-show-nothing"),
+    pytest.param('<p>10<sup><img alt="x" src="i.png"/>6</sup> 10<sup> <a href="https://x.test/o" aria-label="Own"></a> 6</sup> '
+                 '10<sup><a href="https://x.test/"><b>6</b></a></sup> 10<sup><a href="https://x.test/"><b></b>6</a></sup></p>',
+                 '10![x](i.png)6 10 [Own](https://x.test/o) 6 10[**6**](https://x.test/) 10[6](https://x.test/)\n', id="scripts-with-parts-that-show-something"),
     pytest.param('<img alt="S" srcset="a.png 1x, b.png 2x"/><img alt="Chart"/>',
                  '![S](a.png)\n\nChart\n', id="image-sources"),
 ]
@@ -322,6 +334,8 @@ def expected_document(path, body=TWO_CHAPTER_BODY, *, regions=2, tables=0,
 
 
 STATIC_ROWS = [
+    pytest.param('<div>10<sup><svg xmlns="http://www.w3.org/2000/svg"><text>6</text></svg></sup> 10<sup><table><tr><td>6</td></tr></table></sup></div>',
+                 '10SVG text: "6" 10\n\n| 6 |\n| --- |\n', 1, 1, id="drawing-and-table-in-a-raised-text"),
     pytest.param('<p>Before<script>secret</script>After<span hidden="hidden">hidden</span>Tail</p>',
                  "BeforeAfterTail\n", 1, 0, id="excluded-subtree-keeps-tail"),
     pytest.param('<h1>One</h1><h5>Five</h5><p><em>soft</em> <strong>bold</strong></p>',

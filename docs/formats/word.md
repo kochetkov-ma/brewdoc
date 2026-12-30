@@ -42,7 +42,7 @@ Text in a text box follows the paragraph that holds the box.
 
 ## What is lost
 
-- Pictures, charts, diagrams and embedded objects. Only the name and the alternative text stay. Where one stood in the line, numbers and words stay apart: `2`, a picture and `10` print `2 10`. Punctuation stays attached, as in `4%`, and so does text where it changes between normal, raised and lowered, as in `10⁶`. A floating object leaves nothing.
+- Pictures, charts, diagrams and embedded objects. Only the name and the alternative text stay. Where one stood in the line, numbers and words stay apart: `2`, a picture and `10` print `2 10`. Punctuation stays attached, as in `4%`, unless a digit follows, as in `3 ,5`. A raised or lowered text stays attached to what is before it, as in `10⁶`, but not to what follows: `10² 3`. A floating object leaves nothing.
 - Deleted text, comments, page headers and page footers.
 - Fonts, colors, underlines and the look of tables.
 - Tables of contents, because they repeat the headings.

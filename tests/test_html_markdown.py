@@ -357,6 +357,9 @@ INLINE_TEXT = {
         '<p>10<sup>-12</sup> 10<sup>+5</sup> 10<sup>&minus;9</sup> 2<sup>nd</sup>'
         '<sup hidden>42</sup></p><pre>10&lt;sup&gt;24&lt;/sup&gt;</pre><code>v<sup>2</sup></code>',
         '10⁻¹² 10⁺⁵ 10⁻⁹ 2nd\n\n```\n10<sup>24</sup>\n```\n\n`v^2`', 3, 0),
+    "code-formulas-and-lines-in-scripts": (
+        '<p>10<sup><a href="/x"> </a>6</sup> v<sup><code>6</code></sup> v<sup><math><mi>n</mi></math></sup> v<sup>6<br>7</sup></p>',
+        '10 ⁶ v`6` vn v6\n7', 1, 0),
     "scripts-keep-their-level": ('<p>2<sup>n+1</sup>, log<sub>2</sub>8, 2<sup>nk</sup>, 2<sup>2<sup>n</sup></sup>, '
         'x<sub>max</sub></p>',
         '2^(n+1), log₂8, 2^(nk), 2^(2^n), x_max', 1, 0),

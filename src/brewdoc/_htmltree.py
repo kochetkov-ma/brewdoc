@@ -91,14 +91,17 @@ def _page_break(attributes, kind: str | None) -> bool:
     return (attributes.get("role") or "").strip().lower() == "doc-pagebreak" or "pagebreak" in (kind or "").split()
 
 
+_LEVELS = {"sup": "^", "sub": "_"}
+
+
 class _Neighbours:
     """Remember the last character of a line and what was left out behind it, for HTML and EPUB trees alike.
     `sign` goes to the place that `read` returns."""
 
-    __slots__ = ("before", "place", "shown", "left", "sign")
+    __slots__ = ("before", "level", "place", "shown", "left", "sign")
 
     def __init__(self):
-        self.before, self.place, self.shown, self.left, self.sign = "", None, False, "", " "
+        self.before, self.level, self.place, self.shown, self.left, self.sign = "", "", None, False, "", " "
 
     def leave_out(self, place, text: str, seen: bool) -> None:
         """Note left out text at `place`; `seen` if browsers show it. U+FFFC stands for a box without text."""
@@ -126,17 +129,19 @@ class _Neighbours:
             self.leave_room(place, name in _BOXES)
         return True
 
-    def read(self, text: str, raised: bool):
-        """Go on with kept text; return the noted place that needs `sign`, if the text would join."""
+    def read(self, text: str, level: str):
+        """Go on with kept text; return the noted place that needs `sign`, if the text would join.
+        `level` names the scripts around the text, the outermost first: `^` for raised, `_` for lowered."""
         text = text.strip(_UNSEEN)
         if not text:
             return None
-        power = raised and self.left.strip() in ("", "^", "_")      # an icon or a blank says nothing against a power
+        # A new script belongs to the text before it, and an icon or a blank says nothing against that.
+        power = not self.level.startswith(level) and self.left.strip() in ("", "^", "_")
         apart = self.place is not None and self.before and not power and _fuses(self.before, text, self.shown)
         place = self.place if apart else None
         number = self.shown and self.left in (".", ",", ":") and self.before.isdigit() and text[0].isdigit()
         self.sign = self.left if number else " "
-        self.before, self.place, self.shown, self.left = text[-1], None, False, ""
+        self.before, self.level, self.place, self.shown, self.left = text[-1], level, None, False, ""
         return place
 
 

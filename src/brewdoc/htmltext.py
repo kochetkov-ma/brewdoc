@@ -12,7 +12,7 @@ from brewdoc._html_encoding import _decode_html
 from brewdoc._htmldepth import _DEPTH_LIMIT, _ELEMENT_LIMIT, _check_depth
 from brewdoc._html_runtime import LexborHTMLParser, _PARSER_ERROR, _SUPPORTED_RUNTIME
 from brewdoc._htmltree import (_BLOCK_DISPLAYS, _BLOCKS, _BREAKS, _CONTROLS, _EXCLUDED, _HEADINGS, _LANDMARK_ROLES,
-                               _PREFORMATTED, _SPACE, _Neighbours, _ancestors, _aria_hidden, _children,
+                               _LEVELS, _PREFORMATTED, _SPACE, _Neighbours, _ancestors, _aria_hidden, _children,
                                _code_language, _code_script, _declared_state, _display_state, _dropped, _hidden, _holds,
                                _page_break, _page_landmark, _role, _roomless, _visibility)
 from brewdoc.common import (BrewdocError, Rendered, Route, _ascii_integer, _assemble, _close_list_item,
@@ -31,8 +31,9 @@ _NOTHING = (0, 0, 0, 0)
 _CUTS = "link lists and page furniture left out by --article: %d"
 _EMPHASIS = {"em": "*", "i": "*", "strong": "**", "b": "**", "del": "~~", "s": "~~", "strike": "~~"}
 _SCRIPTS = {"sup": "super", "sub": "sub"}
-# A script holding one of these is not one power, unit or index.
-_NOT_SCRIPT = _BREAKS | _PREFORMATTED | {"br", "button", "code", "img", "math", "table"}
+# A script holding one of these, or text in one of the others, is not one power, unit or index.
+_NOT_SCRIPT = _BREAKS | _PREFORMATTED | {"br", "table"}
+_OWN_TEXT = frozenset({"code", "math"})
 _BUTTON_SCOPES = _HEADINGS | {"article", "main", "section", "li", "p", "figure", "dt", "dd",
                               "td", "th", "caption"}
 # A header-less, caption-less table with one of these in a cell is page layout, not data.
@@ -76,10 +77,21 @@ _MARKDOWN_BYTE_LIMIT = 64 * 1048576
 
 
 def _is_script(node) -> bool:
-    """Tell a `sup` or `sub` of short text from one that holds links, images, code or blocks."""
-    seen = count()
-    return not _holds(node, lambda child: next(seen) > 100 or child.tag in _NOT_SCRIPT
-                      or child.tag == "a" and child.attributes.get("href"))
+    """Tell a `sup` or `sub` of short text from one that shows links, images, code or blocks."""
+    seen, pending = count(), [(child, False) for child in _children(node)]
+    while pending:
+        current, own = pending.pop()                   # a node, and whether a link, code or a formula is around it
+        tag = current.tag
+        if tag == "-text" and own and current.text().strip():
+            return False
+        if tag in ("-text", "-comment") or _dropped(current):
+            continue
+        link = tag == "a" and current.attributes.get("href")
+        label = current.attributes.get("alt" if tag == "img" else "aria-label") if link or tag == "img" else None
+        if next(seen) > 100 or tag in _NOT_SCRIPT or (label or "").strip():
+            return False
+        pending.extend((child, own or link or tag in _OWN_TEXT) for child in _children(current))
+    return True
 
 
 def _script(node, before: str) -> str:
@@ -1148,9 +1160,10 @@ def _bracket_readings(parser) -> None:
 def _separate_neighbours(body, landmarks: dict) -> None:
     """Put a space, or the sign of a number, where something left out stood, if the text around it would join."""
     near = _Neighbours()
-    pending = [(body, None, True)]                     # a node, the left out element around it, whether it is shown
+    # A node, the left out element around it, whether it is shown, and the scripts around it.
+    pending = [(body, None, True, "")]
     while pending:
-        node, out, seen = pending.pop()
+        node, out, seen, level = pending.pop()
         if node is None:                               # the end of a block, or of a button with the text before it
             near = out or _Neighbours()
             continue
@@ -1161,7 +1174,7 @@ def _separate_neighbours(body, landmarks: dict) -> None:
         if tag == "-text":
             if out is not None:
                 near.leave_out(out.insert_before, node.text(), seen)
-            elif (insert := near.read(node.text(), node.parent.tag in _SCRIPTS)) is not None:
+            elif (insert := near.read(node.text(), level)) is not None:
                 insert(near.sign)
             continue
         if tag == "-comment":
@@ -1184,27 +1197,28 @@ def _separate_neighbours(body, landmarks: dict) -> None:
             seen = seen and state != "invisible"       # its box takes room, but its text shows no sign
             if tag == "img":
                 near.leave_out(out.insert_before, attributes.get("alt") or "", seen)
-            pending.extend((child, out, seen) for child in reversed(inner))
+            pending.extend((child, out, seen, level) for child in reversed(inner))
             continue
         if tag in ("svg", "canvas") or tag == "img" and not (node.attributes.get("alt") or "").strip():
             words = separate or tag == "canvas"
             near.leave_room(node.insert_before, words)
             if node.child is not None:
-                pending.append((node, node, words))
+                pending.append((node, node, words, level))
             separate = False                           # a picture without a description ends no line in the output
         elif tag == "math" or separate or tag == "img":
             near = _Neighbours()
         if tag == "math":
             continue
         if separate:
-            pending.append((None, None, False))
+            pending.append((None, None, False, ""))
         elif tag == "button":
             # A label gets spaces of its own; a button without one is left out.
             near.leave_room(node.insert_before, bool(node.text().strip()))
-            pending.append((None, near, False))
+            pending.append((None, near, False, ""))
             near = _Neighbours()
         seen = seen and not _page_break(node.attributes, node.attributes.get("epub:type"))
-        pending.extend((child, None, seen) for child in reversed(_children(node)))
+        level += _LEVELS.get(tag, "")
+        pending.extend((child, None, seen, level) for child in reversed(_children(node)))
 
 
 def _repeated(size: int, text: str) -> int:

@@ -17,7 +17,7 @@ from urllib.parse import unquote, unquote_to_bytes, urlsplit
 from xml.parsers import expat
 
 from brewdoc._formula import formula_tex, linear_formula
-from brewdoc._htmltree import _Neighbours, _code_language, _code_script, _page_break, _roomless
+from brewdoc._htmltree import _LEVELS, _Neighbours, _code_language, _code_script, _page_break, _roomless
 from brewdoc.common import (BrewdocError, Rendered, Route, _ascii_integer, _assemble,
                             _close_list_item, _emphasis, _escape_markdown_text, _join_escaped, _joined_url,
                             _last_character, _link_target, _local_name, _merge_list, _ordered_marker,
@@ -536,17 +536,17 @@ def _tidy(node: ET.Element, member: str, owners: tuple = (), heading: bool = Fal
 
 def _separate_neighbours(body: ET.Element) -> None:
     """Put a space, or the sign of a number, behind something left out, if the text around it would join."""
-    near, pending = _Neighbours(), [(body, None, True, False)]
+    near, pending = _Neighbours(), [(body, None, True, "")]
     while pending:
-        # A node or its text, the left out element around it, whether readers show it, whether the text is raised.
-        node, out, seen, raised = pending.pop()
+        # A node or its text, the left out element around it, whether readers show it, and the scripts around it.
+        node, out, seen, level = pending.pop()
         if node is None:                          # the end of a block
             near = _Neighbours()
             continue
         if isinstance(node, str):
             if out is not None:
                 near.leave_out(out, node, seen)
-            elif (place := near.read(node, raised)) is not None:
+            elif (place := near.read(node, level)) is not None:
                 place.tail = near.sign + (place.tail or "")
             continue
         name = _name(node)
@@ -565,15 +565,15 @@ def _separate_neighbours(body: ET.Element) -> None:
             near = _Neighbours()
             if node.tag == MATH + "math":
                 continue
-            pending.append((None, None, False, False))
+            pending.append((None, None, False, ""))
         elif drawing or name == "img" and not alt:
             near.leave_room(node, False)
         seen = seen and not _page_break(node.attrib, node.get(EPUB + "type"))
-        node, raised = _content(node), name in SCRIPTS
+        node, level = _content(node), level + _LEVELS.get(name, "")
         parts = [alt or node.text or ""]
         for child in node:
             parts += [child, child.tail or ""]
-        pending.extend((part, out, seen, raised) for part in reversed(parts))
+        pending.extend((part, out, seen, level) for part in reversed(parts))
 
 
 def _content(node: ET.Element) -> ET.Element:
@@ -598,7 +598,8 @@ def _plain(node: ET.Element) -> str:
         return ""
     name = _name(node)
     if name in ("br", "img") or node.tag == MATH + "math":
-        return " " if name == "br" else node.get("alt", "") if name else linear_formula(_formula(node))
+        alt = node.get("alt", "")
+        return " " if name == "br" else (alt if alt.strip() else "") if name else linear_formula(_formula(node))
     if name == "code" or name in FENCES:
         return _literal_text(node)
     node, row = _content(node), None
@@ -1113,8 +1114,7 @@ class _Writer:
     def inline(self, node: ET.Element, name: str) -> None:
         """Write an inline element: a raised text, code, a link, emphasis or a plain wrapper."""
         self.mark(node, wait=True)
-        if name in SCRIPTS and not any(
-                _name(child) in {"a", "img", "table"} or child.tag == SVG + "svg" for child in node.iter()):
+        if name in SCRIPTS and not self.shows_own(node):
             before = "\n" if self.gap else _last_character(self.tokens)
             text = (_code_script(_literal_text(node), SCRIPTS[name]) if self.literal
                     else _script_text(re.sub(r"[ \t\r\n]+", " ", _plain(node)), SCRIPTS[name], before))
@@ -1139,6 +1139,22 @@ class _Writer:
                 self.name_link(node, frame)
             self.frames.pop()
             self.close(frame)
+
+    def shows_own(self, node: ET.Element, linked: bool = False) -> bool:
+        """Tell whether a raised text holds a table, or a picture, a drawing or a link (`linked`) that shows something."""
+        if linked and _collapse(node.text or ""):
+            return True
+        for child in node:
+            if linked and _collapse(child.tail or ""):
+                return True
+            if _omitted(child):
+                continue
+            name = _name(child)
+            link = name == "a" and "href" in child.attrib
+            if (name == "table" or name == "img" and _collapse(child.get("alt", "")) or link and self.current.name(child)
+                    or (_svg_lines(child) if child.tag == SVG + "svg" else self.shows_own(child, linked or link))):
+                return True
+        return False
 
     def link(self, source: str) -> _Frame:
         """Link to the web or inside the book; an unusable address follows its label as a record."""

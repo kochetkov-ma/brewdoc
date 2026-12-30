@@ -81,7 +81,7 @@ body content outside the selected article or main subtree and navigation inside 
 Where a browser shows something that BrewDoc leaves out, a space keeps the text around it apart:
 
 - Hidden text that is still visible (`aria-hidden`), form fields, embedded pages, video and audio with controls: between numbers and between words, so `Week 2•10 hours` prints `Week 2 10 hours`. A single `.`, `,` or `:` without a blank beside it stays between two digits, as in `$19.99`.
-- Pictures without a description, drawings, empty elements with `aria-hidden`, such as icons, and text with `visibility:hidden`: only beside a number. A word with an icon inside stays whole. An empty icon without `aria-hidden` leaves nothing.
+- Pictures without a description, drawings, empty elements with `aria-hidden`, such as icons, and text with `visibility:hidden`: only beside a number. A word with an icon inside stays whole, and a raised or lowered text stays attached to the number before it, as in `10⁶`, but not to what follows: `10² 3`. An empty icon without `aria-hidden` leaves nothing.
 - A page number in a page break marker (`doc-pagebreak`): only between numbers.
 - What takes no room in a browser, such as `hidden` or `display:none`, leaves nothing: `12<span hidden>x</span>7` prints `127`.
 
