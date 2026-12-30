@@ -50,9 +50,9 @@ The address may point to any [supported format](formats/README.md). The type com
 
 BrewDoc follows up to 10 redirects by the server or a page that only forwards within 5 seconds. A step from `https` to `http` is refused, a repeated address too, unless the server changed its cookies and no page forwarded since the last visit.
 
-An address that a script opens counts as a redirect with the same scheme and host (`www.` aside) if the page shows only a loading text, a note that it leads on or under ten words without a number. The server may then lead to any public site. A page may reload itself once, if the server changed its cookies and its scripts loaded only non-module scripts of its HTML and sent no cookie of their own. Not followed: `location.search`, `location.pathname` and scripts of a page with little text.
+An address that a script opens counts as a redirect with the same scheme and host (`www.` aside) if the page shows only a loading text, a note that it leads on or under ten words without a number. The server may then lead to any public site. Such a page may reload itself once, if the server changed its cookies and its scripts loaded only non-module scripts of its HTML and sent no cookie of their own. Not followed: `location.search`, `location.pathname` and scripts of a page with little text.
 
-If the new page fails, shows only a login, error or notice or has under 300 characters without the words of the first, the first converts as `partial`. So does a page whose script is not followed, or as `static` with little text and nothing new. A new page in place of readable words is `partial` too. An empty page that is not followed is refused, and `reason` names the other site.
+If the new page fails, a first page with any text converts as `partial`. So does one with words of its own if the new one shows only a login, error or notice or has under 300 characters without these words, and one whose script is not followed, or as `static` with little text and nothing new. A new page in place of readable words is `partial` too. An empty page not followed is refused, and `reason` names another site.
 
 ## When a page is refused
 
@@ -60,21 +60,21 @@ If the new page fails, shows only a login, error or notice or has under 300 char
 |---|---|---|
 | `URL scheme refused` | `https://` is missing | Write the full address |
 | `URL DNS resolution failed` | No such host | Check the spelling |
-| `URL private or special-use destination refused` | An address inside your network | Save the page as `.html` and convert the file |
+| `URL private or special-use destination refused` | An address inside your network | Save the page as `.html` and convert it |
 | `URL deadline exceeded` | Too slow | Raise `--timeout` |
 | `URL TLS certificate refused` | Expired or unknown | Check the address |
 | `URL HTTP status refused: 404` | The server has no such page | Check the address |
-| `URL login page refused` | A page titled only `Login`, `Log in` or `Sign in` with a password field | Save the page in your browser and convert the file |
+| `URL login page refused` | A page titled only `Login`, `Log in` or `Sign in` with a password field | Save the page in your browser and convert it |
 | `URL captcha or bot challenge refused` | The site blocks programs, or a short page looks like it | Same |
 | `URL document does not match its media type` | The server names the wrong format | Download it, correct its ending |
 | `URL page has no readable text without its scripts` | The scripts did not run | Try `--render-js always` |
-| `URL page has no readable text`, nothing after it | Only menus, forms and pictures, or its scripts do not work here | Check the address in a browser |
+| `URL page has no readable text`, nothing after it | Only menus, forms and pictures, or its scripts do not work here | Open it in a browser |
 | `URL page has no readable text and its script` | It opens another site | Convert that site if you trust it |
 | `URL request count limit exceeded`, `URL aggregate byte limit exceeded` | The scripts load too much | Add `--render-js never` |
 | `JavaScript limit or safety rule stopped the page` | The scripts break a limit or a safety rule | Add `--render-js never` |
-| `URL page shows only`, `URL page content was not produced by the bounded JavaScript engine` | The page needs a real browser, or shows [no content](web-javascript.md#pages-that-start-empty) | Save the page in your browser and convert the file |
+| `URL page shows only`, `URL page content was not produced by the bounded JavaScript engine` | The page needs a real browser, or shows [no content](web-javascript.md#pages-that-start-empty) | Save the page in your browser and convert it |
 
-BrewDoc never solves a captcha or logs in. It knows captcha pages only by fixed marks: an unknown kind can convert, like login pages with another title.
+BrewDoc never solves a captcha or logs in. It knows captchas only by fixed marks: an unknown kind can convert, like login pages with another title.
 
 ## What it sends and to whom
 
@@ -82,7 +82,7 @@ BrewDoc never solves a captcha or logs in. It knows captcha pages only by fixed 
 - No passwords or proxy settings of your system, no browser cookies.
 - Cookies that a page sets go back only to its own site, also with `--no-render-js`. They are not saved and end with the call. [Details](web-script-reference.md#cookies)
 - Scripts can send data to any public site. `--no-allow-post` stops this.
-- Your system's trust store checks certificates. macOS and Windows may fetch a missing intermediate certificate outside BrewDoc's address checks.
+- Your system's trust store checks certificates. macOS and Windows may fetch a missing intermediate one outside BrewDoc's address checks.
 - A failed request is not repeated. At most 300 requests and 32 MiB beside [unused files](web-javascript.md#files-loaded-ahead), and 75 and 32 MiB for POST: [all limits](limits.md#web-addresses).
 - Pictures, fonts and videos are not loaded. Style sheets only with `--fetch-css`, from the same site.
 - Scripts cannot reach your files or programs. The engine runs in its own process with time and memory limits, but is no full sandbox against a flaw in it.
@@ -95,7 +95,7 @@ Requests and page scripts use `User-Agent: Mozilla/5.0 (compatible; BrewDoc/X.Y)
 
 - Pages that need layout, a login or a video player stay incomplete or are refused.
 - Text loaded after a click is missing. An endless list loads at most five more parts.
-- Pages change, so later results can differ. A saved page does not.
+- Pages change, so results can differ. A saved page does not.
 - A file with a wrong label can print as unreadable text if its first bytes do not show it.
 - `--sheet` and `--artifact` need a downloaded file.
 

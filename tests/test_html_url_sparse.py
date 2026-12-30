@@ -138,6 +138,7 @@ def test_page_with_little_text_runs_its_scripts(monkeypatch):
              "9,999 tags": (lines(200, script=SCRIPT + "<br>" * 9984), True),
              "10,000 tags": (lines(200, script=SCRIPT + "<br>" * 9985), False),
              "only a tracker": (lines(200, script=tracker), False), "no script file": (lines(200, script=""), False),
+             "only a loading text": ("<p>Loading...</p>" + SCRIPT, True),
              "leads on and says little": (leads, True), "leads on beside a number": (leads.replace("Shop", "Shop 24"), False)}
 
     def run_page(body):
@@ -145,7 +146,7 @@ def test_page_with_little_text_runs_its_scripts(monkeypatch):
         played(monkeypatch, document(body.replace("</p>", "</p><p>Kettle 25 EUR</p>", 1)),
                ("api", "https://region1.google-analytics.com/g/collect"))
         result, calls = read(monkeypatch, body)
-        assert calls == [], "a readable page must not call trackers"
+        assert calls == [], "a page with any text must not call trackers"
         return "Kettle 25 EUR" in result[-1]
 
     # WHEN Auto converts each
