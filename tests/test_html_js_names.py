@@ -725,6 +725,10 @@ DOM_REPAIRS = {
         "const named=[document.forms.g===f,document.forms.f===f,document.forms.zz,document.images.i,document.forms.length,document.forms.item(0)===f];f.setAttribute('name','h');named.push(document.forms.g,document.forms.h===f);"
         "d.remove();out([seen,named.map(String),document.forms.namedItem('h')])",
         [["true,,,true"] * 8 + [",".join(["undefined"] * 3)], ["true", "true", "undefined", "undefined", "1", "true", "undefined", "true"], None]),
+    "children-after-a-look-at-the-prototypes": ("for(const k of [Element,Document,DocumentFragment,HTMLElement,HTMLDivElement])for(const n of ['children','childNodes'])try{k.prototype[n].length}catch{}"
+        "const d=document.createElement('div'),f=document.createDocumentFragment();d.innerHTML='<b></b>x<i></i>';f.append('y',document.createElement('p'));"
+        "out([d,f].map(e=>[e.children.length,e.childNodes.length,e.childElementCount,e.children[0].localName]).concat([[document.children.length,document.body.children.length>0]]))",
+        [[2, 3, 2, "b"], [1, 2, 1, "p"], [1, True]]),
     "options-by-name": ("const s=document.createElement('select');s.innerHTML='<option id=o>1<optgroup><option name=q>2</optgroup>';const l=s.options;"
         "out([l.namedItem('o')===l[0],l.namedItem('q')===l[1],l.namedItem('zz'),l.namedItem(''),Object.keys(l).includes('namedItem')])", [True, True, None, None, False]),
     # Arrays have more members than the collections of a browser, and only those of a collection hide a name.

@@ -140,6 +140,7 @@
     return view;
   };
   const childList = (parent, elements) => {
+    if (!parent[END]) return liveView(new ChildList(parent, elements));  // A prototype: a list kept there would be that of every element.
     const held = parent[LIVE] ??= { __proto__: null, all: null, elements: null };
     const name = elements ? 'elements' : 'all';
     if (!held[name]) {
