@@ -79,14 +79,14 @@ def _check_depth(html: str) -> None:
     grid, skipped, deepest = _NOWHERE, 0, 0            # the same for `<table>` and `<template>`; ignored cells
     drawn, started, following = False, 0, _PARSER_DEPTH  # start tags since a page with a drawing was doubted
     while mark := _MARK.search(html, position):
-        comment, closing, name = mark.groups()
+        _comment, closing, name = mark.groups()
         blind = blind or html.startswith("<![CDATA[", mark.start())
         if blind:                                      # what is markup depends on the parser: count every start tag
             position = mark.end()
             if closing or name is None:
                 continue
         else:
-            end = (_ATTRIBUTES.match if name else (_COMMENT_END if comment else _TAG_END).search)(html, mark.end())
+            end = _markup_end(html, mark)
             if end is None:
                 break                                  # the rest of the page is an unfinished comment or tag
             position = end.end()
@@ -145,8 +145,8 @@ def _check_depth(html: str) -> None:
 
 # No text of a page: what conversion leaves out, what a field holds, and drawings.
 _SILENT = _EXCLUDED - {"head"} | _RAW - {"title", "xmp"} | {"select", "datalist", "button", "input", "canvas", "svg", "math"}
-_LINE_ENDS = _BLOCKS | _TEXT_BLOCKS | _ROWS | {"tr", "table", "caption", "br", "hr", "title", "option", "body", *(
-    "h%d" % level for level in range(1, 7))}
+_HEADINGS = frozenset("h%d" % level for level in range(1, 7))
+_LINE_ENDS = _BLOCKS | _TEXT_BLOCKS | _ROWS | _HEADINGS | {"tr", "table", "caption", "br", "hr", "title", "option", "body"}
 _SCOPES = _CELLS - {"tr"} - _ROWS | frozenset("table template caption object marquee applet".split())
 # An end tag inside one of these closes nothing outside, those of table parts and lists have sets of their own.
 _WALLS = {**{name: _SCOPES - {name} for name in _SCOPES}, **dict.fromkeys(_CELLS | {"table"}, frozenset({"table", "template"})),
@@ -163,7 +163,6 @@ _DIGIT = re.compile(r"\d")
 _KEPT_DEPTH = 100  # From so many open elements on only those with a meaning stay.
 _PLAIN = frozenset("div span font b i u em strong small big center form nobr".split())
 _UNTRACKED = _VOID | frozenset("body html head colgroup option optgroup rb rp rt rtc".split())  # Closed by what follows.
-_HEADINGS = frozenset("h%d" % level for level in range(1, 7))
 _ENDS_PARAGRAPH = _HEADINGS | {"hr", "listing", "search", "xmp"}  # As the blocks do.
 _ONCE = frozenset("a button form nobr select".split())  # A second one inside closes the first or is ignored.
 _LISTS = frozenset("ul ol dl menu".split())
