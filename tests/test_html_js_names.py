@@ -760,6 +760,9 @@ DOM_REPAIRS = {
         "const held=make(new Blob(['x']).stream());held.body.getReader();const text=make('two'),twice=text.clone();"
         "seen.push(fails(held),await text.text(),await twice.text(),new Request('/d').clone().body);out(seen)})()",
         ["one", "one", "one", "TypeError", "TypeError", True, "POST", "b", False, "TypeError", "two", "two", None]),
+    "style-sheets-name-their-element": ("const s=document.createElement('style'),t=document.createElement('style');s.textContent='a{}';document.head.append(s,t);const l=document.styleSheets,n=l.length,"
+        "seen=[l[n-2].ownerNode===s,l[n-1].ownerNode===t,s.sheet.ownerNode===s,s.sheet===l[n-2],Object.keys(s.sheet).includes('ownerNode'),new CSSStyleSheet().ownerNode??null];s.textContent='b{}';"
+        "seen.push(s.sheet.ownerNode===s,s.sheet.cssRules[0].selectorText);s.remove();t.remove();out(seen)", [True, True, True, True, False, None, True, "b"]),
     "submit-with-a-button": ("const f=document.createElement('form'),seen=[];f.innerHTML='<button name=b>go</button>';f.onsubmit=e=>seen.push(e.submitter&&e.submitter.name);"
         "f.requestSubmit(f.firstChild);f.requestSubmit();f.requestSubmit(null);out(seen)", ["b", None, None]),
     # Next.js keeps its tree of routes here: deep, with the same part in several places. Old scripts replace built-ins.

@@ -19,6 +19,14 @@
   // Loaders for old browsers look for this name before they add a script.
   reflect(HTMLClasses.HTMLScriptElement, { noModule: 'nomodule' }, true);
 
+  // A sheet names its element, so libraries find the one they wrote.
+  const sheetOf = saved(ownDescriptor(HTMLStyleElement.prototype, 'sheet').get);
+  reader(HTMLStyleElement, 'sheet', function () {
+    const sheet = sheetOf(this);
+    if (sheet && ownValue(sheet, 'ownerNode') !== this) setOwn(sheet, 'ownerNode', this, false);
+    return sheet;
+  });
+
   // Rows and cells. A table counts the rows of its head first and those of its foot last.
   const rowsOf = table => [...childrenNamed(table, /^thead$/).flatMap(part => childrenNamed(part, /^tr$/)),
     ...childrenNamed(table, /^(?:tbody|tr)$/).flatMap(part => part.localName === 'tr' ? [part] : childrenNamed(part, /^tr$/)),
