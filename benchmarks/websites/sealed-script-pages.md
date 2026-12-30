@@ -126,12 +126,21 @@ The archive holds the list, facts, browser text and a recording of each page. Th
 developers of the web engine see only totals until the opening is complete.
 
 The files `round.json` and `STRIKES.tsv` beside the selection program belong to the second set until the result of this
-one is public. Two programs are private. Their SHA-256 shows later whether we changed them after the draw:
+one is public. Five private programs apply rule 8 and open the set. Their SHA-256 shows later whether we changed them:
 
 | Program | SHA-256 |
 |---|---|
 | Rule 8, `unknown_program.py` | `878146151f563d3b2bf7661a869d1db0fbe0fa8e83a32f78b1b2ac56ee2ae767` |
 | The opening, `open_set.py` | `f93c3a41701c7e7bba229145a8dab8cd76ac41b52d5fdda888666190929dd5a3` |
+| Its loads in Chromium, `browser.mjs` | `9048a5449be876f60389599b22a2ba2f7ce87450f68e5a76e0d4274f93f13b1c` |
+| Its loads with BrewDoc, `live.py` | `d504f590983d2521583f2491270078cd9f286131358cb91213426578209f5ced` |
+| Its check for time limits, `judge.py` | `c69d24b344137a152fa21976fc185586d76767422b9f9fd2332f5ba227c2a273` |
+
+The public [facts.py](../competitors/facts.py) decides whether a text holds a fact. The opening uses a copy with the same
+bytes.
+
+The commit that adds the rules stays `15512e7783ceedf80d3bc2f8926adfb949df86c0`, and its time is `T`. A later commit, made
+before the round, added only the last three hashes, the note about `facts.py` and this paragraph. It changed no rule.
 
 ## The opening
 
