@@ -763,6 +763,9 @@ DOM_REPAIRS = {
     "style-sheets-name-their-element": ("const s=document.createElement('style'),t=document.createElement('style');s.textContent='a{}';document.head.append(s,t);const l=document.styleSheets,n=l.length,"
         "seen=[l[n-2].ownerNode===s,l[n-1].ownerNode===t,s.sheet.ownerNode===s,s.sheet===l[n-2],Object.keys(s.sheet).includes('ownerNode'),new CSSStyleSheet().ownerNode??null];s.textContent='b{}';"
         "seen.push(s.sheet.ownerNode===s,s.sheet.cssRules[0].selectorText);s.remove();t.remove();out(seen)", [True, True, True, True, False, None, True, "b"]),
+    "form-name-is-its-attribute": ("const d=document.createElement('div');d.innerHTML='<form id=f><input name=q value=1></form>';document.body.append(d);const f=d.firstChild,seen=[f.name];f.name='g';"
+        "seen.push(f.getAttribute('name'),document.forms.g===f,[...new FormData(f)].join(),f.elements.length);f.setAttribute('name','h');seen.push(f.name,Object.keys(f).includes('name'));"
+        "f.innerHTML='<input name=name value=2>';seen.push([...new FormData(f)].join());d.remove();out(seen)", ["", "g", True, "q,1", 1, "h", False, "name,2"]),
     "submit-with-a-button": ("const f=document.createElement('form'),seen=[];f.innerHTML='<button name=b>go</button>';f.onsubmit=e=>seen.push(e.submitter&&e.submitter.name);"
         "f.requestSubmit(f.firstChild);f.requestSubmit();f.requestSubmit(null);out(seen)", ["b", None, None]),
     # Next.js keeps its tree of routes here: deep, with the same part in several places. Old scripts replace built-ins.

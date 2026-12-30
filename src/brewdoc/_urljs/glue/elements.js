@@ -250,7 +250,7 @@
   for (const kind of [HTMLFieldSetElement, HTMLOutputElement, HTMLObjectElement]) reader(kind, 'form', function () { return formOf(this); });
   reader(HTMLFieldSetElement, 'elements', function () { return findBelow(this, 'fields', isField, true); });
   reader(HTMLFormElement, 'length', function () { return fieldsOf(this).length; });
-  reflect(HTMLFormElement, { action: 'action', method: 'method', target: 'target', enctype: 'enctype' });
+  reflect(HTMLFormElement, { action: 'action', method: 'method', target: 'target', enctype: 'enctype', name: 'name' });
   for (const name of ['reset', 'submit']) setMethod(HTMLFormElement.prototype, name, () => {});  // Nothing is ever sent.
   setMethod(HTMLFormElement.prototype, 'requestSubmit', function (submitter = null) {
     this.dispatchEvent(new eventKinds.SubmitEvent('submit', { bubbles: true, cancelable: true, submitter }));
