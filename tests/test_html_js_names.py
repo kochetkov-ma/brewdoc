@@ -953,8 +953,8 @@ def test_last_groups_of_a_pattern_are_kept_for_pages_that_name_them():
 
 
 # Loops in which pages read a list of 10,000 elements while they change it, with the last number that each one shows.
-ADD_SCRIPTS = ("document.body.append(d);for(let i=0;i<100;i++){const u=`https://site.test/x/${i}.js`,s=document.createElement('script');"
-               "if([...document.scripts].some(e=>e.src===u))continue;s.type='x';s.src=i+'.js';document.head.append(s);n++}d.remove()")
+ADD_SCRIPTS = ("document.body.append(d);for(let i=0;i<10;i++){const u=`https://site.test/x/${i}.js`,s=document.createElement('script');"
+               "const all=[...document.scripts];for(let k=0;k<60;k++)if(all.some(e=>e.src===u))n--;s.type='x';s.src=i+'.js';document.head.append(s);n++}d.remove()")
 LOOPS = {
     "read": ("for(let i=0;i<d.children.length;i++)n+=+!!d.children[i].localName", 10000),
     "insert": ("for(let i=0;i<d.children.length;i+=2)d.insertBefore(make(),d.children[i]);n=d.childNodes.length", 20000),
@@ -991,9 +991,9 @@ LOOPS = {
         "for(let i=0;i<f.elements.length;i++){f.elements[i].after('x');n+=f.elements[i].form===f}for(let i=0;i<2000;i++){f.elements[0].remove();n+=f.elements.length>3000}d.remove()", 7001),
     "rows-and-cells-added-at-the-end": ("const t=document.createElement('table'),b=document.createElement('table').createTBody();for(let i=0;i<4000;i++)"
         "for(const r of [t.insertRow(),b.insertRow()])for(let k=0;k<3;k++)r.insertCell();n=t.rows.length+b.querySelectorAll('td').length", 16000),
-    # Loaders look through all scripts before they add one.
-    "scripts-compared-under-a-base": ("const b=document.createElement('base');b.href='/x/';document.head.append(b);" + ADD_SCRIPTS, 100),
-    "scripts-compared-under-two-bases": ("for(const k of 'xy'){const b=document.createElement('base');b.href=`/${k}/`;document.head.append(b)}" + ADD_SCRIPTS, 100),
+    # Loaders look through all scripts before they add one. Many looks at few scripts keep the row fast and a walk per look slow.
+    "scripts-compared-under-a-base": ("const b=document.createElement('base');b.href='/x/';document.head.append(b);" + ADD_SCRIPTS, 10),
+    "scripts-compared-under-two-bases": ("for(const k of 'xy'){const b=document.createElement('base');b.href=`/${k}/`;document.head.append(b)}" + ADD_SCRIPTS, 10),
     "links-and-places": ("const s=make();s.innerHTML='<a href=/x>1</a>'.repeat(3000);document.body.append(s);for(let i=0;i<document.links.length;i++){"
         "document.links[i].textContent='z';n++}n+=s.querySelectorAll('a:nth-child(2n)').length;s.remove()", 4500),
     "types-after-an-element": ("n=new DOMParser().parseFromString('<!--a-->'.repeat(10000)+'<p></p>'+'<!DOCTYPE a>'.repeat(10000),'text/html').querySelectorAll('p').length", 1),
