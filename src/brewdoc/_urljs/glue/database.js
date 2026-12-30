@@ -89,12 +89,34 @@
       }
       return a.length < b.length ? -1 : +(a.length > b.length);
     }
-    // What a request asks for. Ranges of the page come with the indexes.
+    // What a request asks for: one key or a range of the page. A missing side is open.
     const rangeOf = (query, needed) => {
       if (query === undefined || query === null) return needed ? wrongKey() : { __proto__: null };
+      if (query instanceof IDBKeyRange) return stateOf(query);
       const key = toKey(query);
       return { __proto__: null, lower: key, upper: key };
     };
+    const outside = (key, { lower, upper, lowerOpen, upperOpen }) => {
+      const low = lower ? compareKeys(key, lower) : 1, high = upper ? compareKeys(key, upper) : -1;
+      return low < 0 || high > 0 || !low && !!lowerOpen || !high && !!upperOpen;
+    };
+    const makeRange = (lower, upper, lowerOpen, upperOpen) => {
+      const order = lower && upper ? compareKeys(lower, upper) : -1;
+      if (order > 0 || !order && (lowerOpen || upperOpen)) refused('DataError', 'range holds no key');
+      return make(IDBKeyRange, { __proto__: null, lower, upper, lowerOpen: !!lowerOpen, upperOpen: !!upperOpen });
+    };
+    class IDBKeyRange {
+      constructor(key) { made(key); }
+      get lower() { const { lower } = stateOf(this); return lower && fromKey(lower); }
+      get upper() { const { upper } = stateOf(this); return upper && fromKey(upper); }
+      get lowerOpen() { return stateOf(this).lowerOpen; }
+      get upperOpen() { return stateOf(this).upperOpen; }
+      includes(value) { const range = stateOf(this); return !outside(toKey(value), range); }
+      static only(value) { const key = toKey(value); return makeRange(key, key); }
+      static lowerBound(value, open) { return makeRange(toKey(value), undefined, open, true); }
+      static upperBound(value, open) { return makeRange(undefined, toKey(value), true, open); }
+      static bound(lower, upper, lowerOpen, upperOpen) { return makeRange(toKey(lower), toKey(upper), lowerOpen, upperOpen); }
+    }
 
     // Key paths, split here because a page may change `split`.
     const pathName = /^[\p{ID_Start}$_][\p{ID_Continue}$\u200c\u200d]*$/u;
@@ -148,37 +170,123 @@
       }
     };
 
-    // Records of a store, sorted by key. Each change leaves a step back in its transaction.
-    const firstFrom = (records, key, after) => {
-      let low = 0, high = records.length;
+    // Entries of a store or an index in order, in parts of at most 128: one long list would move all behind each new entry.
+    const makeTable = fields => ({ __proto__: null, parts: hostList(), bytes: 0, gone: false, ...fields });
+    const firstAt = (length, before) => {
+      let low = 0, high = length;
       while (low < high) {
-        const middle = low + high >>> 1, order = compareKeys(records[middle].key, key);
-        if (order < 0 || after && !order) low = middle + 1;
+        const middle = low + high >>> 1;
+        if (before(middle)) low = middle + 1;
         else high = middle;
       }
       return low;
     };
-    const span = ({ records }, { lower, upper }) => ({ __proto__: null,
-      from: lower ? firstFrom(records, lower, false) : 0, to: upper ? firstFrom(records, upper, true) : records.length });
-    const bytesIn = records => {
-      let bytes = 0;
-      for (let index = 0; index < records.length; index++) bytes += records[index].size;
-      return bytes;
+    // The place of the first entry from a key on, or behind it. Without a key the start or the end.
+    const seek = (parts, key, primary, behind) => {
+      if (!key) return { __proto__: null, part: behind ? parts.length : 0, at: 0 };
+      const before = entry => {
+        const order = compareKeys(entry.key, key) || (primary && entry.primary ? compareKeys(entry.primary, primary) : 0);
+        return order < 0 || behind && !order;
+      };
+      const part = firstAt(parts.length, index => before(parts[index][parts[index].length - 1]));
+      return { __proto__: null, part, at: part < parts.length ? firstAt(parts[part].length, index => before(parts[part][index])) : 0 };
     };
-    const removeRecords = (transaction, store, from, to) => {
-      const { records } = store, kept = hostList(), gone = hostList();
-      if (from === to) return;
-      for (let index = 0; index < records.length; index++) (index >= from && index < to ? gone : kept).push(records[index]);
-      const bytes = bytesIn(gone);
-      store.records = kept;
+    const entryFrom = (parts, key, primary, behind) => { const { part, at } = seek(parts, key, primary, behind); return parts[part]?.[at]; };
+    const entryBefore = (parts, key, primary, behind) => {
+      const { part, at } = seek(parts, key, primary, behind);
+      return at ? parts[part][at - 1] : parts[part - 1]?.[parts[part - 1].length - 1];
+    };
+    const countIn = ({ parts }, { lower, upper, lowerOpen, upperOpen }) => {
+      const from = seek(parts, lower, null, lowerOpen && !!lower), to = seek(parts, upper, null, !upper || !upperOpen);
+      let count = to.at - from.at;
+      for (let part = from.part; part < to.part; part++) count += parts[part].length;
+      return { __proto__: null, ...from, count };
+    };
+    const insert = (table, entry) => {
+      const { parts } = table;
+      let { part, at } = seek(parts, entry.key, entry.primary, false);
+      if (part === parts.length) {
+        if (!part) parts.push(hostList());
+        else part--;
+        at = parts[part].length;
+      }
+      const list = parts[part];
+      cutList(list, at, 0, entry);
+      if (list.length > 128) {
+        const rest = hostList();
+        for (let index = 64; index < list.length; index++) rest.push(list[index]);
+        list.length = 64;
+        cutList(parts, part + 1, 0, rest);
+      }
+      table.bytes += entry.size;
+      storedBytes += entry.size;
+    };
+    const remove = (table, entry) => {
+      const { parts } = table, { part, at } = seek(parts, entry.key, entry.primary, false);
+      cutList(parts[part], at, 1);
+      if (!parts[part].length) cutList(parts, part, 1);
+      table.bytes -= entry.size;
+      storedBytes -= entry.size;
+    };
+    // Each change leaves a step back in its transaction.
+    const addEntry = ({ undo }, table, entry) => {
+      if (storedBytes + entry.size > DATABASE_LIMIT) refused('QuotaExceededError', 'database limit reached');
+      insert(table, entry);
+      undo.push(() => remove(table, entry));
+    };
+    const dropEntry = ({ undo }, table, entry) => {
+      remove(table, entry);
+      undo.push(() => insert(table, entry));
+    };
+    const dropAll = ({ undo }, table) => {
+      const { parts, bytes } = table;
+      table.parts = hostList();
+      table.bytes = 0;
       storedBytes -= bytes;
-      transaction.undo.push(() => { store.records = records; storedBytes += bytes; });
+      undo.push(() => { table.parts = parts; table.bytes = bytes; storedBytes += bytes; });
     };
-    const removeOne = (transaction, store, at) => {
-      const { records } = store, record = records[at];
-      cutList(records, at, 1);
-      storedBytes -= record.size;
-      transaction.undo.push(() => { cutList(store.records, at, 0, record); storedBytes += record.size; });
+    const undoTo = ({ undo }, length) => {
+      for (let index = undo.length - 1; index >= length; index--) undo[index]();
+      undo.length = length;
+    };
+
+    // A value without a valid key is not in the index.
+    const entriesOf = (index, record) => {
+      const found = valueAt(record.value, index.path), given = hostList(), kept = hostList();
+      if (index.multi && isArray(found)) for (let at = 0; at < found.length; at++) given.push(found[at]);
+      else given.push(found);
+      for (let at = 0; at < given.length; at++) {
+        let key;
+        try { key = toKey(given[at]); } catch (reason) {
+          if (!(reason instanceof PageException)) throw reason;
+          continue;
+        }
+        kept.push({ __proto__: null, key, primary: record.key, record, size: key.size + record.key.size + 64 });
+      }
+      return kept;
+    };
+    const sameEntry = (table, { key, primary }) => {
+      const found = entryFrom(table.parts, key, primary, false);
+      return found && !compareKeys(found.key, key) && (!primary || !compareKeys(found.primary, primary)) ? found : undefined;
+    };
+    const addToIndex = (transaction, index, record) => {
+      const list = entriesOf(index, record);
+      for (let at = 0; at < list.length; at++) {
+        if (sameEntry(index, list[at])) continue;  // A list may name one key twice.
+        if (index.unique && sameEntry(index, { key: list[at].key })) refused('ConstraintError', 'key exists in a unique index');
+        addEntry(transaction, index, list[at]);
+      }
+    };
+    const removeRecord = (transaction, store, record) => {
+      store.filled.each(index => {
+        const list = entriesOf(index, record);
+        for (let at = 0; at < list.length; at++) if (sameEntry(index, list[at])) dropEntry(transaction, index, list[at]);
+      });
+      dropEntry(transaction, store, record);
+    };
+    const clearStore = (transaction, store) => {
+      dropAll(transaction, store);
+      store.filled.each(index => { dropAll(transaction, index); });
     };
     const writeRecord = (transaction, store, { key, value, size, only }) => {
       if (!key) {
@@ -187,18 +295,17 @@
         size += key.size;
         if (store.path && size <= DATABASE_LIMIT) placeKey(value, store.path, store.next);
       }
-      const { next } = store, at = firstFrom(store.records, key, false), old = store.records[at];
-      const same = !!old && !compareKeys(old.key, key);
-      if (same && only) refused('ConstraintError', 'key exists');
-      if (storedBytes + size - (same ? old.size : 0) > DATABASE_LIMIT) refused('QuotaExceededError', 'database limit reached');
+      const { next } = store, start = transaction.undo.length, record = { __proto__: null, key, value, size }, old = sameEntry(store, record);
+      if (old && only) refused('ConstraintError', 'key exists');
+      try {
+        if (old) removeRecord(transaction, store, old);
+        addEntry(transaction, store, record);
+        store.filled.each(index => { addToIndex(transaction, index, record); });
+      } catch (reason) { undoTo(transaction, start); throw reason; }
       if (store.automatic && key.rank === 1 && key.plain >= next) {
         store.next = least(truncate(key.plain), largest) + 1;
         transaction.undo.push(() => { store.next = next; });
       }
-      if (same) removeOne(transaction, store, at);
-      cutList(store.records, at, 0, { __proto__: null, key, value, size });
-      storedBytes += size;
-      transaction.undo.push(() => { cutList(store.records, at, 1); storedBytes -= size; });
       return fromKey(key);
     };
 
@@ -247,22 +354,36 @@
       }
     }
 
+    // Transactions take turns at each store: readers that follow each other together, a writer alone.
+    const takeTurn = (transaction, store) => {
+      const reads = transaction.mode === 'readonly', { last } = store;
+      let turn = last;
+      if (!last || last.ready && !last.open || !last.reads || !reads) {
+        turn = store.last = { __proto__: null, reads, open: 0, ready: !last || last.ready && !last.open, waiting: hostList(), next: null };
+        if (!turn.ready) last.next = turn;
+      }
+      turn.open++;
+      transaction.turns.push(turn);
+      if (turn.ready) return;
+      turn.waiting.push(transaction);
+      transaction.waits++;
+    };
+    const endTurn = turn => {
+      turn.open--;
+      while (turn.ready && !turn.open && turn.next) {
+        turn = turn.next;
+        turn.ready = true;
+        for (let index = 0; index < turn.waiting.length; index++) if (!--turn.waiting[index].waits) startLater(turn.waiting[index]);
+      }
+    };
+    const startLater = transaction => post(() => {
+      if (transaction.started || transaction.waits) return;  // The end of the earlier one wakes it.
+      transaction.started = true;
+      advance(transaction);
+    });
     // One request per message. A transaction whose turn comes without a request is complete.
-    const overlaps = (one, two) => {
-      if (one.mode === 'readonly' && two.mode === 'readonly') return false;
-      let shared = false;
-      one.scope.each((_, name) => { shared ||= two.scope.has(name); });
-      return shared;
-    };
-    const mayStart = transaction => {
-      const { live } = transaction.connection.database;
-      for (let index = 0; live[index] !== transaction; index++) if (overlaps(live[index], transaction)) return false;
-      return true;
-    };
     const advance = transaction => {
       if (transaction.ended) return;
-      transaction.started ||= mayStart(transaction);
-      if (!transaction.started) return;  // The end of the earlier one wakes it.
       const { queue } = transaction;
       if (transaction.at === queue.length) {
         transaction.ended = true;
@@ -285,10 +406,10 @@
     };
     const abort = (transaction, failure) => {
       if (transaction.ended) return;
-      const { undo, queue, connection } = transaction;
+      const { queue, connection } = transaction;
       transaction.ended = true;
       transaction.error = failure;
-      for (let index = undo.length - 1; index >= 0; index--) undo[index]();
+      undoTo(transaction, 0);
       for (let index = transaction.at; index < queue.length; index++) {
         const request = queue[index];
         post(() => { answerRequest(request, undefined, new PageException('transaction was aborted', 'AbortError')); });
@@ -299,33 +420,27 @@
       });
     };
     const release = (transaction, complete) => {
-      const { connection } = transaction, { database } = connection;
+      const { connection, turns } = transaction;
       transaction.undo = transaction.queue = hostList();
       transaction.at = 0;
-      database.live = without(database.live, item => item === transaction);
-      const { live } = database;
-      for (let index = 0; index < live.length; index++) {
-        const next = live[index];
-        if (next.started || !mayStart(next)) continue;
-        next.started = true;
-        post(() => advance(next));
-      }
+      for (let index = 0; index < turns.length; index++) endTurn(turns[index]);
+      connection.open--;
       transaction.after?.(complete);
       leave(connection);
     };
     // A closed connection counts until its last transaction has ended.
     const leave = connection => {
-      const { database } = connection, { live } = database;
-      if (!connection.closed) return;
-      for (let index = 0; index < live.length; index++) if (live[index].connection === connection) return;
-      database.connections = without(database.connections, item => item === connection);
+      const { database } = connection;
+      if (!connection.closed || connection.open || !database.connections.has(connection)) return;
+      database.connections.delete(connection);
       post(() => serve(database));
     };
     const begin = (connection, mode, scope) => {
       const transaction = { __proto__: null, connection, mode, scope, queue: hostList(), at: 0, undo: hostList(), handles: hostMap(),
-        error: null, started: false, ended: false, closing: false, copying: false, after: null };
+        error: null, turns: hostList(), waits: 0, started: false, ended: false, closing: false, copying: false, after: null };
       make(IDBTransaction, transaction);
-      connection.database.live.push(transaction);
+      connection.open++;
+      scope.each(store => { takeTurn(transaction, store); });
       return transaction;
     };
     const active = transaction => {
@@ -352,15 +467,16 @@
         abort(transaction, null);
       }
     }
-    const handleOf = (transaction, store) => {
-      if (!transaction.handles.has(store)) transaction.handles.set(store, make(IDBObjectStore, { __proto__: null, transaction, store }));
-      return transaction.handles.get(store);
+    const handleOf = (transaction, store, index) => {
+      const { handles } = transaction, table = index ?? store;
+      if (!handles.has(table)) handles.set(table, make(index ? IDBIndex : IDBObjectStore, { __proto__: null, transaction, store, index, table }));
+      return handles.get(table);
     };
 
-    // The state of a store that may be used now, for a change if `writes`.
+    // The state of a store, index or cursor that may be used now, for a change if `writes`.
     const usable = (object, writes = false) => {
       const state = stateOf(object);
-      if (state.store.gone) refused('InvalidStateError', 'store was deleted');
+      if (state.store.gone || state.table.gone) refused('InvalidStateError', 'store or index was deleted');
       active(state.transaction);
       if (writes && state.transaction.mode === 'readonly') refused('ReadOnlyError', 'transaction only reads');
       return state;
@@ -371,10 +487,11 @@
       transaction.queue.push(request);
       return make(IDBRequest, request);
     };
-    const save = (object, value, given, only) => {
-      const place = here(), state = usable(object, true), { store, transaction } = state, { path } = store;
-      if (path ? given !== undefined : given === undefined && !store.automatic) refused('DataError', 'key missing or not allowed');
-      let key = given === undefined ? null : toKey(given);
+    // `must` is the key that a cursor stands on.
+    const save = (state, value, given, only, must) => {
+      const place = here(), { store, transaction } = state, { path } = store;
+      if (path ? given !== undefined : given === undefined && !store.automatic && !must) refused('DataError', 'key missing or not allowed');
+      let key = given === undefined ? must ?? null : toKey(given);
       const room = { __proto__: null, left: largest };
       transaction.copying = true;
       try { value = cloneValue(value, room); } finally { transaction.copying = false; }
@@ -382,8 +499,9 @@
       if (path) {
         const found = valueAt(value, path);
         if (found !== undefined) key = toKey(found);
-        else if (!store.automatic) wrongKey();
+        else if (!store.automatic || must) wrongKey();
         else placeKey(value, path);
+        if (must && compareKeys(key, must)) wrongKey();
       }
       const size = largest - room.left + (key?.size ?? 0) + 64;
       if (size > DATABASE_LIMIT) value = undefined;  // It will be refused, so nothing keeps it until then.
@@ -393,51 +511,185 @@
     const readOne = (object, query, read) => {
       const state = usable(object), range = rangeOf(query, true);
       return ask(state, () => {
-        const { from, to } = span(state.store, range);
-        return from < to ? read(state.store.records[from]) : undefined;
+        const { part, at, count } = countIn(state.table, range);
+        return count ? read(state.table.parts[part][at]) : undefined;
       });
     };
-    const readAll = (object, query, count, read) => {
-      const state = usable(object), range = rangeOf(query, false), most = asNumber(count) >>> 0 || Infinity;
+    const readAll = (object, query, limit, read) => {
+      const state = usable(object), range = rangeOf(query, false), most = asNumber(limit) >>> 0 || Infinity;
       return ask(state, () => {
-        const { from, to } = span(state.store, range), found = [];
-        for (let index = from; index < to && index - from < most; index++) setOwn(found, index - from, read(state.store.records[index]));
+        const { parts } = state.table, found = [];
+        let { part, at, count } = countIn(state.table, range);
+        for (let index = 0; index < count && index < most; index++, at++) {
+          if (at === parts[part].length) { part++; at = 0; }
+          setOwn(found, index, read(parts[part][at]));
+        }
         return found;
       });
     };
-    const readKey = record => fromKey(record.key), readValue = record => cloneValue(record.value);
-    // Indexes, cursors and the change of a name follow. Until then their methods are missing, so libraries can tell.
-    class IDBObjectStore {
+    const readKey = entry => fromKey(entry.primary ?? entry.key), readValue = entry => cloneValue((entry.record ?? entry).value);
+
+    // A cursor finds its next entry by key, because the page may change the records meanwhile.
+    const nextEntry = ({ table: { parts }, range, back, unique }, { key, primary, inclusive }) => {
+      let entry = back ? entryBefore(parts, key, primary, inclusive) : entryFrom(parts, key, primary, !inclusive);
+      if (entry && back && unique) entry = entryFrom(parts, entry.key, null, false);
+      return entry && !outside(entry.key, range) ? entry : null;
+    };
+    const openCursor = (object, query, direction, kind) => {
+      const { transaction, store, table } = usable(object), way = asString(direction);
+      if (way !== 'next' && way !== 'nextunique' && way !== 'prev' && way !== 'prevunique') refuseType('unknown cursor direction');
+      const range = rangeOf(query, false), back = startsWith(way, 'prev'), unique = way.length > 6;
+      const state = { __proto__: null, source: object, transaction, store, table, range, way, back, unique, entry: null, ready: false };
+      make(kind, state);
+      const start = back ? { key: range.upper, inclusive: !range.upper || !range.upperOpen } : { key: range.lower, inclusive: !range.lower || !range.lowerOpen };
+      const request = ask({ object, transaction }, () => moveCursor(state, start, 1));
+      state.request = stateOf(request);
+      return request;
+    };
+    const moveCursor = (state, from, times) => {
+      let entry = nextEntry(state, from);
+      while (entry && --times) entry = nextEntry(state, behind(state, entry));
+      state.entry = entry;
+      if (!entry) return null;
+      state.key = fromKey(entry.key);
+      state.primaryKey = entry.primary ? readKey(entry) : state.key;
+      if (state.object instanceof IDBCursorWithValue) state.value = readValue(entry);
+      state.ready = true;
+      return state.object;
+    };
+    const behind = ({ unique }, { key, primary }) => ({ __proto__: null, key, primary: unique ? null : primary, inclusive: false });
+    const standing = (object, writes) => {
+      const state = usable(object, writes);
+      if (!state.ready || writes && !(object instanceof IDBCursorWithValue)) refused('InvalidStateError', 'cursor stands on no value');
+      return state;
+    };
+    const goOn = (state, from, times = 1) => {
+      const { request, transaction } = state;
+      state.ready = request.done = false;
+      request.work = () => moveCursor(state, from, times);
+      transaction.queue.push(request);
+    };
+    class IDBCursor {
       constructor(key) { made(key); }
-      get name() { return stateOf(this).store.name; }
-      set name(value) { stateOf(this); refused('NotSupportedError'); }
-      get keyPath() { const { store } = stateOf(this); return store.shownPath; }
-      get autoIncrement() { return stateOf(this).store.automatic; }
-      get indexNames() { stateOf(this); return listNames(hostList()); }
-      get transaction() { return stateOf(this).transaction.object; }
-      put(value, key) { return save(this, value, key, false); }
-      add(value, key) { return save(this, value, key, true); }
+      get source() { return stateOf(this).source; }
+      get direction() { return stateOf(this).way; }
+      get request() { return stateOf(this).request.object; }
+      get key() { return stateOf(this).key; }
+      get primaryKey() { return stateOf(this).primaryKey; }
+      advance(count) {
+        const times = truncate(asNumber(count));
+        if (!(times >= 1 && times <= 4294967295)) refuseType('cursor moves by at least one');
+        const state = standing(this);
+        goOn(state, behind(state, state.entry), times);
+      }
+      continue(target) {
+        const state = standing(this), { entry, back } = state;
+        if (target === undefined) return goOn(state, behind(state, entry));
+        const key = toKey(target);
+        if (compareKeys(key, entry.key) !== (back ? -1 : 1)) wrongKey();
+        goOn(state, { __proto__: null, key, inclusive: true });
+      }
+      continuePrimaryKey(target, wanted) {
+        const state = standing(this), { entry, back } = state;
+        if (!entry.primary || state.unique) refused('InvalidAccessError', 'cursor does not go through all of an index');
+        const key = toKey(target), primary = toKey(wanted);
+        if ((compareKeys(key, entry.key) || compareKeys(primary, entry.primary)) !== (back ? -1 : 1)) wrongKey();
+        goOn(state, { __proto__: null, key, primary, inclusive: true });
+      }
+      update(value) { const state = standing(this, true); return save(state, value, undefined, false, state.entry.primary ?? state.entry.key); }
+      delete() {
+        const state = standing(this, true), { transaction, store, entry } = state, key = entry.primary ?? entry.key;
+        return ask(state, () => { const record = sameEntry(store, { key }); if (record) removeRecord(transaction, store, record); });
+      }
+    }
+    class IDBCursorWithValue extends IDBCursor {
+      get value() { return stateOf(this).value; }
+    }
+
+    // What a store and an index share. Each gets these methods as its own.
+    class Readable {
       get(query) { return readOne(this, query, readValue); }
       getKey(query) { return readOne(this, query, readKey); }
       getAll(query, count) { return readAll(this, query, count, readValue); }
       getAllKeys(query, count) { return readAll(this, query, count, readKey); }
       count(query) {
         const state = usable(this), range = rangeOf(query, false);
-        return ask(state, () => { const { from, to } = span(state.store, range); return to - from; });
+        return ask(state, () => countIn(state.table, range).count);
       }
+      openCursor(query, direction = 'next') { return openCursor(this, query, direction, IDBCursorWithValue); }
+      openKeyCursor(query, direction = 'next') { return openCursor(this, query, direction, IDBCursor); }
+    }
+    class IDBIndex {
+      constructor(key) { made(key); }
+      get name() { return stateOf(this).index.name; }
+      set name(value) { stateOf(this); refused('NotSupportedError'); }
+      get objectStore() { const { transaction, store } = stateOf(this); return handleOf(transaction, store); }
+      get keyPath() { return stateOf(this).index.shownPath; }
+      get multiEntry() { return stateOf(this).index.multi; }
+      get unique() { return stateOf(this).index.unique; }
+    }
+    const changeable = object => {
+      const state = stateOf(object);
+      if (state.transaction.mode !== 'versionchange') refused('InvalidStateError', 'indexes change only in an upgrade');
+      return usable(object);
+    };
+    // Work without a request of the page, in turn with those before it.
+    const queueWork = (transaction, work) => { transaction.queue.push({ __proto__: null, transaction, work }); };
+    class IDBObjectStore {
+      constructor(key) { made(key); }
+      get name() { return stateOf(this).store.name; }
+      set name(value) { stateOf(this); refused('NotSupportedError'); }
+      get keyPath() { return stateOf(this).store.shownPath; }
+      get autoIncrement() { return stateOf(this).store.automatic; }
+      get indexNames() { return listNames(keysIn(stateOf(this).store.indexes)); }
+      get transaction() { return stateOf(this).transaction.object; }
+      put(value, key) { return save(usable(this, true), value, key, false); }
+      add(value, key) { return save(usable(this, true), value, key, true); }
       delete(query) {
-        const state = usable(this, true), range = rangeOf(query, true);
+        const state = usable(this, true), range = rangeOf(query, true), { transaction, store } = state;
         return ask(state, () => {
-          const { from, to } = span(state.store, range);
-          if (to - from === 1) removeOne(state.transaction, state.store, from);
-          else removeRecords(state.transaction, state.store, from, to);
+          for (let { count } = countIn(store, range); count; count--)
+            removeRecord(transaction, store, entryFrom(store.parts, range.lower, null, !!range.lower && range.lowerOpen));
         });
       }
-      clear() {
-        const state = usable(this, true);
-        return ask(state, () => { removeRecords(state.transaction, state.store, 0, state.store.records.length); });
+      clear() { const state = usable(this, true); return ask(state, () => clearStore(state.transaction, state.store)); }
+      index(name) {
+        const { transaction, store } = stateOf(this), wanted = asString(name);
+        if (store.gone || transaction.ended) refused('InvalidStateError', 'store was deleted or transaction is over');
+        return handleOf(transaction, store, store.indexes.get(wanted) ?? refused('NotFoundError', 'no such index'));
+      }
+      createIndex(name, keyPath, options) {
+        const wanted = asString(name), unique = !!options?.unique, multi = !!options?.multiEntry, { transaction, store } = changeable(this);
+        const { indexes, filled } = store;
+        if (indexes.has(wanted)) refused('ConstraintError', 'index exists');
+        const path = readPaths(keyPath) ?? readPath(keyPath);
+        if (path.parts && multi) refused('InvalidAccessError', 'an index of several paths takes no lists');
+        const index = makeTable({ name: wanted, path, shownPath: showPath(path), unique, multi });
+        indexes.set(wanted, index);
+        transaction.undo.push(() => { indexes.delete(wanted); index.gone = true; });
+        queueWork(transaction, () => {
+          filled.set(index, index);
+          transaction.undo.push(() => { filled.delete(index); });
+          for (let part = 0; part < store.parts.length; part++)
+            for (let at = 0; at < store.parts[part].length; at++) addToIndex(transaction, index, store.parts[part][at]);
+        });
+        return handleOf(transaction, store, index);
+      }
+      deleteIndex(name) {
+        const wanted = asString(name), { transaction, store } = changeable(this), { indexes, filled } = store;
+        const index = indexes.get(wanted) ?? refused('NotFoundError', 'no such index');
+        indexes.delete(wanted);
+        index.gone = true;
+        transaction.undo.push(() => { indexes.set(wanted, index); index.gone = false; });
+        queueWork(transaction, () => {
+          filled.delete(index);
+          transaction.undo.push(() => { filled.set(index, index); });
+          dropAll(transaction, index);
+        });
       }
     }
+    for (const name of ownKeys(Readable.prototype)) if (name !== 'constructor')
+      for (const { prototype } of [IDBObjectStore, IDBIndex]) setOwn(prototype, name, Readable.prototype[name], false);
 
     const upgrading = connection => {
       const { upgrade } = connection;
@@ -455,7 +707,7 @@
         const upgrade = upgrading(connection), { stores } = connection.database;
         if (stores.has(wanted)) refused('ConstraintError', 'store exists');
         if (automatic && path && (path.parts || !path.text)) refused('InvalidAccessError', 'no place for a made key');
-        const store = { __proto__: null, name: wanted, path, shownPath: showPath(path), automatic, next: 1, records: hostList(), gone: false };
+        const store = makeTable({ name: wanted, path, shownPath: showPath(path), automatic, next: 1, indexes: hostMap(), filled: hostMap(), last: null });
         stores.set(wanted, store);
         upgrade.undo.push(() => { stores.delete(wanted); store.gone = true; });
         return handleOf(upgrade, store);
@@ -466,8 +718,7 @@
         stores.delete(wanted);
         store.gone = true;
         upgrade.undo.push(() => { stores.set(wanted, store); store.gone = false; });
-        // Earlier requests still use the store, so its records go in turn.
-        upgrade.queue.push({ __proto__: null, transaction: upgrade, work: () => removeRecords(upgrade, store, 0, store.records.length) });
+        queueWork(upgrade, () => clearStore(upgrade, store));  // Earlier requests still use the store.
       }
       transaction(names, mode = 'readonly') {
         const connection = stateOf(this), wanted = hostList(), kind = asString(mode);
@@ -480,7 +731,7 @@
         for (let index = 0; index < wanted.length; index++) scope.set(wanted[index], stores.get(wanted[index]) ?? refused('NotFoundError', 'no such store'));
         if (!scope.size) refused('InvalidAccessError', 'no store named');
         const transaction = begin(connection, kind, scope);
-        post(() => { if (!transaction.started) advance(transaction); });
+        startLater(transaction);
         return transaction.object;
       }
       close() {
@@ -492,14 +743,18 @@
       }
     }
 
-    // Opening and deleting one database happens in turn. Both wait for open connections, which hold no message.
+    // Opening and deleting one database happens in turn. Both wait for open connections, which hear of it once.
     const serve = database => {
       const { asked } = database, task = asked[database.at];
       if (database.busy || !task) return;
-      const { request, version, place } = task, old = database.version, wanted = version ?? (old || 1);
+      const { request, version } = task, old = database.version, wanted = version ?? (old || 1);
       const upgrade = !task.deletes && wanted > old;
-      if ((task.deletes || upgrade) && database.connections.length) {
-        lack('indexedDB', place);  // No page hears of the wait yet, so nothing may ever end it.
+      if ((task.deletes || upgrade) && database.connections.size) {
+        if (task.told) return;
+        task.told = true;
+        const tell = (type, object) => send(new IDBVersionChangeEvent(type, { oldVersion: old, newVersion: task.deletes ? null : wanted }), object);
+        database.connections.each(connection => post(() => { if (!connection.closed) tell('versionchange', connection.object); }));
+        post(() => { if (database.connections.size && !database.busy && asked[database.at] === task) tell('blocked', request.object); });
         return;
       }
       const next = () => {
@@ -510,7 +765,7 @@
       };
       database.busy = true;
       if (task.deletes) {
-        database.stores.each(store => { storedBytes -= bytesIn(store.records); });
+        database.stores.each(store => { clearStore({ undo: hostList() }, store); });
         database.stores = hostMap();
         database.version = 0;
         request.done = true;
@@ -523,9 +778,9 @@
         next();
         return;
       }
-      const connection = { __proto__: null, database, version: wanted, upgrade: null, closed: false, names: null };
+      const connection = { __proto__: null, database, version: wanted, upgrade: null, closed: false, open: 0, names: null };
       make(IDBDatabase, connection);
-      database.connections.push(connection);
+      database.connections.set(connection, connection);
       if (!upgrade) { answerRequest(request, connection.object); next(); return; }
       const transaction = begin(connection, 'versionchange', database.stores);
       connection.upgrade = request.transaction = transaction;
@@ -543,15 +798,15 @@
       request.done = true;
       request.result = connection.object;
       send(new IDBVersionChangeEvent('upgradeneeded', { oldVersion: old, newVersion: wanted }), request.object);
-      post(() => advance(transaction));
+      startLater(transaction);
     };
     const line = (name, version, deletes) => {
       const wanted = asString(name);
       if (!databases.has(wanted)) databases.set(wanted, { __proto__: null, name: wanted, version: 0, stores: hostMap(), asked: hostList(), at: 0,
-        busy: false, connections: hostList(), live: hostList() });
+        busy: false, connections: hostMap() });
       const database = databases.get(wanted);
       const request = { __proto__: null, source: null, transaction: null, done: false, result: undefined, error: null };
-      database.asked.push({ __proto__: null, request, version, deletes, place: here() });
+      database.asked.push({ __proto__: null, request, version, deletes, told: false });
       post(() => serve(database));
       return make(IDBOpenDBRequest, request);
     };
@@ -569,13 +824,20 @@
         if (!arguments.length) refuseType('database name required');
         return line(name, null, true);
       }
+      databases() {
+        stateOf(this);
+        const list = [];
+        databases.each(({ name, version }) => { if (version) setOwn(list, list.length, { name, version }); });
+        return promiseResolve(list);
+      }
+      cmp(one, two) { stateOf(this); return compareKeys(toKey(one), toKey(two)); }
     }
 
     for (const [{ prototype }, types] of [[IDBRequest, ['success', 'error']], [IDBOpenDBRequest, ['blocked', 'upgradeneeded']],
       [IDBTransaction, ['abort', 'complete', 'error']], [IDBDatabase, ['abort', 'close', 'error', 'versionchange']]])
       for (const type of types) defineProperty(prototype, 'on' + type, { configurable: true, enumerable: true,
         get() { return handlerOf(this, 'on' + type); }, set(value) { setHandler(this, 'on' + type, value); } });
-    for (const [name, value] of entries({ DOMStringList, IDBDatabase, IDBFactory, IDBObjectStore, IDBOpenDBRequest, IDBRequest, IDBTransaction,
+    for (const [name, value] of entries({ DOMStringList, IDBCursor, IDBCursorWithValue, IDBDatabase, IDBFactory, IDBIndex, IDBKeyRange, IDBObjectStore, IDBOpenDBRequest, IDBRequest, IDBTransaction,
       IDBVersionChangeEvent, indexedDB: make(IDBFactory, { __proto__: null }) }))
       defineProperty(hostGlobal, name, { value, configurable: true, writable: true });
   }

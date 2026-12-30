@@ -40,12 +40,12 @@ LIBRARIES = {
         "s.objectStore('keyvaluepairs').put(undefined,'k');await ended(s);out([valid,missing,refused,one.version,two.version,[].slice.call(two.objectStoreNames),blob,"
         "await need(two.transaction('keyvaluepairs').objectStore('keyvaluepairs').get('k'))===undefined,named(()=>one.transaction('keyvaluepairs'))])",
         [True, True, "NotFoundError", 1, 2, ["keyvaluepairs", "local-forage-detect-blob-support"], "complete", True, "InvalidStateError"]),
-    # Dexie 4.4.7: the version times ten, features read from a store, durability and `commit`. Its table of names needs no `databases`.
+    # Dexie 4.4.7: the version times ten, features read from a store, durability and `commit`. Its table of names is filled from `databases`.
     "dexie": ("const db=await fresh('dexie',d=>d.createObjectStore('friends',{keyPath:'id',autoIncrement:true}),10),names=[].slice.call(db.objectStoreNames),"
         "t=db.transaction(names,'readwrite',{durability:'relaxed'}),s=t.objectStore('friends'),end=ended(t),keys=[s.add({name:'Ana'}),s.put({name:'Rui',id:7}),s.add({name:'Eva'})];t.commit();"
         "const late=named(()=>s.get(1));await end;out([db.version,names,s.keyPath,s.autoIncrement,[].slice.call(s.indexNames),'getAllRecords' in s,typeof indexedDB.databases,"
         "keys.map(k=>k.result),late,await need(db.transaction(names).objectStore('friends').getAll())])",
-        [10, ["friends"], "id", True, [], False, "undefined", [1, 7, 8], "TransactionInactiveError",
+        [10, ["friends"], "id", True, [], False, "function", [1, 7, 8], "TransactionInactiveError",
          [{"name": "Ana", "id": 1}, {"name": "Rui", "id": 7}, {"name": "Eva", "id": 8}]]),
     # Firebase auth 1.13.13: a store with a key path, `__sak` written and deleted, a change after a read in one transaction.
     "firebase-auth": ("const db=await fresh('firebaseLocalStorageDb',d=>d.createObjectStore('firebaseLocalStorage',{keyPath:'fbase_key'}),1),"
@@ -108,9 +108,47 @@ STANDARD = {
         "db=await fresh('secrets'),s=db.transaction('s','readwrite').objectStore('s');s.put({k},1);const got=(await need(s.get(1))).k,copy=structuredClone(k);"
         "const text=await crypto.subtle.encrypt(how,k,new Uint8Array([4,2]));out(await Promise.all([got,copy].map(async c=>[c===k,c instanceof CryptoKey,c.extractable,c.algorithm,c.usages,"
         "[...new Uint8Array(await crypto.subtle.decrypt(how,c,text))]])))", [[False, True, False, {"name": "AES-CBC", "length": 128}, ["encrypt", "decrypt"], [4, 2]]] * 2),
-    # What G6 brings is missing, so a library that looks for it finds nothing.
-    "not-yet": ("const s=(await fresh('later')).transaction('s').objectStore('s');out([...['index','createIndex','openCursor','openKeyCursor'].filter(n=>n in s),"
-        "...['databases','cmp'].filter(n=>n in indexedDB),named(()=>s.get(new IDBKeyRange())),named(()=>{s.name='other'})])", ["DataError", "NotSupportedError"]),
+    "indexes": ("const db=await fresh('indexes',(d,t)=>{const s=d.createObjectStore('s',{keyPath:'id'});s.put({id:1,tag:['b','a','b'],n:2,m:'x'});s.put({id:2,tag:'a',n:1,m:'x'});s.put({id:3,n:NaN});"
+        "s.createIndex('tag','tag',{multiEntry:true});s.createIndex('n','n',{unique:true});s.createIndex('both',['m','n']);s.createIndex('gone','n');s.deleteIndex('gone');"
+        "window.bad=[()=>s.createIndex('n','n'),()=>s.createIndex('q','a b'),()=>s.createIndex('q',['a'],{multiEntry:true}),()=>s.deleteIndex('gone'),()=>s.index('gone')].map(named)}),"
+        "use=w=>db.transaction('s',w).objectStore('s'),s=use(),i=n=>s.index(n);out([bad,[...s.indexNames],[i('both').keyPath,i('n').unique,i('tag').multiEntry,i('n').objectStore===s,i('n')===i('n')],"
+        "await need(i('tag').getAllKeys()),await need(i('tag').count('a')),(await need(i('n').getAll())).map(v=>v.id),await need(i('both').getKey(['x',2])),(await need(i('both').get(['x',1]))).id,"
+        "await(async()=>{const w=use('readwrite');w.put({id:9,tag:'z'});w.put({id:2,n:2}).onerror=e=>e.preventDefault();w.put({id:1,tag:'c',n:5});w.delete(3);const end=await ended(w.transaction),r=use();"
+        "return[end,await need(r.index('tag').getAllKeys()),await need(r.index('n').getAllKeys()),await need(r.getAllKeys())]})(),"
+        "await(async()=>{const w=use('readwrite');w.clear();w.put({id:4,tag:'q'});w.transaction.abort();return need(use().index('tag').getAllKeys())})(),named(()=>use('readwrite').createIndex('x','x'))])",
+        [["ConstraintError", "SyntaxError", "InvalidAccessError", "NotFoundError", "NotFoundError"], ["both", "n", "tag"], [["m", "n"], True, True, True, True],
+         [1, 2, 1], 2, [2, 1], 1, 2, ["complete", [2, 1, 9], [2, 1], [1, 2, 9]], [2, 1, 9], "InvalidStateError"]),
+    "index-not-unique": ("(await fresh('twice',d=>{const s=d.createObjectStore('s');s.put({n:1},1);s.put({n:1},2)})).close();"
+        "const end=await fresh('twice',(d,t)=>{t.objectStore('s').createIndex('n','n',{unique:true})},2).then(()=>'opened',e=>e.name),db=await fresh('twice'),s=db.transaction('s').objectStore('s');"
+        "out([end,db.version,[...s.indexNames],await need(s.count())])", ["AbortError", 1, [], 2]),
+    "ranges": ("const R=IDBKeyRange,db=await fresh('ranges',d=>{const s=d.createObjectStore('s');for(let n=0;n<300;n++)s.put(n,n)}),s=db.transaction('s','readwrite').objectStore('s'),"
+        "all=r=>need(s.getAllKeys(r)),r=R.bound(1,4,true,false),low=R.lowerBound(1);out([[r.lower,r.upper,r.lowerOpen,r.upperOpen,r.includes(1),r.includes(4),low.upper===undefined,low.upperOpen],"
+        "await all(r),await all(R.bound(1,4,false,true)),await all(R.lowerBound(298)),await all(R.upperBound(1,true)),await all(R.only(200)),await need(s.count(R.bound(100,250))),await need(s.get(R.lowerBound(127,true))),"
+        "await need(s.getAll(R.lowerBound(126),4)),[await need(s.delete(R.bound(1,298)))===undefined,await all()],[()=>R.bound(2,1),()=>R.bound(1,1,true),()=>R.only(),()=>s.delete(),()=>new R()].map(named),"
+        "indexedDB.cmp(1,'a'),indexedDB.cmp([2],[1]),indexedDB.cmp(1,1),named(()=>indexedDB.cmp(1,{}))])",
+        [[1, 4, True, False, False, True, True, True], [2, 3, 4], [1, 2, 3], [298, 299], [0], [200], 151, 128, [126, 127, 128, 129], [True, [0, 299]],
+         ["DataError"] * 4 + ["TypeError"], -1, 1, 0, "DataError"]),
+    # Firestore goes both ways, jumps to a key and deletes on the way. Dexie binds the methods and hides them on the cursor.
+    "cursors": ("const db=await fresh('cursors',d=>{const s=d.createObjectStore('s');s.createIndex('g','g');for(let n=1;n<7;n++)s.put({g:n>>1},n)}),use=w=>db.transaction('s',w).objectStore('s'),"
+        "walk=(r,step=c=>c.continue())=>new Promise((yes,no)=>{const seen=[];r.onerror=()=>no(r.error);r.onsuccess=()=>{const c=r.result;if(!c)return yes(seen);seen.push(c.key+':'+c.primaryKey);step(c,seen)}}),"
+        "g=()=>use().index('g'),ways=[];for(const w of ['next','nextunique','prev','prevunique'])ways.push((await walk(g().openCursor(null,w))).join(' '));"
+        "const jump=await walk(use().openKeyCursor(IDBKeyRange.upperBound(6,true),'prev'),c=>c.key===5?c.continue(3.5):c.advance(2)),inside=await walk(g().openKeyCursor(1),c=>c.primaryKey===2?c.continuePrimaryKey(1,3):c.continue()),k=await need(use().openKeyCursor()),"
+        "w=use('readwrite'),bound=await walk(w.openCursor(),c=>{self.go??=c.continue.bind(c);c.continue=()=>{};if(c.key%2)c.delete();else c.update({...c.value,g:9});go()});"
+        "const left=await need(w.index('g').getAllKeys(9)),c=await need(w.openCursor());"
+        "out([ways,jump,inside,bound.length,left,await need(w.getAllKeys()),[c instanceof IDBCursorWithValue,'value' in k,c.direction,c.source===w,c.request.result===c],"
+        "[()=>c.continue(2),()=>c.advance(0),()=>c.continuePrimaryKey(1,1),()=>k.delete(),()=>w.openCursor(null,'up'),()=>{c.continue();c.continue()}].map(named)])",
+        [["0:1 1:2 1:3 2:4 2:5 3:6", "0:1 1:2 2:4 3:6", "3:6 2:5 2:4 1:3 1:2 0:1", "3:6 2:4 1:2 0:1"], ["5:5", "3:3", "1:1"], ["1:2", "1:3"], 6, [2, 4, 6], [2, 4, 6],
+         [True, False, "next", True, True], ["DataError", "TypeError", "InvalidAccessError", "TransactionInactiveError", "TypeError", "InvalidStateError"]]),
+    "versionchange": ("const one=await fresh('change'),two=await fresh('change'),seen=[];one.onversionchange=e=>{seen.push('one '+e.oldVersion+' '+e.newVersion);one.close()};two.onversionchange=()=>seen.push('two');"
+        "const r=indexedDB.open('change',2);r.onblocked=e=>{seen.push('blocked '+e.newVersion);two.close()};r.onupgradeneeded=()=>seen.push('upgrade');const db=await need(r);"
+        "db.onversionchange=e=>{seen.push('delete '+e.newVersion);db.close()};const listed=(await indexedDB.databases()).filter(d=>d.name==='change'),d=indexedDB.deleteDatabase('change');d.onblocked=()=>seen.push('never');"
+        "await need(d);out([seen,listed,(await indexedDB.databases()).some(d=>d.name==='change')])",
+        [["one 1 2", "two", "blocked 2", "upgrade", "delete null"], [{"name": "change", "version": 2}], False]),
+    "turns-of-many": ("const db=await fresh('many',d=>{d.createObjectStore('a');d.createObjectStore('b')}),seen=[],run=(name,stores,mode)=>{const t=db.transaction(stores,mode);"
+        "t.objectStore(stores[0]).get(1).onsuccess=()=>seen.push(name);return ended(t).then(e=>{seen.push(name+' '+e.slice(0,5))})},all=[run('ab',['a','b'],'readwrite'),run('a',['a'],'readwrite'),run('b',['b'],'readonly')];"
+        "const lost=db.transaction('a','readwrite');all.push(ended(lost),run('last',['a','b'],'readonly'));lost.abort();await Promise.all(all);out(seen)",
+        ["ab", "ab compl", "a", "b", "a compl", "b compl", "last", "last compl"]),
+    "not-supported": ("const s=(await fresh('later')).transaction('s').objectStore('s');out([['getAllRecords' in s,named(()=>{s.name='other'})]])", [[False, "NotSupportedError"]]),
 }
 
 
