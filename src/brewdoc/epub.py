@@ -17,7 +17,7 @@ from urllib.parse import unquote, unquote_to_bytes, urlsplit
 from xml.parsers import expat
 
 from brewdoc._formula import formula_tex, linear_formula
-from brewdoc._htmltree import _code_language, _code_script
+from brewdoc._htmltree import _Neighbours, _code_language, _code_script
 from brewdoc.common import (BrewdocError, Rendered, Route, _ascii_integer, _assemble,
                             _close_list_item, _emphasis, _escape_markdown_text, _join_escaped, _joined_url,
                             _last_character, _link_target, _local_name, _merge_list, _ordered_marker,
@@ -453,6 +453,9 @@ def _refuse_protected(package, members: dict, publication: _Publication, budget:
 OMITTED = {"script", "style", "template", "input", "button", "select", "option", "optgroup",
            "datalist", "textarea", "output", "progress", "meter",
            "audio", "video", "object", "embed", "iframe", "canvas", "source", "track"}
+# Omitted elements that take no room between the text around them, and those that readers show without any text.
+ROOMLESS = {"script", "style", "template", "datalist", "rt", "rp", "rtc"}
+BOXES = OMITTED - ROOMLESS - {"button", "audio", "source", "track"}
 SPACES = " \t\r\n"
 HEADINGS = {"h1", "h2", "h3", "h4", "h5", "h6"}
 LISTS = {"ul", "ol", "menu", "dir"}
@@ -484,9 +487,11 @@ def _omitted(node: ET.Element) -> bool:
     if (name in OMITTED or node.get("aria-hidden", "").lower() == "true"
             or name == "dialog" and "open" not in node.attrib):
         return True
-    if "hidden" not in node.attrib and not ("style" in node.attrib and _hiding(node.attrib["style"])):
-        return False
-    return NOTES.isdisjoint(node.get(EPUB + "type", "").split())
+    return _concealed(node) and NOTES.isdisjoint(node.get(EPUB + "type", "").split())
+
+
+def _concealed(node: ET.Element) -> bool:
+    return "hidden" in node.attrib or "style" in node.attrib and _hiding(node.attrib["style"])
 
 
 def _hiding(style: str) -> bool:
@@ -506,6 +511,7 @@ def _body(root: ET.Element, name: str) -> ET.Element:
     if len(bodies) != 1:
         raise BrewdocError("EPUB reading document requires one qualified body: %s" % name)
     _tidy(bodies[0], name)
+    _separate_neighbours(bodies[0])
     return bodies[0]
 
 
@@ -526,6 +532,50 @@ def _tidy(node: ET.Element, member: str, owners: tuple = (), heading: bool = Fal
                 ET.SubElement(note, XHTML + "span").text = ")"
     for child in node:
         _tidy(child, member, owners, heading)
+
+
+def _parting(node: ET.Element, name: str) -> bool:
+    """Whether readers show an omitted element between the words around it; a page number may stand inside a word."""
+    if name == "input" and node.get("type", "").lower() == "hidden" or name == "dialog" and "open" not in node.attrib:
+        return False
+    page = node.get("role") == "doc-pagebreak" or "pagebreak" in node.get(EPUB + "type", "").split()
+    return not (page or name == "audio" or node.tag == SVG + "svg" or _concealed(node))
+
+
+def _separate_neighbours(body: ET.Element) -> None:
+    """Put a space behind left out text or a left out control, if the text around it would join."""
+    near, pending = _Neighbours(), [(body, None, True, False)]
+    while pending:
+        # A node or its text, the left out element around it, whether readers show it, whether the text is raised.
+        node, out, seen, raised = pending.pop()
+        if node is None:                          # the end of a block
+            near = _Neighbours()
+            continue
+        if isinstance(node, str):
+            if out is not None:
+                near.leave_out(out, node, seen)
+            elif (place := near.read(node, raised)) is not None:
+                place.tail = " " + (place.tail or "")
+            continue
+        name = _name(node)
+        separate = name in BLOCKS or name in {"br", "td", "th"}
+        if out is not None or _omitted(node):
+            if name in ROOMLESS:
+                continue
+            out = node if out is None else out
+            seen = seen and _parting(node, name)
+            if seen and (separate or name in BOXES):
+                near.leave_out(out, " ", True)
+        elif separate or node.tag == MATH + "math":
+            near = _Neighbours()
+            if node.tag == MATH + "math":
+                continue
+            pending.append((None, None, False, False))
+        node, raised = _content(node), name in SCRIPTS
+        parts = [node.get("alt", "") if name == "img" else node.text or ""]
+        for child in node:
+            parts += [child, child.tail or ""]
+        pending.extend((part, out, seen, raised) for part in reversed(parts))
 
 
 def _content(node: ET.Element) -> ET.Element:

@@ -56,6 +56,7 @@ TWO_CHAPTER_BODY = ('<a id="brewdoc-chapter-000001"></a>\n## Chapter 1: "βeta"\
                     'café 東京\n\n<a id="brewdoc-chapter-000002"></a>\n'
                     '## Chapter 2: "Alpha"\n\nAuxiliary content.\n\n'
                     'First e\u0301\u00a0word\u00ad.\n')
+DOT = '<span aria-hidden="true">•</span>'
 # Rows shared with test_html.py: identical source and Markdown for both adapters.
 INLINE_BOUNDARY_WHITESPACE = [
     pytest.param('<p>see <span> label</span></p>', 'see label\n', 1, 0, id="span-leading-space-after-space"),
@@ -193,6 +194,12 @@ SHARED_BODIES = [
                  id="class-names-of-page-parts-and-natural-languages"),
     pytest.param('<h2>On ' + MATHML % (' display="block"', "<msup><mi>x</mi><mn>2</mn></msup>") + ' now</h2>',
                  '# On x^2 now\n', id="display-formula-in-a-heading"),
+    pytest.param('<h2>Week 2%s10</h2><p>Week 2%s<b>10 hours</b> Yes%sNo 10%%%s$7 5<span hidden="hidden">/</span>7 '
+                 'soft<span hidden="hidden">x</span>ware 5<input type="text"/>7 5<script>8</script>7 '
+                 '10<span hidden="hidden">^</span><sup>6</sup></p><p><a href="https://x.test/">Week 2%s10</a> '
+                 '<code>1%s2</code></p><table><tr><th>5%s7</th></tr></table><pre>3%s4</pre>' % ((DOT,) * 8),
+                 '# Week 2 10\n\nWeek 2 **10 hours** Yes No 10% $7 5 7 software 5 7 57 10⁶\n\n[Week 2 10](https://x.test/) '
+                 '`1 2`\n\n| 5 7 |\n| --- |\n\n```\n3 4\n```\n', id="left-out-text-keeps-its-neighbours-apart"),
     pytest.param('<img alt="S" srcset="a.png 1x, b.png 2x"/><img alt="Chart"/>',
                  '![S](a.png)\n\nChart\n', id="image-sources"),
 ]
@@ -582,6 +589,10 @@ STATIC_ROWS = [
                  '[a](#brewdoc-chapter-br-in-body) x (Link target: "../OPS/x.xhtml")\n', 1, 0, id="base-folder"),
     pytest.param('<p><a href="br-in-body.xhtml">a</a></p>', '[a](#brewdoc-chapter-br-in-body)\n', 1, 0,
                  id="base-with-an-unsafe-scheme"),
+    pytest.param('<p>5<video>a</video>7 5<img alt="7" src="i.png"/>%s8 hyphen<span role="doc-pagebreak" aria-hidden="true">12'
+                 '</span>ation soft<dialog>x y</dialog>ware 3<br aria-hidden="true"/>4 <ruby>東<rt aria-hidden="true">a</rt>京<rt aria-hidden="true">b</rt>'
+                 '</ruby> <svg xmlns="http://www.w3.org/2000/svg"><text>2<tspan aria-hidden="true">•</tspan>10</text></svg></p>' % DOT,
+                 '5 7 5![7](i.png) 8 hyphenation software 3 4 東京 SVG text: "2 10"\n', 1, 0, id="left-out-parts-of-books"),
     pytest.param('', '', 0, 0, id="empty-body"),
     pytest.param('<p id="t">secret</p>', '', 0, 0, id="hidden-body"),
     pytest.param('<p>secret</p>', '', 0, 0, id="aria-hidden-body"),
@@ -711,6 +722,9 @@ OPTIONAL_PARTS = {
     "break-in-a-contents-label": (edited("OPS/nav.xhtml", "βeta", "β<br/>eta"), {
         "labels": ("β eta", "Alpha"), "body": TWO_CHAPTER_BODY.replace("βeta", "β eta"),
         "navigation": PUBLICATION_NAV.replace("βeta", "β eta")}, ()),
+    "left-out-sign-in-a-contents-label": (edited("OPS/nav.xhtml", "βeta", "Week 2%s10" % DOT), {
+        "labels": ("Week 2 10", "Alpha"), "body": TWO_CHAPTER_BODY.replace("βeta", "Week 2 10"),
+        "navigation": PUBLICATION_NAV.replace("βeta", "Week 2 10")}, ()),
     "hidden-contents-entry": (edited("OPS/nav.xhtml", "<ol>", "<ol>" + HIDDEN_ENTRY % ' hidden="hidden"'), {}, ()),
     "hidden-nested-contents": (edited("OPS/nav.xhtml", "Alpha</a>", 'Alpha</a><ol aria-hidden="true">%s</ol>' % HIDDEN_ENTRY % ""),
                                {}, ()),

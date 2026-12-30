@@ -12,7 +12,7 @@ from brewdoc._html_encoding import _decode_html
 from brewdoc._htmldepth import _DEPTH_LIMIT, _ELEMENT_LIMIT, _check_depth
 from brewdoc._html_runtime import LexborHTMLParser, _PARSER_ERROR, _SUPPORTED_RUNTIME
 from brewdoc._htmltree import (_BLOCK_DISPLAYS, _BLOCKS, _BREAKS, _CONTROLS, _EXCLUDED, _HEADINGS, _LANDMARK_ROLES,
-                               _PREFORMATTED, _SPACE, _ancestors, _aria_hidden, _children, _code_language,
+                               _PREFORMATTED, _SPACE, _Neighbours, _ancestors, _aria_hidden, _children, _code_language,
                                _code_script, _display_state, _dropped, _hidden, _holds, _page_landmark, _role, _visibility)
 from brewdoc.common import (BrewdocError, Rendered, Route, _ascii_integer, _assemble, _close_list_item,
                             _emphasis, _escape_markdown_text, _joined_url, _last_character, _link_target as _target,
@@ -67,9 +67,6 @@ _PRICE = re.compile("[$\xa2-\xa5\u20a0-\u20cf]|\\b(?:CHF|CZK|DKK|EUR|GBP|NOK|PLN
 _CUT_SHORT = re.compile(r"(?:\.\.\.|\u2026)\]?[ \t]*$", re.M)
 _HEADLINE = 20                                         # fewer characters name a person or a product
 _PARAGRAPH = 80                                        # fewer characters are a label or a note
-_UNSEEN = "\xad\u200b\u200c\u200d\u2060\ufeff"          # characters that take no room between two others
-_AFTER_PART = ".,:;!?%\xb0\u2026)]}\xbb\u201d"            # behind one of these a number or a word starts anew
-_STARTS_PART = re.compile(r"[^\W_]|[$\xa2-\xa5\u20a0-\u20cf]|[-+.\u2212][0-9]")
 _INPUT_BYTE_LIMIT = 32 * 1048576
 _ATTRIBUTE_BYTE_LIMIT = 1048576
 _VISIBLE_TEXT_BYTE_LIMIT = 32 * 1048576
@@ -1147,35 +1144,21 @@ def _bracket_readings(parser) -> None:
             reading.insert_child(")")
 
 
-def _joins(before: str, text: str, shown: bool) -> bool:
-    """Tell whether `text` right behind `before` would read as one word or number, although something stood between.
-    What browsers do not show either separates only numbers."""
-    if shown:
-        return (before.isalnum() or before in _AFTER_PART) and _STARTS_PART.match(text) is not None
-    return before.isalnum() and text[0].isalnum() and (before.isdigit() or text[0].isdigit())
-
-
 def _separate_neighbours(body, landmarks: dict) -> None:
     """Put a space where left out text or a left out control stood, if the text around it would join."""
-    before, place, shown, left = "", None, False, ""   # the last character, then what was left out behind it
+    near = _Neighbours()
     pending = [(body, None, False)]                    # a node, the left out element around it, whether browsers show it
     while pending:
         node, out, seen = pending.pop()
         if node is None:                               # the end of a block, or of a button with the text before it
-            before, place, shown, left = out or ("", None, False, "")
+            near = out or _Neighbours()
             continue
         tag = node.tag
         if tag == "-text":
-            text = node.text().strip(_UNSEEN)
-            if out is None and text:
-                power = left in ("^", "_") and node.parent.tag in _SCRIPTS
-                if place is not None and before and not power and _joins(before, text, shown):
-                    place.insert_before(" ")
-                before, place, shown = text[-1], None, False
-            elif text and (seen or text.strip()):
-                # One letter may be a part of the word around it.
-                left = text.strip()
-                place, shown = place or out, shown or seen and not (len(left) == 1 and left.isalpha())
+            if out is not None:
+                near.leave_out(out, node.text(), seen)
+            elif (place := near.read(node.text(), node.parent.tag in _SCRIPTS)) is not None:
+                place.insert_before(" ")
             continue
         if tag == "-comment" or tag in _EXCLUDED or tag == "datalist":
             continue
@@ -1189,20 +1172,21 @@ def _separate_neighbours(body, landmarks: dict) -> None:
             out = out or node
             field = tag in _CONTROLS and tag != "button" and (node.attributes.get("type") or "").lower() != "hidden"
             if seen and (separate or field):
-                place, shown, left = place or out, True, ""
+                near.leave_out(out, " ", True)
             pending.extend((child, out, seen) for child in reversed(_children(node)))
             continue
         if tag == "math" or separate or tag == "img" and node.attributes.get("alt"):
-            before, place = "", None
+            near = _Neighbours()
         if tag == "math":
             continue
         if separate:
             pending.append((None, None, False))
         elif tag == "button":
             # A label gets spaces of its own; a button without one is left out.
-            after = (before, place or node, True, "") if node.text().strip() else (before, place, shown, left)
-            pending.append((None, after, False))
-            before, place = "", None
+            if node.text().strip():
+                near.leave_out(node, " ", True)
+            pending.append((None, near, False))
+            near = _Neighbours()
         pending.extend((child, None, False) for child in reversed(_children(node)))
 
 

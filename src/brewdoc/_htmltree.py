@@ -22,6 +22,9 @@ _BLOCK_DISPLAYS = frozenset({"block", "flex", "grid", "list-item", "table", "tab
 _HEADINGS = frozenset({"h1", "h2", "h3", "h4", "h5", "h6"})
 _BREAKS = _BLOCKS | _HEADINGS | {"ul", "ol", "li", "blockquote"}
 _SPACE = re.compile(r"[ \t\r\n\f]+")
+_UNSEEN = "\xad\u200b\u200c\u200d\u2060\ufeff"          # characters that take no room between two others
+_AFTER_PART = ".,:;!?%\xb0\u2026)]}\xbb\u201d"            # behind one of these a number or a word starts anew
+_STARTS_PART = re.compile(r"[^\W_]|[$\xa2-\xa5\u20a0-\u20cf]|[-+.\u2212][0-9]")
 _LANDMARKS = frozenset({"nav", "header", "footer", "aside"})
 _LANDMARK_ROLES = frozenset({"navigation", "banner", "contentinfo", "complementary"})
 # Concrete WAI-ARIA 1.2 roles; abstract roles are invalid in `role` and are skipped like unknown tokens.
@@ -75,6 +78,43 @@ def _aria_hidden(attributes: dict[str, str | None]) -> bool:
         return False
     names = (attributes.get("class") or "").split()
     return "slick-slide" not in names or "slick-cloned" in names
+
+
+def _joins(before: str, text: str, shown: bool) -> bool:
+    """Tell whether `text` right behind `before` would read as one word or number, although something stood between.
+    What browsers do not show either separates only numbers."""
+    if shown:
+        return (before.isalnum() or before in _AFTER_PART) and _STARTS_PART.match(text) is not None
+    return before.isalnum() and text[0].isalnum() and (before.isdigit() or text[0].isdigit())
+
+
+class _Neighbours:
+    """Remember the last character of a line and what was left out behind it, for HTML and EPUB trees alike."""
+
+    __slots__ = ("before", "place", "shown", "left")
+
+    def __init__(self):
+        self.before, self.place, self.shown, self.left = "", None, False, ""
+
+    def leave_out(self, place, text: str, seen: bool) -> None:
+        """Note left out text at the element `place`; `seen` if browsers show it. A blank stands for a control."""
+        text = text.strip(_UNSEEN)
+        if text and (seen or text.strip()):
+            # One letter may be a part of the word around it.
+            self.left = text.strip()
+            self.shown = self.shown or seen and not (len(self.left) == 1 and self.left.isalpha())
+            self.place = place if self.place is None else self.place
+
+    def read(self, text: str, raised: bool):
+        """Go on with kept text; return the left out element that needs a space, if the text would join."""
+        text = text.strip(_UNSEEN)
+        if not text:
+            return None
+        power = raised and self.left in ("^", "_")
+        apart = self.place is not None and self.before and not power and _joins(self.before, text, self.shown)
+        place = self.place if apart else None
+        self.before, self.place, self.shown = text[-1], None, False
+        return place
 
 
 def _display_state(node) -> tuple[str, str]:
