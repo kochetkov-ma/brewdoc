@@ -920,6 +920,11 @@ LOOPS = {
         "e=document.createElement('input');f.id='f'+i;e.setAttribute('form',f.id);r.append(f,e);n+=f.elements[0]===e}b.remove()", 1000),
     "table-rows-whose-fields-read-their-form": ("const b=document.createElement('table');document.body.append(b);for(let i=0;i<2000;i++){const r=b.insertRow(),f=document.createElement('form'),"
         "e=document.createElement('input');f.id='f'+i;e.setAttribute('form',f.id);r.append(f,e);n+=e.form===f}b.remove()", 2000),
+    "table-rows-before-a-button-that-names-a-form": ("const b=document.createElement('table'),z=document.createElement('button');z.setAttribute('form','z');document.body.append(b,z);"
+        "for(let i=0;i<1000;i++){const r=b.insertRow(),f=document.createElement('form'),e=document.createElement('input');f.id='f'+i;e.setAttribute('form',f.id);"
+        "r.append(f,e,'x');f.elements.length}n=b.textContent.length;b.remove()", 1000),
+    "large-changes-beside-a-named-form": ("d.innerHTML='<form><input></form><p></p>'+'<b>x</b>'.repeat(10000);document.body.append(d);const [f,p]=d.children;make().setAttribute('form','q');"
+        "p.innerHTML='<i></i>'.repeat(300);for(let i=0;i<1000;i++){d.append(p);n+=f.elements.length}d.remove()", 1000),
     "form-beside-large-changes": ("d.innerHTML='<form><input></form><p></p>'+'<b>x</b>'.repeat(10000);document.body.append(d);const [f,p]=d.children;"
         "p.innerHTML='<i></i>'.repeat(300);for(let i=0;i<1000;i++){d.append(p);n+=f.elements.length}d.remove()", 1000),
     "fields-of-a-large-form": ("d.innerHTML='<form id=f>'+'<p><input name=a></p>'.repeat(5000)+'</form><button form=f></button>';document.body.append(d);const f=d.firstChild;"

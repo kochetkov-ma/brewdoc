@@ -71,9 +71,18 @@
   // Fields name their form by `form="id"`. A page is searched for it only after the parser or a script wrote one.
   asked.form = true;
   const namesForm = node => !!rawAttribute(node, 'form') && isField(node), hasId = node => node.localName === 'form' && !!rawAttribute(node, 'id');
+  // Past this many links followed for the groups, a form has only the fields inside it for the rest of the page.
+  const GROUP_LINKS = 500000;
+  let grouped = 0;
+  class GroupList extends FoundList {
+    after(node) {
+      node = ++grouped > GROUP_LINKS ? null : (isTemplate(node) ? node[END] : node)[NEXT];
+      return node === this.parent[END] ? null : node;
+    }
+  }
   // The list asks about each node that joins, leaves or changes. As long as its state is the same, so are its names.
   const namedList = (root, name, kind) => {
-    const list = new FoundList(root, '', node => {
+    const list = new GroupList(root, '', node => {
       const hit = kind(node);
       if (hit && rootOf(node) === root) list.turns++;
       return hit;
@@ -85,7 +94,7 @@
   const stateOf = list => list.fresh().count() + ' ' + list.turns;
   const formNames = new WeakMap(), formFields = new WeakMap();
   // Id -> the first form that has it, the fields that name it, and which of them stand inside that form (`from` to `to`).
-  const groupsIn = (root, withFields) => {
+  const buildGroups = (root, withFields) => {
     let held = weakGet(formNames, root);
     if (!held) {
       asked.id = true;
@@ -116,6 +125,10 @@
     held.size = size;
     held.turns = turns;
     return held.groups;
+  };
+  const groupsIn = (root, withFields) => {
+    const groups = grouped > GROUP_LINKS ? null : buildGroups(root, withFields);
+    return grouped > GROUP_LINKS ? null : groups;
   };
   const formNamed = (groups, name) => name && groups.get(name)?.form || null;
   // Its own fields stand between those that name the form from before and from after it.
@@ -155,7 +168,8 @@
   };
   const formOf = field => {
     const name = rawAttribute(field, 'form');
-    if (name !== null && attached(field)) return formNamed(groupsIn(rootOf(field), false), name);
+    const groups = name !== null && attached(field) ? groupsIn(rootOf(field), false) : null;
+    if (groups) return formNamed(groups, name);
     do field = field.parentNode; while (field && field.localName !== 'form');
     return field;
   };
