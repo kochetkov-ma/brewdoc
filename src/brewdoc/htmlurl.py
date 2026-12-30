@@ -1372,15 +1372,12 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
             visits.setdefault(_request_key(current), set()).add(carried)
             # Merged only here, because the checks above are about headers of the page's own scripts.
             options = own | {"page_headers": {**(page_headers or {}), "Cookie": carried}} if carried else own
-            cap = _AGGREGATE_LIMIT if kind == "html" else SCRIPT_LIMIT if kind in ("script", "module") else _BODY_LIMIT
+            cap = (_AGGREGATE_LIMIT if kind == "html" else MAX_CSS - budget["css_bytes"] if kind == "css" else
+                   SCRIPT_LIMIT if kind in ("script", "module") else _BODY_LIMIT)
+            response = _request(current, deadline, _ACCEPT[kind], origin, requested_with and origin == site, connections,
+                                limit=None if kind == "html" else cap, **options)
             if kind == "css":
-                cap = MAX_CSS - budget["css_bytes"]
-                response = _request(current, deadline, _ACCEPT[kind], origin, False, connections, limit=cap, **options)
-                budget["css_bytes"] = MAX_CSS - cap + len(response["body"])
-            else:
-                response = _request(current, deadline, _ACCEPT[kind], origin,
-                                    requested_with and origin == site, connections,
-                                    limit=None if kind == "html" else cap, **options)
+                budget["css_bytes"] += len(response["body"])
             hop.cookies = cookies.receive(current, response["headers"], mode)
             if len(response["entity"]) > cap or len(response["body"]) > cap:
                 raise _too_large(cap)
@@ -1787,7 +1784,7 @@ def _stylesheets(parser, final_url: str, budget: dict, deadline: float, scriptin
         for key, url in sheets.items():
             reply = _fetch(url, kind="css", deadline=stop, budget=budget, origin=origin, cookies=jar.copy())
             _store_cookies(jar, reply["hops"])
-            if not 200 <= reply["status"] < 300:
+            if not _succeeded(reply["status"]):
                 return {}
             sheets[key] = reply["body"].decode("utf-8-sig")
     except BrewdocError as exc:
@@ -1960,14 +1957,10 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
         stage = "options"
         if not known:
             raise BrewdocError('render_js must be None, False, True, "auto" or "always"')
-        if type(fetch_css) is not bool:
-            raise BrewdocError("fetch_css must be True or False")
-        if type(allow_post) is not bool:
-            raise BrewdocError("allow_post must be True or False")
-        if type(insecure) is not bool:
-            raise BrewdocError("insecure must be True or False")
-        if type(allow_private) is not bool:
-            raise BrewdocError("allow_private must be True or False")
+        for name, value in (("fetch_css", fetch_css), ("allow_post", allow_post), ("insecure", insecure),
+                            ("allow_private", allow_private)):
+            if type(value) is not bool:
+                raise _error("%s must be True or False", stage, BrewdocError, name)
         if allow_private:
             acquisition["private_allowed"] = True
         if insecure:
