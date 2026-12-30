@@ -516,9 +516,17 @@ DOM_REPAIRS = {
         ["TBrd1/d/rrd2/d/r/B/T", "TBrd1/d/r/BHrd2/d/r/H/T", "THrd1/d/r/HBrd2/d/r/BFrd3/d/r/F/T", "TBrd1/d/r/BBrd2/d/r/B/T",
          "TCc/C!$-->BrdTBrd1/d/r/B/T/dd2/d/r/B/T", "TBrd1/d/r/BCc/C/T", "TBrd1/d/r/B/T", "T/T",
          "Brd1/d/r/B", "Brd1/d/r/BBrd2/d/r/B", "Brd1/d/rrd3/d/r/BBrd2/d/r/B", "rd1/d/r"]),
-    "markup-after-the-body-belongs-to-it": ("const names=x=>[...x.childNodes].map(n=>n.nodeName).join();out(['<!--1--><script>2<\\/script><!--3--></html><!--4--><i>5</i>','</html><!--1-->\\n<p>2</p>tail',''].map(x=>{"
+    "rows-of-an-xml-table-stay-alone": ("const d=new DOMParser().parseFromString('<root><table><tr><td>1</td></tr></table></root>','application/xml');"
+        "out([d.querySelectorAll('tbody').length,d.querySelector('tr').parentNode.nodeName])", [0, "table"]),
+    "row-beside-a-table-body": ("const t=document.createElement('table');t.innerHTML='<tr><td>1';t.tBodies[0].insertAdjacentHTML('beforebegin','<tr><td>0');out(t.innerHTML)",
+        "<tbody><tr><td>0</td></tr></tbody><tbody><tr><td>1</td></tr></tbody>"),
+    "row-in-place-of-a-row-or-a-table-body": ("const t=document.createElement('table'),seen=[];t.innerHTML='<tr><td>1';t.rows[0].outerHTML='<tr><td>9';seen.push(t.innerHTML);"
+        "t.tBodies[0].outerHTML='<tr><td>8';out([...seen,t.innerHTML])", ["<tbody><tr><td>9</td></tr></tbody>", "<tbody><tr><td>8</td></tr></tbody>"]),
+    "table-markup-leaves-no-trace-for-the-next": ("const t=document.createElement('table'),read=()=>{const d=document.createElement('div');d.append(document.createRange().createContextualFragment('<tr><td>1'));return d.innerHTML},"
+        "first=read();t.innerHTML='<tr><td>1';out(read()===first)", True),
+    "markup-after-the-body-belongs-to-it": ("const names=x=>[...x.childNodes].map(n=>n.nodeName).join();out(['\\n<!--1--><script>2<\\/script><!--3--></html><!--4--><i>5</i>','</html><!--1-->\\n<p>2</p>tail',''].map(x=>{"
         "const d=new DOMParser().parseFromString('<!DOCTYPE html><html><head></head><body><b>0</b></body>'+x,'text/html');return [names(d.body),names(d.documentElement),names(d).slice(names(d).indexOf('HTML'))]}))",
-        [["B,SCRIPT,#comment,I", "HEAD,BODY,#comment", "HTML,#comment"], ["B,#text,P,#text", "HEAD,BODY", "HTML,#comment"], ["B", "HEAD,BODY", "HTML"]]),
+        [["B,#text,SCRIPT,#comment,I", "HEAD,BODY,#comment", "HTML,#comment"], ["B,#text,P,#text", "HEAD,BODY", "HTML,#comment"], ["B", "HEAD,BODY", "HTML"]]),
     "lists-read-inside-an-attribute-callback": ("document.body.insertAdjacentHTML('beforeend','<div id=d><x-tab id=t class=tab></x-tab><b class=ready name=n></b></div>');"
         "const d=document.getElementById('d'),t=document.getElementById('t'),seen=[],k=document.getElementsByClassName('ready'),n=document.getElementsByName('n'),l=document.links,h=document.anchors,"
         "count=()=>{const now=[k.length,n.length,l.length,h.length,k[0]?.localName];if(now.join()!==seen.at(-1)?.join())seen.push(now)};customElements.define('x-tab',class extends HTMLElement{static observedAttributes=['class','name'];"

@@ -670,7 +670,7 @@
       refill(this, text === null || text === undefined || text === '' ? [] : [new Text$1(this.ownerDocument, text)]);
     } });
   defineProperty(Element$1.prototype, 'outerHTML', { configurable: true, enumerable: true, get() { writeContents(this); return asString(this); }, set(html) {
-    if (this.parentNode) replaceNode(this.parentNode, htmlToFragment(this.ownerDocument, html === null ? '' : asString(html)), this);
+    if (this.parentNode) replaceNode(this.parentNode, parsedInside(this.parentNode, () => htmlToFragment(this.ownerDocument, html === null ? '' : asString(html))), this);
   } });
   let around = '';  // The element whose content the parser reads: rows alone know nothing of their table.
   const parsedInside = (parent, work) => {
