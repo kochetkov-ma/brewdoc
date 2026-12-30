@@ -49,8 +49,12 @@ def shown(monkeypatch, body, after, mode="always", **capture):
     ('<app-root></app-root><script src="/boot.js"></script><script>'
      'document.querySelector("app-root").setAttribute("aria-hidden","true");'
      'document.body.insertAdjacentHTML("beforeend","<div><p role=dialog>Offer</p></div>")</script>', "Station 9\n\nOffer\n"),
+    ('<app-root></app-root><script src="/boot.js"></script><script>'
+     'document.querySelector("app-root").setAttribute("aria-hidden","true");'
+     'document.body.insertAdjacentHTML("beforeend","<p role=dialog>We use cookies on this site. Accept all</p>")</script>',
+     "Station 9\n\nWe use cookies on this site. Accept all\n"),
 ], ids=["module-fills-a-mount", "late-write-over-a-label", "page-without-text", "late-text-over-a-russian-label", "text-for-screen-readers", "text-behind-a-dialog",
-        "text-behind-a-dialog-without-marks"])
+        "text-behind-a-dialog-without-marks", "text-behind-a-cookie-dialog"])
 def test_auto_runs_the_scripts_of_a_page_without_its_record(monkeypatch, body, text):
     # GIVEN a page whose only record comes from its script
     boot = ok((("Content-Type", "text/javascript"),), b'document.querySelector("app-root").textContent="Station 9"')

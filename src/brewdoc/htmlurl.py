@@ -1947,7 +1947,9 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                         if content and (notice or unseen and not may_replace(page, route_url, old)
                                         or not _stands_for(page, route_url, content[0], acquisition["capture_status"] == "settled")):
                             check = before
-                        elif notice:
+                        elif notice and only_notice(_snapshot(  # What a cookie dialog covers will be printed too.
+                                source, final_url, sheets=rendered_styles and rendered_styles.copy(), scripting=True,
+                                route_url=route_url, uncover=True)[0], route_url):
                             raise _error("URL page shows only %s after its scripts", "no_readable_text", BrewdocError,
                                          notice)
                         del page
@@ -1970,7 +1972,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
             del static
             stage = "snapshot"
             scripted = snapshot_kind == "javascript_dom"
-            # Only the chosen page is uncovered: every choice above counts what a dialog covers as hidden.
+            # Uncovered only for printing: the comparisons above count what a dialog covers as hidden.
             snapshot, base = _snapshot(source, final_url, sheets=styles, scripting=scripted,
                                        route_url=route_url if scripted else None, uncover=True)
             if _lacks_text(snapshot):
