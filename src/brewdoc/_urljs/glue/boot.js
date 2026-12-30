@@ -1,5 +1,6 @@
   // Width of window and screen. Pages that take 1024 for a tablet can leave texts out.
   const windowWidth = 1280;
+  class Navigator {}
 
   // Charts draw into this; nothing of a canvas reaches the output.
   const drawings = new WeakMap();
@@ -73,7 +74,7 @@
     // LinkeDOM gives every SVG element one class, so no element is an instance of this one.
     expose('SVGAElement', class SVGAElement {});
     for (const [name, value] of entries({ TextEncoder, TextDecoder, structuredClone, AbortSignal, AbortController, Request,
-      MessageChannel, MessagePort, Storage, CSSStyleSheet, IntersectionObserver, IntersectionObserverEntry, ResizeObserver,
+      MessageChannel, MessagePort, Navigator, Storage, CSSStyleSheet, IntersectionObserver, IntersectionObserverEntry, ResizeObserver,
       crypto })) expose(name, value);
     pseudos['popover-open'] = () => false;  // The selector library throws on this name and on the next.
     pseudos.defined = node => !matches(/-/, rawAttribute(node, 'is') || node.localName) || !!weakGet(customElements, node);
@@ -217,7 +218,9 @@
       });
     };
     // A beacon has no answer, so none is sent and the page goes on.
-    globalThis.navigator = { userAgent, language: 'en-US', cookieEnabled: true, onLine: true, sendBeacon: () => true, javaEnabled: () => false };
+    // `installNames` adds the other members. As in browsers, all sit on the prototype.
+    globalThis.navigator = Object.assign(Navigator.prototype, { userAgent, language: 'en-US', cookieEnabled: true, onLine: true,
+      sendBeacon: () => true, javaEnabled: () => false });
     globalThis.innerWidth = windowWidth;
     if (pageDocument.documentElement)
       defineProperty(pageDocument.documentElement, 'clientWidth', { get: () => hostGlobal.innerWidth });
@@ -343,6 +346,9 @@
     for (const [name, value] of entries({ UNSENT: 0, OPENED: 1, HEADERS_RECEIVED: 2, LOADING: 3, DONE: 4 }))
       for (const owner of [XMLHttpRequest, XMLHttpRequest.prototype]) defineProperty(owner, name, { value, enumerable: true });
     installNames(view);
+    globalThis.navigator = new Navigator();
+    // A page that writes to the prototype of one of these must not change every object.
+    for (const object of [hostGlobal, screen, performance, crypto]) setPrototype(object, {});
     tagKinds();
     nameFunctions();
     parseState = 'bound';

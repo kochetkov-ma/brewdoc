@@ -255,6 +255,12 @@ ITEMS = ("const d=document.createElement('ul');d.innerHTML='<li>1</li><li>2</li>
          "seen=[],see=()=>seen.push(d.textContent);")
 PICTURE = "'data:image/gif;base64,R0lGODlhAQABAAAAACw='"
 DOM_REPAIRS = {
+    # A page that adds a member to the prototype of one of these objects must not add it to every object.
+    "prototypes-of-window-objects": ("const seen=[],objects={navigator,screen,location,history,performance,crypto,document,window};"
+        "for(const [name,object] of Object.entries(objects)){const kind=Object.getPrototypeOf(object);kind.added=name;if('added' in {})seen.push(name);delete kind.added}"
+        "const listed=[];for(const key in navigator)listed.push(key);Navigator.prototype.vendorSubs='x';"
+        "out([seen,Object.keys(navigator),listed.includes('userAgent'),navigator.vendorSubs,navigator instanceof Navigator,String(navigator),navigator.language,navigator.sendBeacon('/x')])",
+        [[], [], True, "x", True, "[object Navigator]", "en-US", True]),
     # LinkeDOM reports no added text. A report of one led this callback into a loop without end.
     "observer-that-writes-text": (ITEMS + "let n=0;const o=new MutationObserver(()=>{n++;d.append('w');o.takeRecords()});o.observe(d,{childList:true});"
         "d.append(document.createElement('b'));setTimeout(()=>out([n,d.textContent]),50)", [1, "123w"]),

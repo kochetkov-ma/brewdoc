@@ -93,6 +93,7 @@
       stateChanged();
     };
     const location = {
+      __proto__: {},  // Its own, so that a page that writes to it does not change every object.
       assign(target) { leave(target); },
       replace(target) { leave(target, false); },
       reload() { leave(withoutHash(route.href)); },
