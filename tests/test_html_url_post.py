@@ -274,11 +274,14 @@ FAILS_ALONE = {  # name: (requests before the other content, answers, (text show
     "other-port-and-a-header-that-browsers-drop": (
         [post(A + ":8443/d", "a=1"), post(A + ":8443/d", "a=1", headers={"Host": "a.test"})], {}, ("failed;" * 2, [], tally(0, 1))),
     "results-of-a-bot-check": (  # Only its script and other names of the host may be asked.
-        [post(WAF + path, "a=1") for path in ("/a1/mp_verify?region=eu", "/a1/report", "/a1/telemetry", "/voucher", "/a1/reports")]
+        [post(WAF + path, "a=1") for path in (
+            "/a1/mp_verify?region=eu", "/a1/report", "/a1/telemetry", "/voucher", "/a1/verify", "/a1/mp_verify/", "/a1/%6dp_verify", "/a1/reports")]
         + [post("https://notawswaf.com/report", "a=1")],
         {WAF + "/a1/reports": OPEN, "https://notawswaf.com/report": OPEN},
-        ("failed;" * 4 + "ok;" * 2, [sent(WAF + "/a1/reports", b"a=1"), sent("https://notawswaf.com/report", b"a=1")],
-         tally(2, 4, (WAF[8:], "/a1/reports"), ("notawswaf.com", "/report")))),
+        ("failed;" * 7 + "ok;" * 2, [sent(WAF + "/a1/reports", b"a=1"), sent("https://notawswaf.com/report", b"a=1")],
+         tally(2, 7, (WAF[8:], "/a1/reports"), ("notawswaf.com", "/report")))),
+    "redirect-to-results-of-a-bot-check": (
+        [{"url": "/go"}], {A + "/go": hop(WAF + "/a1/voucher")}, ("failed;", [("GET", A + "/go", ANY, b"")], None)),
     "insecure-address": ([post("http://a.test/d", "a=1")], {}, ("failed;", [], tally(0, 1))),
     "body-above-the-limit": ([post("/d", "a" * MIB), post("/d", "a" * (MIB + 1))], {},
                              ("ok;failed;", [sent(A + "/d", b"a" * MIB)], tally(1, 1, OWN_D))),
@@ -317,7 +320,8 @@ PLAIN_FARES = "# Fares\n\n" + "Lisbon to Porto costs 25 EUR. " * 39 + "Lisbon to
 INSIDE = "https://inside.test/d"  # A public name whose DNS answer is a private address.
 TO_PRIVATE = {"get": {"url": "https://10.0.0.1/d"}, "get-by-name": {"url": INSIDE}, "post": post("https://10.0.0.1/d", "a=1"),
               "post-by-name": post(INSIDE, "a=1"), "post-with-a-question": post(INSIDE, "{}", JSON),
-              "post-to-a-name-of-the-own-network": post("https://printer.local/d", "{}", JSON)}
+              "post-to-a-name-of-the-own-network": post("https://printer.local/d", "{}", JSON),
+              "get-of-a-name-of-the-own-network": {"url": "https://printer.local/d"}, "get-led-to-such-a-name": {"url": "/led"}}
 
 
 @pytest.mark.parametrize("text,render_js,expected", [
@@ -329,7 +333,8 @@ def test_request_to_a_private_address_fails_alone_and_never_connects(monkeypatch
     # WHEN each way is rendered with POST allowed
     for name, request in TO_PRIVATE.items():
         with monkeypatch.context() as patch:
-            server = Server(patch, {A + "/": page(request, AFTER, text=text), A + "/app.js": SCRIPT}, {"inside.test": ("10.0.0.5",)})
+            server = Server(patch, {A + "/": page(request, AFTER, text=text), A + "/app.js": SCRIPT, A + "/led": hop("https://printer.local/d")},
+                            {"inside.test": ("10.0.0.5",)})
             connect = htmlurl._connect
             patch.setattr(htmlurl, "_connect", lambda url, *rest: reached.append(url) or connect(url, *rest))
             code, receipt, markdown = htmlurl._run_url(A + "/", render_js=render_js, body_only=True)

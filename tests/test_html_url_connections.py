@@ -807,6 +807,10 @@ ENGINE_FAILURES = {"JS child cancellation unproved": "JavaScript engine did not 
                    "JS installed native prerequisites unsupported": "JavaScript capture failed"}
 
 
+# A script gives the page an own base for as long as it asks for something below it.
+OWN_BASE = "<script>const b=document.createElement('base');b.href=%s;document.head.append(b);%s</script>"
+
+
 @native_supported
 @pytest.mark.parametrize("script,answers", [
     pytest.param("<script src='https://127.0.0.1/a.js'></script>", {}, id="script-on-this-computer"),
@@ -820,6 +824,11 @@ ENGINE_FAILURES = {"JS child cancellation unproved": "JavaScript engine did not 
                  {A + "/d": hop("https://[::ffff:10.0.0.1]/d")}, id="own-header-sent-to-a-private-host"),
     pytest.param("<script src='/a.js'></script>", {A + "/a.js": hop("http://b.test/b.js")}, id="script-sent-to-http"),
     pytest.param("<script src='http://a.test/b.js'></script>", {}, id="script-by-http"),
+    pytest.param(OWN_BASE % ("'https://a.test:8443/'", "fetch('x').catch(()=>{});b.remove()"), {}, id="data-below-a-base-with-a-port"),
+    pytest.param(OWN_BASE % ("'ftp://a.test/'", "fetch('x').catch(()=>{});b.remove()"), {}, id="data-below-an-ftp-base"),
+    pytest.param(OWN_BASE % ("'/'+'a'.repeat(9000)+'/'", "fetch('x').catch(()=>{});b.remove()"), {}, id="data-below-a-long-base"),
+    pytest.param(OWN_BASE % ("'https://a.test:8443/'", "const s=document.createElement('script');s.src='x.js';s.onerror=()=>b.remove();document.body.append(s)"), {},
+                 id="script-below-a-base-with-a-port"),
 ])
 def test_refused_request_of_a_script_fails_alone(monkeypatch, script, answers):
     # GIVEN a readable page whose script reaches for a private address or for http, directly or by a redirect, and whose next one adds text
@@ -1496,8 +1505,8 @@ def test_load_that_outlives_its_page_sends_nothing(monkeypatch, phase):
         "a request after the count would leave unnoticed"
 
 
-@pytest.mark.parametrize("path,sent", [("https://printer%d.local/a.js", 0), (A + "/moved%d", 6)], ids=["link", "redirect"])
-def test_name_of_the_users_network_is_looked_up_only_for_a_script(monkeypatch, path, sent):
+@pytest.mark.parametrize("path,sent", [("https://printer%d.local/a.js", 0), (A + "/moved%d", 12)], ids=["link", "redirect"])
+def test_name_of_the_users_network_is_never_looked_up_for_a_script(monkeypatch, path, sent):
     # GIVEN a page with twelve links that lead to such names, and eight files
     links, files = [path % index for index in range(12)], [A + "/%d" % index for index in range(8)]
     budget, jar = htmlurl._new_budget(htmlurl._Connections()), CookieJar(A + "/")
@@ -1506,15 +1515,15 @@ def test_name_of_the_users_network_is_looked_up_only_for_a_script(monkeypatch, p
         # WHEN all are loaded ahead, and scripts ask for the files and one link
         for url in (*links, *files):
             ahead.hint(url, jar, kind="script")
-        arrivals(server, sent)
         bodies = [ahead.fetch(url, jar, deadline=soon(), kind="script")["body"] for url in files]
-        early = [host for host in server.lookups if host.endswith(".local")]
-        ahead.fetch(links[0], jar, deadline=soon(), kind="script")
-        asked_for = [host for host in server.lookups if host.endswith(".local")]
+        with pytest.raises(BrewdocError, match=PRIVATE):
+            ahead.fetch(links[0], jar, deadline=soon(), kind="script")
+        arrivals(server, sent + len(files))
+        looked_up = {host for host in server.lookups if host.endswith(".local")}
     budget["connections"].close()
-    # THEN the files come, only the asked link is looked up, and no waiting load outlives the page
-    assert (bodies, early, asked_for, [thread for thread in ahead.threads if thread.is_alive()], server.finished()) == (
-        [b"ok"] * 8, [], ["printer0.local"], [], True), "the time of a lookup would tell a site the names of the user's network"
+    # THEN the files come, no such name is looked up, and no load outlives the page
+    assert (bodies, looked_up, [thread for thread in ahead.threads if thread.is_alive()], server.finished()) == (
+        [b"ok"] * 8, set(), [], True), "the time of a lookup would tell a site the names of the user's network"
 
 
 def test_cut_of_a_load_spares_a_connection_that_it_gave_back():

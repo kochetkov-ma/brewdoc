@@ -166,8 +166,8 @@ def test_malformed_list_of_hints_ends_the_page_before_any_request(monkeypatch):
 BAD_HINTS = {
     'unknown-kind': {'kind': 'image'}, 'list-as-kind': {'kind': ['api']}, 'port': {'url': 'https://fixture.test:8443/x'},
     'no-web-address': {'url': 'file:///x'}, 'number-as-address': {'url': 5, 'base_href': 'https://%'}, 'route-of-another-site': {'route_url': 'https://b.test/'},
-    'number-as-route': {'route_url': 5}, 'two-bases': {'route_url': 'https://fixture.test/', 'base_href': '/x/'}, 'long-base': {'base_href': 'a' * 8193},
-    'half-character': {'url': '/\ud800'}, 'half-character-in-base': {'base_href': '/\ud800'}, 'other-method': {'method': 'PUT'}, 'list-as-method': {'method': ['GET']},
+    'number-as-route': {'route_url': 5}, 'two-bases': {'route_url': 'https://fixture.test/', 'base_href': '/x/'}, 'long-base': {'url': 'x', 'base_href': 'a' * 8193 + '/'},
+    'half-character': {'url': '/\ud800'}, 'half-character-in-base': {'url': 'x', 'base_href': '/\ud800/'}, 'other-method': {'method': 'PUT'}, 'list-as-method': {'method': ['GET']},
     'body': {'body_present': True}, 'no-cors': {'mode': 'no-cors'}, 'manual': {'redirect': 'manual'}, 'credentials': {'credentials': {}},
     'refused-header': {'headers': {'Authorization': 'Bearer x'}}, 'number-as-header': {'headers': {'x-a': 1}}, 'list-of-headers': {'headers': ['x-a']},
     'file-with-headers': {'kind': 'script', 'headers': {'x-a': '1'}}, 'no-base64': {'method': 'POST', 'body_present': True, 'body': '%'},

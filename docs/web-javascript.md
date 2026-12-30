@@ -51,7 +51,7 @@ While a page waits for a script file or data, BrewDoc loads in parallel: script 
 - At most 12 load at once, 6 per scheme and host, plus the one a script waits for. Up to 32 may wait until a script asks for them, 16 named only by links. At 32 MiB of answers this pauses.
 - Up to 300 files that no script asks for come on top of the [300 requests](limits.md#web-addresses). A POST sent ahead counts in `sent` of the [receipt](receipt.md#web-addresses).
 - As in browsers, a request sent ahead lacks cookies that an earlier file or script sets later.
-- Names ending in `.local` are looked up only when a script asks for them.
+- Names ending in `.local` are never looked up for a script: its request fails.
 - Other module imports and style sheets load one by one.
 
 ## When the capture ends
@@ -148,7 +148,8 @@ Any other `category` is the step that refused, like `dns` or `resource`.
 | Scripts fill an empty page, but it ends with less than a third of that text and only `Loading…`, a [notice](#pages-that-start-empty) or nothing. Or they stop at a limit | The earlier state with the most text. `partial` with `content_not_confirmed` |
 | Scripts show less on an empty page than its summary for search engines | [One of the two](#pages-that-start-empty). The summary is `partial` |
 | The page needs over 32 MiB, or leads to another one after 300 requests | Refused. `--render-js never` reads the page without its scripts |
-| A script asks for a private address, not by POST, or breaks a safety rule | Refused |
+| A script asks for a private address | Only this request fails. `partial` |
+| A script breaks a safety rule | Refused |
 | The page grows above 8 MiB | The last saved state, `partial` with cause `heap`. Refused without one |
 | The engine crashes or cannot be stopped | Refused |
 

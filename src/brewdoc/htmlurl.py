@@ -874,6 +874,16 @@ def _text_snapshot(body: bytes, label: str | None) -> bytes:
     return body if body.removeprefix(codecs.BOM_UTF8) == snapshot else snapshot
 
 
+def _withheld(url: str) -> BrewdocError | None:
+    """Return why no script may ask this valid address, directly or by a redirect, else None."""
+    parts = urlsplit(url)
+    if _CHECK_RESULTS.fullmatch(parts.hostname + unquote(parts.path)):
+        return _error("URL answer to a bot check refused", "url")
+    if parts.hostname.endswith(".local"):  # The time of a lookup would tell the names of the user's network.
+        return _error("URL private or special-use destination refused", "url")
+    return None
+
+
 def _next_hop(current: str, location: str, redirects: list[str], status: int, cookies: CookieJar, mode: str,
               visits: dict[tuple, set[str]]) -> str:
     """Validate one HTTP or client redirect: shared hop limit, HTTPS kept on the same host or refused, no address twice with the same cookies.
@@ -1069,6 +1079,8 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
     response = site = None
     try:
         while True:
+            if kind not in ("html", "css") and (refusal := _withheld(current)):
+                raise refusal
             if kind == "css":
                 current = current.partition("#")[0]
                 key = _request_key(current)
@@ -1217,8 +1229,6 @@ class _Load:
 
     def lookup(self, host: str, port: int, deadline: float) -> tuple[str, ...]:
         """Ask the page's connections for a host."""
-        if host.endswith(".local"):  # The time of a lookup would tell the names of the user's network before a script asks.
-            self._wait(lambda: True)
         return self.ahead.connections.lookup(host, port, deadline, self.hold)
 
     def take(self, origin: tuple[str, str]) -> http.client.HTTPConnection | None:
@@ -1685,17 +1695,14 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                 def answered_here(request: dict) -> dict | BrewdocError | None:
                     """Return what a request gets that never leaves, else None."""
                     address = request["url"].partition("#")[0]
+                    if refusal := _withheld(address):
+                        return refusal
                     host = urlsplit(address).hostname
-                    if _CHECK_RESULTS.fullmatch(host + urlsplit(address).path):
-                        return _error("URL answer to a bot check refused", "url")
                     if (check.sparse or check.thin or check.empty) and not _own_host(host, own) and _TRACKERS.search(host):
                         return {"status": 204, "headers": (("Access-Control-Allow-Origin", "*"),), "body": b"",
                                 "final_url": address}
                     if final_url.startswith("https:") and address.startswith("http:"):  # Like a browser: only it fails.
                         return _error("URL HTTPS downgrade refused", "url")
-                    if request.get("method") == "POST" and host.endswith(".local"):
-                        # The time of a lookup would tell the names of the user's network.
-                        return _error("URL private or special-use destination refused", "url")
                     return None
 
                 def hint(request: dict) -> None:

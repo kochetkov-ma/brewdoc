@@ -412,16 +412,15 @@ def _validated_route(value: str, document_url: str) -> str:
 
 
 def _request_base(request: dict, document_url: str) -> str:
-    """Revalidate the raw base in force when the page initiated this request."""
+    """Return the base in force when the page initiated this request. It is no checked address."""
     if 'base_href' in request:
         raw = request['base_href']
-        if ('route_url' in request or not isinstance(raw, str) or not raw
-                or len(raw.encode('utf-8', 'surrogatepass')) > 8192):
+        if 'route_url' in request or not isinstance(raw, str) or not raw:
             raise URLPolicyError('JS resource base IPC invalid')
-        base = _page_url(document_url, raw)
-        if not base:
-            raise URLPolicyError('JS resource base URL refused')
-        return base
+        try:
+            return _joined_url(document_url, raw)  # Any port or scheme: only the addresses built on it are asked, and checked.
+        except ValueError:
+            return document_url  # As in browsers.
     return _validated_route(request['route_url'], document_url) if 'route_url' in request else document_url
 
 
