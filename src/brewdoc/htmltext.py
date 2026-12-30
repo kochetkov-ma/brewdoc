@@ -144,8 +144,9 @@ def _formula_script(node, before: str) -> tuple[str, int] | None:
             continue
         elif tag == "br":
             texts.append("\n")
-        elif _display_state(current)[1] in _BLOCK_DISPLAYS or tag != "math" and tag not in _SCRIPT_WRAPPERS:
-            return None
+        elif (_display_state(current)[1] in _BLOCK_DISPLAYS or tag != "math" and tag not in _SCRIPT_WRAPPERS
+              or tag == "math" and current.attributes.get("display") == "block"):
+            return None                                # a line of its own must not join the next one
         elif tag == "math":
             texts.append(text := _formula(current, linear=True))
             if not text.strip() and _formula(current):

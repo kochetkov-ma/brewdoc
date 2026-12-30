@@ -374,8 +374,9 @@ INLINE_TEXT = {
         '<p>x<sup><math><mi>n</mi></math>%s</sup></p><p>x<sup hidden><math><mi>n</mi></math></sup> <sup>%s</sup></p>'
         '<p>x<sup><math><mi>n</mi></math><span style="display:block">2</span></sup></p>'
         '<p>x<sup><math><mi>n</mi></math><a href="/x">2</a></sup> x<sup>%s</sup></p>'
+        '<p>y<sup><math display="block"><mn>6</mn></math><math display="block"><mn>7</mn></math></sup></p>'
         % ("<!---->" * 300, TEX_FORMULA, TEX_FORMULA.replace("<mi>n</mi>", "")),
-        'Pricenew offer\ntoday\n\nPricenew offer\n\nasee n\nx\n\n10\n6\n\nxn\n\nx $`n`$\n\nxn\n\n2\n\nxn[2](/x) x$`n`$', 9, 0),
+        'Pricenew offer\ntoday\n\nPricenew offer\n\nasee n\nx\n\n10\n6\n\nxn\n\nx $`n`$\n\nxn\n\n2\n\nxn[2](/x) x$`n`$\n\ny\n\n6\n\n7', 12, 0),
     "scripts-keep-their-level": ('<p>2<sup>n+1</sup>, log<sub>2</sub>8, 2<sup>nk</sup>, 2<sup>2<sup>n</sup></sup>, '
         'x<sub>max</sub></p>',
         '2^(n+1), log₂8, 2^(nk), 2^(2^n), x_max', 1, 0),
