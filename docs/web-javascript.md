@@ -39,9 +39,9 @@ A captcha is refused before any script runs:
 - The address of a captcha service counts only if a script or frame loads it. Beside a box such as `.g-recaptcha` any counts.
 - A reCAPTCHA that only rates a visit (`render=<site key>`, no box) does not count if the page, before or after its scripts, has at least 200 characters and does not ask if you are a robot.
 
-Also refused: a page titled only `Login`, `Log in` or `Sign in` with a password field. Other login pages convert. An article or footer about enabling JavaScript makes no page empty.
+Some [login pages](web.md#when-a-page-is-refused) are refused too. An article or footer about enabling JavaScript makes no page empty.
 
-If a page looks complete but loads more later, the [first cause](#the-first-cause) is `scripts_not_started`. Try `--render-js always`.
+Auto, the default, does not run scripts on a page that looks complete, because that takes long: the [first cause](#the-first-cause) is `scripts_not_started`. For the most complete text turn them on: `--render-js always`. A heavy page can then [give less](#what-happens-when-something-fails).
 
 ## Files loaded ahead
 
@@ -148,7 +148,6 @@ Any other `category` is the step that refused, like `dns` or `resource`.
 | With `--render-js always` scripts take text from a main section of 300 characters or more | [The original page](#which-page-wins). `partial` |
 | Scripts fill an empty page, but it ends with less than a third of that text and only `Loading…`, a [notice](#pages-that-start-empty) or nothing. Or they stop at a limit | The earlier state with the most text. `partial` with `content_not_confirmed` |
 | Scripts show less on an empty page than its summary for search engines | [One of the two](#pages-that-start-empty). The summary is `partial` |
-| Scripts of an empty page show only an error message, a cookie notice, share links or navigation | The summary, else refused |
 | The page needs over 32 MiB, or leads to another one after 300 requests | Refused. `--render-js never` reads the page without its scripts |
 | A script asks for a private address, not by POST, or breaks a safety rule | Refused |
 | The page grows above 8 MiB | The last saved state, `partial` with cause `heap`. Refused without one |

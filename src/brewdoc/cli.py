@@ -32,6 +32,7 @@ examples:
   brewdoc book.xlsx --sheet Q1 --sheet Q2 --out q.md   two sheets, this order
   brewdoc page.html --article --out page.md            main text only
   brewdoc --url https://example.com/ --out page.md     web page or online file
+  brewdoc --url https://example.com/ --render-js always --out p.md   fuller text
   brewdoc a.docx --out a.md --artifact inspection/report=a.json"""
 EPILOG = """\
 what is printed:
@@ -156,8 +157,9 @@ def build_parser() -> _Parser:
     web = parser.add_argument_group("web pages, only with --url")
     scripts = web.add_mutually_exclusive_group()
     scripts.add_argument("--render-js", nargs="?", const="always", choices=("auto", "always", "never"),
-                         help="page scripts: auto runs them when content looks missing, always forces them, "
-                              "never turns them off; the flag alone means always; without it, auto")
+                         help="page scripts; for the most complete text turn them on with always; auto, the default, "
+                              "does not run them on a page that looks complete, because that takes long; "
+                              "never turns them off; the flag alone means always")
     scripts.add_argument("--no-render-js", action="store_true", help="same as --render-js never")
     post = web.add_mutually_exclusive_group()
     post.add_argument("--no-allow-post", action="store_true",

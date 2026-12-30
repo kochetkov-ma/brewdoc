@@ -56,10 +56,10 @@ This is the output with `--body-only`. Without it, the file also starts with a t
 | Command | Result |
 |---|---|
 | `brewdoc report.pdf --out report.md` | One file as Markdown |
-| `brewdoc report.pdf --body-only --out report.md` | Only the text of the document |
-| `brewdoc book.xlsx --sheet Q1 --out q1.md` | One sheet of a workbook |
-| `brewdoc --url https://example.com/ --out page.md` | A web page or an online file |
-| `brewdoc page.html --article --out page.md` | The main article of a page |
+| `brewdoc report.pdf --body-only --out report.md` | Only its text |
+| `brewdoc book.xlsx --sheet Q1 --out q1.md` | One sheet |
+| `brewdoc --url https://example.com/ --out page.md` | A web page or online file |
+| `brewdoc page.html --article --out page.md` | The main article |
 
 **Page scripts may send data (POST) to any public site, trackers too**, without your login or browser cookies. They can change things on a server. Two runs send twice. `--no-allow-post` stops it. `--user-agent` sets the name sites see. [Details][web]
 
@@ -73,12 +73,12 @@ This is the output with `--body-only`. Without it, the file also starts with a t
 | [Word][word] | `.docx` | Headings, numbers, lists, tables, links, notes |
 | [Slides][slides] | `.pptx` `.odp` | Titles, lists, tables, speaker notes |
 | [Spreadsheets][sheets] | `.xlsx` `.xlsm` `.xlsb` `.xls` `.ods` | Every filled cell with its unit or date |
-| [OpenDocument text][odt] | `.odt` | Same as Word |
+| [OpenDocument text][odt] | `.odt` | Like Word |
 | [HTML][html] | `.html` `.htm` | Page content without menus and scripts |
 | [EPUB][epub] | `.epub` | Chapters in book order |
 | [Mail and text][mail] | `.eml` `.md` `.txt` | Headers, message, attachment names |
 
-[Websites][web] can also be loaded by address. BrewDoc has no browser: pages that build their content with scripts often fail. [Other tools][comparison] are better for them.
+[Websites][web] can also be loaded by address. BrewDoc has no browser: pages built by scripts often fail. [Other tools][comparison] do better. For the most complete text turn page scripts on: `--render-js always` (slower).
 
 ## Results
 

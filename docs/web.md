@@ -4,9 +4,9 @@
 
 ```sh
 brewdoc --url https://example.com/ --out page.md
-brewdoc --url https://example.com/post --article --out post.md        # main article only
-brewdoc --url https://arxiv.org/pdf/1706.03762 --out paper.md         # an online PDF
-brewdoc --url https://example.com/ --user-agent "My reader/1.0" --out page.md
+brewdoc --url https://example.com/post --article --out post.md       # main article only
+brewdoc --url https://arxiv.org/pdf/1706.03762 --out paper.md        # an online PDF
+brewdoc --url https://example.com/ --render-js always --out page.md  # most complete, slower
 ```
 
 BrewDoc uses the network only for `--url`. Output: [web pages](formats/html.md), [documents](formats/README.md).
@@ -15,23 +15,23 @@ BrewDoc uses the network only for `--url`. Output: [web pages](formats/html.md),
 
 **Pages that build their content with scripts often fail.** On 20 that we know 0.16.0 found [90 of 112 facts](../benchmarks/results/0.16.0/README.md), nothing on 3. On another day Lightpanda with `--wait-until networkidle` found [all 112](benchmarks.md#which-tool-finds-the-facts-on-live-web-pages).
 
+**For the most complete text turn page scripts on: `--render-js always`.** Auto, the default, does not run them on a page that looks complete, because that takes long. With them a heavy page can give less: compare with the default.
+
 | Option | What happens |
 |---|---|
 | none | Runs scripts if content seems missing or [the page has little text](web-javascript.md#when-scripts-run) |
 | `--render-js auto` | The same, but refuses at once if the engine is missing |
-| `--render-js always`, or `--render-js` alone | Runs the scripts of every page. A heavy page can then give less than without |
-| `--no-render-js` | Never runs scripts |
+| `--render-js always`, or `--render-js` alone | Runs them on every page |
+| `--no-render-js` | Never runs them |
 | `--no-allow-post` | Scripts send no POST. Content can be missing |
 
 **Scripts may send data by POST, as in a browser.** They can change something on a server, such as an order or a vote, and send data to any public site, trackers too, without your login or browser cookies. Two runs send twice. [Details](web-script-reference.md#post-requests)
-
-More: [how scripts run](web-javascript.md), [what they can use](web-script-reference.md).
 
 `--timeout SECONDS` limits the total wait, 30 by default. Scripts get the first 12 seconds of it, or half if that is less, plus up to a third for POSTs. A slow page leaves them less.
 
 ## Did I get everything?
 
-See line 1 of the output, the [receipt](receipt.md#web-addresses).
+See line 1, the [receipt](receipt.md#web-addresses).
 
 | Receipt | Meaning |
 |---|---|
@@ -78,18 +78,18 @@ A page with little text needs the last, or the second and an inline script openi
 |---|---|---|
 | `URL scheme refused` | `https://` is missing | Write the full address |
 | `URL DNS resolution failed` | No such host | Check the spelling |
-| `URL private or special-use destination refused` | An address inside your network | Save the page as `.html` and convert it |
+| `URL private or special-use destination refused` | Inside your network | Save it as `.html` and convert it |
 | `URL deadline exceeded` | Too slow | Raise `--timeout` |
 | `URL TLS certificate refused` | Expired or unknown | Check the address |
-| `URL HTTP status refused: 404` | The server has no such page | Check the address |
-| `URL login page refused` | A page titled only `Login`, `Log in` or `Sign in` with a password field | Save the page in your browser and convert it |
+| `URL HTTP status refused: 404` | No such page | Check the address |
+| `URL login page refused` | A page titled only `Login`, `Log in` or `Sign in` with a password field | Save it in your browser and convert it |
 | `URL captcha or bot challenge refused` | The site blocks programs, or a short page looks like it | Same |
-| `URL document does not match its media type` | The server names the wrong format | Download the file and correct its ending |
+| `URL document does not match its media type` | Wrong label | Download the file and correct its ending |
 | `URL page has no readable text without its scripts` | The scripts did not run | Try `--render-js always` |
 | `URL page has no readable text`, nothing after it | Only menus, forms and pictures, or its scripts do not work here | Open it in a browser |
 | `URL page has no readable text and its script` | It opens another site | Convert that site if you trust it |
-| `URL request count limit exceeded`, `URL aggregate byte limit exceeded`, `JavaScript limit or safety rule stopped the page` | The scripts load too much, or break a limit or a safety rule | Add `--render-js never` |
-| `URL page shows only`, `URL page content was not produced by the bounded JavaScript engine` | The page needs a real browser, or shows [no content](web-javascript.md#pages-that-start-empty) | Save the page in your browser and convert it |
+| `URL request count limit exceeded`, `URL aggregate byte limit exceeded`, `JavaScript limit or safety rule stopped the page` | The scripts break a limit or a safety rule | Add `--render-js never` |
+| `URL page shows only`, `URL page content was not produced by the bounded JavaScript engine` | The page needs a real browser, or shows [no content](web-javascript.md#pages-that-start-empty) | Save it in your browser and convert it |
 
 BrewDoc never solves a captcha or logs in. It knows captchas only by fixed marks: an unknown kind can convert, like login pages with another title.
 
@@ -102,7 +102,7 @@ BrewDoc never solves a captcha or logs in. It knows captchas only by fixed marks
 - Your system's trust store checks certificates. macOS and Windows may fetch a missing intermediate one outside BrewDoc's address checks.
 - A failed request is not repeated. Limits: 300 requests and 32 MiB, for POST 75 and 32 MiB more. Files loaded ahead that no script uses come on top. [All limits](limits.md#web-addresses)
 - Pictures, fonts and videos are not loaded. Style sheets only with `--fetch-css`, from the same site.
-- Scripts cannot reach your files or programs. The engine runs in its own process with time and memory limits, but is no full sandbox against a flaw in it.
+- Scripts cannot reach your files or programs. The engine has its own process with time and memory limits, but is no full sandbox against its flaws.
 
 ### The name that sites see
 

@@ -67,6 +67,7 @@ def test_help_examples_parse_to_what_they_promise(monkeypatch, capsys):
         {"document": "book.xlsx", "sheet": ["Q1", "Q2"], "out": ["q.md"]},
         {"document": "page.html", "article": True, "out": ["page.md"]},
         {"url": ["https://example.com/"], "out": ["page.md"]},
+        {"url": ["https://example.com/"], "render_js": "always", "out": ["p.md"]},
         {"document": "a.docx", "out": ["a.md"], "artifact": ["inspection/report=a.json"]},
     ], "a copied example must run as described"
 
