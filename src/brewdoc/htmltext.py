@@ -154,7 +154,7 @@ def _formula_script(node, before: str) -> tuple[str, int] | None:
         else:
             pending.append(current.child)
     text = "".join(texts)
-    content = text.rstrip(" \n") if "\n" in text else text
+    content = text.rstrip(" \n") if text.rstrip(" ").endswith("\n") else text
     lines = content.split("\n")
     if not lines[0].strip() or "\n" in text and any(len(line.split()) > 1 for line in lines):
         return None

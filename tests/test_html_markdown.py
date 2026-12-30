@@ -366,9 +366,9 @@ INLINE_TEXT = {
         '10 ⁶ v`6` v^n v^(6 7)', 1, 0),
     "formulas-in-scripts": (
         '<p>10<sup>-<math><mn>6</mn></math></sup>, 10<sup><math><mfrac><mn>1</mn><mn>2</mn></mfrac></math></sup>, x<sub><math><mi>i</mi></math></sub>, '
-        '<b>x</b><sup><b><math><mi>n</mi></math></b>+1</sup>, x<sup>%s</sup>, 10<sup>6<br></sup>m<sup>2<br hidden><b></b></sup></p>'
+        '<b>x</b><sup><b><math><mi>n</mi></math></b>+1</sup>, x<sup>%s</sup>, 10<sup>6<br></sup>m<sup>2<br hidden><b></b></sup> x<sup>6 <br> 7 </sup>y</p>'
         '<table><tr><td>10<sup><math><mn>6</mn></math><br></sup>m</td></tr></table><h2>10<sup><math><mn>6</mn></math></sup></h2>' % TEX_FORMULA,
-        '10⁻⁶, 10^(1/2), x_i, **x**^(n+1), x^n, 10⁶\nm²\n\n| 10⁶<br>m |\n| --- |\n\n#### 10⁶', 2, 1),
+        '10⁻⁶, 10^(1/2), x_i, **x**^(n+1), x^n, 10⁶\nm² x^(6 7) y\n\n| 10⁶<br>m |\n| --- |\n\n#### 10⁶', 2, 1),
     "small-print-and-formulas-that-are-no-scripts": (
         '<p>Price<sup>new offer<br>today</sup></p><p>Price<sup>new offer<br></sup></p><p>a<sup>see <math><mi>n</mi></math><br>x</sup></p><p>10<sup><br>6</sup></p>'
         '<p>x<sup><math><mi>n</mi></math>%s</sup></p><p>x<sup hidden><math><mi>n</mi></math></sup> <sup>%s</sup></p>'

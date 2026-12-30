@@ -27,7 +27,7 @@ Caption: Florence's weekly lesson timetable
 | `<h1>` to `<h6>` | `###` to `######`. With `--body-only` the top heading is `#` |
 | `2<sup>n+1</sup>`, `log<sub>2</sub>8` | `2^(n+1)`, `log₂8` |
 | `10<sup><math><mn>6</mn></math></sup>`, `v<sup>6<br>7</sup>` | `10⁶`, `v^(6 7)` |
-| Formula in MathML | `1/2`, or `` $`\frac{1}{2}`$ `` when the page holds TeX |
+| Formula in MathML | `1/2`, or `` $`\frac{1}{2}`$ `` when the page holds TeX, outside raised text |
 | `<del>shall</del>` | `~~shall~~` |
 | `<code>`, `<pre>` | `` `code` ``, a fenced block with its language |
 | Task list | `- [x] done`, `- [ ] open` |
