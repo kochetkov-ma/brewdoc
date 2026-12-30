@@ -140,7 +140,7 @@ A POST above a limit fails alone, like request 301. After 32 MiB a GET refuses t
 | Stored keys | 200 |
 | Stored text | 1 MiB |
 
-Each message is its own step. An endless chain ends at 50,000, or before with the time for scripts.
+Each message is its own step. An endless chain ends at 50,000 or when the time for scripts ends.
 
 A huge built-in operation, like sorting a giant list, outlasts the limit of its step. The total wait ends it with the page as loaded, or the 45 s with a refusal.
 

@@ -4,9 +4,9 @@ When scripts run, and why a result can be incomplete.
 
 ## The engine
 
-Scripts run in QuickJS-NG, LinkeDOM builds the page. Nothing is downloaded. No browser, layout or screen.
+Scripts run in QuickJS-NG, LinkeDOM builds the page. No download, browser, layout or screen.
 
-**Many script pages need more than this engine.** On 20 such pages, recorded 26 December 2026 and replayed offline with extra time, 0.12.1 found 4 of 112 facts, 0.13.0 found 64 with [4.6 times the processor work](speed.md#web-pages). Live, 0.13.0 and 0.14.0 gave [67 of 112](benchmarks.md#which-tool-finds-the-facts-on-live-web-pages). We developed with them, so expect less on others.
+**Many script pages need more than this engine.** On 20 such pages, recorded 26 December 2026 and replayed offline with extra time, 0.12.1 found 4 of 112 facts, 0.13.0 found 64 with [4.6 times the processor work](speed.md#web-pages). We developed with them: expect less on others.
 
 | Installation | Scripts |
 |---|---|
@@ -27,9 +27,9 @@ By default and with `--render-js auto` one of these is enough:
 - A short page writes its content with `document.write`.
 - The page has no readable text outside menu and footer, or only `Loading…` or `Please wait`, and links a script file that is no known tracker, imports a module or opens an address. A `<title>` in the body, `<noscript>` in the head and text for screen readers cut to 1 by 1 pixel do not count. If scripts bring nothing better, it is `partial`.
 - Short page: The main section has under 300 characters, an empty `div`, list, section or table with an `id` or `class`, and a script file that is no known tracker. Or it has under 1,000 characters and a loading text or a part marked `aria-busy="true"`. Or the page has under ten words, no number, and an inline script that opens an address.
-- Page with little text: The main section has under 400 characters, or under 1,500 and ten such empty places, the page under 20,000, and such a script file.
+- Page with little text: The main section has under 400 characters, or under 1,500 and ten such empty places, the page under 20,000 and 10,000 tags (`<` in its HTML), and such a script file.
 
-Scripts can only add text to both. New text of a short page replaces its `<noscript>` text, a page with little text keeps it. Known trackers are asked only on their own site. If a script's server is silent, both wait up to [12 seconds](#when-the-capture-ends), not with `--no-render-js`.
+To the last two kinds scripts can only add text. New text of a short page replaces its `<noscript>` text, a page with little text keeps it. Known trackers are asked only on their own site. If a script's server is silent, both wait up to [12 seconds](#when-the-capture-ends), not with `--no-render-js`.
 
 - A short page is kept as loaded if words, links, table cells or numbers disappear, unless it had under ten words, no number, and gets 20 times as many: `partial`. If nothing changes and nothing still loads, it is `static`.
 - A page with little text changes only if all words stay, each number in its paragraph or row, and new text comes, not just a button, login, error or cookie notice. Else it is `static`, also if a script leads away. `errors` or `first_cause` names what failed.
@@ -65,20 +65,20 @@ After 200 timers, BrewDoc looks for a state with more text only every tenth time
 
 If nothing is left or failed, the capture is `settled`, otherwise `partial`.
 
-**Page time** is a clock of its own: 100 ms for the start and each request, a little for script work. When idle it jumps to the next timer, so a busy computer does not decide which timers run. `Date` starts at the real date in your time zone, so a page with the date changes daily.
+**Page time** is a clock of its own: 100 ms for the start and each request, a little for script work. When idle it jumps to the next timer, so a busy computer does not decide which timers run. `Date` starts at the real date in your time zone.
 
 After 12 seconds of real time, or half of a shorter `--timeout`, plus up to a third of `--timeout` for POSTs, BrewDoc takes the page as it is, as `partial`, or `static` with little text and nothing new.
 
 ## Why a capture is partial
 
-`partial` warns, but proves no loss. Once scripts ran, each of these is enough, even with all text:
+`partial` warns, but proves no loss. Once scripts ran, each is enough, unless a page with little text gets nothing new (`static`):
 
 - The page has a content security policy, in the header `Content-Security-Policy` or its HTML. BrewDoc ignores it.
 - A script uses `localStorage` or `sessionStorage`, or asks for computed styles.
 - A script waits for the answer of a worker or a database, or loads a font. A mere test does not count.
 - A module imports another file. BrewDoc cannot see its end. Then `pending.modules` is `null`.
 - A script opens another address, or an endless list was stopped after five more parts.
-- A visible text still says only `Loading` or `Please wait`, also in German, French, Spanish, Portuguese or Russian. If scripts never started, it counts in a main section under 1,000 characters.
+- A visible text still says only `Loading` or `Please wait`, also in German, French, Spanish, Portuguese or Russian. If scripts never started or added nothing, it counts in a main section under 1,000 characters.
 - On a short page a part of the main section is still marked `aria-busy="true"`.
 - Something is left: a timer due in over 500 ms (900 ms is enough), a repeating timer after its first tick, an animation frame or an open promise. `errors` can be empty, `pending` shows the rest.
 
@@ -177,14 +177,14 @@ The others mean the original page, because:
 
 ### Which page wins
 
-With a main section of 300 characters or more the scripted page wins if its section still has every text, link, table cell and number, at any place. No loss are:
+With `--render-js always` and a main section of 300 characters or more the scripted page wins if it still has every text, link, table cell and number, at any place. No loss are:
 
 - new numbers, such as prices
 - a new value in place of up to 8 words
 - a translation with the same numbers
 - up to 8 words without a number or table cell, if the page grew by at least ten times as much
 
-Else the page as loaded wins, also if a tab, filter or page number brought new text. Shorter sections: [when scripts run](#when-scripts-run).
+Else the page as loaded wins, also if a tab, filter or page number brought new text. Shorter sections are not compared word by word. Default: [other rules](#when-scripts-run).
 
 ### Pages that start empty
 

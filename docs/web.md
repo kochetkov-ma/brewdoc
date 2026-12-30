@@ -1,6 +1,6 @@
 # Websites
 
-`brewdoc --url ADDRESS` loads one public web page or online document and converts it, without a browser.
+`brewdoc --url ADDRESS` converts one public web page or online document, without a browser.
 
 ```sh
 brewdoc --url https://example.com/ --out page.md
@@ -9,7 +9,7 @@ brewdoc --url https://arxiv.org/pdf/1706.03762 --out paper.md         # an onlin
 brewdoc --url https://example.com/ --user-agent "My reader/1.0" --out page.md
 ```
 
-Only here BrewDoc uses the network. How content prints: see its [format](formats/README.md), such as [HTML](formats/html.md).
+Only here BrewDoc uses the network. How content prints: [formats](formats/README.md), such as [HTML](formats/html.md).
 
 ## Pages that need scripts
 
@@ -25,9 +25,9 @@ Only here BrewDoc uses the network. How content prints: see its [format](formats
 
 **Scripts may send data by POST, as in a browser.** They can change something on a server, such as an order or a vote, and send data to any public site, trackers too, without your login or browser cookies. Two runs send twice. `--no-allow-post` stops this. [Details](web-script-reference.md#post-requests)
 
-Built-in engine: [how it works](web-javascript.md), [functions](web-script-reference.md).
+[The engine](web-javascript.md), [its functions](web-script-reference.md).
 
-`--timeout SECONDS` limits the total wait, 30 by default. Scripts get at most 12 seconds, plus up to a third of the total for POSTs. Slow servers need more.
+`--timeout SECONDS` limits the total wait, 30 by default. Scripts get at most 12, plus up to a third of the total for POSTs.
 
 ## Did I get everything?
 
@@ -48,7 +48,11 @@ The address may point to any [supported format](formats/README.md). The type com
 
 ## Redirects
 
-BrewDoc follows up to 10 redirects by the server or a page that only forwards within 5 seconds. A step from `https` to `http` is refused, a repeated address too, unless the server changed its cookies and no page forwarded since the last visit. Scripts may open a new address, but reload their page only once, after such a change, if they loaded only non-module scripts of its HTML, none after changing cookies. An address that they open counts as a redirect with the same scheme and host (`www.` aside) if the page shows only a loading text, a note that it leads on or under ten words without a number. The server may then lead to any public site. Not followed: `location.search`, `location.pathname` and scripts of a page with little text (`static`, or `partial` with new text). Else the page itself converts as `partial`, also if the new one fails, shows only a login, error or notice, or has under 300 characters without the words of the first. If words give way, it is `partial` too. An empty page not followed is refused. `reason` names another site.
+BrewDoc follows up to 10 redirects by the server or a page that only forwards within 5 seconds. A step from `https` to `http` is refused, a repeated address too, unless the server changed its cookies and no page forwarded since the last visit.
+
+An address that a script opens counts as a redirect with the same scheme and host (`www.` aside) if the page shows only a loading text, a note that it leads on or under ten words without a number. The server may then lead to any public site. A page may reload itself once, if the server changed its cookies and its scripts loaded only non-module scripts of its HTML and sent no cookie of their own. Not followed: `location.search`, `location.pathname` and scripts of a page with little text.
+
+If the new page fails, shows only a login, error or notice or has under 300 characters without the words of the first, the first converts as `partial`. So does a page whose script is not followed, or as `static` with little text and nothing new. A new page in place of readable words is `partial` too. An empty page that is not followed is refused, and `reason` names the other site.
 
 ## When a page is refused
 
