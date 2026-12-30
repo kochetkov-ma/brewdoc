@@ -1019,8 +1019,10 @@ class TextRun:
     literal: bool = False
 
 
-_UNSEEN = "\xad\u200b\u200c\u200d\u2060\ufeff"          # characters that take no room between two others
-_AFTER_PART = ".,:;!?%\xb0\u2026)]}\xbb\u201d"            # behind one of these a number or a word starts anew
+# Characters that take no room between two others, with the marks of the writing direction.
+_UNSEEN = "\xad\u200b\u200c\u200d\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2060\u2066\u2067\u2068\u2069\ufeff"
+# Behind one of these a number or a word starts anew.
+_AFTER_PART = ".,:;!?%\xb0\u2026)]}\xbb\u201d\u2030\u2032\u2033"
 _STARTS_PART = re.compile(r"[^\W_]|[$\xa2-\xa5\u20a0-\u20cf]|[-+.\u2212][0-9]")
 
 
@@ -1028,8 +1030,8 @@ def _fuses(before: str, text: str, words: bool) -> bool:
     """Tell whether `text` right behind `before` would read as one word or number, although something stood between.
     Without `words` only numbers count."""
     start = _STARTS_PART.match(text)
-    return start is not None and (before.isalnum() or before in _AFTER_PART) and (
-        words or before.isdigit() or start[0][-1].isdigit())
+    ends = before.isalnum() or before in _AFTER_PART or unicodedata.category(before)[0] == "M"   # `है` ends in one
+    return start is not None and ends and (words or before.isdigit() or start[0][-1].isdigit())
 
 
 def _part_at_objects(runs: list[TextRun], places: list[int]) -> list[TextRun]:

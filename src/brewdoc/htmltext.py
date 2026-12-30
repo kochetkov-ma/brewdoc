@@ -78,19 +78,22 @@ _MARKDOWN_BYTE_LIMIT = 64 * 1048576
 
 def _is_script(node) -> bool:
     """Tell a `sup` or `sub` of short text from one that shows links, images, code or blocks."""
-    seen, pending = count(), [(child, False) for child in _children(node)]
+    seen, pending = count(), [(node.child, False)]
     while pending:
         current, own = pending.pop()                   # a node, and whether a link, code or a formula is around it
+        if current is None:
+            continue
+        pending.append((current.next, own))            # one by one, as `sup` elements in each other share their nodes
         tag = current.tag
-        if tag == "-text" and own and current.text().strip():
+        if next(seen) > 200 or tag == "-text" and own and current.text().strip():
             return False
         if tag in ("-text", "-comment") or _dropped(current):
             continue
         link = tag == "a" and current.attributes.get("href")
         label = current.attributes.get("alt" if tag == "img" else "aria-label") if link or tag == "img" else None
-        if next(seen) > 100 or tag in _NOT_SCRIPT or (label or "").strip():
+        if tag in _NOT_SCRIPT or (label or "").strip():
             return False
-        pending.extend((child, own or link or tag in _OWN_TEXT) for child in _children(current))
+        pending.append((current.child, own or link or tag in _OWN_TEXT))
     return True
 
 
@@ -100,7 +103,7 @@ def _script(node, before: str) -> str:
     while pending:
         current, leaving = pending.pop()
         if leaving:
-            text = "".join(levels.pop())
+            text = _SPACE.sub(" ", "".join(levels.pop()))
             # `[1]` is a reference mark, not an exponent.
             mark = text.strip().startswith("[") and text.strip().endswith("]")
             levels[-1].append(text if mark else _script_text(text, _SCRIPTS[current.tag], "".join(levels[-1])[-1:]))

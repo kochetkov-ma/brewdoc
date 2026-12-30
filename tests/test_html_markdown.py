@@ -577,6 +577,11 @@ LEFT_OUT_TEXT = {
         'software, yes, no. (5) 7 8 9 10', 1, 0),
     "signs, decimal points and characters without width": (
         '<p>5\xb0%s-7\xb0 3%s.5 2%s\u200b10 2\u200b%s10</p>' % ((DOT,) * 4), '5\xb0 -7\xb0 3 .5 2 \u200b10 2\u200b 10', 1, 0),
+    "marks of direction, combining marks and signs behind a number": (
+        '<p>2&lrm;<input>10 2<input>&rlm;10 4<i aria-hidden="true">&lrm;</i>8 नदी<input>है नदी<img>है 5‰<input>6 5″<img>6</p>',
+        '2\u200e 10 2 \u200f10 48 नदी है नदीहै 5‰ 6 5″ 6', 1, 0),
+    "raised text of up to 100 elements with text": (
+        '<p>x<sup>%s</sup> y<sup>%sn</sup></p>' % ("<b>1</b>" * 100, "<!---->" * 201), "x%s yn" % ("¹" * 100), 1, 0),
     "powers and formulas": (
         '<p>10<span hidden>^</span><sup>6</sup>, x<b aria-hidden="true">_</b><sub>2</sub>, 10<input><sup>2</sup>, 10<sup><span aria-hidden="true">^</span>6</sup>, 10<span aria-hidden="true">^</span>6, x<span aria-hidden="true">&thinsp;</span><sup>n+1</sup>, a<input><sub>i,j</sub>, the '
         '<span><math><mi>n</mi></math><span aria-hidden="true">n</span></span>th</p>', '10⁶, x₂, 10 ², 10⁶, 10 6, x^(n+1), a i,j, the nth', 1, 0),

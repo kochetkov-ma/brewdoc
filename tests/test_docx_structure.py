@@ -153,6 +153,7 @@ CHANGE = 'w:id="1" w:author="A"'
 
 
 PHOTO = drawing("picture", "")
+ROOMLESS = "\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"     # marks of the writing direction
 RAISED = '<w:vertAlign w:val="superscript"/>'
 LOWERED = RAISED.replace("super", "sub")
 
@@ -393,6 +394,14 @@ CASES = {
          "e^(-x) Great! See 3,5, a,5 or 4, Yes No 2 10 [site](https://example.org/), x 10^(2 3) 10₂³ 10² 3 CO₂ emissions 10²/3 1:30 10²,5",
          "words 2 10", "| 2 10 | A |  |\n| --- | --- | --- |", "[^1]: Note 2 10"],
         ["pictures without alternative text: 35", "shapes without text or alternative text: 2"]),
+    # Marks without room, combining marks and signs behind a number do not hide where the text around a picture ends.
+    "marks-beside-objects-in-the-line": (
+        par("".join(run("2" + mark) + PHOTO + run(mark + "10 ") for mark in ROOMLESS)) + par("".join(
+            run(before) + PHOTO + run(after + " ") for before, after in [
+                ("नदी", "है"), ("வீடு", "இது"), ("ที่", "นี่"), ("كتابٌ", "جديد"), ("cafe\u0301", "noir"), ("5‰", "6"), ("5′", "6"),
+                ("5″", "6"), ("$", "5"), ("5‰", ",")])), {},
+        [" ".join(["2 10"] * len(ROOMLESS)),
+         "नदी है வீடு இது ที่ นี่ كتابٌ جديد cafe\u0301 noir 5‰ 6 5′ 6 5″ 6 $5 5‰,"], ["pictures without alternative text: 21"]),
     # A damaged file can hold several bodies; lists, fields, chapters and notes run on through them.
     "several-bodies": (
         listed("One", 1) + "<w:sectPr/></w:body><w:body>" + listed("Two", 1) + par(run("Same") + cite("footnote", 1))

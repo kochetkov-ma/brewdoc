@@ -225,8 +225,9 @@ SHARED_BODIES = [
                  id="pictures-beside-and-between-scripts"),
     pytest.param('<p>10<sup>%s6</sup> m<sup>2%s</sup> 10<sup><img alt=" "/>6</sup> 10<sup><img alt="x" hidden=""/>6</sup> 10<sup><a id="q"></a>6</sup> 10<sup><a id="r">6</a></sup> '
                  '10<sup><a href="#t"></a>6</sup> 10<sup><a href="https://x.test/">%s</a>6</sup> 10<sup><code></code>6</sup> 10<sup>%s6</sup> '
-                 '10<sup><svg xmlns="http://www.w3.org/2000/svg"><path/></svg>6</sup></p>' % (PICTURE, PICTURE, PICTURE, MATHML % ("", "")),
-                 '10⁶ m² 10⁶ 10⁶ 10⁶ 10⁶ 10⁶ 10⁶ 10⁶ 10⁶ 10⁶\n', id="scripts-with-parts-that-show-nothing"),
+                 '10<sup><svg xmlns="http://www.w3.org/2000/svg"><path/></svg>6</sup> 10<sup> %s 6</sup></p>'
+                 % (PICTURE, PICTURE, PICTURE, MATHML % ("", ""), PICTURE),
+                 '10⁶ m² 10⁶ 10⁶ 10⁶ 10⁶ 10⁶ 10⁶ 10⁶ 10⁶ 10⁶ 10 ⁶\n', id="scripts-with-parts-that-show-nothing"),
     pytest.param('<p>10<sup><img alt="x" src="i.png"/>6</sup> 10<sup> <a href="https://x.test/o" aria-label="Own"></a> 6</sup> '
                  '10<sup><a href="https://x.test/"><b>6</b></a></sup> 10<sup><a href="https://x.test/"><b></b>6</a></sup></p>',
                  '10![x](i.png)6 10 [Own](https://x.test/o) 6 10[**6**](https://x.test/) 10[6](https://x.test/)\n', id="scripts-with-parts-that-show-something"),
