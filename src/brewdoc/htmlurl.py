@@ -36,7 +36,8 @@ import truststore
 from brewdoc.common import BrewdocError, _joined_url
 from brewdoc._compound import read_compound
 from brewdoc._standalone import child_command
-from brewdoc._html_encoding import _BOMS, _ENCODINGS, _REFUSED_LABELS, _codec, _decode_bytes, _label
+from brewdoc._html_encoding import (_CONTROL, _ENCODINGS, _REFUSED_LABELS, _codec, _decode_anyway, _decode_bytes, _fitting_label,
+                                     _label, _utf16_text)
 from brewdoc._inspection_common import InspectionContext
 from brewdoc._ole import embedded_document_name
 from brewdoc._urlcookie import MODES, Cookie, CookieJar
@@ -117,15 +118,13 @@ _TEXT = (".html", ".txt", ".md")
 # Manual pages, chat logs and slide text have many control characters, but no NUL.
 _BINARY = re.compile(rb"(?!\xef\xbb\xbf|\xfe\xff|\xff\xfe|[\0\t\n\f\r ]*+<)(?=[^\0]*+\0)"
                      rb"(?:[^\0-\x08\x0b\x0e-\x1a\x1c-\x1f]*+[\0-\x08\x0b\x0e-\x1a\x1c-\x1f]){5}")
+# Files whose first bytes no text has. Some are too short for five binary bytes.
+_PACKED = re.compile(rb"PK\x03\x04|\x1f\x8b|\x89PNG|\xff\xd8\xff|7z\xbc\xaf|Rar!\x1a|\xfd7zXZ|\xd0\xcf\x11\xe0")
+# The charset that an XML file names itself.
+_XML_CHARSET = re.compile(rb"""\s*<\?xml\s[^>]*?\sencoding\s*=\s*["']([\w.:-]+)["']""", re.ASCII)
 # JavaScript may open with the line comment `<!--`, but any other `<` in front of all code is a page.
 _MARKUP = re.compile(rb"(?:\xef\xbb\xbf|\s|<!--[^\r\n]*+)*+<")
 _TYPED = (".docx", ".pptx", ".xlsx", ".xlsm", ".xlsb")  # Office packages, which carry a list of part types
-# The words for one format in a refusal that names two.
-_FORMATS = {".html": "a web page (.html)", ".pdf": "a PDF (.pdf)", ".docx": "a Word document (.docx)",
-            ".pptx": "a PowerPoint presentation (.pptx)", ".xlsx": "a workbook (.xlsx)", ".xlsm": "a workbook (.xlsm)",
-            ".xlsb": "a workbook (.xlsb)", ".xls": "a workbook (.xls)", ".ods": "a workbook (.ods)",
-            ".odt": "a text document (.odt)", ".odp": "a presentation (.odp)", ".epub": "a book (.epub)",
-            ".eml": "a mail message (.eml)"}
 # Root streams of Word, PowerPoint and mail files, and of any Office file behind a password.
 _OLD_OFFICE = frozenset({"worddocument", "powerpoint document", "__properties_version1.0"})
 _PROTECTED = "encryptedpackage"
@@ -713,7 +712,7 @@ def _unproved(body: bytes, suffix: str, message: str, *values: str) -> BrewdocEr
     elif streams & _OLD_OFFICE:
         message, values = "URL document format refused: old Office file", ()
     error = _error(message, "media", BrewdocError, *values)
-    if suffix in _FORMATS:
+    if suffix in _MAGIC:
         error.document_suffix = suffix
     return error
 
@@ -752,60 +751,84 @@ def _proved_format(body: bytes) -> str | None:
     return _package_suffix(body) or (".xls" if _root_streams(body) & {"workbook", "book"} else None)
 
 
-def _proved_suffix(body: bytes, headers: tuple[tuple[str, str], ...], url: str, *, labelled: bool) -> str:
-    """Choose a route from the bytes; the file name settles only what they leave open."""
+def _named_suffix(headers: tuple[tuple[str, str], ...], url: str) -> str:
+    """Return the ending of the file name in lower case. A damaged name in the header counts as none."""
     try:
-        name = (_disposition_name(_header(headers, "content-disposition") or "")
-                or unquote(urlsplit(url).path.rpartition("/")[2]))
-    except ValueError as exc:
-        raise _error("URL content disposition refused", "media") from exc
-    named = posixpath.splitext(name)[1].lower()  # pathlib counts leading dots differently since Python 3.14
-    if suffix := _proved_format(body):
-        return suffix
-    if named in _MAGIC and _MAGIC[named](body):
-        return named
-    if not labelled and _HTML_START.match(body):
-        return ".html"
-    raise _unproved(body, named, "URL document format not recognized")
+        name = _disposition_name(_header(headers, "content-disposition") or "")
+    except ValueError:
+        name = ""
+    # pathlib counts leading dots differently since Python 3.14.
+    return posixpath.splitext(name or unquote(urlsplit(url).path.rpartition("/")[2]))[1].lower()
 
 
-def _holds_binary(body: bytes, headers: tuple[tuple[str, str], ...]) -> bool:
+def _proved_suffix(body: bytes, headers: tuple[tuple[str, str], ...], url: str) -> str | None:
+    """Choose a document route from the bytes; the file name settles only what they leave open."""
+    named = _named_suffix(headers, url)
+    return _proved_format(body) or (named if named in _MAGIC and _MAGIC[named](body) else None)
+
+
+def _holds_binary(body: bytes) -> bool:
     """Tell a file under a text label from text; UTF-16 text is full of NUL bytes by nature."""
-    if _MAGIC[".pdf"](body):
-        return True
-    if not _BINARY.match(body, 0, 1445):
-        return False
-    label = _charset(headers)
-    try:
-        return not label or not _codec(label)[0].startswith("UTF-16")
-    except BrewdocError:
-        return False  # A charset that is never decoded refuses under its own reason.
+    return _MAGIC[".pdf"](body) or _PACKED.match(body) is not None or (
+        _BINARY.match(body, 0, 1445) is not None and _utf16_text(body) is None)
+
+
+def _text_suffix(body: bytes, media: str) -> str | None:
+    """Return the text route of a body whose label names no text route, or None for what is no text.
+    Only a label of text, data or code allows bytes that are not valid UTF-8 or UTF-16."""
+    xml = media.endswith(("/xml", "+xml"))
+    if _holds_binary(body) or not xml and re.match("(?:image|audio|video|font)/", media):
+        return None
+    if not (xml or media.startswith("text/") or re.search(r"[/+.-](?:json|javascript|ecmascript)$", media)):
+        try:
+            text = _decode_bytes(body, None)
+        except BrewdocError:
+            text = (_utf16_text(body) or ("\0",))[0]
+        if _CONTROL.search(text) and _utf16_text(body) is None or b"%PDF-" in body[:1024]:
+            return None
+    start = _HTML_START.match(body)
+    # Data in XML may start with <title> or <style>, and other text types show their source as in browsers.
+    page = start and (b"html" in start[0][-6:].lower() if xml else not media.startswith("text/"))
+    return ".html" if page else ".txt"
 
 
 def _media_suffix(body: bytes, headers: tuple[tuple[str, str], ...], url: str) -> tuple[str, str | None]:
-    """Return the snapshot suffix confirmed by the bytes, which outrank a text label, and the charset label."""
+    """Return the snapshot suffix that the bytes confirm, which outrank a label, and the charset label."""
     media = _media_type(headers)
+    suffix = _MEDIA.get(media)
+    if suffix in _TEXT and not _holds_binary(body):
+        return suffix, _charset(headers)
+    if suffix in (None, *_TEXT):
+        holds = _proved_suffix(body, headers, url)
+    else:
+        holds = _proved_format(body) or (suffix if suffix not in _MAGIC or _MAGIC[suffix](body) else None)
+        if {holds, suffix} == {".xlsx", ".xlsm"}:  # One reader for both workbooks.
+            holds = suffix
+    if holds := holds or _text_suffix(body, media):
+        return holds, _charset(headers) if holds in _TEXT else None
     if media and media not in _MEDIA:
         raise _error("URL content type refused: %s", "media", BrewdocError, media_name(media))
-    suffix = _MEDIA.get(media)
-    if suffix is None or suffix in _TEXT and _holds_binary(body, headers):
-        suffix = _proved_suffix(body, headers, url, labelled=bool(media))
-    elif suffix not in _TEXT:
-        holds = _proved_format(body)
-        if holds is None and suffix in _MAGIC and not _MAGIC[suffix](body):
-            if not _HTML_START.match(body):
-                raise _unproved(body, suffix, "URL %s content does not match its media type", suffix)
-            holds = ".html"
-        if holds not in (None, suffix) and {holds, suffix} != {".xlsx", ".xlsm"}:  # One reader for both workbooks.
-            raise _unproved(body, suffix, "URL document does not match its media type: labelled %s, holds %s",
-                            _FORMATS[suffix], _FORMATS[holds])
-    return suffix, _charset(headers) if suffix in _TEXT else None
+    if suffix in (None, *_TEXT):
+        raise _unproved(body, _named_suffix(headers, url), "URL document format not recognized")
+    raise _unproved(body, suffix, "URL %s content does not match its media type", suffix)
 
 
-def _page_source(body: bytes, headers: tuple[tuple[str, str], ...], label: str | None) -> tuple[str, str, str]:
-    """Decode a page to HTML text, its charset name and the source of that name; an unknown label forbids a guess."""
-    source, charset, charset_source = htmltext._decode_html(body, label or None, guess=label != "")
-    return _html_syntax(source) if _media_type(headers) == _XHTML else source, charset, charset_source
+def _page_headers(headers: tuple[tuple[str, str], ...]) -> tuple[tuple[tuple[str, str], ...], bool]:
+    """Keep the last type and the last disposition of a page, and tell whether its types contradict each other."""
+    last = {key.lower(): (key, value) for key, value in headers
+            if key.lower() in ("content-type", "content-disposition") and value.strip()}
+    types = {_media_type((header,)) for header in headers if header[0].lower() == "content-type" and header[1].strip()}
+    if "content-type" in last:  # In a list of types the first one counts, also without parameters.
+        key, value = last["content-type"]
+        last["content-type"] = key, re.sub(r"\A([^;,]*),", r"\1;,", value)
+    return (*(header for header in headers if header[0].lower() not in ("content-type", "content-disposition")),
+            *last.values()), len(types) > 1
+
+
+def _page_source(body: bytes, headers: tuple[tuple[str, str], ...], label: str | None) -> tuple[str, str, str, bool]:
+    """Decode a page to HTML text, its charset name, the source of that name and whether it is uncertain."""
+    source, *charset = _decode_anyway(body, label)
+    return _html_syntax(source) if _media_type(headers) == _XHTML else source, *charset
 
 
 def _bounded(html: str) -> str:
@@ -836,15 +859,12 @@ def _validate_media(body: bytes, headers: tuple[tuple[str, str], ...], kind: str
         if _media_type(headers) not in (("text/css",) if kind == "css" else _SCRIPT_TYPES) and (
                 kind != "script" or _blocked_script(body, headers)):
             raise _error("URL %s content type refused", "media", BrewdocError, kind)
-        suffix, label = None, _charset(headers)
+        suffix, label = None, _charset(headers, single=True)
     try:
-        # Under an unknown label such as `utf16`, NUL bytes mean UTF-16, which would pass for ASCII.
-        if suffix in _TEXT and label == "" and b"\0" in body and not body.startswith(tuple(_BOMS)):
-            raise _error("URL %s encoding refused", "encoding", BrewdocError, kind)
         if suffix == ".html":
             return _page_source(body, headers, label)[0]
         if suffix in (".txt", ".md"):
-            _decode_bytes(body, label or None)
+            _plain_text(body, label)
         elif suffix is None and label and _codec(label)[0] != "UTF-8":
             raise _error("URL %s encoding refused", "encoding", BrewdocError, kind)
         elif suffix is None:
@@ -854,25 +874,39 @@ def _validate_media(body: bytes, headers: tuple[tuple[str, str], ...], kind: str
     return None
 
 
-def _charset(headers: tuple[tuple[str, str], ...]) -> str | None:
-    """Return the one Content-Type charset label, None without one or "" if no browser knows it.
+def _charset(headers: tuple[tuple[str, str], ...], *, single: bool = False) -> str | None:
+    """Return the first Content-Type charset label, or refuse several if `single`. None means no label, "" one that no browser knows.
     By the Fetch Standard a comma starts another media type, and a part that is none, as in `utf-8,gbk`, is ignored."""
     first, *others = _HEADER_PARTS.findall(_header(headers, "content-type") or "") or [""]
     parameters = [value for part in (first, *filter(_MEDIA_TYPE.match, others)) for value in part.split(";")[1:]]
     labels = [value.partition("=")[2] for value in parameters
               if value.partition("=")[0].strip().lower() == "charset"]
-    if len(labels) > 1:
+    if single and len(labels) > 1:
         raise _error("URL charset declared more than once", "encoding")
     label = _label(labels[0]) if labels else None
     return label if label is None or label in _ENCODINGS or label in _REFUSED_LABELS else ""
 
 
-def _text_snapshot(body: bytes, label: str | None) -> bytes:
-    """Freeze a text body as UTF-8; UTF-8 bodies stay byte-identical, others are transcoded."""
-    snapshot = _decode_bytes(body, label or None).encode("utf-8")
+def _plain_text(body: bytes, label: str | None) -> tuple[str, bool]:
+    """Decode a text body and tell whether its charset is uncertain."""
+    label = _fitting_label(body, label)
+    if b"\0" not in body or _utf16_text(body) is None:
+        with contextlib.suppress(BrewdocError):
+            return _decode_bytes(body, label or None), False
+    named = _XML_CHARSET.match(body[:1024])
+    if not label and named and (own := _label(named[1].decode("ascii"))) in _ENCODINGS:
+        label = own
+    text, _name, _source, uncertain = _decode_anyway(body, label, meta=False)
+    return text, uncertain
+
+
+def _text_snapshot(body: bytes, label: str | None) -> tuple[bytes, bool]:
+    """Freeze a text body as UTF-8 and tell whether its charset is uncertain; UTF-8 bodies stay byte-identical."""
+    text, uncertain = _plain_text(body, label)
+    snapshot = text.encode("utf-8")
     if len(snapshot) > _AGGREGATE_LIMIT:
         raise _error("URL text snapshot byte limit exceeded: %d", "resource", URLResourceError, _AGGREGATE_LIMIT)
-    return body if body.removeprefix(codecs.BOM_UTF8) == snapshot else snapshot
+    return body if body.removeprefix(codecs.BOM_UTF8) == snapshot else snapshot, uncertain
 
 
 def _withheld(url: str, kind: str) -> BrewdocError | None:
@@ -971,6 +1005,7 @@ def _new_budget(connections: _Connections | None = None, scripts: bool = False) 
             "scripts": scripts,  # Whether they may run, so that a page may lead on by a known form of one.
             # Whether a page may still set a cookie and load again. Once one did, `reload_cookie` holds its name.
             "reload": scripts,
+            "notes": set(),  # (category, address) of what was wrong with the labels of a page.
             "pages": [],  # Of each web page of the chain: its states, why it was not enough, and its login or check.
             "check": None,  # The check that the last page asked for would have answered by leading on.
             "may_reload": True,  # Whether scripts may reload their page. Not after one with content did by its cookie.
@@ -1207,6 +1242,10 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
                     current = target
                     continue
             succeeded = _succeeded(response["status"])
+            if kind == "html":
+                response["headers"], contradiction = _page_headers(response["headers"])
+                if contradiction:
+                    budget["notes"].add(("headers_contradict", _display_url(current)))
             if (succeeded or kind == "html") and not (kind == "html" and budget["check"]):
                 try:
                     page = _validate_media(response["body"], response["headers"], kind, current)
@@ -1224,7 +1263,10 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
                     budget["check"], location = name, None
                 if location:
                     behind = response, current, [*redirects]
-                    _html, charset, origin_of_name = _page_source(response["body"], response["headers"], _charset(response["headers"]))
+                    _html, charset, origin_of_name, uncertain = _page_source(
+                        response["body"], response["headers"], _charset(response["headers"]))
+                    if uncertain:
+                        budget["notes"].add(("charset_guessed", _display_url(current)))
                     _add_page(budget, State(page, current, current, _facts(response, current, redirects) | {
                         "charset": charset, "charset_source": origin_of_name}, step=True))
                     visits.clear()
@@ -1646,6 +1688,9 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                                else "conversion")
             receipt.update(reason=str(refusal), hint=refusal.hint)
             return code, receipt, markdown
+        for category, address in sorted(budget["notes"]):
+            if address == acquisition["final_url"]:
+                _record_partial(acquisition, category, address)
         if not _succeeded(acquisition["http_status"]):
             _record_partial(acquisition, "redirect_stopped" if acquisition["http_status"] in _REDIRECTS else "http_status_error",
                             acquisition["final_url"])
@@ -1731,12 +1776,15 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                 or _sent and any(text_before(state.html, state.url) for state in states)):
             raise _status_refusal(response["status"])
         suffix, label = _media_suffix(response["body"], response["headers"], final_url)
+        if _MEDIA.get(_media_type(response["headers"])) not in (None, *_TEXT, suffix):
+            budget["notes"].add(("headers_contradict", _display_url(final_url)))
         if suffix != ".html":
             if article or not links:
                 stage = "options"
                 raise BrewdocError(HTML_ONLY if article else LINKS_HTML_ONLY)
             stage = "encoding"
-            snapshot = _text_snapshot(response["body"], label) if suffix in (".txt", ".md") else response["body"]
+            snapshot, uncertain = (_text_snapshot(response["body"], label) if suffix in (".txt", ".md")
+                                   else (response["body"], False))
             if suffix == ".pdf":
                 snapshot = snapshot.lstrip(_BLANKS)  # PDF offsets count from the header, not from stray blanks
             del response
@@ -1751,7 +1799,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
             if not htmltext._SUPPORTED_RUNTIME or htmltext.LexborHTMLParser is None:
                 raise BrewdocError("URL HTML parser unavailable")
             stage = "encoding"
-            source, acquisition["charset"], acquisition["charset_source"] = _page_source(
+            source, acquisition["charset"], acquisition["charset_source"], uncertain = _page_source(
                 response["body"], response["headers"], label)
             stage = "challenge"
             page = _add_page(budget, State(source, final_url, final_url, {name: acquisition[name] for name in _FACTS}))
@@ -2194,6 +2242,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
             elif styles is not None:
                 _record_partial(acquisition, "stylesheet_unavailable")
             acquisition["effective_base_url"] = _display_url(base)
+        if uncertain:
+            budget["notes"].add(("charset_guessed", _display_url(final_url)))
         if repeated and acquisition["first_cause"] in (None, cause("scripts_not_started")):
             acquisition.update(capture_status="partial", first_cause=cause("limit", "repeated_post"))
         if unsure:

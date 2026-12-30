@@ -155,21 +155,21 @@ def test_url_cli_explains_partial_capture_in_first_line_only(monkeypatch, capsys
 
 
 @pytest.mark.parametrize("flags,omissions", [([], []), (["--no-links"], [LINKS_OMISSION])], ids=["links", "no-links"])
-def test_url_cli_malformed_disposition_prints_only_a_media_refusal(monkeypatch, capsys, flags, omissions):
-    # GIVEN an octet-stream response whose Content-Disposition parameters are malformed
+def test_url_cli_picture_prints_only_a_media_refusal(monkeypatch, capsys, flags, omissions):
+    # GIVEN a picture without a type, whose Content-Disposition parameters are malformed too
     calls = []
-    hop = ok((OCTET, ("Content-Disposition", MALFORMED_DISPOSITION)), b"%PDF-")
+    hop = ok((OCTET, ("Content-Disposition", MALFORMED_DISPOSITION)), b"\x89PNG")
     monkeypatch.setattr(htmlurl, "_request", lambda url, *args, **options: (calls.append(url), hop)[1])
     expected = dict(refused(ROUTES[".html"], SECRET_SHOWN, SECRET_URL, "media", SECRET_SHOWN, http_status=200,
                             render_js="auto"),
-                    **because("URL content disposition refused"), not_carried=[*HTML_OMISSIONS, *omissions])
+                    **because("URL document format not recognized"), not_carried=[*HTML_OMISSIONS, *omissions])
     assert calls == [], "acquisition starts without a request"
     # WHEN the CLI acquires the URL
     code = cli.main(["--url", SECRET_URL, *flags])
     # THEN exit 1 prints the exact receipt with the redacted URL and the requested omission, and no Markdown
     assert (code, calls, capsys.readouterr().out) == (
         1, [SECRET_URL], json.dumps(expected, ensure_ascii=True, sort_keys=True) + "\n",
-    ), "a malformed Content-Disposition must refuse at media, not crash the CLI"
+    ), "binary data must refuse at media, not crash the CLI"
 
 
 LINKED_PAGE = ('<p>See <a href="https://example.com/docs">docs</a></p>'

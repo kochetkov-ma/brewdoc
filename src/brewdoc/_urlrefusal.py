@@ -67,14 +67,10 @@ REASONS = {
     "URL content type refused: %s": "BrewDoc reads web pages, Markdown, plain text and the supported documents.",
     "URL %s content type refused": _NO_SCRIPTS,
     "URL %s content does not match its media type": "The server names another format than it sends. " + _DOWNLOAD,
-    "URL document does not match its media type: labelled %s, holds %s":
-        "The server names the wrong format. Download the file, give its name the ending of what it holds and convert "
-        "it from disk.",
     "URL document format not recognized": "The content is no web page or supported document. Check the address.",
     "URL document format refused: old Office file": "BrewDoc does not read .doc, .ppt or .msg. Save the file as .docx "
                                                     "or .pptx.",
     "URL document is password-protected": _UNLOCK,
-    "URL content disposition refused": "The server sends a damaged file name. " + _DOWNLOAD,
     "URL duplicate %s header refused": "The server contradicts itself. " + _DOWNLOAD,
     "URL redirect target refused": "The page forwards to an address that BrewDoc cannot read. Open it in a browser.",
     "URL redirect limit exceeded after %d hops (last status %d)": "Open the address in a browser and use the one it "

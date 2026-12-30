@@ -65,7 +65,7 @@ def test_refusal_before_any_connection_names_the_cause_and_a_next_step(monkeypat
 
 ANSWERS = {
     "png": (ok((("Content-Type", "image/png"),), b"\x89PNG"), "URL content type refused: image/png", "supported documents"),
-    "unlisted-type": (ok((("Content-Type", "x-%s/evil" % SECRET),), b"x"), "URL content type refused: unlisted type",
+    "unlisted-type": (ok((("Content-Type", "x-%s/evil" % SECRET),), b"\0"), "URL content type refused: unlisted type",
                       "supported documents"),
     "missing-page": (dict(page_hop("<body></body>"), status=404), "URL HTTP status refused: 404", "no such page"),
     "forbidden": (dict(page_hop("<body></body>"), status=403), "URL HTTP status refused: 403", "save it as .html"),
@@ -76,7 +76,7 @@ ANSWERS = {
                                 "URL HTTP status refused: 403", "save it as .html"),
     "only-a-captcha": (page_hop('<div class="h-captcha"></div><script src="https://js.hcaptcha.com/1/api.js"></script>'),
                        "URL page has no readable text, only a captcha or bot check: hcaptcha", "answers no such check"),
-    "charset": (ok((("Content-Type", "text/html; charset=iso-2022-kr"),), b"<p>x</p>"), "URL html encoding refused",
+    "charset": (ok((("Content-Type", "text/html; charset=foo"),), b"\x01\x02\xff"), "URL html encoding refused",
                 "character set"),
     "empty": (page_hop("<body></body>"), "URL page has no readable text", "empty"),
 }

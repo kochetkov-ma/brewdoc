@@ -788,19 +788,6 @@ def test_document_runs_no_script_in_any_mode(htmlurl, monkeypatch, tmp_path, mod
     ), "documents must skip the engine and say so in the receipt"
 
 
-def test_url_document_magic_mismatch_refuses_at_media_with_the_claimed_route(htmlurl, monkeypatch, tmp_path):
-    # GIVEN a Word document that is labelled as a PDF
-    url = "https://example.com/files/report"
-    calls = serve(htmlurl, monkeypatch, {url: ok((("Content-Type", "application/pdf"),), docx_bytes(tmp_path / "source.docx"))})
-    assert calls == [], "acquisition starts without a request"
-    # WHEN static URL acquisition classifies the response
-    result = htmlurl._run_url(url)
-    # THEN the refusal has the fields of the claimed route and names both formats
-    assert (result, calls) == ((1, dict(refused(ROUTES[".pdf"], url, url, "media", url, http_status=200), **because(
-        "URL document does not match its media type: labelled a PDF (.pdf), holds a Word document (.docx)")), ""), [url]), \
-        "a contradiction must refuse under the claimed route"
-
-
 def test_url_document_with_article_refuses_at_options_after_classification(htmlurl, monkeypatch, tmp_path):
     # GIVEN a PDF response requested in article mode
     url = "https://example.com/files/report"
@@ -916,10 +903,6 @@ def test_url_refusal_reports_its_real_stage_and_redacted_failing_url(htmlurl, mo
     target, encoding, site = "URL redirect target refused", "URL html encoding refused", "https://example.com/"
     limit = "URL redirect limit exceeded after 10 hops (last status %d)"
 
-    def page_as(content_type):
-        """Answer the page under one content type."""
-        return {SECRET_URL: ok((("Content-Type", content_type),), b"<p>x</p>")}
-
     table = {
         "lone percent": ({SECRET_URL: moved("/a%")}, ("redirect", target, site + "a%", 1, 302, 0)),
         "backslash": ({SECRET_URL: moved("/a\\b")}, ("redirect", target, site + "a\\b", 1, 302, 0)),
@@ -934,14 +917,8 @@ def test_url_refusal_reports_its_real_stage_and_redacted_failing_url(htmlurl, mo
             ("status", "URL HTTP status refused: 404", site + "next", 2, 404, 1)),
         "forbidden": ({SECRET_URL: dict(ok((HTML_TYPE,), b""), status=403)},
                       ("status", "URL HTTP status refused: 403", SECRET_SHOWN, 1, 403, 0)),
-        "two file names": ({SECRET_URL: ok((OCTET, ("Content-Disposition", 'attachment; filename="a.pdf"'),
-                                            ("Content-Disposition", 'attachment; filename="b.pdf"')), b"%PDF-")},
-                           ("media", "URL duplicate content-disposition header refused", SECRET_SHOWN, 1, 200, 0)),
-        "replacement charset": (page_as("text/html; charset=iso-2022-kr"), ("encoding", encoding, SECRET_SHOWN, 1, 200, 0)),
-        "two charsets": (page_as("text/html; charset=utf-8; charset=koi8-r"),
-                         ("encoding", "URL charset declared more than once", SECRET_SHOWN, 1, 200, 0)),
-        "two types with charsets": (page_as("text/html; charset=utf-8, text/html; charset=koi8-r"),
-                                    ("encoding", "URL charset declared more than once", SECRET_SHOWN, 1, 200, 0)),
+        "no text at all": ({SECRET_URL: ok((("Content-Type", "text/html; charset=foo"),), b"\1\2\xff")},
+                           ("encoding", encoding, SECRET_SHOWN, 1, 200, 0)),
         "eleven hops": (redirect_chain(302), ("redirect", limit % 302, site + "hop11", 11, 302, 10)),
         "eleven hops, last 307": (redirect_chain(307), ("redirect", limit % 307, site + "hop11", 11, 307, 10))}
 
@@ -1466,8 +1443,10 @@ def test_error_status_prints_its_page_and_only_an_answer_without_text_is_refused
         "login": (401, HTML_TYPE, login, shown("Password", "login_page", challenge="login")),
         "empty": (404, HTML_TYPE, " ", nothing(404)),
         "no text": (503, HTML_TYPE, "<div></div>", nothing(503)),
-        "type refused with 200 too": (500, ("Content-Type", "application/json"), '{"a":1}', nothing(500)),
-        "undecodable": (403, ("Content-Type", "text/html; charset=iso-2022-kr"), CLOUDFLARE, nothing(403)),
+        "data": (500, ("Content-Type", "application/json"), '{"a":1}', shown('{"a":1}')),
+        "type refused with 200 too": (500, ("Content-Type", "image/png"), "PNG", nothing(500)),
+        "charset that no browser decodes": (403, ("Content-Type", "text/html; charset=iso-2022-kr"), CLOUDFLARE, shown(
+            "Enable JavaScript and cookies to continue", "charset_guessed", challenge="cloudflare")),
         "app shell": (404, HTML_TYPE, HN_SHELL, shown("Rust results", ran=True)),
         "app shell that may be a check": (403, HTML_TYPE, HN_SHELL, shown(
             "This page will only work with JavaScript enabled", "content_not_confirmed")),

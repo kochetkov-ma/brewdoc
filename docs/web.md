@@ -45,7 +45,7 @@ If `file_ok` is `false`, nothing was written. `reason` names the cause, `hint` a
 
 ## Online documents
 
-The address may point to any [supported format](formats/README.md). The type comes from the server's label and the first bytes. If a label is missing, old or general, the bytes decide. `/../` in addresses is resolved. An unknown charset is refused, unless the page has no NUL bytes and names a known one or is valid UTF-8. A PDF or Office file labeled as a web page or text converts. A PDF or Office label on another format is refused.
+The address may point to any [supported format](formats/README.md). The bytes decide what it is, not the server's label. Other text, such as JSON, XML or CSV, is printed as it is. Pictures, sound, video, fonts and other binary data are refused. If the charset is unknown or wrong, a mark in the page or valid UTF-8 decides. Without either, `�` stands for unreadable letters, `partial`. `/../` in addresses is resolved.
 
 ## Redirects
 
@@ -88,7 +88,7 @@ BrewDoc prints every page that shows something. A login, error status, notice or
 | `URL HTTP status refused: 404` | An error status without any text | Check the address |
 | `URL page has no readable text, only a captcha` | As it says | Save it in your browser and convert it |
 | `URL page content was not produced by the bounded JavaScript engine` | The page needs a real browser | Same |
-| `URL document does not match its media type` | Wrong label | Download the file and correct its ending |
+| `URL document format not recognized`, `URL content type refused` | Neither text nor a supported format | Check the address |
 | `URL page has no readable text without its scripts` | The scripts did not run | Try `--render-js always` |
 | `URL page has no readable text`, nothing after it | Not even a label, or its scripts fail here | Open it in a browser |
 | `URL request count limit exceeded`, `URL aggregate byte limit exceeded`, `JavaScript limit or safety rule stopped the page` | The scripts break a limit or a safety rule | Add `--render-js never` |

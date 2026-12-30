@@ -118,7 +118,7 @@ The first rule that fits decides:
 3. The first `<meta>` in the first 1,024 bytes that names one.
 4. UTF-8.
 
-A label for a single-byte character set gives way when the text is valid UTF-8. When UTF-8 does not fit either, BrewDoc looks for a later `<meta>` and then guesses between Windows-1252, Windows-1251 and KOI8-R from the bytes. A guess stands in the receipt as `charset_fallback`. If the server names an unknown character set, BrewDoc does not guess. Text that fits no rule is refused.
+A label for a single-byte character set gives way when the text is valid UTF-8. When UTF-8 does not fit either, BrewDoc looks for a later `<meta>` and then guesses between Windows-1252, Windows-1251 and KOI8-R from the bytes. A guess stands in the receipt as `charset_fallback`. If the server names an unknown character set, BrewDoc does not guess. Text that fits no rule is refused, but [printed with `�`](../web.md) with `--url`.
 
 ### Escaping
 

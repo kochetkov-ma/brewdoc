@@ -130,6 +130,10 @@ _LATIN_CODECS = frozenset({"cp1252", "cp1254", "cp1257", "cp1258", "iso8859_13",
 _NOT_TEXT = re.compile("[\x80-\x9f\ufffd]")
 # Fewer valid multi-byte sequences may be an accident; of 996,490 short legacy phrases 37 reach 4.
 _UTF8_SEQUENCES = 4
+# Control characters that text does not hold, by the WHATWG sniffing rule.
+_CONTROL = re.compile("[\0-\x08\x0b\x0e-\x1a\x1c-\x1f]")
+# ASCII bytes that mean other letters in ISO-2022-KR, ISO-2022-CN and HZ.
+_SHIFTED = re.compile(r"(?:\x1b\$[)*+][A-Z])?\x0e[^\x0f\n]*+\x0f?|\x1b\$[)*+][A-Z]|~\{(?:[!-}]{2})++(?:~\})?")
 # A lone surrogate marks one invalid sequence; no WHATWG codec decodes to a surrogate.
 _INVALID_UTF8 = "\ud800"
 
@@ -301,6 +305,49 @@ def _shared_charset(raw: bytes, shared: str) -> str | None:
         return "windows-1252"
     name = _legacy_charset(raw[:65536])
     return None if shared and name == "KOI8-R" else name    # upper-case text of any origin looks like KOI8-R
+
+
+def _utf16_text(raw: bytes) -> tuple[str, str] | None:
+    """Return UTF-16 text without a byte order mark and its WHATWG name, or None. Other files with NUL bytes hold control
+    characters too, or have NUL bytes at even and odd places."""
+    even, odd = raw[:4096:2].count(0), raw[1:4096:2].count(0)
+    if bool(even) == bool(odd) or 16 * (even + odd) < len(raw[:4096:2]):
+        return None
+    name = "UTF-16LE" if odd else "UTF-16BE"
+    try:
+        text = raw.decode(name)
+    except UnicodeDecodeError:
+        return None
+    return None if _CONTROL.search(text) else (text, name)
+
+
+def _fitting_label(raw: bytes, label: str | None) -> str | None:
+    """Return the label, or "" for UTF-16 on ASCII text, which would pass for Chinese."""
+    wide = _ENCODINGS.get(label or "", ("",))[0].startswith("UTF-16")
+    return "" if wide and raw.isascii() and b"\0" not in raw else label
+
+
+def _decode_anyway(raw: bytes, label: str | None, *, meta: bool = True) -> tuple[str, str, str, bool]:
+    """Decode a page or, without `meta`, a text from the web by `_decode_html`. What it refuses gets U+FFFD, never a guess.
+    The last value tells whether the charset is uncertain. The label is "" if no browser knows it."""
+    marked, label = raw.startswith(tuple(_BOMS)), _fitting_label(raw, label)
+    if not marked and (wide := _utf16_text(raw)):
+        known = _ENCODINGS.get(label or "", ("",))[0]
+        return *wide, "header" if wide[1] == known else "fallback", wide[1] != known
+    named = label or (next(_meta_labels(raw[:1024]), None) if meta else None)
+    refused = not marked and named in _REFUSED_LABELS
+    for declared in () if refused else dict.fromkeys((label or None, None)):
+        try:
+            text, name, source = _decode_html(raw, declared, meta=meta, guess=meta and label is None)
+        except BrewdocError:
+            continue
+        return text, name, source, source == "fallback" and name != "UTF-8" or declared != (label or None)
+    text = raw.decode("utf-8", "replace")
+    if refused:
+        text = _SHIFTED.sub("\ufffd", text)
+    if (controls := len(_CONTROL.findall(text))) >= 2 and 50 * controls > len(text):
+        raise BrewdocError("HTML charset declaration refused")  # Not text at all.
+    return text, "UTF-8", "fallback", True
 
 
 def _decode_html(raw: bytes, header_charset: str | None = None, *, meta: bool = True,
