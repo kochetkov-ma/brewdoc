@@ -747,7 +747,10 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
                 value = message.get('value')
                 if not isinstance(value, str):
                     raise BrewdocError('JS resource base IPC invalid')
-                base = _page_url(final_url, value)
+                try:
+                    base = _page_url(final_url, value)
+                except URLPolicyError:
+                    base = None  # A base that no request may use is ignored, as in `_page_base`.
                 tell({'timing': True} if timing_stop else {'base': base or ''})
             elif message.get('kind') == 'timing':
                 offered = message.get('recovery_deadline')

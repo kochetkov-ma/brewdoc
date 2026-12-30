@@ -155,8 +155,8 @@ def test_chain_prints_the_page_that_says_most_about_its_end(monkeypatch, tmp_pat
                 ("a captcha", dict(page_hop("<p>Verify</p>"), status=403, headers=(("Content-Type", "text/html"), ("cf-mitigated", "challenge"))),
                  "redirect_stopped", NEXT, None),
                 ("a picture", ok((("Content-Type", "image/png"),), b"\x89PNG"), "redirect_stopped", NEXT, None))},
-        "data before a port": ({START: stub("0; url=https://site.test:8443/", "", data)}, None, (
-            "Kettles\n\nKettles from Lisbon since 1920\n", [("redirect_stopped", "https://site.test:8443/")], None)),
+        "data before a port": ({START: stub("0; url=https://site.test:25/", "", data)}, None, (
+            "Kettles\n\nKettles from Lisbon since 1920\n", [("redirect_stopped", "https://site.test:25/")], None)),
         "output is a folder": ({START: first, NEXT: login}, tmp_path, ("output target is not a regular file", [("login_page", NEXT)], "login"))}
 
     def follow(pages, out):
@@ -250,7 +250,7 @@ def test_http_redirects_never_ask_for_an_address_again(monkeypatch):
         "www host by http": (START, {START: moved(away), away: page_hop(STORY)}, (0, None, CONVERTED, 1, [START, away])),
         "page without a target": (START, {START: sends("")}, (0, None, shown, 0, [START])),
         "page beside a script address": (START, {START: sends("javascript:go()")}, (0, None, shown, 0, [START])),
-        "page beside a target that is refused": (START, {START: sends("https://site.test:8443/")}, (1, "redirect", REFUSED, 0, [START])),
+        "page beside a target that is refused": (START, {START: sends("https://site.test:25/")}, (1, "redirect", REFUSED, 0, [START])),
         "nothing without a target": (START, {START: moved("")}, (1, "redirect", REFUSED, 0, [START]))}
     # WHEN URL acquisition follows each
     found, expected = outcomes(table, lambda start, pages: followed(monkeypatch, start, pages))
@@ -527,7 +527,7 @@ def test_script_that_leaves_a_nearly_empty_page_is_followed_inside_its_site(monk
         **{"to " + other: ({START: leaving("location='%s/a?token=secret'" % other), other + "/a?token=secret": story}, (
             0, None, CONVERTED, 1, [START, APP, other + "/a?token=secret"])) for other in (
                 "https://other.test", "https://m.site.test", "http://www.site.test")},
-        "to another port of its www host": ({START: leaving("location='https://www.site.test:8443/'")}, (
+        "to another port of its www host": ({START: leaving("location='https://www.site.test:25/'")}, (
             1, "redirect", REFUSED, 0, [START, APP])),
         "to another site by HTTP": ({START: leaving("go()"), NEXT: moved("https://other.test/story"), "https://other.test/story": story}, (
             0, None, CONVERTED, 2, [START, APP, NEXT, "https://other.test/story"])),

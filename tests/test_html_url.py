@@ -293,6 +293,9 @@ def test_pinned_https_connection_verifies_hostname_and_keeps_tls_required(htmlur
 def test_valid_url_keeps_its_resource_and_normalizes_only_host_and_default_port(htmlurl):
     # GIVEN absolute HTTP addresses with an escaped path, a query, a fragment, a Unicode or IPv6 host and default ports
     urls = {"https://ExAmPle.COM:443/docs?token=secret#part": "https://example.com/docs?token=secret#part",
+            "https://my_site.Example.com./": "https://my_site.example.com/", "https://-a-.example.com/100%?q=%": "https://-a-.example.com/100%?q=%",
+            "http://nas:8443/a/../b": "http://nas:8443/b", "http://example.com:443/": "http://example.com:443/",
+            "https://example.com:/": "https://example.com/", "https://[2606:4700:4700::1111]:0444/": "https://[2606:4700:4700::1111]:444/",
             "http://example.com:80": "http://example.com/", "https://example.com/a%2Fb?q=a%26b": "https://example.com/a%2Fb?q=a%26b",
             "https://b\u00fccher.example/\u6771\u4eac": "https://xn--bcher-kva.example/\u6771\u4eac",
             "https://[2606:4700:4700::1111]:443/": "https://[2606:4700:4700::1111]/",
@@ -314,13 +317,13 @@ SCHEME, HOST_REFUSED, SYNTAX = "URL scheme refused", "URL host refused", "URL sy
 def test_unsafe_or_ambiguous_url_is_refused(htmlurl):
     # GIVEN unsupported, ambiguous, malformed and oversized addresses, each with its reason
     urls = {"file:///etc/passwd": SCHEME, "ftp://example.com/a": SCHEME, "//example.com/a": SCHEME, "https:///a": HOST_REFUSED,
-            "https://user:password@example.com/": "URL credentials refused", "https://example.com:444/": "URL port refused",
-            "http://example.com:443/": "URL port refused", "https://example.com:/": "URL port refused",
-            "https://example.com:invalid/": HOST_REFUSED, "https://example.com/%GG": SYNTAX, "https://example.com/%": SYNTAX,
+            "https://user:password@example.com/": "URL credentials refused", "https://example.com:25/": "URL port refused",
+            "http://example.com:6667/": "URL port refused", "https://example.com:65536/": HOST_REFUSED,
+            "https://example.com:invalid/": HOST_REFUSED, "https://exam%70le.com/": HOST_REFUSED, "https://a..b/": HOST_REFUSED,
             "https://example.com/\nsecret": SYNTAX, "https://example.com/\x00secret": SYNTAX,
             "https://example.com\\@evil.example/": SYNTAX, "https://127.1/": HOST_REFUSED, "https://2130706433/": HOST_REFUSED,
             "https://0177.0.0.1/": HOST_REFUSED, "https://0x7f000001/": HOST_REFUSED, "https://[fe80::1%25en0]/": HOST_REFUSED,
-            "https://example.com:444/a/../b": "URL port refused", "https://u:p@example.com/%2e%2e/": "URL credentials refused",
+            "https://example.com:25/a/../b": "URL port refused", "https://u:p@example.com/%2e%2e/": "URL credentials refused",
             "https://example.com/" + "a" * 8173: SYNTAX, "https://example.com/" + "\u00e9" * 4087: SYNTAX}
     found = {}
     # WHEN each is validated
@@ -520,7 +523,7 @@ def test_private_dns_hard_failure_preserves_existing_output_and_exact_safe_recei
             "soft_window_origin": None, "timeout_seconds": 30.0, "http_status": None, "redirect_count": 0,
             "challenge": None, "charset": None, "charset_source": None, "render_js": None,
         },
-        "hint": "Private addresses are refused. Save the page as .html and convert the file.",
+        "hint": "The address is inside your network. If you know the site, --allow-private reads it, but no other private address.",
     }
     # THEN the whole refusal is sanitized and no snapshot or output is published
     assert (result, out.read_bytes(), sorted(path.name for path in tmp_path.iterdir())) == (
@@ -880,7 +883,7 @@ def test_redirect_location_whitespace_is_percent_encoded_before_validation(htmlu
     # GIVEN Location values with raw whitespace or bytes that http.client decoded as Latin-1
     site, start = "https://example.com", "https://example.com/start"
     targets = {"/a b": "/a%20b", "\t /a b\r\n": "/a%20b", "/caf\xc3\xa9 menu": "/caf\u00e9%20menu", "/a\xa0b": "/a%A0b",
-               "/x\u3000y": "/x%E3%80%80y"}
+               "/x\u3000y": "/x%E3%80%80y", "/a%": "/a%", "\\a\\b?c=\\d": "/a/b?c=%5Cd", "https:\\\\example.com\\@b": "/@b"}
     found = {}
     # WHEN acquisition follows each
     for location, target in targets.items():
@@ -888,7 +891,7 @@ def test_redirect_location_whitespace_is_percent_encoded_before_validation(htmlu
         found[location] = (htmlurl._fetch(start)["final_url"], calls)
     # THEN each target is written as a browser writes it
     assert found == {location: (site + target, [start, site + target]) for location, target in targets.items()}, \
-        "whitespace in a Location must not refuse the redirect"
+        "whitespace, `%` or `\\\\` in a Location must not refuse the redirect"
 
 
 def redirect_chain(last_status):
@@ -905,8 +908,7 @@ def test_url_refusal_reports_its_real_stage_and_redacted_failing_url(htmlurl, mo
     limit = "URL redirect limit exceeded after 10 hops (last status %d)"
 
     table = {
-        "lone percent": ({SECRET_URL: moved("/a%")}, ("redirect", target, site + "a%", 1, 302, 0)),
-        "backslash": ({SECRET_URL: moved("/a\\b")}, ("redirect", target, site + "a\\b", 1, 302, 0)),
+        "blocked port": ({SECRET_URL: moved("https://example.com:25/a")}, ("redirect", target, site[:-1] + ":25/a", 1, 302, 0)),
         "credentials": ({SECRET_URL: moved("https://user:pw@example.com/")}, ("redirect", target, site, 1, 302, 0)),
         "no location": ({SECRET_URL: {"status": 302, "headers": (), "entity": b"", "body": b""}},
                         ("redirect", target, SECRET_SHOWN, 1, 302, 0)),

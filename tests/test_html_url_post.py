@@ -273,9 +273,9 @@ FAILS_ALONE = {  # name: (requests before the other content, answers, (text show
         [post("/d", "a=1")], {A + "/d": answer(b"\xe9" * (5 * MIB)).replace(b"text/plain", b"text/plain; charset=iso-8859-1", 1)},
         ("failed;", [sent(A + "/d", b"a=1")], tally(1, 0, OWN_D))),
     "boundary-grown-by-a-part": ([post("/d", "a=1", "multipart/form-data; boundary=" + "0" * 99999)], {}, ("failed;", [], tally(0, 1))),
-    "other-port": ([post(A + ":8443/d", "a=1"), post(A + ":8443/d#top", "a=1"), post(A + ":8443/e", "a=1")], {}, ("failed;" * 3, [], tally(0, 2))),
+    "other-port": ([post(A + ":25/d", "a=1"), post(A + ":25/d#top", "a=1"), post(A + ":25/e", "a=1")], {}, ("failed;" * 3, [], tally(0, 2))),
     "other-port-and-a-header-that-browsers-drop": (
-        [post(A + ":8443/d", "a=1"), post(A + ":8443/d", "a=1", headers={"Host": "a.test"})], {}, ("failed;" * 2, [], tally(0, 1))),
+        [post(A + ":25/d", "a=1"), post(A + ":25/d", "a=1", headers={"Host": "a.test"})], {}, ("failed;" * 2, [], tally(0, 1))),
     "results-of-a-bot-check": (  # Only a script file of its host, and hosts of another name, may be asked.
         [post(WAF + path, "a=1") for path in (
             "/a1/mp_verify?region=eu", "/a1/report", "/a1/telemetry", "/voucher", "/a1/verify", "/a1/mp_verify/", "/a1/%6dp_verify", "/a1/reports")]
@@ -677,7 +677,7 @@ def test_receipt_and_diagnostics_never_hold_what_was_sent(monkeypatch, capsys):
         """Return one POST with a secret in its query, fragment, body and own header."""
         return post(url + "?key=secret-1#secret-2", "secret-3", headers={"Content-Type": kind, "X-Key": "secret-4", "Authorization": "Bearer secret-7"} | headers)
 
-    requests = [secret("/d"), secret("/broken"), secret("/moved"), secret(B + "/d", JSON), secret("/login", Cookie="secret-5"), secret(A + ":8443/d")]
+    requests = [secret("/d"), secret("/broken"), secret("/moved"), secret(B + "/d", JSON), secret("/login", Cookie="secret-5"), secret(A + ":25/d")]
     requests += [{"url": url, "headers": {"Authorization": value}} for url, value in (
         ("/ok", "Bearer secret-7"), ("/broken?key=secret-1", "Bearer secret-7"), (B + "/d", "secret-7"), ("/long", "secret-7" * 1025))]
     answers = {A + "/broken?key=secret-1": None, A + "/moved?key=secret-1": hop("/e?key=secret-6")}
@@ -777,10 +777,10 @@ def test_refused_post_costs_little_memory(monkeypatch):
     def attempts(size, surplus):
         """Return three refused POSTs with values of this size, 75 good ones and five to other addresses."""
         big = "a" * size
-        return [post("/d", record={"url": A + ":81/" + big}), post("/d", record={"headers": {"x": big}}), post("/d", record={"headers": [big]}),
+        return [post("/d", record={"url": A + ":87/" + big}), post("/d", record={"headers": {"x": big}}), post("/d", record={"headers": [big]}),
                 *[post("/%d" % index) for index in range(75)], *[post("%s/more/%d" % (surplus, index)) for index in range(5)]]
 
-    pages = {"short": attempts(8193, A), "long": attempts(1000000, A), "refused-port": attempts(8193, A + ":81")}
+    pages = {"short": attempts(8193, A), "long": attempts(1000000, A), "refused-port": attempts(8193, A + ":87")}
     entries, found, count = [], {}, htmlurl._post_entry
     monkeypatch.setattr(htmlurl, "_post_entry", lambda budget: entries.append(len(pickle.dumps(budget["posts"]))) or count(budget))
     _replace_worker(monkeypatch, STAND_IN)

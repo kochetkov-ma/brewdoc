@@ -800,7 +800,7 @@ def page_base(href):
 def test_unusable_base_is_ignored():
     # GIVEN bases that no browser can parse, and bases outside the URL rules
     broken = ["http://[", "http://a b/"]
-    foreign = ["file:///etc/", "javascript:alert(1)", "https://user:secret@example.com/", "https://example.com:444/"]
+    foreign = ["file:///etc/", "javascript:alert(1)", "https://user:secret@example.com/", "https://example.com:25/"]
     # WHEN each page is frozen
     found = {href: page_base(href) for href in broken + foreign}
     # THEN the page address stands in for each

@@ -162,7 +162,7 @@ def test_inline_module_inserted_after_push_uses_the_base_of_the_document(base, d
 
 def test_request_to_a_refused_address_fails_alone_without_reaching_the_transport():
     # GIVEN a page whose script file and whose own requests name addresses that the rules refuse
-    refused = ["https://fixture.test:8080/item", "https://fixture.test:0443/item",
+    refused = ["https://fixture.test:25/item", "https://fixture.test:0993/item",
                "https://0x7f000001/item", "https://fixture.test/a/%2e%2e/../:8080/%2e/" + "a" * 8192, "ftp://fixture.test/item"]
     source = _page('history.pushState(null,"","next/");(async()=>{const seen=[];for(const url of ' + json.dumps(refused)
                    + ')await fetch(url).catch(error=>seen.push(error.name));document.querySelector("p").textContent=seen.join()})()'

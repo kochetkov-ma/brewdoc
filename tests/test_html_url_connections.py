@@ -862,10 +862,10 @@ OWN_BASE = "<script>const b=document.createElement('base');b.href=%s;document.he
                  {A + "/d": hop("https://[::ffff:10.0.0.1]/d")}, id="own-header-sent-to-a-private-host"),
     pytest.param("<script src='/a.js'></script>", {A + "/a.js": hop("http://b.test/b.js")}, id="script-sent-to-http"),
     pytest.param("<script src='http://a.test/b.js'></script>", {}, id="script-by-http"),
-    pytest.param(OWN_BASE % ("'https://a.test:8443/'", "fetch('x').catch(()=>{});b.remove()"), {}, id="data-below-a-base-with-a-port"),
+    pytest.param(OWN_BASE % ("'https://a.test:25/'", "fetch('x').catch(()=>{});b.remove()"), {}, id="data-below-a-base-with-a-port"),
     pytest.param(OWN_BASE % ("'ftp://a.test/'", "fetch('x').catch(()=>{});b.remove()"), {}, id="data-below-an-ftp-base"),
     pytest.param(OWN_BASE % ("'/'+'a'.repeat(9000)+'/'", "fetch('x').catch(()=>{});b.remove()"), {}, id="data-below-a-long-base"),
-    pytest.param(OWN_BASE % ("'https://a.test:8443/'", "const s=document.createElement('script');s.src='x.js';s.onerror=()=>b.remove();document.body.append(s)"), {},
+    pytest.param(OWN_BASE % ("'https://a.test:25/'", "const s=document.createElement('script');s.src='x.js';s.onerror=()=>b.remove();document.body.append(s)"), {},
                  id="script-below-a-base-with-a-port"),
 ])
 def test_refused_request_of_a_script_fails_alone(monkeypatch, script, answers):

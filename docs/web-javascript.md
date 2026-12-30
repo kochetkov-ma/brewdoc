@@ -52,7 +52,7 @@ While a page waits for a script file or data, BrewDoc loads in parallel: script 
 - At most 12 load at once, 6 per scheme and host, plus the one a script waits for. Up to 32 wait until a script asks, at most 24 of them imports or links, 16 links. At 32 MiB of answers this pauses.
 - Up to 300 files no script asks for come on top of the [300 requests](limits.md#web-addresses). A POST sent ahead counts in `sent` of the [receipt](receipt.md#web-addresses).
 - As in browsers, requests sent ahead lack cookies set later.
-- Scripts never look up `.local` names: the request fails.
+- Requests of scripts to other hosts ending in `.local` fail without a lookup.
 - `import()` and style sheets load one by one.
 
 ## When the capture ends

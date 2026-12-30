@@ -15,6 +15,11 @@ from brewdoc.common import BrewdocError
 # Every request names this client, and page scripts read it from `navigator.userAgent`.
 _USER_AGENT = "Mozilla/5.0 (compatible; BrewDoc/%s)" % __version__.rpartition(".")[0]
 _BODY_LIMIT = 8 * 1048576
+# Ports of other services that browsers never open: "port blocking" of the Fetch Standard.
+_BLOCKED_PORTS = frozenset(map(int, (
+    "0 1 7 9 11 13 15 17 19 20 21 22 23 25 37 42 43 53 69 77 79 87 95 101 102 103 104 109 110 111 113 115 117 119 123 135 137 "
+    "139 143 161 179 389 427 465 512 513 514 515 526 530 531 532 540 548 554 556 563 587 601 636 989 990 993 995 1719 1720 "
+    "1723 2049 3659 4045 4190 5060 5061 6000 6566 6665 6666 6667 6668 6669 6679 6697 10080").split()))
 _HEADER_LIMIT = 16 * 1024
 # The only script stops that keep the acquired HTML, with the snapshot kind and error category of each.
 QUOTA_LABELS = {"storage": "initial_html_storage_fallback", "jobs": "initial_html_job_fallback",
@@ -136,12 +141,17 @@ def _plain_path(path: str) -> str:
     return "/" + "/".join(kept + [""] * (name in (".", "..")))
 
 
+def _port(scheme: str, port: int | None = None) -> int:
+    """Return the port of an address, or without one that of its scheme."""
+    return port or (443 if scheme == "https" else 80)
+
+
 def _validate_url(url: str) -> str:
     """Canonicalize one unambiguous HTTP(S) URL without changing its query values."""
     if (not isinstance(url, str) or not url or len(url.encode("utf-8", "surrogatepass")) > 8192
             or any(ord(char) <= 32 or ord(char) == 127 or char.isspace()
                    or 0xD800 <= ord(char) <= 0xDFFF for char in url)
-            or "\\" in url or re.search(r"%(?![0-9A-Fa-f]{2})", url)):
+            or "\\" in url):
         raise URLSyntaxError("URL syntax refused")
     try:
         parts = urlsplit(url)
@@ -151,32 +161,33 @@ def _validate_url(url: str) -> str:
             raise URLPolicyError("URL credentials refused")
         host = parts.hostname
         port = parts.port
-        expected = 443 if parts.scheme == "https" else 80
         if not host or "%" in host or host.endswith(".."):
             raise URLPolicyError("URL host refused")
-        if parts.netloc.endswith(":") or port not in (None, expected):
+        if port in _BLOCKED_PORTS:
             raise URLPolicyError("URL port refused")
         if ":" in host:
             host = "[%s]" % ipaddress.IPv6Address(host).compressed
         else:
             host = host.rstrip(".").encode("idna").decode("ascii").lower()
             if not host or len(host) > 253 or any(not re.fullmatch(
-                    r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label) for label in host.split(".")):
+                    r"[a-z0-9_-]{1,63}", label) for label in host.split(".")):
                 raise URLPolicyError("URL host refused")
             if re.fullmatch(r"[0-9.]+", host) or host.startswith("0x"):
                 host = str(ipaddress.IPv4Address(host))
-        explicit_port = parts.netloc.rsplit(":", 1)[-1]
-        if port is not None and explicit_port != str(expected):
-            raise URLPolicyError("URL port refused")
+        if port not in (None, _port(parts.scheme)):
+            host += ":%d" % port
         return urlunsplit((parts.scheme, host, _plain_path(parts.path), parts.query, parts.fragment))
     except (ValueError, UnicodeError) as exc:
         raise URLSyntaxError("URL host refused") from exc
 
 
 def _browser_target(value: str) -> str:
-    """Percent-encode whitespace in a redirect target like a browser before validation."""
+    """Percent-encode whitespace in a redirect target like a browser before validation. A `\\` means `/`, but not in the query."""
     value = value.translate(dict.fromkeys(map(ord, "\t\n\r"))).strip("".join(map(chr, range(33))))
-    return "".join(quote(char, safe="") if ord(char) <= 32 or ord(char) == 127 or char.isspace() else char
+    path = re.match(r"[^?#]*", value)[0]
+    if not re.match(r"(?!https?:)[a-z][a-z0-9+.-]*:", path, re.I):
+        value = path.replace("\\", "/") + value[len(path):]
+    return "".join(quote(char, safe="") if ord(char) <= 32 or ord(char) == 127 or char.isspace() or char == "\\" else char
                    for char in value)
 
 

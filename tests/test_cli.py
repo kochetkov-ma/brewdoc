@@ -138,6 +138,8 @@ WRONG_OPTIONS = {
         "unrecognized arguments: --no-allow-pos\nhint: Did you mean --no-allow-post?\n"),
     "cut-insecure": (["--url", "https://example.com/", "--insecur"],
         "unrecognized arguments: --insecur\nhint: Did you mean --insecure?\n"),
+    "cut-allow-private": (["--url", "https://example.com/", "--allow-priv"],
+        "unrecognized arguments: --allow-priv\nhint: Did you mean --allow-private?\n"),
     "short-user-agent": (["--url", "https://example.com/", "--us=Ferry"], "unrecognized arguments: --us=Ferry" + SEE_HELP),
     "two-user-agents": (["--url", "https://example.com/", "--user-agent", "A", "--user-agent", "B"],
         "--user-agent was given 2 times\nhint: One name per run.\n"),

@@ -311,6 +311,7 @@ PRINTED = {
     "xlsm as xlsb": ((typed("application/vnd.ms-excel.sheet.binary.macroenabled.12"),), macro_book, "sheet", CONTRADICTED, None),
     "odt as epub": ((typed("application/epub+zip"),), fixture("odt/tika-testODTStyles2.odt"), "odt", CONTRADICTED, None),
     "pdf as mail": ((typed("message/rfc822"),), pdf_bytes, "pdf", CONTRADICTED, "Quarterly report"),
+    "page as mail": ((typed("message/rfc822"),), plain(HTML), "html", CONTRADICTED, TEXT),
     "page as pdf": ((typed("application/pdf"),), plain(HTML), "html", CONTRADICTED, TEXT),
     "text as pdf": ((typed("application/pdf"),), plain(TEXT.encode()), "text", CONTRADICTED, TEXT),
     "page without type by statistics": ((), markup(FARE, "cp1251"), "html", GUESSED, FARE),

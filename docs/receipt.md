@@ -95,7 +95,7 @@ The receipt of [calamine-inventory-table.xlsx](../tests/fixtures/xlsx/calamine-i
 | `first_cause` | [What went wrong first](web-javascript.md#the-first-cause), or `null` |
 | `errors`, `error_count` | Up to 16 problems, each with its [kind](web-javascript.md#why-a-capture-is-partial) and address |
 | `pending` | Open requests, timers and promises |
-| `final_url`, `redirect_count`, `http_status` | Where the address led. Exit code 0 does not mean status 200 |
+| `final_url`, `redirect_count`, `http_status` | Where it led, also an error |
 | `post` | If a script tried a [POST](web-script-reference.md#post-requests) without `--no-allow-post`: `sent` and `not_sent` count different POSTs, `destinations` lists `host` and `path` (percent-encoded, cut at 200 characters). Never query or data |
 | `cookies` | `stored`: cookies of the page at the end, without what scripts wrote after the last request. `sent`: requests with any, without those in `unused_requests`, which can carry cookies too. No names or values. Missing if both are 0 |
 | `unused_requests` | Requests [sent ahead](web-javascript.md#files-loaded-ahead) that no script asked for, with redirects. Missing if 0 |
@@ -103,7 +103,7 @@ The receipt of [calamine-inventory-table.xlsx](../tests/fixtures/xlsx/calamine-i
 | `reload_cookie` | Name of a cookie that [loaded a page again](web-script-reference.md#a-page-that-only-sets-a-cookie) |
 | `render_js`, `mode` | Chosen script mode and what ran |
 | `charset`, `charset_source` | Character set and where it was named |
-| `tls_verified` | `false` with `--insecure`, else missing |
+| `tls_verified`, `private_allowed` | `false` with `--insecure`, `true` with `--allow-private` |
 | `refusal_stage`, `challenge` | Step that refused, and the captcha or login, also on a page that was read |
 
 Query values in addresses are removed. Runs can differ in `unused_requests`, and in `post` if the page ends early.

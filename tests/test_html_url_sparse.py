@@ -585,7 +585,7 @@ def test_insecure_page_may_use_insecure_scripts(monkeypatch):
 REFUSED_TARGETS = {
     "https://127.0.0.1/x": ("dns", "https://127.0.0.1/x", True),
     "https://169.254.169.254/latest/": ("dns", "https://169.254.169.254/latest/", True),
-    "https://site.test:8080/x": ("ancillary_transport_failed", "https://site.test:8080/x", False),
+    "https://site.test:25/x": ("ancillary_transport_failed", "https://site.test:25/x", False),
     "https://user:secret@site.test/x": ("ancillary_transport_failed", "https://site.test/x", False)}
 
 

@@ -33,10 +33,10 @@ FED_SHELL = ('<html><head><title>Kettle</title><script type="application/ld+json
 
 BEFORE_CONNECTING = {
     "no-scheme": ("example.com", {}, "url", "URL scheme refused", "https://example.com/"),
-    "port": ("http://example.com:8080/", {}, "url", "URL port refused", "443"),
+    "port": ("http://example.com:25/", {}, "url", "URL port refused", "another service"),
     "credentials": ("https://user:pw@example.com/", {}, "url", "URL credentials refused", "Remove the user name"),
     "space": ("https://example.com/a b", {}, "url", "URL syntax refused", "%20"),
-    "loopback": ("http://127.0.0.1/", {}, "dns", "URL private or special-use destination refused", "convert the file"),
+    "loopback": ("http://127.0.0.1/", {}, "dns", "URL private or special-use destination refused", "--allow-private"),
     "timeout": (PAGE, {"timeout": -1}, "timeout", "URL timeout must be a finite positive number", "--timeout"),
     "sheet": (PAGE, {"sheets": ["Fares"]}, "options", LOCAL_ONLY, "download the file"),
     "artifact": (PAGE, {"artifact_outputs": {"k": "a.json"}}, "options", LOCAL_ONLY, "download the file"),
@@ -44,6 +44,7 @@ BEFORE_CONNECTING = {
     "styles": (PAGE, {"fetch_css": 1}, "options", "fetch_css must be True or False", "option"),
     "post": (PAGE, {"allow_post": "yes"}, "options", "allow_post must be True or False", "option"),
     "certificate": (PAGE, {"insecure": 1}, "options", "insecure must be True or False", "option"),
+    "private": (PAGE, {"allow_private": 1}, "options", "allow_private must be True or False", "option"),
 }
 
 

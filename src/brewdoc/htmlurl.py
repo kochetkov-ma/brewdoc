@@ -57,7 +57,7 @@ from brewdoc._urljs.causes import cause, spent_budget
 from brewdoc._urlpolicy import (_BODY_LIMIT, _SCRIPT_TYPES, _USER_AGENT, QUOTA_LABELS, URLPolicyError,
                                 URLPermissionError, URLQuotaError, URLResourceError, URLTimeoutError, _browser_headers,
                                 _browser_target, _error, _failed_again, _header, _needs_permission, _permits,
-                                _refused_header, _remaining, _request_key, _request_target, _script_kind, _validate_url)
+                                _port, _refused_header, _remaining, _request_key, _request_target, _script_kind, _validate_url)
 from brewdoc._urlrefusal import acquisition_refusal, conversion_refusal, kept_category, media_name
 from brewdoc import htmltext
 from brewdoc.output import temporary_folder
@@ -97,6 +97,10 @@ _V4_DENY = tuple(ipaddress.ip_network(value) for value in (
 _V6_ALLOW = ipaddress.ip_network("2000::/3")
 _V6_DENY = tuple(ipaddress.ip_network(value) for value in (
     "2001::/23", "2001:db8::/32", "2002::/16", "3fff::/20"))
+# What `--allow-private` opens, and the addresses where clouds give out keys: no name may lead there.
+_PRIVATE = tuple(ipaddress.ip_network(value) for value in (
+    "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16", "::1/128", "fc00::/7", "fe80::/10"))
+_CLOUD_KEYS = frozenset({"169.254.169.254", "169.254.170.2", "169.254.170.23", "100.100.100.200", "fd00:ec2::254", "fd00:ec2::23"})
 _OFFICE = "application/vnd.openxmlformats-officedocument."
 _OPEN = "application/vnd.oasis.opendocument."
 _XHTML = "application/xhtml+xml"
@@ -218,6 +222,14 @@ def _public_address(address: str) -> bool:
     return parsed in _V6_ALLOW and not any(parsed in network for network in _V6_DENY)
 
 
+def _private_address(address: str, host: str) -> bool:
+    """Tell whether `--allow-private` opens this address of the typed host. Where clouds give out keys the user must type it."""
+    if "%" in address:
+        return False
+    parsed = ipaddress.ip_address(address)
+    return any(parsed in network for network in _PRIVATE) and (str(parsed) not in _CLOUD_KEYS or str(parsed) == host)
+
+
 class _NoRoom(BrewdocError):
     """The system gives no thread or process. Nothing has been sent."""
 
@@ -255,15 +267,16 @@ def _dns_lookup(host: str, port: int, deadline: float,
 
 def _resolve(host: str, port: int, deadline: float,
              connections: _Connections | _Load | None = None) -> tuple[str, ...]:
-    """Require every DNS candidate to satisfy the same fixed destination policy. `connections` keeps one capture's answers."""
+    """Require every DNS candidate to satisfy the same fixed destination policy. `connections` keeps one capture's answers.
+    The one private host of the call is asked only at its private addresses, if it has any."""
     try:
         addresses = (str(ipaddress.ip_address(host)),)
     except ValueError:
         addresses = (_dns_lookup if connections is None else connections.lookup)(host, port, deadline)
-    if not addresses or any(not isinstance(value, str) or not _public_address(value)
-                            for value in addresses):
+    own = connections and connections.private_host == host and tuple(value for value in addresses if _private_address(value, host))
+    if not own and (not addresses or any(not isinstance(value, str) or not _public_address(value) for value in addresses)):
         raise _error("URL private or special-use destination refused", "dns", URLPolicyError)
-    return tuple(dict.fromkeys(str(ipaddress.ip_address(value)) for value in addresses))
+    return tuple(dict.fromkeys(str(ipaddress.ip_address(value)) for value in own or addresses))
 
 
 def _interrupt_socket(stream: socket.socket, close: bool = False) -> None:
@@ -348,11 +361,11 @@ def _connect_failed(deadline: float) -> BrewdocError:
 
 
 def _connect(url: str, address: str, deadline: float, connect_deadline: float | None = None,
-             load: _Load | None = None, *, insecure: bool = False) -> http.client.HTTPConnection:
-    """Connect numerically, verify the peer, and retain original TLS hostname checks unless `insecure`.
+             load: _Load | None = None, *, insecure: bool = False, private: bool = False) -> http.client.HTTPConnection:
+    """Connect numerically, verify the peer, and retain original TLS hostname checks unless `insecure`. `private` opens private addresses.
     `connect_deadline` bounds only TCP connect; TLS keeps the overall deadline. `load` may cut the stream."""
     parts = urlsplit(url)
-    port = 443 if parts.scheme == "https" else 80
+    port = _port(parts.scheme, parts.port)
     connection = http.client.HTTPConnection(parts.hostname, port, timeout=_remaining(deadline))
     connection.auto_open = 0  # http.client must never reconnect by name, without the checks below
     family = socket.AF_INET6 if ":" in address else socket.AF_INET
@@ -378,7 +391,8 @@ def _connect(url: str, address: str, deadline: float, connect_deadline: float | 
         except OSError as exc:
             raise _connect_failed(deadline) from exc
         peer = str(ipaddress.ip_address(stream.getpeername()[0]))
-        if peer != str(ipaddress.ip_address(address)) or not _public_address(peer):
+        if peer != str(ipaddress.ip_address(address)) or not (
+                _public_address(peer) or private and _private_address(peer, parts.hostname)):
             raise _error("URL connection peer refused", "connect", URLPolicyError)
         stream.settimeout(_remaining(deadline))
         if parts.scheme == "https":
@@ -418,6 +432,7 @@ class _Connections:
         self.user_agent, self.addresses, self.idle = _USER_AGENT, {}, {}
         self.lock, self.lookups, self.closed = threading.Lock(), {}, False
         self.insecure = False  # Whether TLS accepts any certificate.
+        self.private_host = None  # The typed host with `--allow-private`, until a page of another host loads.
         self.scarce = False  # The system gave no thread or process, so from then on nothing is loaded ahead.
 
     def lookup(self, host: str, port: int, deadline: float, *hold: Callable) -> tuple[str, ...]:
@@ -661,8 +676,8 @@ def _request_once(url: str, deadline: float, accept: str, origin: str | None = N
     parts = urlsplit(url)
     kept = None if method == "POST" else connections  # A POST always gets a connection of its own.
     load = connections if isinstance(connections, _Load) else None
-    candidates = _candidates(_resolve(parts.hostname, 443 if parts.scheme == "https" else 80, deadline, connections))
-    connection = kept and kept.take((parts.scheme, parts.hostname))
+    candidates = _candidates(_resolve(parts.hostname, _port(parts.scheme, parts.port), deadline, connections))
+    connection = kept and kept.take(parts[:2])
     watchdog = None
     stage = "connect"
     connect_end = min(deadline, time.monotonic() + _CONNECT_LIMIT)
@@ -677,7 +692,8 @@ def _request_once(url: str, deadline: float, accept: str, origin: str | None = N
                 connection = _connect(url, address, deadline, connect_end if last else
                                       now + min((connect_end - now) / (len(candidates) - index), _CONNECT_SLICE),
                                       *([load] if load else []),
-                                      **({"insecure": True} if connections and connections.insecure else {}))
+                                      **({"insecure": True} if connections and connections.insecure else {}),
+                                      **({"private": True} if connections and connections.private_host == parts.hostname else {}))
                 break
             except BrewdocError as exc:
                 if last or type(exc) is not BrewdocError or getattr(exc, "acquisition_stage", None) != "connect":
@@ -699,7 +715,7 @@ def _request_once(url: str, deadline: float, accept: str, origin: str | None = N
         if load:
             load.hold(stream, sending=True)
         if places is not None:
-            places.append((parts.hostname, target.partition("?")[0][:200]))
+            places.append((parts.netloc, target.partition("?")[0][:200]))
         connection.request(method, target, body=body, headers=headers)
         response = connection.getresponse()
         stage = "bytes"
@@ -719,7 +735,7 @@ def _request_once(url: str, deadline: float, accept: str, origin: str | None = N
                 watchdog.cancel()  # Another thread may use the connection from here on.
                 watchdog.join()
             response.close()  # Python before 3.12.2 does not after the last byte, and would refuse the next answer.
-            kept.put((parts.scheme, parts.hostname), connection)
+            kept.put(parts[:2], connection)
             connection = None
         return {"status": response.status, "headers": headers, "entity": entity, "body": content} | (
             {"flaws": flaws} if flaws else {})
@@ -868,7 +884,8 @@ def _media_suffix(body: bytes, headers: tuple[tuple[str, str], ...], url: str) -
     if suffix in (None, *_TEXT):
         holds = _proved_suffix(body, headers, url)
     else:
-        holds = _proved_format(body) or (suffix if suffix not in _MAGIC or _MAGIC[suffix](body) else None)
+        holds = _proved_format(body) or (
+            suffix if (_MAGIC[suffix](body) if suffix in _MAGIC else not _HTML_START.match(body)) else None)  # No mail starts with a tag.
         if {holds, suffix} == {".xlsx", ".xlsm"}:  # One reader for both workbooks.
             holds = suffix
     if holds := holds or _text_suffix(body, media):
@@ -1024,13 +1041,15 @@ def _text_snapshot(body: bytes, label: str | None) -> tuple[bytes, bool]:
     return body if body.removeprefix(codecs.BOM_UTF8) == snapshot else snapshot, uncertain
 
 
-def _withheld(url: str, kind: str) -> BrewdocError | None:
+def _withheld(url: str, kind: str, connections: _Connections | _Load | None) -> BrewdocError | None:
     """Return why no script may ask this valid address, directly or by a redirect, else None."""
+    host = urlsplit(url).hostname
     if name := _answers_check(url, kind):
         refusal = _error("URL answer to a bot check refused", "url")
         refusal.check = name
         return refusal
-    if urlsplit(url).hostname.endswith(".local"):  # The time of a lookup would tell the names of the user's network.
+    if host.endswith(".local") and not (connections and connections.addresses.get(host)):
+        # The time of a lookup would tell the names of the user's network. That of the page itself is done.
         return _error("URL private or special-use destination refused", "url")
     return None
 
@@ -1297,8 +1316,13 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
         budget["check"] = None
     try:
         while True:
-            if kind not in ("html", "css") and (refusal := _withheld(current, kind)):
+            if kind not in ("html", "css") and (refusal := _withheld(current, kind, connections)):
                 raise refusal
+            host = urlsplit(current).hostname
+            if connections and connections.private_host not in (None, host) and kind == "html":
+                connections.private_host = None  # For good: no page of another site may reach into the user's network.
+            elif connections and connections.private_host == host and any(urlsplit(past).hostname != host for past in redirects):
+                raise _error("URL private or special-use destination refused", "redirect", URLPolicyError)
             if kind == "css":
                 current = current.partition("#")[0]
                 key = _request_key(current)
@@ -1455,6 +1479,7 @@ class _Load:
         self.ahead, self.url, self.cookies, self.options = ahead, url, cookies, options
         self.origin, self.post = urlsplit(url)[:2], options.get("method") == "POST"
         self.user_agent, self.insecure = ahead.connections.user_agent, ahead.connections.insecure
+        self.private_host, self.addresses = ahead.connections.private_host, ahead.connections.addresses
         self.budget = _new_budget()
         self.queued = self.wanted = self.over = False
         # Of the limit of POSTs: what it needs, one more if a question goes before it, and what it holds until its script asks.
@@ -1753,9 +1778,10 @@ def _stylesheets(parser, final_url: str, budget: dict, deadline: float, scriptin
 def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets=None, fetch_css: bool = False,
              artifact_outputs=None, timeout: int | float = _DEFAULT_TIMEOUT,
              article: bool = False, body_only: bool = False, links: bool = True, user_agent: str | None = None,
-             allow_post: bool = True, insecure: bool = False, _sent: dict | None = None) -> tuple[int, dict, str]:
-    """Acquire a frozen URL snapshot, then reuse local conversion and output transactions. Implicit Auto delays engine checks.
-    `allow_post` lets page scripts send POST, `insecure` accepts any certificate, `_sent` is the page that leads here."""
+             allow_post: bool = True, insecure: bool = False, allow_private: bool = False,
+             _sent: dict | None = None) -> tuple[int, dict, str]:
+    """Acquire a frozen URL snapshot, then reuse local conversion and output transactions. `allow_post` is for page scripts,
+    `insecure` accepts any certificate, `allow_private` reads this host in the user's network, `_sent` leads here."""
     mode, implicit = render_js, render_js == "implicit"
     if implicit:
         render_js = "auto"
@@ -1780,7 +1806,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
     def lead(target: str, words: frozenset[str], unsure: bool, least: int) -> tuple[int, dict, str]:
         """Convert the page to which this one leads, unless it is worse than these words."""
         return _run_url(target, out, render_js=mode, fetch_css=fetch_css, timeout=timeout, article=article,
-                        body_only=body_only, links=links, user_agent=user_agent, allow_post=allow_post, insecure=insecure, _sent={
+                        body_only=body_only, links=links, user_agent=user_agent, allow_post=allow_post, insecure=insecure,
+                        allow_private=allow_private, _sent={
                             "requested": requested, "started": started, "budget": budget, "redirects": (*redirects, final_url),
                             "words": words | words_before, "unsure": unsure, "least": least, "repeated": repeated})
 
@@ -1916,6 +1943,10 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
             raise BrewdocError("allow_post must be True or False")
         if type(insecure) is not bool:
             raise BrewdocError("insecure must be True or False")
+        if type(allow_private) is not bool:
+            raise BrewdocError("allow_private must be True or False")
+        if allow_private:
+            acquisition["private_allowed"] = True
         if insecure:
             connections.insecure, acquisition["tls_verified"] = True, False
         if user_agent is not None:
@@ -1926,6 +1957,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
         requested = _validate_url(_sent["requested"] if _sent else url)
         if not render_js:
             requested = urlunsplit(urlsplit(requested)._replace(fragment=""))
+        if allow_private and not _sent:
+            connections.private_host = urlsplit(requested).hostname
         url_hash = hashlib.sha256(requested.encode("utf-8")).hexdigest()
         acquisition.update({"requested_url": _display_url(requested), "url_sha256": url_hash})
         stage = "prerequisites"
@@ -2056,7 +2089,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                 def answered_here(request: dict) -> dict | BrewdocError | None:
                     """Return what a request gets that never leaves, else None."""
                     address = request["url"].partition("#")[0]
-                    if refusal := _withheld(address, request["kind"]):
+                    if refusal := _withheld(address, request["kind"], connections):
                         # No page waits for what Cloudflare measures on ordinary pages, so it costs them no label.
                         return {"status": 204, "headers": (), "body": b"", "final_url": address} if (
                             getattr(refusal, "check", None) == "cloudflare" and "/jsd/" in address) else refusal

@@ -51,7 +51,7 @@ The address may point to any [supported format](formats/README.md). The bytes de
 
 BrewDoc follows up to 10 redirects, script steps and reloads included: by the server or by a page that only forwards within 5 seconds. A step from `https` to `http` on the same host is asked by `https`, unless that is the same address. It stops at:
 
-- an address that it does not read, such as a private one
+- an address that it does not read
 - a repeated address, unless the server changed its cookies since the last visit and no page forwarded in between
 
 Then you get the page before it, `partial` with `redirect_stopped`, or an error if there is none. `errors` names the address. A redirect's own text counts only if it names no web address.
@@ -82,7 +82,7 @@ BrewDoc prints every page that shows something. A login, error status, notice, c
 |---|---|---|
 | `URL scheme refused` | `https://` is missing | Write the full address |
 | `URL DNS resolution failed` | No such host | Check the spelling |
-| `URL private or special-use destination refused` | Inside your network | Save it as `.html` and convert it |
+| `URL private or special-use destination refused` | Inside your network | Add `--allow-private` |
 | `URL deadline exceeded` | Too slow | Raise `--timeout` |
 | `URL TLS certificate refused` | Expired or unknown | Check the address |
 | `URL HTTP status refused: 404` | An error status without any text | Check the address |
@@ -97,7 +97,7 @@ BrewDoc never solves a captcha or logs in. Text beside one is [`partial`](web-ja
 
 ## What it sends and to whom
 
-- Only public addresses on ports 80 and 443. Every name lookup, connection and redirect is checked.
+- Only public addresses, on ports that browsers open. Each lookup and connection is checked. `--allow-private` adds the host you typed.
 - No passwords or proxy settings of your system, no browser cookies.
 - [Cookies](web-script-reference.md#cookies) that a page sets go back only to its own site, also with `--no-render-js`. They end with the call and never reach the disk.
 - `--no-allow-post` stops only POST: scripts can still send data to any public site by GET and HEAD. `--no-render-js` turns all scripts off.

@@ -67,7 +67,7 @@ License, PolyForm Shield 1.0.0:
   requests. Legal rights:
   https://github.com/kochetkov-ma/brewdoc/blob/v%s/LICENSE""" % (__version__, __version__)
 
-FULL_ONLY = ("--allow-post", "--no-allow-post", "--user-agent", "--insecure")  # Never abbreviated, so that --u stays --url.
+FULL_ONLY = ("--allow-post", "--no-allow-post", "--user-agent", "--insecure", "--allow-private")  # Never abbreviated, so that --u stays --url.
 
 
 def _printable(text: str) -> str:
@@ -189,6 +189,8 @@ def build_parser() -> _Parser:
     web.add_argument("--insecure", action="store_true",
                      help="accept any certificate; others on the way can then read and change everything; only for a "
                           "site you know; -k means the same")
+    web.add_argument("--allow-private", action="store_true",
+                     help="read this one site inside your network")
     other = parser.add_argument_group("other")
     other.add_argument("--self-check", action="store_true",
                        help="test this installation offline; exit code 0 means it works")
@@ -218,7 +220,7 @@ def _parse_arguments(parser: _Parser, argv) -> argparse.Namespace:
     url_only = {"--render-js": args.render_js, "--no-render-js": args.no_render_js,
                 "--allow-post": args.allow_post, "--no-allow-post": args.no_allow_post,
                 "--fetch-css": args.fetch_css, "--timeout": args.timeout, "--user-agent": args.user_agent,
-                "--insecure": args.insecure}
+                "--insecure": args.insecure, "--allow-private": args.allow_private}
     for name, value in url_only.items():
         if value and args.url is None:
             parser.error("%s requires --url" % name)
@@ -294,7 +296,8 @@ def _run_command(argv) -> int:
             timeout=_DEFAULT_TIMEOUT if args.timeout is None else args.timeout,
             sheets=args.sheet, artifact_outputs=args.artifact, article=args.article,
             body_only=args.body_only, links=args.links, fetch_css=args.fetch_css,
-            allow_post=not args.no_allow_post, user_agent=args.user_agent, insecure=args.insecure)
+            allow_post=not args.no_allow_post, user_agent=args.user_agent, insecure=args.insecure,
+            allow_private=args.allow_private)
     elif not args.document:
         parser.print_usage()
         return EXIT_USAGE
