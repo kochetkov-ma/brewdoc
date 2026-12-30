@@ -546,7 +546,7 @@ def _guarded_reload(html: str, url: str, shown: str) -> tuple[str, str] | None:
 # A place that a script fills, with the zero before a counter.
 _UNFILLED = re.compile(r"0?\{\{[^{}]{0,500}\}\}")
 # Children of a body that neither show text nor wait for some.
-_NO_PLACE = frozenset({"-text", "-comment", "noscript", "link", "meta", "br", "hr", "input"})
+_NO_PLACE = frozenset({"-text", "-comment", "noscript", "link", "meta", "br", "input"})
 
 
 def _is_dialog(node) -> bool:
@@ -570,13 +570,13 @@ def _dialog_words(area) -> tuple[list[str], list[str]]:
 
 def _holds_page_text(area) -> bool:
     """Tell whether a hidden element holds text of a page: more than a few words outside its links, controls, page chrome
-    and dialogs, without loading labels, bare numbers and texts with places that no script filled."""
+    and dialogs, without bare numbers and texts with places that no script filled."""
     words, beside = [], {}
     for child in htmltext._children(area):
         for node in _page_nodes(child):
             if node.tag != "-text" or not any(map(str.isalpha, text := node.text())):
                 continue
-            if not (_LOADING.fullmatch(text) or _WAITING.fullmatch(text.strip()) or "{{" in text and _UNFILLED.search(text)
+            if not ("{{" in text and _UNFILLED.search(text)
                     or _inherited(node.parent, beside, lambda parent: parent.tag == "a" or _is_dialog(parent) or None)):
                 words += _WORDS.findall(text)
                 if not _says_little(words):
@@ -586,8 +586,8 @@ def _holds_page_text(area) -> bool:
 
 def _uncover(body) -> None:
     """Show the direct children of a body that `aria-hidden` hides only because an open dialog covers the page.
-    Any other shown child means that the page is not covered, so what is hidden beside it is a menu or the like."""
-    covered, dialogs = [], 0
+    Another shown child means that it covers nothing, except frames, videos, pictures without `alt` and short live regions."""
+    covered, opened = [], False
     for node in htmltext._children(body):
         if node.tag == "-text" and _WORDS.search(node.text()):
             return
@@ -601,10 +601,10 @@ def _uncover(body) -> None:
             continue
         inside, outside = _dialog_words(node)
         if inside and not outside:
-            dialogs += 1
+            opened = True
         elif inside or not node.attributes.get("aria-live") or not _says_little(outside):
             return
-    for node in covered if dialogs == 1 else ():
+    for node in covered if opened else ():
         del node.attrs["aria-hidden"]
         node.attrs["data-aria-hidden"] = "true"  # `_aria_hidden` reads the order of both.
         node.attrs["aria-hidden"] = "true"

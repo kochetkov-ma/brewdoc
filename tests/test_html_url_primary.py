@@ -42,7 +42,7 @@ def shown(monkeypatch, body, after, mode="always", **capture):
     ('<main><p>Загрузка…</p></main><app-root hidden></app-root><script src="/boot.js"></script>'
      '<script>const d=document;setTimeout(()=>{d.querySelector("p").textContent="Station 9"},2000)</script>', "Station 9\n"),
     ('<app-root><div style="position:absolute;width:1px;height:1px;overflow:hidden"><h1>Station</h1></div></app-root><script src="/boot.js"></script>', "Station 9\n"),
-    ('<app-root></app-root><div aria-hidden="true">Menu</div><script src="/boot.js"></script><script>'
+    ('<app-root></app-root><div aria-hidden="true">Menu 24</div><script src="/boot.js"></script><script>'
      'for(const e of document.querySelectorAll("app-root,div")){const was=e.getAttribute("aria-hidden");'
      'e.setAttribute("data-aria-hidden","true");if(!was)e.setAttribute("aria-hidden","true")}'
      'document.body.insertAdjacentHTML("beforeend","<p role=dialog>Offer</p>")</script>', "Station 9\n\nOffer\n"),
@@ -67,18 +67,18 @@ def test_auto_runs_the_scripts_of_a_page_without_its_record(monkeypatch, body, t
 
 
 SHOE = "<h1>Blue shoe</h1><p>Leather, 89 EUR, in stock in Lisbon and Porto.</p>"
-LINKS = '<div class="menu" aria-hidden="true">%s</div>' % "".join('<a href="/c%d">Shoes and hats</a>' % index for index in range(14))
+HIDDEN_MENU = '<div class="menu" aria-hidden="true">%s</div>' % ("<p>Shoes and hats</p>" * 14)
 NOTICE = '<div role="dialog"><p>We use cookies on this site</p></div>'
 APPEND = 'const page=document.createElement("main");page.innerHTML="%s";document.body.append(page);' % SHOE
 
 
 @native_supported
 @pytest.mark.parametrize("body,script", [
-    (LINKS + NOTICE, APPEND),
-    (LINKS + NOTICE, APPEND + 'document.querySelector(".menu").remove()'),
-    (LINKS + '<div id="app" style="display:none"><main>%s</main></div>' % SHOE + NOTICE,
+    (HIDDEN_MENU + NOTICE, APPEND),
+    (HIDDEN_MENU + NOTICE, APPEND + 'document.querySelector(".menu").remove()'),
+    (HIDDEN_MENU + '<div id="app" style="display:none"><main>%s</main></div>' % SHOE + NOTICE,
      'document.getElementById("app").style.display=""'),
-    ('<div aria-hidden="true">Menu Shop</div>' + NOTICE, APPEND),
+    ('<div aria-hidden="true">Menu 24</div>' + NOTICE, APPEND),
 ], ids=["page-comes-late", "menu-goes", "page-is-shown-late", "short-menu"])
 def test_auto_counts_no_hidden_menu_beside_a_dialog_as_text(monkeypatch, body, script):
     # GIVEN a hidden menu and a dialog, and a script that shows the page itself
@@ -90,6 +90,39 @@ def test_auto_counts_no_hidden_menu_beside_a_dialog_as_text(monkeypatch, body, s
     assert (code, receipt["acquisition"]["snapshot"]["kind"], sorted(filter(None, markdown.split("\n")))) == (
         0, "javascript_dom", ["# Blue shoe", "Leather, 89 EUR, in stock in Lisbon and Porto.", "We use cookies on this site"]), \
         "a menu that nobody sees must not keep the page after scripts out"
+
+
+@native_supported
+def test_text_behind_a_dialog_replaces_no_words_of_the_page_that_led_there(monkeypatch):
+    # GIVEN a page of a few words whose script opens a page with a cookie dialog over a hidden newsletter
+    letter = '<div aria-hidden="true"><p>%s</p></div>' % ("Get our letter and 10 percent off your first order. " * 12)
+    calls = serve(htmlurl, monkeypatch, {URL: page_hop('<body><p>Ferry line four</p><script>location.href="/next"</script></body>'),
+                                         "https://fixture.test/next": page_hop("<body>%s</body>" % (NOTICE + letter))})
+    # WHEN Auto converts it in the real engine
+    code, _receipt, markdown = rendering_result(htmlurl._run_url(URL, render_js="auto", body_only=True))
+    # THEN the words of the first page stand
+    assert (code, markdown, calls) == (0, "Ferry line four\n", [URL, "https://fixture.test/next"]), "a hidden letter must not stand for the page"
+
+
+def test_article_mode_reads_a_post_in_a_dialog_and_the_article_behind_a_notice(monkeypatch):
+    # GIVEN a hidden article behind a dialog with a post, a cookie notice or an offer
+    feed = '<div aria-hidden="true"><article><h2>Museum</h2><p>%s</p></article></div>' % ("Three new halls open in May. " * 10).strip()
+    article = "# Museum\n\n%s\n" % ("Three new halls open in May. " * 10).strip()
+    post, long = "Boats stay in port until the crews and the city agree.", "Boats stay in port until the crews agree. " * 15
+    table = {"short post": ("<h1>Ferry strike</h1><p>%s</p>" % post, (0, "# Ferry strike\n\n%s\n" % post)),
+             "long post": ("<h1>Ferry strike</h1><p>%s</p>" % long, (0, "# Ferry strike\n\n%s\n" % long.strip())),
+             "cookie notice": ("<p>We use cookies on this site to count visits. Accept all or reject them.</p><button>Accept all</button>", (0, article)),
+             "offer": ("<p>Choose a city</p>", (0, article))}
+
+    def read_article(dialog):
+        """Return exit code and text of one page."""
+        serve(htmlurl, monkeypatch, {URL: page_hop('<body>%s<div role="dialog">%s</div></body>' % (feed, dialog))})
+        return rendering_result(htmlurl._run_url(URL, body_only=True, article=True))[::2]
+
+    # WHEN each is converted with --article
+    found, expected = outcomes(table, read_article)
+    # THEN only a dialog that says no more than a notice gives way
+    assert found == expected, "--article must print the post that is open"
 
 
 def test_engine_learns_which_places_await_content(monkeypatch):

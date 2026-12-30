@@ -695,7 +695,8 @@ HALL = '<div id="app" aria-hidden="true"><main><p>Hall 7 opens at 9</p></main></
 SHOWN_HALL = HALL.replace("aria-hidden", 'data-aria-hidden="true" aria-hidden', 1)
 OFFER = '<div class="overlay"><div role="dialog"><p>Choose a city</p></div></div>'
 COOKIES = '<div role="alertdialog"><p>We use cookies</p></div>'
-MENU = '<div class="menu" aria-hidden="true">Menu</div>'
+HIDDEN_MENU = '<div class="menu" aria-hidden="true">Menu 24</div>'
+LETTER = "<p>Get our letter and 10 percent off</p>"
 LINKS = '<div aria-hidden="true">%s<button>Buy 2</button></div>' % ('<a href="https://x.test/7">Hall 7 and more</a>' * 9)
 LIVE = '<div aria-live="polite">%s</div>'
 COVERED = {  # Body, and the body of its snapshot where that differs.
@@ -704,28 +705,37 @@ COVERED = {  # Body, and the body of its snapshot where that differs.
     "native-dialog": (HALL + '<dialog open=""><p>Offer</p></dialog>', SHOWN_HALL + '<dialog open=""><p>Offer</p></dialog>'),
     "tracker-pixel-beside": tuple(app + '<img width="1" src="https://t.example/p">' + OFFER for app in (HALL, SHOWN_HALL)),
     "modal-without-role": (HALL + '<div aria-modal="true">Offer</div>', SHOWN_HALL + '<div aria-modal="true">Offer</div>'),
+    "two-dialogs-cover-app": (HALL + COOKIES + OFFER, SHOWN_HALL + COOKIES + OFFER),
+    "frame-and-video-beside-app": tuple(app + '<iframe src="/x"></iframe><video src="a.mp4"></video>' + COOKIES
+                                        for app in (HALL, SHOWN_HALL)),
+    "parts-without-a-place-beside-app": tuple(
+        '<meta itemprop="name" content="Hall"><noscript><iframe src="/tag"></iframe></noscript>' + app
+        + '<link rel="stylesheet" href="/late.css"><br><input type="hidden" value="7">' + OFFER for app in (HALL, SHOWN_HALL)),
+    "captcha-frame-beside-app": tuple(app + '<div style="visibility:hidden"><div><iframe src="/bframe"></iframe></div></div>' + OFFER
+                                      for app in (HALL, SHOWN_HALL)),
     "other-parts-stay-hidden": tuple(app + '<div aria-hidden="true" style="display:none">Tip</div><p hidden="">Old</p>' + OFFER
                                      for app in (HALL, SHOWN_HALL)),
-    "second-closed-dialog": tuple(app + '<div aria-hidden="true"><div role="dialog">Log in</div></div>' + OFFER
+    "closed-dialog-of-its-own": tuple(app + '<div role="dialog" aria-hidden="true">%s</div>' % LETTER + OFFER for app in (HALL, SHOWN_HALL)),
+    "second-closed-dialog": tuple(app + '<div aria-hidden="true"><div role="dialog">%s</div></div>' % LETTER + OFFER
                                   for app in (HALL, SHOWN_HALL)),
-    "menu-hidden-before": tuple(app + '<div aria-hidden="true" data-aria-hidden="true">Menu</div>' + OFFER
+    "menu-hidden-before": tuple(app + '<div aria-hidden="true" data-aria-hidden="true">Menu 24</div>' + OFFER
                                 for app in (HALL, SHOWN_HALL)),
     "closed-dialog": (HALL + "<dialog><p>Offer</p></dialog>",),
     "dialog-hidden-by-style": (HALL + '<div role="dialog" style="display:none">Offer</div>',),
     "dialog-inside-hidden-child": ('<div aria-hidden="true"><p>Hall 7</p><div role="dialog">Offer</div></div>',),
     "dialog-without-text": (HALL + '<div role="dialog"></div>',),
-    "menu-beside-readable-page": (MENU + "<main><p>Hall 7</p></main>" + COOKIES,),
-    "menu-beside-readable-live-page": (MENU + LIVE % ("<p>Hall 7</p>" * 9) + COOKIES,),
-    "menu-beside-page-that-holds-the-dialog": (MENU + '<div id="app"><p>Hall 7</p>' + COOKIES + "</div>",),
-    "menu-beside-pictures-and-the-dialog": (MENU + '<div><img alt="Hall 7">' + COOKIES + "</div>",),
-    "menu-beside-header": (MENU + "<header>Shop</header>" + COOKIES,),
-    "menu-beside-bare-text": (MENU + "Hall 7" + COOKIES,),
-    "menu-beside-empty-app": (MENU + '<div id="root"></div>' + COOKIES,),
+    "menu-beside-readable-page": (HIDDEN_MENU + "<main><p>Hall 7</p></main>" + COOKIES,),
+    "menu-beside-readable-live-page": (HIDDEN_MENU + LIVE % ("<p>Hall 7</p>" * 9) + COOKIES,),
+    "menu-beside-page-that-holds-the-dialog": (HIDDEN_MENU + '<div id="app"><p>Hall 7</p>' + COOKIES + "</div>",),
+    "menu-beside-pictures-and-the-dialog": (HIDDEN_MENU + '<div><img alt="Hall 7">' + COOKIES + "</div>",),
+    "menu-beside-header": (HIDDEN_MENU + "<header>Shop</header>" + COOKIES,),
+    "menu-beside-bare-text": (HIDDEN_MENU + "Hall 7" + COOKIES,),
+    "menu-beside-empty-app": (HIDDEN_MENU + '<div id="root"></div>' + COOKIES,),
     "nested-aria-hidden": ("<main>" + HALL + "</main>" + OFFER,),
-    "menu-beside-frame": (LINKS + '<iframe src="/x"></iframe>' + COOKIES,),
+    "links-beside-frame": (LINKS + '<iframe src="/x"></iframe>' + COOKIES,),
     "loading-label-beside-video": ('<div aria-hidden="true"><p>Loading…</p><p>0%</p></div><video src="a.mp4"></video>' + COOKIES,),
     "template-beside-page-hidden-by-style": (
-        '<div aria-hidden="true">{{product.title}} {{price}}</div><div style="display:none"><p>Hall 7</p></div>' + COOKIES,),
+        '<div aria-hidden="true"><p>{{title}}: {{price}} EUR, {{stock}} in stock, 2 days</p></div><div style="display:none"><p>Hall 7</p></div>' + COOKIES,),
     "no-dialog": (HALL + "<div><p>Choose a city</p></div>",)}
 
 

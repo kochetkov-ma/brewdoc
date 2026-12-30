@@ -43,8 +43,8 @@ from brewdoc._urlcookie import MODES, Cookie, CookieJar
 from brewdoc._urlcss import MAX_CSS, stylesheet_hrefs
 from brewdoc._urlpage import (_CHECK_RESULTS, _RECEIPT_ERROR_LIMIT, _TRACKERS, PageCheck, _acquisition, _chosen_link, _client_redirect,
                               _failed_startup, _guarded_reload, _html_syntax, _lacks_text,
-                              _no_text_refusal, _onload_target, _own_host, _page_base, _page_check, _page_refusal,
-                              _primary_collapsed, _quiet, _record_partial, _reload_cookie, _runnable_scripts,
+                              _no_text_refusal, _onload_target, _own_host, _page_base, _page_check, _page_parts, _page_refusal,
+                              _primary_collapsed, _quiet, _record_partial, _reload_cookie, _runnable_scripts, _says_little,
                               _script_gain, _script_redirect, _sheet_url, _shows_loading, _snapshot)
 from brewdoc._urlchoice import (_converts, _scripts_lost_text, _shell_content, _stands_for, enriched, may_replace,
                                 outgrown, readable_words)
@@ -1972,12 +1972,17 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
             del static
             stage = "snapshot"
             scripted = snapshot_kind == "javascript_dom"
-            # Uncovered only for printing: the comparisons above count what a dialog covers as hidden.
-            snapshot, base = _snapshot(source, final_url, sheets=styles, scripting=scripted,
-                                       route_url=route_url if scripted else None, uncover=True)
+            # Uncovered only for printing: comparisons count what a dialog covers as hidden.
+            covered = _snapshot(source, final_url, sheets=styles and styles.copy(), scripting=scripted,
+                                route_url=route_url if scripted else None)[0] if article or words_before else b""
+            # With --article a dialog that says more than a notice is the article itself.
+            snapshot, base = _snapshot(source, final_url, sheets=styles, scripting=scripted, route_url=route_url if scripted else None,
+                                       uncover=not article or _says_little(_page_parts(covered)[0])
+                                       or only_notice(covered, route_url) is not None)
             if _lacks_text(snapshot):
                 raise _no_text_refusal(source, rendered=acquisition["engine"] is not None, site=opened)
-            compare(snapshot, route_url)
+            compare(covered, route_url)
+            del covered
             if scripted and _shows_loading(snapshot):
                 acquisition["capture_status"] = "partial"
                 acquisition["first_cause"] = acquisition["first_cause"] or cause("loading_text")
