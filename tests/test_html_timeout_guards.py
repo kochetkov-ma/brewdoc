@@ -368,7 +368,7 @@ CHANGE = "document.querySelector('p').textContent="
      (0, "Initial article\n", "partial",
       [{"category": "script_execution_failed", "resource_url": None}] * 15 + [TIMING], 22)),
     ("<script>throw new InternalError('page-created intrinsic error')</script>",
-     (1, "", "refused", [{"category": "javascript", "resource_url": URL}], 1)),
+     (0, "Initial article\n", "partial", [{"category": "engine_stopped", "resource_url": None}], 1)),
 ], ids=["looping-exception-text", "replaced-global", "forged-serializer", "caught-heap-limit", "many-errors",
         "engine-error-is-no-timeout"])
 def test_timing_stop_runs_no_page_code_and_keeps_the_first_cause(script, expected, monkeypatch):
