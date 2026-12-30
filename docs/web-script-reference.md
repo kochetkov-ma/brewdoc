@@ -118,9 +118,9 @@ They go only to the site of the page: its host without `www.`, and hosts below i
 
 ## A page that only sets a cookie
 
-Some servers first send an empty page whose only script sets a cookie and reloads. BrewDoc knows a few forms of this script, with the cookie as fixed text. It runs none, but loads the address again with it.
+Some servers first send an empty page whose only script sets a fixed cookie and reloads. BrewDoc knows a few forms of it, runs none, but loads the address again with it. One form also counts [beside text](web.md#redirects).
 
-- At most once per run, counted as a redirect. `--no-render-js` switches it off.
-- The cookie goes only to the same host, also for its scripts and data.
+- Once per run, counted as a redirect. `--no-render-js` switches it off.
+- The cookie goes only to that host, also for scripts and data.
 
 Up: [Websites](web.md) · Next: [Scripts on web pages](web-javascript.md) · [Limits](limits.md)

@@ -117,16 +117,24 @@ _FAR_DATE = r"expires=[A-Z][a-z]{2}, \d\d[ -][A-Z][a-z]{2}[ -](?:20[3-9]|2[1-9]\
 _COOKIE_LITERAL = re.compile(
     r"\s*document\.cookie\s*=\s*" + _COOKIE + r"""(?P=quote)\s*\+\s*(?P<rest>["']);\s*""" + _FAR_DATE +
     r";\s*path=/(?P=rest)\s*;\s*" + _RELOAD, re.ASCII)
-# The cookie and its attributes in one text: the path must stand there.
+# The cookie and its attributes in one text: the path must stand there. An end without a month counts as none.
 _COOKIE_TEXT = re.compile(
     r"\s*document\.cookie\s*=\s*" + _COOKIE + r"""(?=;(?:[^"']*;)?\s*path=/)"""
-    r"""(?:;\s*(?:path=/|max-age=[1-9]\d*+|""" + _FAR_DATE + r"""))+(?P=quote)\s*;\s*""" + _RELOAD, re.ASCII)
+    r"""(?:;\s*(?:path=/|max-age=[1-9]\d*+|expires=[\d*]++|""" + _FAR_DATE + r"""))+(?P=quote)\s*;\s*""" + _RELOAD, re.ASCII)
 _COOKIE_HELPER = re.compile(
     r"\s*function\s+(?P<helper>[A-Za-z_]\w*)\(\)\s*\{\s*var\s+(?P<date>[A-Za-z_]\w*)\s*=\s*new Date\(\)\s*;"
     r"\s*var\s+(?P<time>[A-Za-z_]\w*)\s*=\s*(?P=date)\.getTime\(\)\s*;\s*(?P=time)\s*\+=\s*[1-9]\d*\s*\*\s*1000\s*;"
     r"\s*(?P=date)\.setTime\((?P=time)\)\s*;\s*document\.cookie\s*=\s*" + _COOKIE +
     r"""(?P=quote)\s*\+\s*(?P<lead>["']);\s*expires=(?P=lead)\s*\+\s*(?P=date)\.to(?:GMT|UTC)String\(\)\s*\+"""
     r"""\s*(?P<rest>["']);\s*path=/(?P=rest)\s*;\s*\}\s*(?P=helper)\(\)\s*;\s*""" + _RELOAD, re.ASCII)
+# The only whole script that may do so on a page with content, unless its cookie is there or the address lacks a word.
+_GUARDED_RELOAD = re.compile(
+    r"""function\s+getCookie\(name\)\s*\{\s*var\s+value\s*=\s*"; "\s*\+\s*document\.cookie\s*;"""
+    r"""\s*var\s+parts\s*=\s*value\.split\("; "\s*\+\s*name\s*\+\s*"="\)\s*;"""
+    r"""\s*if\s*\(parts\.length\s*==\s*2\)\s*return parts\.pop\(\)\.split\(";"\)\.shift\(\)\s*;\s*\}"""
+    r"""\s*if\s*\(\s*window\.location\.href\.indexOf\("(?P<word>[\w=-]+)"\)\s*>=\s*0\s*\)\s*\{"""
+    r"""\s*if\s*\(!getCookie\('(?P<guard>[\w-]+)'\)\)\s*\{(?=\s*document\.cookie\s*=\s*["'](?P=guard)=)"""
+    + _COOKIE_TEXT.pattern + r"\}\s*\}", re.ASCII)
 # A `<noscript>` counts only without content: it may hold the only text of the page, which a failed reload would lose.
 _BLANK_PAGE = frozenset(("html", "head", "body", "meta", "title", "script", "noscript", "-comment"))
 _VOID_ELEMENTS = frozenset("area base br col embed hr img input link meta param source track wbr".split())
@@ -475,6 +483,22 @@ def _reload_cookie(html: str, url: str, headers: tuple[tuple[str, str], ...]) ->
                 node.tag not in _BLANK_PAGE or node.parent is not None and node.parent.tag == "noscript"):
             return None
     return (match["name"], match["value"]) if _page_check(html, url, headers).kind in (None, "shell") else None
+
+
+def _guarded_reload(html: str, url: str, shown: str) -> tuple[str, str] | None:
+    """Return name and value of the literal cookie that a page with content sets before it loads itself again.
+    `shown` is what its scripts read as `document.cookie`."""
+    if not _GUARDED_RELOAD.search(html):
+        return None
+    for node in htmltext.LexborHTMLParser(_fallback_in_body(html)).css("script"):
+        match = _GUARDED_RELOAD.fullmatch(node.text().strip())
+        if (match and "src" not in node.attributes and match["word"] in url
+                and _script_kind(node.attributes.get("type"), "nomodule" in node.attributes) == "script"
+                and not any(parent.tag == "noscript" for parent in htmltext._ancestors(node))
+                and match["name"] not in (pair.partition("=")[0] for pair in shown.split("; "))
+                and len(match["name"]) + len(match["value"]) <= COOKIE_BYTES):
+            return match["name"], match["value"]
+    return None
 
 
 def _url_visibility(parser, html: str, *, checking: bool = False, sheets=None, base=None, scripting=False) -> bool:

@@ -39,7 +39,7 @@ from brewdoc._ole import embedded_document_name
 from brewdoc._urlcookie import MODES, Cookie, CookieJar
 from brewdoc._urlcss import MAX_CSS, stylesheet_hrefs
 from brewdoc._urlpage import (_RECEIPT_ERROR_LIMIT, _TRACKERS, PageCheck, _acquisition, _chosen_link, _client_redirect,
-                              _failed_startup, _html_syntax, _lacks_text,
+                              _failed_startup, _guarded_reload, _html_syntax, _lacks_text,
                               _no_text_refusal, _own_host, _page_base, _page_check, _page_refusal,
                               _primary_collapsed, _quiet, _record_partial, _reload_cookie, _runnable_scripts,
                               _script_gain, _script_redirect, _sheet_url, _shows_loading, _snapshot)
@@ -883,6 +883,12 @@ def _next_hop(current: str, location: str, redirects: list[str], status: int, co
     return target
 
 
+def _wrote(jar: CookieJar, cookie: tuple[str, str], url: str) -> bool:
+    """Write the literal cookie of a page. The jar refuses a proof of a bot check and one that the server hides."""
+    jar.write("%s=%s; path=/" % cookie, url)
+    return "=".join(cookie) in jar.header(url, "include").split("; ")
+
+
 def _site_of(address: str, current: str) -> str | None:
     """Name another site that a script opened by scheme and host, because the rest may hold a secret."""
     try:
@@ -1113,9 +1119,7 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
                     continue
                 if (page and budget["reload"] and len(redirects) < _REDIRECT_LIMIT
                         and (cookie := _reload_cookie(page, current, response["headers"]))):
-                    cookies.write("%s=%s; path=/" % cookie, current)
-                    carried = cookies.header(current, mode)  # Without a proof of a bot check, which the jar refuses.
-                    if "=".join(cookie) in carried.split("; ") and carried not in visits[_request_key(current)]:
+                    if _wrote(cookies, cookie, current) and cookies.header(current, mode) not in visits[_request_key(current)]:
                         budget.update(reload=False, reload_cookie=cookie[0])
                         redirects.append(current)
                         continue
@@ -1470,7 +1474,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
              article: bool = False, body_only: bool = False, links: bool = True, user_agent: str | None = None,
              allow_post: bool = True, _sent: dict | None = None) -> tuple[int, dict, str]:
     """Acquire a frozen URL snapshot, then reuse local conversion and output transactions.
-    Implicit Auto delays engine checks. `allow_post` lets page scripts send POST, `_sent` is the page whose scripts lead here."""
+    Implicit Auto delays engine checks. `allow_post` lets page scripts send POST, `_sent` is the page that leads here."""
     mode, implicit = render_js, render_js == "implicit"
     if implicit:
         render_js = "auto"
@@ -1482,12 +1486,21 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
     stage = "timeout"
     final_url = None
     followed = opened = None
+    unsure = bool(_sent) and _sent["unsure"]  # Whether this page took the place of words that may have been the content.
     words_before = _sent["words"] if _sent else frozenset()  # Scripts left these words behind to come here.
     repeated = bool(_sent) and _sent["repeated"]  # A page on the way here asked for an answered POST again.
     connections = _sent["budget"]["connections"] if _sent else _Connections()
     # Where scripts may run, one page of the call may set a cookie and load again.
     budget = _sent["budget"] if _sent else _new_budget(connections, reload=bool(render_js))
     jar = budget["cookies"]
+
+    def lead(target: str, words: frozenset[str], unsure: bool) -> tuple[int, dict, str]:
+        """Convert the page to which this one leads, unless it is worse than these words."""
+        return _run_url(target, out, render_js=mode, fetch_css=fetch_css, timeout=timeout, article=article,
+                        body_only=body_only, links=links, user_agent=user_agent, allow_post=allow_post, _sent={
+                            "requested": requested, "started": started, "budget": budget, "redirects": (*redirects, final_url),
+                            "words": words | words_before, "unsure": unsure, "repeated": repeated})
+
     try:
         acquisition["timeout_seconds"] = _timeout_seconds(timeout)
         javascript = {key: value for key, value in _acquisition(True).items()
@@ -1553,20 +1566,29 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                 response["body"], response["headers"], label)
             stage = "challenge"
             styles = None
-            own = frozenset(urlsplit(address).hostname for address in (*response["redirects"], final_url))
+            redirects = response["redirects"]
+            own = frozenset(urlsplit(address).hostname for address in (*redirects, final_url))
             check = _page_check(source, final_url, response["headers"], render_js=render_js, own=own,
                                 scripting=render_js == "always")
+            if check.kind is None and budget["reload"] and (cookie := _guarded_reload(source, final_url, jar.shown())):
+                with contextlib.suppress(URLPolicyError):  # Without another cookie of the server its answer would be the same.
+                    _next_hop(final_url, final_url, [*redirects], response["status"], budget["cookies"], "include", budget["visits"])
+                    if _wrote(budget["cookies"], cookie, final_url):
+                        budget.update(reload=False, reload_cookie=cookie[0])
+                        followed = lead(final_url, frozenset(readable_words(source)), unsure)
+                        if not followed[0]:
+                            return followed
+                        unsure = True
             if fetch_css and check.kind in (None, "shell") and re.search("<link", source, re.I):
                 parser = htmltext.LexborHTMLParser(source)
                 scripting = render_js == "always" or (render_js == "auto" and check.kind == "shell" and not check.unseen)
-                budget["css_cache"] = dict.fromkeys(map(_request_key, (*response["redirects"], final_url)))
+                budget["css_cache"] = dict.fromkeys(map(_request_key, (*redirects, final_url)))
                 styles = _stylesheets(parser, final_url, budget, deadline, scripting, jar)
                 if styles:
                     check = _page_check(source, final_url, response["headers"], render_js=render_js, sheets=styles,
                                         parser=parser, scripting=scripting, own=own)
                 del parser
             csp = any(key.lower() == "content-security-policy" for key, _ in response["headers"])
-            redirects = response["redirects"]
             del response
             if render_js and _runnable_scripts(source):
                 acquisition["first_cause"] = cause("scripts_not_started")
@@ -1753,11 +1775,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                                 budget["reloaded"].add(here)
                             else:
                                 visits.clear()
-                            followed = _run_url(
-                                target, out, render_js=mode, fetch_css=fetch_css, timeout=timeout, article=article,
-                                body_only=body_only, links=links, user_agent=user_agent, allow_post=allow_post, _sent={
-                                    "requested": requested, "started": started, "budget": budget,
-                                    "redirects": (*redirects, final_url), "words": words | words_before, "repeated": repeated})
+                            followed = lead(target, words, unsure or bool(words))
                             if not followed[0]:
                                 return followed
                             own_words = {word.lower() for word in _script_redirect([static], final_url, target)[1]}
@@ -1904,7 +1922,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
             acquisition["effective_base_url"] = _display_url(base)
         if repeated and acquisition["first_cause"] in (None, cause("scripts_not_started")):
             acquisition.update(capture_status="partial", first_cause=cause("limit", "repeated_post"))
-        if words_before:
+        if unsure:
             _record_partial(acquisition, "content_not_confirmed", acquisition["final_url"])
         acquisition["snapshot"] = {"kind": snapshot_kind,
                                     "bytes": len(snapshot), "sha256": hashlib.sha256(snapshot).hexdigest()}
@@ -1951,7 +1969,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
         route = _html_receipt_route(article, links) if suffix == ".html" else ROUTES[suffix]
         code, receipt, markdown = EXIT_FAIL, _line(route, False, str(refusal), "url" + suffix, hint=refusal.hint), ""
     finally:
-        connections.close()
+        if _sent is None:
+            connections.close()
     if code and followed:
         return followed  # Neither page can be converted, and a reader would see the second one.
     if "reload_cookie" in budget:

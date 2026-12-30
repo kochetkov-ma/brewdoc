@@ -514,6 +514,9 @@ HELPER = ("<html><head><script>function remember(){var today = new Date();var mo
 RELOAD, FAR = "window.location.reload(true);", "expires=Fri, 31 Dec 2099 23:59:59 GMT"
 CHECK = LITERAL[LITERAL.index("document."):LITERAL.index("</script>")]
 ABSENT = "no such field"
+GUARDED = """<html><head><script>\r\nfunction getCookie(name) {\r\n var value = "; " + document.cookie;\r\n var parts = value.split("; " + name + "=");
+    if (parts.length == 2) return parts.pop().split(";").shift(); }\r\n if( window.location.href.indexOf("lang")>= 0){
+    if (!getCookie('gate'))\r\n {\r\n document.cookie = "gate=open7; expires=60*60*24; path=/";\r\n location.reload();   \r\n } }\r\n</script></head><body>%s</body></html>"""
 
 
 def whole(attributes, reload="location.reload();"):
@@ -577,6 +580,7 @@ def test_page_that_only_sets_a_cookie_and_reloads_is_fetched_once_more_with_it(m
         "one text": whole("; path=/"),
         "one text with an age": whole("; path=/; max-age=86400"),
         "one text with a date": whole(";%s;path=/" % FAR),
+        "one text with an end that browsers cannot read": whole("; expires=60*60*24; path=/"),
         "one text with both": whole("; max-age=86400; path=/; " + FAR, RELOAD),
         "address set to itself": LITERAL.replace(RELOAD, "location.href=location.href;"),
         "location set to its address after a helper function": HELPER.replace("location.reload();;", "window.location = window.location.href"),
@@ -848,6 +852,80 @@ def test_page_is_not_fetched_again_without_one_literal_cookie_and_a_reload(monke
         monkeypatch, capsys, START, {START: markup(page), (START, COOKIE): markup(STORY)}, *flags))
     # THEN each is requested once without a cookie, ends as before and its receipt names no cookie
     assert found == expected, "only the exact check page may cause a second request"
+
+
+def test_page_with_content_loads_again_once_after_its_guard_cookie_and_one_of_the_server(monkeypatch, capsys):
+    # GIVEN a readable page that sets a fixed cookie and loads itself again, while its server chose a language by a cookie
+    long, short = "The ferry leaves at 9. " * 20, "A barca parte de manhã. " * 20
+    old, new = ("<main><p>%s</p></main>" % text for text in (long, short))
+    page, choice, source = START + "?lang=pt", "Set-Cookie: tongue=pt; Path=/", GUARDED % old
+    login = markup('<h1>Sign in</h1><form><input name=user><input type=password></form>')
+    both, unsure = "tongue=pt; gate=open7", CONVERTED + ". Partial page capture. Some content may be missing."
+    first, again = (page, None), (page, both)
+    stays = read(first, cookie=ABSENT, stored=1, text=long.strip() + "\n")
+    keeps = read(first, again, stored=1, hops=0, text=long.strip() + "\n", reason=unsure)
+    changed = read(first, again, stored=2, text=short.strip() + "\n")
+
+    def row(html, reply=markup(new), expected=stays, *flags, sets=(choice,)):
+        """Return one case: the first answer with its headers, the answer to both cookies, flags and the result."""
+        return {page: markup(html, *sets), (page, both): reply}, flags, expected
+
+    def differs(before, after, expected=stays, **options):
+        """Return one case whose first page differs in one place."""
+        assert source.count(before) == 1, "the place must exist once: " + before
+        return row(source.replace(before, after), expected=expected, **options)
+
+    bare = read(first, cookie=ABSENT, stored=0, text=long.strip() + "\n")
+    table = {
+        "server chose by its cookie": row(source, expected=changed),
+        "fixed cookie with an age": differs("expires=60*60*24", "max-age=86400", changed),
+        "second answer that sets both again": row(source, markup(new, choice, SETS), changed),
+        "second answer that asks for the next": row(source, markup(source, "Set-Cookie: tongue=en; Path=/", "Set-Cookie: gate=; Path=/; Max-Age=0"),
+                                                    read(first, again, stored=1, text=long.strip() + "\n")),
+        "second answer that is an error": row(source, answer(b"", status="503 Unavailable"), keeps),
+        "second answer that is a login": row(source, login, keeps),
+        "second answer of a few words": row(source, markup("<p>Back soon</p>"), keeps),
+        "second answer that is a bot check": row(source, markup("<title>Just a moment...</title><script src=/cdn-cgi/challenge-platform/x.js></script>"), keeps),
+        "second answer that leads to itself": row(source, sent_on("?lang=pt"), keeps),
+        "second answer that never comes": row(source, None, keeps),
+        "no scripts": row(source, markup(new), stays, "--no-render-js"),
+        "no cookie of the server": row(source, expected=bare, sets=()),
+        "server set only a proof of a bot check": row(source, expected=bare, sets=("Set-Cookie: cf_clearance=1; Path=/",)),
+        "server set only a cookie for another path": row(source, sets=("Set-Cookie: tongue=pt; Path=/shop",)),
+        "server set the guard cookie itself": row(source, sets=(SETS,)),
+        "server hides a cookie of that name": row(source, sets=("Set-Cookie: gate=no; Path=/; HttpOnly",)),
+        "proof of a bot check as guard": row(source.replace("gate", "cf_clearance")),
+        "another cookie than the guard": differs('"gate=', '"lane='),
+        "computed value": differs('open7;', 'open"+(3+4)+";'),
+        "value from code": differs('"gate=open7; expires=60*60*24; path=/"', 'make("gate=open7; path=/")'),
+        "address without the word": differs('"lang"', '"tongue"'),
+        "return in a line of its own": differs("return parts", "return\nparts"),
+        "statement after the reload": differs("location.reload();", "location.reload();go();"),
+        "form in a comment": row(source.replace("<script>", "<!--<script>").replace("</script>", "</script>-->")),
+        "form in a comment of a script": differs("function", "/*function"),
+        "form in a string": row(source.replace("<script>", "<script>var text=`").replace("</script>", "`</script>")),
+        "form as text": differs("<script>", "<script type=text/plain>"),
+        "form beside an address": differs("<script>", "<script src=/none.js>"),
+        "form in a template": row(source.replace("<script>", "<template><script>").replace("</script>", "</script></template>")),
+        "form for readers without scripts": row(source.replace("<script>", "<noscript><script>").replace("</script>", "</script></noscript>"))}
+    # WHEN URL conversion reads each
+    found, expected = outcomes(table, lambda answers, flags: printed(monkeypatch, capsys, page, answers, *flags))
+    # THEN only the exact form after a new cookie of the server costs one more request, and a worse answer leaves the first page
+    assert found == expected, "a page to read must change its language, never give way to a check, a login or an error"
+
+
+def test_first_page_uses_its_open_connection_after_a_failed_second_answer(monkeypatch):
+    # GIVEN a readable page with a style sheet whose second answer is an error
+    page, style = START + "?lang=pt", SITE + "/page.css"
+    server = Server(monkeypatch, {
+        page: markup(GUARDED % ("<link rel=stylesheet href=/page.css>" + STORY * 20), SETS.replace("gate", "tongue")),
+        (page, "tongue=open7; gate=open7"): answer(b"", status="503 Unavailable"),
+        style: answer(b"p{color:red}").replace(b"text/plain", b"text/css")})
+    # WHEN URL conversion reads it with its style sheet
+    code = htmlurl._run_url(page, render_js="implicit", fetch_css=True)[0]
+    # THEN all three requests share one connection
+    assert (code, [(number, url) for number, _method, url, *_rest in server.seen]) == (0, [(1, page), (1, page), (1, style)]), \
+        "a kept page must load its files as fast as any other"
 
 
 @native_supported
