@@ -1157,7 +1157,7 @@ def test_page_is_not_fetched_again_without_one_literal_cookie_and_a_reload(monke
         **{"one text, " + name: (whole(attributes), (), runs) for name, attributes in (
             ("no path", "; max-age=86400"), ("path of a part", "; path=/shop"), ("domain", "; path=/; domain=site.test"),
             ("age of 0", "; path=/; max-age=0"), ("negative age", "; path=/; max-age=-1"), ("date that is near", "; path=/; " + FAR.replace("2099", "2029")),
-            ("age beside a date in the past", "; path=/; max-age=9; " + FAR.replace("2099", "1999")), 
+            ("age beside a date in the past", "; path=/; max-age=9; " + FAR.replace("2099", "1999")),
             ("computed value", '"+(3+4)+"; path=/'), ("second cookie", '; path=/";document.cookie="lane=left; path=/'))},
         "one text, age from a variable": (whole('; path=/; max-age="+age+"'), (), unread((START, None), cookie=ABSENT, reason=EMPTY)),
         "cookie without a reload": (LITERAL.replace(RELOAD, ""), (), unread((START, None), cookie=ABSENT, reason=EMPTY)),
