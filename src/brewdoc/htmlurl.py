@@ -1576,7 +1576,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
     suffix = ".html"
     stage = "timeout"
     final_url = None
-    page = stopped = followed = opened = withheld = None  # `withheld`: the check that a page would have answered.
+    page = check = stopped = followed = opened = withheld = None  # `withheld`: the check that a page would have answered.
     unsure = bool(_sent) and _sent["unsure"]  # Whether this page took the place of words that may have been the content.
     words_before = _sent["words"] if _sent else frozenset()  # Scripts left these words behind to come here.
     least = _sent["least"] if _sent else 0  # So many readable characters must stand in place of a page with content.
@@ -2158,7 +2158,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
             page = page or budget["pages"][-1]
             page["causes"].append(("javascript_unavailable" if stage == "prerequisites" else "engine_stopped" if exc is stopped
                                    else kept_category(exc, stage, final_url is not None), getattr(exc, "resource_url", None)))
-            page["challenge"] = getattr(exc, "challenge", None) or page["challenge"]
+            page["challenge"] = getattr(exc, "challenge", None) or page["challenge"] or check and check.captcha
             kept = None if _sent else rescue(stage)
         if kept:
             code, receipt, markdown = kept

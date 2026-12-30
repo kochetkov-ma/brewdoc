@@ -106,9 +106,9 @@ After 12 seconds of real time from the start of the call, or half of `--timeout`
 - `capture_timeout`: Time over
 - `page_cut`: Long `data:` addresses were cut
 - `stylesheet_unavailable`: `--fetch-css` could not use the style sheets
-- `javascript_unavailable`, `engine_stopped`: The engine is missing, or gave nothing
+- `javascript_unavailable`, `engine_stopped`: The engine is missing or failed
 - `login_page`, `notice_only`, `captcha`, `labels_only`: All that the page shows
-- `redirect_stopped`: The next page did not load
+- `redirect_stopped`: The next page failed
 - `javascript_required`: Only the summary for search engines was found
 - `initial_html_…_fallback`: The original page was converted. [Names](#what-happens-when-something-fails) say why
 
