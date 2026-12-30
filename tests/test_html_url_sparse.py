@@ -187,6 +187,7 @@ def test_page_with_little_text_never_gets_worse(monkeypatch):
                "crash": ended(BrewdocError("worker failed")), "refusal": ended(URLPolicyError("refused"))}
     kept = ("static", "static_html", ARTICLE_TEXT)
     noscript = ARTICLE.replace("</main>", "<noscript>Tickets at gate four</noscript></main>")
+    news_text = "Old news of the town. " * 59 + "Old news of the town.\n\n"
     news, waits = "<p>%s</p>" % ("Old news of the town. " * 60), added("<select><option>Loading...</option></select>")
     table = {
         "nothing added": (ARTICLE, ARTICLE, kept), "sentence gone": (ARTICLE, ARTICLE.replace(" Entry is free.", ""), kept),
@@ -199,6 +200,15 @@ def test_page_with_little_text_never_gets_worse(monkeypatch):
             *kept[:2], ARTICLE_TEXT + "\n\n![Harbour at dawn](https://site.test/a.jpg)")),
         "phone number beside the word JavaScript": (ARTICLE + "<noscript>Without JavaScript call 555 0100</noscript>", added(PRICE), (
             *kept[:2], ARTICLE_TEXT + "\n\nWithout JavaScript call 555 0100")),
+        "mail address beside the word JavaScript": (
+            ARTICLE + "<noscript>Without JavaScript write to info@museum.test</noscript>", added(PRICE), (
+                *kept[:2], ARTICLE_TEXT + "\n\nWithout JavaScript write to info@museum.test")),
+        **{"place before a demand for scripts, " + name: (
+            news + ARTICLE + "<noscript>%s</noscript>" % text, news + added(PRICE), (*kept[:2], news_text + ARTICLE_TEXT + "\n\n" + text))
+           for name, text in {
+               "full stop": "Tickets at gate four. Please enable JavaScript.", "exclamation mark": "Tickets at gate four! Please enable JavaScript.",
+               "question mark": "Lost at gate four? Please enable JavaScript.",
+               "Japanese": "\u5207\u7b26\u306f\u7a93\u53e3\u3067\u3002JavaScript\u3092\u4f7f\u7528\u3057\u307e\u3059\u3002"}.items()},
         "link of a noscript gone": (ARTICLE + "<noscript><a href=/may>May</a></noscript>", added(PRICE), (
             *kept[:2], ARTICLE_TEXT + "\n\n[May](https://site.test/may)")),
         "table of a noscript gone": (
@@ -206,6 +216,9 @@ def test_page_with_little_text_never_gets_worse(monkeypatch):
             added("<p>Rui 555 Ana 777 Kettle</p>"), (*kept[:2], ARTICLE_TEXT + "\n\n| Ana | 555 |\n| --- | --- |\n| Rui | 777 |")),
         "noscript that asks for scripts": (ARTICLE + "<noscript>Please turn on JavaScript.</noscript>", added("<p>Kettle 25 EUR</p>"), (
             "settled", "javascript_dom", ARTICLE_TEXT + PRICE)),
+        "noscript that asks for scripts in three sentences": (
+            ARTICLE + "<noscript>JavaScript is off. Enable it at www.site.test! Any browser can.</noscript>", added("<p>Kettle 25 EUR</p>"), (
+                "settled", "javascript_dom", ARTICLE_TEXT + PRICE)),
         "noscript that asks for scripts in marked words": (
             ARTICLE + "<noscript>Please <a href=https://enable-javascript.com>turn on</a> <b>JavaScript</b> to go on.</noscript>",
             added("<p>Kettle 25 EUR</p>"), ("settled", "javascript_dom", ARTICLE_TEXT + PRICE)),
@@ -255,7 +268,7 @@ def test_page_with_little_text_never_gets_worse(monkeypatch):
         "link gone": (ARTICLE.replace("The museum", "The <a href=/museum>museum</a>"), added("<p>Kettle 25 EUR</p>"), (
             *kept[:2], ARTICLE_TEXT.replace("museum", "[museum](https://site.test/museum)"))),
         "cookie text beside a long page": (news + ARTICLE, news + added("<div><p>We use cookies here.</p></div>"), (
-            *kept[:2], "Old news of the town. " * 59 + "Old news of the town.\n\n" + ARTICLE_TEXT)),
+            *kept[:2], news_text + ARTICLE_TEXT)),
         "loading menu": (waits, waits, ("partial", *kept[1:])),
         "login": (ARTICLE, added("<form><p>Members only</p><input type=password></form>"), kept),
         "sign in": (ARTICLE, added("<p>Sign in to read on.</p>"), kept),

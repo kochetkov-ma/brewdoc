@@ -270,6 +270,9 @@ def _has_page_text(body) -> bool:
 # A sign in front of a number and a currency sign change its meaning; other punctuation does not count.
 _WORDS = re.compile(r"(?<!\w)[-+\u2212](?=[\s$\xa2-\xa5\u20a0-\u20cf]*\d)|[$\xa2-\xa5\u20a0-\u20cf]|\w+")
 
+# Each sentence of a text that only asks for scripts names one of these.
+_DEMAND, _SENTENCE_END = re.compile("javascript|browser|enable", re.I), re.compile(r"[.!?](?:\s+|$)|\u3002")
+
 
 def _page_body(page: str | bytes):
     """Parse a snapshot and return its body without code and noscript text."""
@@ -278,17 +281,25 @@ def _page_body(page: str | bytes):
     return parser.body
 
 
-def _page_units(area, base: str = "") -> tuple[list[tuple[str, ...]], bool]:
-    """Return what a reader gets, one tuple per text, and whether a loading label stands in it. Words count, and a
-    mark before them for each picture text, table row, cell and link, but no link to `base`: that was "#"."""
+def _asks_for_scripts(text: str) -> bool:
+    """Tell a mere demand for JavaScript from a text that also holds a number, a mail address or another sentence."""
+    return ("javascript" in text.lower() and "@" not in text and not any(map(str.isdigit, text))
+            and all(_DEMAND.search(part) for part in _SENTENCE_END.split(text) if any(map(str.isalpha, part))))
+
+
+def _page_units(area, base: str = "", skip=lambda text: False) -> tuple[list[tuple[str, ...]], bool]:
+    """Return what a reader gets, one tuple per text that `skip` keeps, and whether a loading label stands in it. Words
+    count, and a mark before them for each picture text, table row, cell and link, but no link to `base`: that was "#"."""
     units, marks, loading = [], [], False
     for node in _page_nodes(area):
         if node.tag == "-text" and _LOADING.fullmatch(node.text()):
             loading = True
         elif node.tag in ("-text", "img"):
-            words = _WORDS.findall(node.text() if node.tag == "-text" else node.attributes.get("alt") or "")
+            text = node.text() if node.tag == "-text" else node.attributes.get("alt") or ""
+            words = _WORDS.findall(text)
             if words:
-                units.append((*marks, *["<img>"] * (node.tag == "img"), *words))
+                if not skip(text):
+                    units.append((*marks, *["<img>"] * (node.tag == "img"), *words))
                 marks = []
         elif node.tag in ("tr", "td", "th") or node.tag == "a" and (
                 htmltext._target(node.attributes.get("href"))[1] or base) != base:
@@ -319,9 +330,8 @@ def _unscripted(page: bytes) -> list[str]:
     parser.unwrap_tags(["b", "strong", "i", "em", "u", "span", "font"])  # One sentence may ask for scripts in marked words.
     parser.merge_text_nodes()
     inner = {node.mem_id for node in parser.css("noscript noscript")}  # The outer element holds their text.
-    units = (unit for node in parser.css("noscript") if node.mem_id not in inner for unit in _page_units(node)[0])
-    return [part for unit in units if "javascript" not in (text := " ".join(unit).lower()) or any(map(str.isdigit, text))
-            for part in unit]
+    return [part for node in parser.css("noscript") if node.mem_id not in inner
+            for unit in _page_units(node, skip=_asks_for_scripts)[0] for part in unit]
 
 
 def _script_gain(static: str, scripted: str, final_url: str, route_url: str, before_styles,
@@ -525,11 +535,19 @@ def _url_visibility(parser, html: str, *, checking: bool = False, sheets=None, b
                                   '[itemtype~="http://schema.org/Product"]') is not None
                 or any(htmltext._role(child) == "main" for child in node.css("[role]"))):
             continue
-        node.attrs["hidden"] = ""
-        marked.append(node)
+        # Readers would see it, so it parts the texts around it. `aria-hidden` says so, but does not hide a slide.
+        marks = ({"hidden": ""} if "slick-slide" in (node.attributes.get("class") or "").split()
+                 else {"data-aria-hidden": "", "aria-hidden": "true"})
+        marked.append((node, {name: node.attributes.get(name) for name in marks}))
+        for name, value in marks.items():
+            node.attrs[name] = value
     if marked and not checking and not _has_page_text(parser.body):
-        for node in marked:
-            del node.attrs["hidden"]
+        for node, had in marked:
+            for name, value in had.items():
+                if value is None:
+                    del node.attrs[name]
+                else:
+                    node.attrs[name] = value
         return False
     return bool(marked)
 
@@ -1058,8 +1076,9 @@ def _decide_page(html: str, url: str, headers: tuple[tuple[str, str], ...], *, b
     filler = external and linked
     # SvelteKit links no script file: an inline script imports the modules that fill the page.
     starter = filler or auto and any(_imports_file(script.text()) for script in own_scripts)
-    leaves = auto and not starter and any(
+    opens = auto and any(
         "src" not in script.attributes and _LEAVES.search(script.text()) for script in own_scripts)
+    leaves = opens and not starter
     busy = filler and "aria-busy" in lowered() and _still_loads(parser.body)
     parser.strip_tags(["script", "style", "template"])
     if noise or sheets or "hidden" in lowered() or "style" in lowered():
@@ -1154,7 +1173,7 @@ def _decide_page(html: str, url: str, headers: tuple[tuple[str, str], ...], *, b
     if empty:
         return decided("shell")
     short, thin = _little_text(_main_area(body) or body, busy) if filler else (False, False)
-    sparse = (short or bare and (filler or leaves) or leaves and visible < _SHELL_TEXT_LIMIT and _says_little(
+    sparse = (short or bare and (filler or leaves) or opens and visible < _SHELL_TEXT_LIMIT and _says_little(
         _page_parts(*_snapshot(html, url, sheets=sheets and sheets.copy()))[0]))
     thin = thin and not sparse and visible < _THIN_PAGE_LIMIT and html.count("<") < _THIN_TAG_LIMIT
     return decided(None)

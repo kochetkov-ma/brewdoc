@@ -388,6 +388,10 @@ def test_script_that_leaves_a_nearly_empty_page_is_followed_inside_its_site(monk
             {START: leaving("go()", "<main><p>Museum closed until spring</p><div id=more></div></main>"), NEXT: leaving("location='/docs/third'"),
              THIRD: page_hop("<p>%s</p>" % ("The ferry leaves at 9 from the old pier. " * 9))},
             (0, None, CONVERTED + PARTIAL, 2, [START, APP, NEXT, APP, THIRD])),
+        "inline script of a few words beside a script file": (
+            {START: leaving("location='/docs/next'", "<main><p>Please choose language</p></main>"),
+             NEXT: page_hop("<p>%s</p>" % ("The ferry leaves at 9 from the old pier. " * 9))},
+            (0, None, CONVERTED + PARTIAL, 1, [START, APP, NEXT])),
         "back": ({START: leaving("go()"), NEXT: leaving("location='/docs/'", note.replace("One moment", "The ferry leaves at 9."))},
                  (0, None, CONVERTED + PARTIAL, 1, [START, APP, NEXT, APP])),
         "back to an empty page": ({START: leaving("go()"), NEXT: leaving("location='/docs/'")},

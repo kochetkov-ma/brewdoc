@@ -1752,3 +1752,29 @@ def test_consent_banner_and_ads_neither_hide_nor_join_the_catalog(htmlurl, monke
     # THEN the original source reaches the engine once and only the catalog is left
     assert (code, receipt["acquisition"]["capture_status"], markdown, events) == (
         0, "settled", "Weekly catalog\n", ["runtime", PAGE, ("render", html, PAGE)]), "consent text must not replace the catalog"
+
+
+def test_left_out_ads_and_banners_part_the_texts_around_them(htmlurl, monkeypatch):
+    # GIVEN an ad or consent dialog inside a line, as a slide, behind an open dialog and as all that a page has
+    ad = '<ins class="adsbygoogle" data-ad-client="ca-pub-1" data-ad-slot="4">Ad 5</ins>'
+    slide = '<div class="slick-slide" itemscope itemtype="https://schema.org/WPAdBlock">Vendor</div>'
+    consent = '<div id="onetrust-banner-sdk" role="dialog" aria-modal="true">Cookies</div>'
+    covered = 'data-aria-hidden="true" aria-hidden="true"'
+    table = {
+        "ad in a number": ("<p>Price 12%s34 EUR</p>" % ad, "Price 12 34 EUR"),
+        "dialog between words": ("<div>Opening%shours</div>" % consent, "Opening hours"),
+        "ad as a slide": ("<p>New</p>" + slide, "New"),
+        "ad behind a dialog": ("<p>New</p>" + ad.replace("<ins", "<ins " + covered), "New"),
+        "only a dialog": (consent, "Cookies"), "only a dialog behind another": (consent.replace("<div", "<div " + covered), "Cookies"),
+        "only a closed dialog": (consent.replace("<div", '<div aria-hidden="true"'), "URL page has no readable text")}
+
+    def run_page(html):
+        """Return the text of one page, or why it is refused."""
+        serve(htmlurl, monkeypatch, {PAGE: page_hop(html)})
+        _code, receipt, markdown = htmlurl._run_url(PAGE, render_js="implicit", body_only=True)
+        return readable_markdown(markdown).strip() or receipt["reason"]
+
+    # WHEN each is converted
+    found, expected = outcomes(table, run_page)
+    # THEN no two texts join, no ad returns and the only text of a page stays
+    assert found == expected, "an ad or banner must not change the numbers and words around it"

@@ -9,7 +9,7 @@ brewdoc --url https://arxiv.org/pdf/1706.03762 --out paper.md         # an onlin
 brewdoc --url https://example.com/ --user-agent "My reader/1.0" --out page.md
 ```
 
-BrewDoc uses the network only for `--url`. What the output looks like: [web pages](formats/html.md), [documents](formats/README.md).
+BrewDoc uses the network only for `--url`. Output: [web pages](formats/html.md), [documents](formats/README.md).
 
 ## Pages that need scripts
 
@@ -59,7 +59,7 @@ BrewDoc follows up to 10 redirects by the server or by a page that only forwards
 - under ten words and no number
 - links to its own site without numbers, such as languages, if the script opens one of them and adds only dialogs
 
-The server may then lead on to any public site. `location.search` and `location.pathname` are not followed.
+A page with little text needs the last one, except with `--render-js always`. The server may then lead on to any public site. `location.search` and `location.pathname` are not followed.
 
 **A script reloads its page.** Such a page may do so once, if the server has changed its cookies. Before that it may load only the classic scripts named in its HTML, and no request may carry a cookie set by a script. A page with more text can reload only by [one fixed script](web-script-reference.md#a-page-that-only-sets-a-cookie).
 
