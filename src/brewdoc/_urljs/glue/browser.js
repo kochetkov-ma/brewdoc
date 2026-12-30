@@ -413,7 +413,7 @@
     for (const [name, value] of entries({ HTMLDocument: pageKind, NodeFilter: filter, Blob, FontFace, FontFaceSet, Worker, postMessage, onmessage: null,
       IDBFactory, IDBRequest, IDBOpenDBRequest, indexedDB: new IDBFactory(), PerformanceEntry, PerformanceMark, PerformanceMeasure,
       PerformanceNavigationTiming, PerformanceObserver, PerformanceResourceTiming, ReadableStream, WritableStream, TransformStream, TextDecoderStream, TextEncoderStream,
-      screen: { width: 1024, height: 768, availWidth: 1024, availHeight: 768, availLeft: 0, availTop: 0, colorDepth: 24,
+      screen: { width: windowWidth, height: 768, availWidth: windowWidth, availHeight: 768, availLeft: 0, availTop: 0, colorDepth: 24,
         pixelDepth: 24 } })) expose(name, value);
     // An unknown system, which the standard writes as an empty text.
     hostGlobal.navigator.platform = '';

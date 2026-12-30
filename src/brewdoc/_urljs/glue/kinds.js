@@ -200,7 +200,7 @@
       BroadcastChannel, Notification, XMLSerializer, XPathEvaluator, CSS, Selection, Animation, KeyframeEffect, HTMLCollection: NodeList, DOMTokenList, Range,
       getSelection: () => selection, alert: nothing, confirm: () => false, prompt: () => null, open: () => null, print: nothing,
       focus: nothing, blur: nothing, stop: nothing, close: nothing, reportError: reason => { fail(reason); },
-      innerHeight: 768, outerWidth: 1024, outerHeight: 768, screenX: 0, screenY: 0, screenLeft: 0, screenTop: 0, devicePixelRatio: 1,
+      innerHeight: 768, outerWidth: windowWidth, outerHeight: 768, screenX: 0, screenY: 0, screenLeft: 0, screenTop: 0, devicePixelRatio: 1,
       closed: false, status: '', origin: initialOrigin, isSecureContext: secure, crossOriginIsolated: false,
       Audio: function Audio(address) {
         const made = pageDocument.createElement('audio');
@@ -219,7 +219,7 @@
     for (const name of ['CanvasRenderingContext2D', 'IDBCursor', 'IDBDatabase', 'IDBIndex', 'IDBKeyRange', 'IDBObjectStore', 'IDBTransaction',
       'MediaQueryList', 'Path2D', 'ResizeObserverEntry', 'SVGGraphicsElement', 'SVGPathElement', 'SVGSVGElement', 'StyleSheet', 'Window'])
       expose(name, { [name]: class {} }[name]);
-    defineProperty(hostGlobal, 'visualViewport', { configurable: true, value: Object.assign(new DOMEventTarget(), { width: 1024, height: 768,
+    defineProperty(hostGlobal, 'visualViewport', { configurable: true, value: Object.assign(new DOMEventTarget(), { width: windowWidth, height: 768,
       scale: 1, offsetLeft: 0, offsetTop: 0, pageLeft: 0, pageTop: 0 }) });
     Object.assign(hostGlobal.navigator, { languages: Object.freeze(['en-US', 'en']), hardwareConcurrency: 4, maxTouchPoints: 0, vendor: '',
       vendorSub: '', product: 'Gecko', productSub: '20030107', appName: 'Netscape', appCodeName: 'Mozilla',

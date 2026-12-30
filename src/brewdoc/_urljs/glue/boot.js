@@ -1,3 +1,6 @@
+  // Width of window and screen. Pages that take 1024 for a tablet can leave texts out.
+  const windowWidth = 1280;
+
   // Charts draw into this; nothing of a canvas reaches the output.
   const drawings = new WeakMap();
   const drawing = canvas => {
@@ -215,7 +218,7 @@
     };
     // A beacon has no answer, so none is sent and the page goes on.
     globalThis.navigator = { userAgent, language: 'en-US', cookieEnabled: true, onLine: true, sendBeacon: () => true, javaEnabled: () => false };
-    globalThis.innerWidth = 1024;
+    globalThis.innerWidth = windowWidth;
     if (pageDocument.documentElement)
       defineProperty(pageDocument.documentElement, 'clientWidth', { get: () => hostGlobal.innerWidth });
     globalThis.matchMedia = query => {

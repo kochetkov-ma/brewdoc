@@ -68,7 +68,7 @@ def test_page_scripts_see_a_browser_without_old_fallbacks():
                      'media.removeListener(noop);const wide=[media.matches,matchMedia("(min-width: 800px)").matches,innerWidth,'
                      'document.documentElement.clientWidth];innerWidth=480;out.textContent=[...wide,media.matches,matchMedia("all").matches,'
                      'matchMedia("print").matches,matchMedia("(orientation: portrait)").matches,document.hidden,document.visibilityState].join(" ")'
-                     "</script>", "false true 1024 1024 true true false false false visible", 0),
+                     "</script>", "false true 1280 1280 true true false false false visible", 0),
         "idle-time": (app + "<script>" + out + 'cancelIdleCallback(requestIdleCallback(()=>out.textContent="Stale"));'
                       'requestIdleCallback(d=>{if(!d.didTimeout&&d.timeRemaining()>0)out.textContent+="Ready"})</script>', "Ready", 1),
         "fragment-with-a-space": (app + "<script>" + out + 'onhashchange=e=>out.append(new URL(e.newURL).hash);'

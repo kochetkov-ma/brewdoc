@@ -17,7 +17,7 @@ When scripts run and which page you get: [Scripts on web pages](web-javascript.m
 | Data | `TextEncoder`, `TextDecoder` for UTF-8, `structuredClone`, `MessageChannel` and `postMessage` (each message is its own task, in the order sent), `Blob`, `File`, `FileReader`, `FormData`, streams, also of an answer, SHA-1, SHA-256, SHA-384 and SHA-512 in `crypto.subtle`. `Math.random`, `crypto.getRandomValues` and `randomUUID` with a fixed sequence |
 | Language | `Intl` and `toLocaleString` for English and UTC, with short numbers such as `1.2K`, money, percent, units, ranges, plurals, lists, `2 days ago` and common names of countries and languages. [Other languages](#other-languages) get neutral forms. `Intl.Locale` splits valid names as browsers do, but `maximize` knows the region only for English. Without a time zone `toLocaleString` prints dates in that of your computer |
 | Storage | `localStorage` and `sessionStorage`, empty at the start, gone at the end |
-| Screen | A fixed size of 1,024 × 768 pixels, `matchMedia` for screen and width |
+| Screen | A fixed size of 1,280 × 768 pixels, `matchMedia` for screen and width |
 | Cookies | `document.cookie`, for the time of [one call](#cookies) |
 | Browser name | `navigator.userAgent` is the [name that servers see](web.md#the-name-that-sites-see) |
 

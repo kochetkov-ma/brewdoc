@@ -27,8 +27,11 @@ NAMES = {
     "fresh-history": ("out([history.length,history.state,location.pathname,typeof history.go,typeof history.back,typeof history.forward])",
         [1, None, "/", "function", "function", "function"]),
     "fresh-name": ("const initial=window.name;window.name=42;out([initial,typeof name,name,window.name])", ["", "string", "42", "42"]),
+    "same-width-everywhere": ("const root=document.documentElement;out([innerWidth,outerWidth,screen.width,screen.availWidth,visualViewport.width,"
+        "root.clientWidth,...['(max-width: 1279px)','(min-width: 1280px)','(max-width: 1280px)','(min-width: 1281px)'].map(q=>matchMedia(q).matches)])",
+        [1280] * 6 + [False, True, True, False]),
     "fresh-width": ("const seen=[typeof window.innerWidth,window.innerWidth,globalThis.innerWidth];window.innerWidth=320;seen.push(innerWidth);"
-        "innerWidth=480;out([...seen,window.innerWidth])", ["number", 1024, 1024, 320, 480]),
+        "innerWidth=480;out([...seen,window.innerWidth])", ["number", 1280, 1280, 320, 480]),
     "anchor": ("history.replaceState(null,'','/path/page');"
         "out(['https://example.test:443/products?q=1#top','../products?q=1#top','https://[2606:4700:4700::1111]/products',"
         "'javascript:alert(1)','https://user:secret@example.test/','https://\u00e9xample.test/'].map(href=>{const a=document.createElement('a');"
