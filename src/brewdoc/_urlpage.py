@@ -543,6 +543,54 @@ def _guarded_reload(html: str, url: str, shown: str) -> tuple[str, str] | None:
     return None
 
 
+# Children of a body that neither show text nor wait for some.
+_NO_PLACE = frozenset({"-text", "-comment", "noscript", "link", "meta", "br", "hr", "input"})
+
+
+def _is_dialog(node) -> bool:
+    """Tell whether an element is a dialog; a closed `<dialog>` counts as hidden elsewhere."""
+    return node.tag == "dialog" or htmltext._role(node) in ("dialog", "alertdialog") or node.attributes.get("aria-modal") == "true"
+
+
+def _dialog_words(area) -> tuple[list[str], list[str]]:
+    """Return the shown words of an element, menus included, inside its dialogs and outside them."""
+    words, pending = ([], []), [(child, _is_dialog(area)) for child in htmltext._children(area)]
+    while pending:
+        node, inside = pending.pop()
+        if node.tag == "-text":
+            words[not inside].extend(_WORDS.findall(node.text()))
+        elif node.tag != "-comment" and not htmltext._dropped(node):
+            inside = inside or _is_dialog(node)
+            words[not inside].extend(_WORDS.findall(node.attributes.get("alt") or "") if node.tag == "img" else ())
+            pending.extend((child, inside) for child in htmltext._children(node))
+    return words
+
+
+def _uncover(body) -> None:
+    """Show the direct children of a body that `aria-hidden` hides only because an open dialog covers the page.
+    Any other shown child means that the page is not covered, so what is hidden beside it is a menu or the like."""
+    covered, dialogs = [], 0
+    for node in htmltext._children(body):
+        if node.tag == "-text" and _WORDS.search(node.text()):
+            return
+        if node.tag in _NO_PLACE or node.tag == "img" and not node.attributes.get("alt") or (
+                state := htmltext._display_state(node)[0]) in ("removed", "invisible"):
+            continue
+        inside, outside = _dialog_words(node)
+        if state == "hidden":
+            # Beside `aria-hidden` this mark says that it was hidden before the dialog.
+            if outside and "data-aria-hidden" not in node.attributes:
+                covered.append(node)
+        elif inside and not outside:
+            dialogs += 1
+        elif inside or not node.attributes.get("aria-live") or not _says_little(outside):
+            return
+    for node in covered if dialogs == 1 else ():
+        del node.attrs["aria-hidden"]
+        node.attrs["data-aria-hidden"] = "true"  # `_aria_hidden` reads the order of both.
+        node.attrs["aria-hidden"] = "true"
+
+
 def _url_visibility(parser, html: str, *, checking: bool = False, sheets=None, base=None, scripting=False) -> bool:
     """Apply display rules and report newly hidden ad slots or consent overlays."""
     if sheets:
@@ -550,6 +598,10 @@ def _url_visibility(parser, html: str, *, checking: bool = False, sheets=None, b
             sheets.clear()
     elif "/*" in html or re.search("<style", html, re.I):
         apply_display(parser, scripting=scripting)
+    # A check goes on judging the dialog alone, so that long text behind it cannot let a bot check through.
+    if (not checking and parser.body is not None
+            and re.search("aria-hidden", html, re.I) and re.search("dialog|aria-modal", html, re.I)):
+        _uncover(parser.body)
     if not any(marker in html for marker in ("adsbygoogle", "WPAdBlock", "onetrust-banner-sdk")):
         return False
     slots = parser.css('ins.adsbygoogle[data-ad-client][data-ad-slot],'

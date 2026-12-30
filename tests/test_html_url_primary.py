@@ -46,7 +46,11 @@ def shown(monkeypatch, body, after, mode="always", **capture):
      'for(const e of document.querySelectorAll("app-root,div")){const was=e.getAttribute("aria-hidden");'
      'e.setAttribute("data-aria-hidden","true");if(!was)e.setAttribute("aria-hidden","true")}'
      'document.body.insertAdjacentHTML("beforeend","<p role=dialog>Offer</p>")</script>', "Station 9\n\nOffer\n"),
-], ids=["module-fills-a-mount", "late-write-over-a-label", "page-without-text", "late-text-over-a-russian-label", "text-for-screen-readers", "text-behind-a-dialog"])
+    ('<app-root></app-root><script src="/boot.js"></script><script>'
+     'document.querySelector("app-root").setAttribute("aria-hidden","true");'
+     'document.body.insertAdjacentHTML("beforeend","<div><p role=dialog>Offer</p></div>")</script>', "Station 9\n\nOffer\n"),
+], ids=["module-fills-a-mount", "late-write-over-a-label", "page-without-text", "late-text-over-a-russian-label", "text-for-screen-readers", "text-behind-a-dialog",
+        "text-behind-a-dialog-without-marks"])
 def test_auto_runs_the_scripts_of_a_page_without_its_record(monkeypatch, body, text):
     # GIVEN a page whose only record comes from its script
     boot = ok((("Content-Type", "text/javascript"),), b'document.querySelector("app-root").textContent="Station 9"')

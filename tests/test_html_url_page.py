@@ -691,6 +691,58 @@ def test_text_of_noise_is_no_evidence_about_the_page():
     assert found == [None] * 6 + ["shell"], "only what a reader sees may decide"
 
 
+HALL = '<div id="app" aria-hidden="true"><main><p>Hall 7 opens at 9</p></main></div>'
+SHOWN_HALL = HALL.replace("aria-hidden", 'data-aria-hidden="true" aria-hidden', 1)
+OFFER = '<div class="overlay"><div role="dialog"><p>Choose a city</p></div></div>'
+COOKIES = '<div role="alertdialog"><p>We use cookies</p></div>'
+MENU = '<div class="menu" aria-hidden="true">Menu</div>'
+LIVE = '<div aria-live="polite">%s</div>'
+COVERED = {  # Body, and the body of its snapshot where that differs.
+    "dialog-covers-app": (HALL + LIVE % "" + OFFER, SHOWN_HALL + LIVE % "" + OFFER),
+    "cookie-dialog-covers-app": (COOKIES + HALL + LIVE % "Dialog opened", COOKIES + SHOWN_HALL + LIVE % "Dialog opened"),
+    "native-dialog": (HALL + '<dialog open=""><p>Offer</p></dialog>', SHOWN_HALL + '<dialog open=""><p>Offer</p></dialog>'),
+    "tracker-pixel-beside": tuple(app + '<img width="1" src="https://t.example/p">' + OFFER for app in (HALL, SHOWN_HALL)),
+    "modal-without-role": (HALL + '<div aria-modal="true">Offer</div>', SHOWN_HALL + '<div aria-modal="true">Offer</div>'),
+    "other-parts-stay-hidden": tuple(app + '<div aria-hidden="true" style="display:none">Tip</div><p hidden="">Old</p>' + OFFER
+                                     for app in (HALL, SHOWN_HALL)),
+    "second-closed-dialog": tuple(app + '<div aria-hidden="true"><div role="dialog">Log in</div></div>' + OFFER
+                                  for app in (HALL, SHOWN_HALL)),
+    "menu-hidden-before": tuple(app + '<div aria-hidden="true" data-aria-hidden="true">Menu</div>' + OFFER
+                                for app in (HALL, SHOWN_HALL)),
+    "closed-dialog": (HALL + "<dialog><p>Offer</p></dialog>",),
+    "dialog-hidden-by-style": (HALL + '<div role="dialog" style="display:none">Offer</div>',),
+    "dialog-inside-hidden-child": ('<div aria-hidden="true"><p>Hall 7</p><div role="dialog">Offer</div></div>',),
+    "dialog-without-text": (HALL + '<div role="dialog"></div>',),
+    "menu-beside-readable-page": (MENU + "<main><p>Hall 7</p></main>" + COOKIES,),
+    "menu-beside-readable-live-page": (MENU + LIVE % ("<p>Hall 7</p>" * 9) + COOKIES,),
+    "menu-beside-page-that-holds-the-dialog": (MENU + '<div id="app"><p>Hall 7</p>' + COOKIES + "</div>",),
+    "menu-beside-pictures-and-the-dialog": (MENU + '<div><img alt="Hall 7">' + COOKIES + "</div>",),
+    "menu-beside-header": (MENU + "<header>Shop</header>" + COOKIES,),
+    "menu-beside-bare-text": (MENU + "Hall 7" + COOKIES,),
+    "menu-beside-empty-app": (MENU + '<div id="root"></div>' + COOKIES,),
+    "nested-aria-hidden": ("<main>" + HALL + "</main>" + OFFER,),
+    "no-dialog": (HALL + "<div><p>Choose a city</p></div>",)}
+
+
+def test_page_behind_an_open_dialog_is_shown_only_if_the_dialog_covers_all_of_it():
+    # GIVEN pages with a part hidden by `aria-hidden`, with and without an open dialog over the whole rest
+    # WHEN each becomes a snapshot
+    found = {name: _snapshot("<body>%s</body>" % body, PAGE)[0].decode() for name, (body, *_shown) in COVERED.items()}
+    # THEN only what the dialog covers is marked as shown
+    assert found == {name: "<html><head></head><body>%s</body></html>" % bodies[-1] for name, bodies in COVERED.items()}, \
+        "a hidden menu beside a readable page must stay hidden"
+
+
+def test_long_text_behind_a_dialog_lets_no_bot_check_through():
+    # GIVEN a long page behind a dialog that asks for a proof, and behind one that only offers something
+    story = '<div aria-hidden="true"><p>%s</p></div><div role="dialog"><p>%%s</p></div>' % ("Hall 7 opens at 9. " * 80)
+    # WHEN each is checked before and after its scripts
+    found = {text: [_page_check(story % text, PAGE, (), scripting=scripting).kind for scripting in (False, True)]
+             for text in ("Please enable cookies", "Choose a city")}
+    # THEN the dialog alone decides
+    assert found == {"Please enable cookies": ["generic"] * 2, "Choose a city": [None] * 2}, "a bot check must stay refused"
+
+
 def test_snapshot_freezes_targets_charset_and_base():
     # GIVEN pages whose links, declarations or base need the page address
     pages = {
