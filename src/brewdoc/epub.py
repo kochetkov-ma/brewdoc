@@ -597,9 +597,13 @@ def _plain(node: ET.Element) -> str:
     if _omitted(node):
         return ""
     name = _name(node)
-    if name in ("br", "img") or node.tag == MATH + "math":
+    if name == "br":
+        return " "
+    if name == "img":
         alt = node.get("alt", "")
-        return " " if name == "br" else (alt if alt.strip() else "") if name else linear_formula(_formula(node))
+        return alt if alt.strip() else ""
+    if node.tag == MATH + "math":
+        return linear_formula(_formula(node))
     if name == "code" or name in FENCES:
         return _literal_text(node)
     node, row = _content(node), None
@@ -1142,11 +1146,9 @@ class _Writer:
 
     def shows_own(self, node: ET.Element, linked: bool = False) -> bool:
         """Tell whether a raised text holds a table, or a picture, a drawing or a link (`linked`) that shows something."""
-        if linked and _collapse(node.text or ""):
+        if linked and any(_collapse(text or "") for text in (node.text, *(child.tail for child in node))):
             return True
         for child in node:
-            if linked and _collapse(child.tail or ""):
-                return True
             if _omitted(child):
                 continue
             name = _name(child)
