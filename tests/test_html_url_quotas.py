@@ -168,7 +168,8 @@ def test_saved_state_without_its_embedded_files_says_so_after_a_stop(monkeypatch
 @pytest.mark.skipif(not AVAILABLE, reason="Optional public native API is unavailable.")
 @pytest.mark.parametrize("tag,code", [
     ("script", LIMITS["storage"] + HARD), ("script", HARD + LIMITS["jobs"]), ("script", HARD + HEAP),
-], ids=["storage-then-hard", "hard-then-jobs", "hard-then-heap"])
+    ("script", HARD + "import('/a.js').catch(()=>{})"),
+], ids=["storage-then-hard", "hard-then-jobs", "hard-then-heap", "hard-then-import"])
 def test_page_limit_never_hides_a_hard_violation_of_the_same_script(monkeypatch, tag, code):
     # GIVEN a readable page whose script commits a hard violation right before or after it reaches a page limit
     source = "<%s>%s</script>" % (tag, code)
@@ -177,8 +178,10 @@ def test_page_limit_never_hides_a_hard_violation_of_the_same_script(monkeypatch,
     # WHEN the real engine runs it
     status, receipt, markdown = htmlurl._run_url(PAGE, render_js="always", body_only=True)
     # THEN the page as loaded is printed under the name of the violation
-    assert (status, [error["category"] for error in receipt["acquisition"]["errors"]], TEXT in readable_markdown(markdown), calls) == (
-        0, ["engine_stopped"], True, [PAGE]), \
+    acquisition = receipt["acquisition"]
+    assert (status, acquisition["snapshot"]["kind"], [error["category"] for error in acquisition["errors"]],
+            TEXT in readable_markdown(markdown), calls) == (
+        0, "initial_html_content_fallback", ["engine_stopped"], True, [PAGE]), \
         "a page limit must not hide a hard violation"
 
 

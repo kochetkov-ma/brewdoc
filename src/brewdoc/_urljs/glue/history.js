@@ -13,10 +13,9 @@
     if (node !== baseElement || raw !== baseValue) {
       // The host resolves the href against the HTTP URL, so a relative base set after a new address is written in full.
       if (raw && route.href !== originalURL && !matches(/^(?:\/|https?:\/\/)/i, raw)) {
-        raw = anchorURL(raw, route.href).href;
-        writeAttribute(node, 'href', raw);
+        try { raw = anchorURL(raw, route.href).href; writeAttribute(node, 'href', raw); } catch { /* No address: as if absent. */ }
       }
-      baseURL = raw ? anchorURL(raw, originalURL).href : '';
+      try { baseURL = raw ? anchorURL(raw, originalURL).href : ''; } catch { baseURL = ''; }
       baseElement = node;
       baseValue = raw;
     }

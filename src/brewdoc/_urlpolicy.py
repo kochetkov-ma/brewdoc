@@ -191,7 +191,7 @@ def _validate_url(url: str) -> str:
         host = urlsplit("//" + parts.netloc.replace("\u03a3", "\u03c3")).hostname or ""
         port = parts.port
         if ":" not in host:
-            host = unquote(host, errors="strict").replace("\u03a3", "\u03c3").lower()
+            host = _DOTS.sub(".", unquote(host, errors="strict").replace("\u03a3", "\u03c3").lower())
         if not host or "%" in host or host.endswith(".."):
             raise URLPolicyError("URL host refused")
         if port in _BLOCKED_PORTS:
@@ -199,7 +199,7 @@ def _validate_url(url: str) -> str:
         if "]" in parts.netloc:
             host = "[%s]" % ipaddress.IPv6Address(host).compressed
         else:
-            host = ".".join(map(_host_label, _DOTS.split(host.rstrip(".")))).lower()
+            host = ".".join(map(_host_label, host.rstrip(".").split("."))).lower()
             if not host or len(host) > 253 or any(not re.fullmatch(
                     r"[a-z0-9_-]{1,63}", label) for label in host.split(".")):
                 raise URLPolicyError("URL host refused")

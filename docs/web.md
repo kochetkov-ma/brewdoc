@@ -73,20 +73,20 @@ A page with little text needs the last, or the second and an inline script openi
 
 ## What is still an error
 
-BrewDoc prints every page that shows something. A login, captcha, error status, notice, cut page or stopped script gives exit code 0, `partial` and the cause in `errors`. With an error status scripts run only at 404. Exit code 1 means nothing can be printed. The most common reasons; `hint` in the receipt names the next step for each.
+BrewDoc prints every page that shows something. A login, captcha, error status, notice, cut page or stopped script gives exit code 0, `partial` and the cause in `errors`. With an error status scripts run only at 404. Exit code 1 means nothing can be printed. `hint` in the receipt names the next step. Common reasons:
 
 | `reason` starts with | Cause | What to do |
 |---|---|---|
 | `URL scheme refused` | `https://` is missing | Add it |
 | `URL DNS resolution failed`, `URL connect failed`, `URL port refused` | No such host, no connection, or a blocked port | Check the address |
-| `URL private` | Inside your network | Type it, add `--allow-private` |
-| `URL deadline exceeded` | Too slow | Raise `--timeout` |
-| `URL TLS certificate refused` | Expired or unknown | Check it, or `--insecure` |
+| `URL private` | Inside your network | Type this address and add `--allow-private` |
+| `URL deadline exceeded` | No answer in time | Raise `--timeout` |
+| `URL TLS certificate refused` | Expired or unknown | Check the address, or `--insecure` |
 | `URL HTTP status refused: 404`, `URL content type refused`, `URL document format` | Error without text, or binary data | Check the address |
 | `URL content encoding`, `URL .docx content`, `URL response byte limit` | Damaged, or above 32 MiB | Download it |
 | `URL page has no readable text, only a captcha`, `URL page content was not produced`, `URL request count`, `URL aggregate byte`, `JavaScript limit`, `JavaScript engine crashed`, `JavaScript capture failed` | Only a captcha, or its scripts fail | Save it in a browser and convert it |
 | `JavaScript engine unavailable` | Engine missing | Leave out `--render-js` |
-| `URL page has no readable text without its scripts`, `URL page needs JavaScript` | Not run | Try `--render-js always` |
+| `URL page has no readable text without its scripts` | Scripts not run | Try `--render-js always` |
 | `URL page has no readable text`, nothing after it | No label, or its scripts fail | Open it in a browser |
 
 BrewDoc never solves a captcha or logs in. It knows them by [fixed marks](web-javascript.md#when-scripts-run).

@@ -132,6 +132,27 @@ def test_unread_relative_base_changed_after_push_belongs_to_the_new_address(monk
     ), "a base set after a new address must neither lose the page nor misresolve its link"
 
 
+@pytest.mark.parametrize("change,link", [
+    ('history.pushState(null,"","/doc/b/");BASE("http://[");addEventListener("popstate",()=>out.textContent="went back");history.back()',
+     "doc/rel/info"),
+    *(('BASE(%s);addEventListener("popstate",()=>0);out.textContent="went back"' % json.dumps(base), "doc/rel/info")
+      for base in ("ftp://[", " http://[", "https:\\\\a:99999")),
+], ids=["back-bad", "other-scheme", "blank-first", "bad-port"])
+def test_base_that_is_no_address_costs_neither_event_nor_page(monkeypatch, change, link):
+    # GIVEN a page that sets a damaged base after it has changed its address
+    body = ('<html><head></head><body><main>Article</main><a href="info">Guide</a><script>const out=document.querySelector("main"),'
+            'BASE=href=>{const base=document.createElement("base");base.setAttribute("href",href);document.head.append(base)};'
+            'history.pushState(null,"","/doc/rel/");%s</script></body></html>' % change).encode()
+    calls = serve(htmlurl, monkeypatch, {PAGE: ok((HTML_TYPE,), body)})
+    assert calls == [], "acquisition starts without a request"
+    # WHEN the page is rendered
+    code, receipt, text = rendering_result(htmlurl._run_url(PAGE, render_js="always", body_only=True))
+    # THEN the base counts as absent, as in browsers
+    capture = receipt["acquisition"]
+    assert (code, capture["capture_status"], capture["errors"], text) == (
+        0, "settled", [], "went back\n\n[Guide](https://fixture.test/%s)\n" % link), "a damaged base must cost nothing but itself"
+
+
 def test_fetch_and_xhr_freeze_the_base_before_a_later_history_change(monkeypatch):
     # GIVEN fetch started and XHR opened before a route change, plus a fetch started afterward
     body = _page('fetch("first");const x=new XMLHttpRequest();x.open("GET","second");'
