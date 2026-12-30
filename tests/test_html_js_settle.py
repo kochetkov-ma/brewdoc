@@ -597,17 +597,17 @@ def test_failed_transport_of_page_requests_keeps_the_capture(monkeypatch, tmp_pa
     assert rendering_result(result) == expected, 'a TLS, DNS or connect failure of one request must not refuse the whole capture'
 
 
-def test_sub_request_policy_refusal_stays_hard_and_names_the_resource(monkeypatch):
+def test_refused_sub_request_names_the_resource_without_its_secret(monkeypatch):
     # GIVEN a page that catches the failure of its request to a private address
     body = b"<html><body><p>Initial article</p><script>fetch('/data?token=secret').catch(()=>{})</script></body></html>"
     _serve_through_policy(monkeypatch, body, lambda *args: ('127.0.0.1',))
-    # WHEN the parent refuses the private destination even though the page catches it
-    code, receipt, markdown = htmlurl._run_url(URL, render_js=True, timeout=10)
+    # WHEN the parent refuses the private destination
+    code, receipt, markdown = htmlurl._run_url(URL, render_js=True, timeout=10, body_only=True)
     acquisition = receipt['acquisition']
-    # THEN the refusal stays hard and its envelope names the redacted request
-    assert (code, markdown, acquisition['capture_status'], acquisition['refusal_stage'], acquisition['errors']) == (
-        1, '', 'refused', 'dns', [{'category': 'dns', 'resource_url': 'https://fixture.test/data?token=[redacted]'}],
-    ), 'a sub-request policy refusal must stay hard and carry the URL that caused it'
+    # THEN the page stays and its receipt names the redacted request
+    assert (code, readable_markdown(markdown).strip(), acquisition['capture_status'], acquisition['refusal_stage'], acquisition['errors']) == (
+        0, 'Initial article', 'partial', None, [{'category': 'ancillary_transport_failed', 'resource_url': 'https://fixture.test/data?token=[redacted]'}],
+    ), 'a refused request must fail alone and carry its URL'
 
 
 def test_unusable_addresses_fail_alone_and_are_never_requested():

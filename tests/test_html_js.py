@@ -345,17 +345,18 @@ def test_inserted_script_and_imported_module_run_while_import_completion_stays_u
     ), 'both sources must run once, and the end of an import must stay unknown'
 
 
-def test_private_destination_refuses_even_when_page_catches_rejection():
+def test_private_destination_fails_only_its_request():
     from brewdoc.htmlurl import URLPolicyError
-    # GIVEN a page that attempts to hide a containment violation.
-    source = '<html><body><p>article</p><script>fetch("http://127.0.0.1/").catch(()=>{})</script></body></html>'
+    # GIVEN a page that asks for a private address.
+    source = '<html><body><p>article</p><script>fetch("http://127.0.0.1/").catch(error=>document.body.append(error.name))</script></body></html>'
     def refuse(request):
         raise URLPolicyError('private destination refused')
     # WHEN the authoritative parent transport refuses the target.
     # Soft window spans the deadline: only engine settle ends capture, never child start-up time.
-    with pytest.raises(URLPolicyError, match='private destination'):
-        render(source, 'https://fixture.test/', refuse, time.monotonic() + 10, soft_window=10)
-    # THEN no caught JS rejection can downgrade the host refusal to partial.
+    result = render(source, 'https://fixture.test/', refuse, time.monotonic() + 10, soft_window=10)
+    # THEN the page sees a network error, keeps its text and is partial.
+    assert (result['capture_status'], result['errors'], 'article</p>' in result['html'], 'TypeError' in result['html']) == (
+        'partial', [{'category': 'ancillary_transport_failed', 'resource_url': 'http://127.0.0.1/'}], True, True), 'a refused request must fail alone'
 
 
 def test_success_and_soft_capture_reap_owned_worker(monkeypatch):

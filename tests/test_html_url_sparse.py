@@ -623,8 +623,8 @@ def test_refused_destination_of_a_running_script_is_named(monkeypatch):
     script = ok(JS, ("fetch('%s').catch(()=>{})" % target).encode())
     # WHEN Auto runs it
     result = refused_target(monkeypatch, target, **{PAGE + "app.js": script})
-    # THEN the request ends the run before any connection and the static text stays
-    assert result == (0, "partial", [{"category": "dns", "resource_url": target}, {"category": UNSURE, "resource_url": PAGE}],
+    # THEN the request fails before any connection and the static text stays
+    assert result == (0, "partial", [{"category": "ancillary_transport_failed", "resource_url": target}, {"category": UNSURE, "resource_url": PAGE}],
                       CONTACT_TEXT, [PAGE, PAGE + "app.js", target]), "a script must not reach a private address"
 
 

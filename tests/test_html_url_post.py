@@ -22,7 +22,7 @@ from inspection_contract import readable_markdown
 from test_html_js_content import native_supported
 from test_html_timeout import _replace_worker
 from test_html_url import pdf_bytes
-from test_html_url_connections import A, ANY, B, CLIENT, FARES, FROM_A, GRANT, OPEN, PRIVATE, Server, ahead_of, answer, arrivals, hop, idle, soon, together
+from test_html_url_connections import A, ANY, B, CLIENT, FARES, FROM_A, GRANT, OPEN, Server, ahead_of, answer, arrivals, hop, idle, soon, together
 
 pytestmark = native_supported
 MIB = 1048576
@@ -320,10 +320,10 @@ TO_PRIVATE = {"get": {"url": "https://10.0.0.1/d"}, "get-by-name": {"url": INSID
               "post-to-a-name-of-the-own-network": post("https://printer.local/d", "{}", JSON)}
 
 
-@pytest.mark.parametrize("text,render_js,by_get,by_post", [
-    (FARES, "always", (1, PRIVATE, "refused"), (0, PLAIN_FARES + "\n\nfailed;ok;", "partial")),
-    (SPARSE, "implicit", (0, PLAIN_CONTACT, "partial"), (0, PLAIN_CONTACT + "\n\nfailed;ok;", "partial"))], ids=["complete-page", "sparse-page"])
-def test_post_to_a_private_address_fails_alone_and_never_connects(monkeypatch, text, render_js, by_get, by_post):
+@pytest.mark.parametrize("text,render_js,expected", [
+    (FARES, "always", (0, PLAIN_FARES + "\n\nfailed;ok;", "partial")),
+    (SPARSE, "implicit", (0, PLAIN_CONTACT + "\n\nfailed;ok;", "partial"))], ids=["complete-page", "sparse-page"])
+def test_request_to_a_private_address_fails_alone_and_never_connects(monkeypatch, text, render_js, expected):
     # GIVEN a page that asks a private address, by number or by name, and then loads its other content
     found, reached = {}, []
     # WHEN each way is rendered with POST allowed
@@ -337,10 +337,10 @@ def test_post_to_a_private_address_fails_alone_and_never_connects(monkeypatch, t
         reached += [host for host in server.lookups if host.endswith(".local")]
         acquisition = receipt["acquisition"]
         found[name] = (code, readable_markdown(markdown).strip() or receipt["reason"], acquisition["capture_status"]), acquisition.get("post")
-    # THEN a GET ends as before, a POST costs only itself, no connection goes there and no name of the own network is looked up
+    # THEN each request costs only itself, no connection goes there and no name of the own network is looked up
     assert (found, [url for url in reached if not url.startswith(A + "/")]) == (
-        {name: (by_post, tally(0, 1)) if name.startswith("post") else (by_get, None) for name in TO_PRIVATE}, []), \
-        "a body must not open the way to a private address, nor cost the page its text"
+        {name: (expected, tally(0, 1) if name.startswith("post") else None) for name in TO_PRIVATE}, []), \
+        "no request may open the way to a private address, nor cost the page its text"
 
 
 SILENT = b"HTTP/1.1 100 Continue\r\nContent-Length: 0\r\n\r\n"  # The real answer never follows.
@@ -445,7 +445,7 @@ def test_followed_page_shares_what_was_sent(monkeypatch):
 
 
 def test_every_way_out_reports_what_was_sent(monkeypatch, tmp_path):
-    # GIVEN addresses that end in a document, a refusal before, during or after the scripts, or a page that needs no scripts
+    # GIVEN addresses that end in a document, a refusal before or after the scripts, or a page that needs no scripts
     ready, wrong = page(post("/d", "a=1"), text=FARES), tmp_path / "folder.md"
     wrong.mkdir()
     pdf = answer(pdf_bytes(tmp_path)).replace(b"text/plain", b"application/pdf")
@@ -455,7 +455,7 @@ def test_every_way_out_reports_what_was_sent(monkeypatch, tmp_path):
         "missing-page": ({A + "/": answer(b"no", status="404 Not Found")}, always, (1, "refused", none)),
         "refused-address": ({}, always | {"url": "ftp://a.test/"}, (1, "refused", none)),
         "refused-output": ({A + "/": ready}, always | {"out": wrong}, (1, "refused", one)),
-        "refused-after-sending": ({A + "/": page(post("/d", "a=1"), {"url": "https://10.0.0.1/"}, text=FARES)}, always, (1, "refused", one)),
+        "refused-request-after-sending": ({A + "/": page(post("/d", "a=1"), {"url": "https://10.0.0.1/"}, text=FARES)}, always, (0, "partial", one)),
         "page-that-needs-no-scripts": ({A + "/": ready}, plain, (0, "static", none)),
     }
     found = {}

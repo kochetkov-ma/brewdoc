@@ -80,10 +80,6 @@ def test_page_quota_keeps_only_acquired_html_that_has_content(monkeypatch, runti
 
 
 SUB_REQUESTS = {
-    "loopback": ("https://127.0.0.1/a.js", "script", {}, {}, "dns", "URL private or special-use destination refused"),
-    "redirect-to-private": (SCRIPT, "script", {SCRIPT: moved("https://10.0.0.1/a.js")}, {}, "dns",
-                            "URL private or special-use destination refused"),
-    "downgrade": (SCRIPT, "module", {SCRIPT: moved("http://other.test/a.js")}, {}, "redirect", "URL HTTPS downgrade refused"),
     "module-answered-as-html": (SCRIPT, "module", {SCRIPT: ok((HTML_TYPE,), b"x=1")}, {}, "media", "URL module content type refused"),
     "total-bytes": (SCRIPT, "script", {SCRIPT: script(b"x" * 900)}, {"_AGGREGATE_LIMIT": 1000}, "resource",
                     "URL aggregate byte limit exceeded: 1000"),

@@ -698,7 +698,7 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
                         quota = exc
                         tell({'quota': exc.quota})
                         continue
-                    if isinstance(exc, (URLPolicyError, URLResourceError)):
+                    if isinstance(exc, URLResourceError):
                         raise
                     if isinstance(exc, URLTimeoutError):
                         timing_stop = True

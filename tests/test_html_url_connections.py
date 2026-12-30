@@ -808,26 +808,29 @@ ENGINE_FAILURES = {"JS child cancellation unproved": "JavaScript engine did not 
 
 
 @native_supported
-@pytest.mark.parametrize("script,answers,reason", [
-    pytest.param("<script src='https://127.0.0.1/a.js'></script>", {}, PRIVATE, id="script-on-this-computer"),
-    pytest.param("<script>fetch('https://169.254.169.254/latest/').catch(()=>{})</script>", {}, PRIVATE, id="cloud-metadata"),
-    pytest.param("<script src='/a.js'></script>", {A + "/a.js": hop("https://10.0.0.1/a.js")}, PRIVATE, id="script-sent-to-a-private-host"),
-    pytest.param("<script>fetch('/d').catch(()=>{})</script>", {A + "/d": hop("https://10.0.0.1/d")}, PRIVATE, id="data-sent-to-a-private-host"),
-    pytest.param("<script type=module src='https://[::1]/a.js'></script>", {}, PRIVATE, id="module-on-this-computer"),
-    pytest.param("<script>fetch('https://[::ffff:169.254.169.254]/',{method:'HEAD'}).catch(()=>{})</script>", {}, PRIVATE, id="mapped-metadata-by-head"),
-    pytest.param("<script>fetch('https://10.0.0.1/',{headers:{'X-Client':'web'}}).catch(()=>{})</script>", {}, PRIVATE, id="question-to-a-private-host"),
+@pytest.mark.parametrize("script,answers", [
+    pytest.param("<script src='https://127.0.0.1/a.js'></script>", {}, id="script-on-this-computer"),
+    pytest.param("<script>fetch('https://169.254.169.254/latest/').catch(()=>{})</script>", {}, id="cloud-metadata"),
+    pytest.param("<script src='/a.js'></script>", {A + "/a.js": hop("https://10.0.0.1/a.js")}, id="script-sent-to-a-private-host"),
+    pytest.param("<script>fetch('/d').catch(()=>{})</script>", {A + "/d": hop("https://10.0.0.1/d")}, id="data-sent-to-a-private-host"),
+    pytest.param("<script type=module src='https://[::1]/a.js'></script>", {}, id="module-on-this-computer"),
+    pytest.param("<script>fetch('https://[::ffff:169.254.169.254]/',{method:'HEAD'}).catch(()=>{})</script>", {}, id="mapped-metadata-by-head"),
+    pytest.param("<script>fetch('https://10.0.0.1/',{headers:{'X-Client':'web'}}).catch(()=>{})</script>", {}, id="question-to-a-private-host"),
     pytest.param("<script>fetch('/d',{headers:{'X-Client':'web'}}).catch(()=>{})</script>",
-                 {A + "/d": hop("https://[::ffff:10.0.0.1]/d")}, PRIVATE, id="own-header-sent-to-a-private-host"),
+                 {A + "/d": hop("https://[::ffff:10.0.0.1]/d")}, id="own-header-sent-to-a-private-host"),
+    pytest.param("<script src='/a.js'></script>", {A + "/a.js": hop("http://b.test/b.js")}, id="script-sent-to-http"),
+    pytest.param("<script src='http://a.test/b.js'></script>", {}, id="script-by-http"),
 ])
-def test_page_that_reaches_for_a_private_address_is_refused(monkeypatch, script, answers, reason):
-    # GIVEN a readable page whose script reaches for a private address, directly or by a redirect
-    page = answer(("<html><body>%s%s</body></html>" % (FARES, script)).encode()).replace(b"text/plain", b"text/html")
+def test_refused_request_of_a_script_fails_alone(monkeypatch, script, answers):
+    # GIVEN a readable page whose script reaches for a private address or for http, directly or by a redirect, and whose next one adds text
+    page = answer(("<html><body>%s%s<script>document.body.append('Added.')</script></body></html>" % (FARES, script)).encode()).replace(b"text/plain", b"text/html")
     server = Server(monkeypatch, {A + "/": page, **answers})
     # WHEN its scripts run
     code, receipt, markdown = htmlurl._run_url(A + "/", render_js="always", body_only=True)
-    # THEN a safety rule refuses the page, readable or not, and nothing goes to that address
-    assert (code, receipt["reason"], markdown, [url for _, url, _ in server.sent]) == (1, reason, "", [A + "/", *answers]), \
-        "a broken safety rule must never end as a readable result"
+    # THEN nothing goes to that address, and only the request fails
+    assert (code, readable_markdown(markdown).strip(), receipt["acquisition"]["capture_status"], [url for _, url, _ in server.sent]) == (
+        0, "# Fares\n\n%s\n\nAdded." % ("Lisbon to Porto costs 25 EUR. " * 40).strip(), "partial", [A + "/", *answers]), \
+        "a refused request must neither leave nor end the page"
 
 
 @native_supported
@@ -1536,8 +1539,8 @@ LARGE = answer(b"x" * 1000)
 TRACKER = "https://www.google-analytics.com/collect"
 HINTED = {  # name: (requests, more hints, answers, limits, what the page or its refusal shows, addresses that may leave)
     "in-order": (["/1", "/2", "/3"], [], {A + "/%d" % index: answer(b"%d" % index) for index in (1, 2, 3)}, {}, "1 2 3", {"/1", "/2", "/3"}),
-    "private": (["/1", "https://inside.test/x"], [], {}, {}, PRIVATE, {"/1"}),
-    "sent-to-a-private-host": (["/1", "/2"], [], {A + "/2": hop("https://inside.test/x")}, {}, PRIVATE, {"/1", "/2"}),
+    "private": (["/1", "https://inside.test/x"], [], {}, {}, "ok ancillary_transport_failed", {"/1"}),
+    "sent-to-a-private-host": (["/1", "/2"], [], {A + "/2": hop("https://inside.test/x")}, {}, "ok ancillary_transport_failed", {"/1", "/2"}),
     "count": (["/1", "/2", "/3"], [], {}, {"_REQUEST_LIMIT": 3}, "ok ok ancillary_transport_failed", {"/1", "/2", "/3"}),
     "redirect-beyond-the-count": (["/1", "/2"], [], {A + "/2": hop("/2b")}, {"_REQUEST_LIMIT": 2}, "ok ancillary_transport_failed", {"/1", "/2"}),
     "bytes": (["/1", "/2", "/3"], [], dict.fromkeys([A + "/1", A + "/2"], LARGE), {"_AGGREGATE_LIMIT": 2000},
