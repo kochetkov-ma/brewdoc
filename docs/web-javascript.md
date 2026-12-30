@@ -29,7 +29,7 @@ By default and with `--render-js auto` one of these is enough:
 - Short page: The main section has under 300 characters, an empty `div`, list, section or table with an `id` or `class`, and a script file that is no known tracker. Or it has under 1,000 characters and a loading text or a part marked `aria-busy="true"`. Or the page has under ten words, no number, and an inline script that opens an address: with a script file or module it has little text.
 - Page with little text: It is not short, the main section has under 400 characters, or under 1,500 and ten such empty places, the page under 20,000 and 10,000 tags (`<` in its HTML), and such a script file.
 
-On short pages and pages with little text, scripts can only add text. New text of a short page replaces its `<noscript>` text, a page with little text keeps it, but no text that names JavaScript and no number or mail address. Known trackers get no request from these pages, except on their own site. If a script's server does not answer, both kinds wait up to [12 seconds](#when-the-capture-ends), plus the time for POSTs. `--no-render-js` avoids this.
+On short pages and pages with little text, scripts can only add text. New text of a short page replaces its `<noscript>` text, a page with little text keeps it, unless it names JavaScript without a number or mail address. Known trackers get no request from these pages, except on their own site. If a script's server does not answer, both kinds wait up to [12 seconds](#when-the-capture-ends), plus time for POSTs. `--no-render-js` avoids this.
 
 - A short page is kept as loaded if words, links, table cells or numbers disappear, unless it had under ten words, no number, and gets 20 times as many: `partial`. If nothing changes or still loads, it is `static`.
 - A page with little text changes only if all words stay, each number in its paragraph or row, and new text comes, not just a button, login, error or cookie notice. Else it is `static`, also if a script leads away and BrewDoc [stays](web.md#redirects). `errors` or `first_cause` names what failed.
@@ -41,7 +41,7 @@ A captcha is refused before any script runs:
 
 Also refused: a page titled only `Login`, `Log in` or `Sign in` with a password field. Other login pages convert. An article or footer about enabling JavaScript makes no page empty.
 
-If a page looks complete but loads more, the [first cause](#the-first-cause) is `scripts_not_started`. Try `--render-js always`.
+If a page looks complete but loads more later, the [first cause](#the-first-cause) is `scripts_not_started`. Try `--render-js always`.
 
 ## Files loaded ahead
 
@@ -74,7 +74,7 @@ After 12 seconds of real time from the start of the call, or half of `--timeout`
 
 `partial` warns, but proves no loss. Once scripts ran, each is enough, unless a page with little text gets nothing new (`static`):
 
-- The page has a content security policy, in a header or its HTML. BrewDoc ignores it.
+- The page has a `Content-Security-Policy` in a header or its HTML. BrewDoc ignores it.
 - A script uses `localStorage` or `sessionStorage`, or asks for computed styles.
 - A script opens a `WebSocket` or `EventSource`, loads a font, or waits for the answer of a worker or database. A mere test for them does not count.
 - A module imports another file. BrewDoc cannot see its end: `pending.modules` is `null`.

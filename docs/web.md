@@ -59,7 +59,7 @@ BrewDoc follows up to 10 redirects, script steps and reloads included: by the se
 - under ten words, no number
 - links to its own site without numbers, such as languages, if the script opens one and adds only dialogs
 
-A page with little text needs the last one, or the second and an inline script that opens an address, except with `--render-js always`. The server may then lead to any public site. Setting `location.search` or `location.pathname` counts only as a reload.
+A page with little text needs the last, or the second and an inline script opening an address, except with `--render-js always`. The server may then lead to any public site. Setting `location.search` or `.pathname` counts as a reload of the old address.
 
 **A script reloads its page.** Such a page may do so once, if the server has changed its cookies. Before that it may load only the classic scripts named in its HTML, and no request may carry a cookie set by a script. A page with more text can reload only by [one fixed script](web-script-reference.md#a-page-that-only-sets-a-cookie).
 

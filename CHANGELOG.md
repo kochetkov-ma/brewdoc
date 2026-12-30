@@ -24,6 +24,7 @@ TODO: live results of 0.15.1 and 0.16.0 on the same pages: facts, lost pages, ti
 **Web pages: read now**
 
 - A page with almost no text that reloads itself after its server set a cookie, or whose script opens one of its links, such as a language. More forms of the empty page that sets a cookie and reloads.
+- A short page whose `<noscript>` asks for JavaScript, once its scripts gave text. 0.15.1 refused it.
 - Scripts find `document.cookie`, `RegExp.$1`, `FileList`, the document type, fields tied by `form="id"` and the `tbody` that browsers add.
 - Single dates of Australia, Britain, Canada and New Zealand in usual forms look as in browsers.
 - Each message between scripts is its own task, as in browsers. 50,000 promise jobs and messages may run, before 5,000 jobs. Scripts may use 384 MiB of memory (128), the engine process 768 MiB (448).
@@ -105,7 +106,7 @@ Then we fixed more defects. On recordings of these pages, with extra time, 0.14.
 - `--article` keeps blocks of linked pictures or headings unless they follow a longer text. On our 414 and 366 test pages none loses over half of its text any more, in 0.13.0 4 of the 414, two without a mark. More side text stays in return: precision falls by 0.001 to 0.002 and still misses our goal of 0.87. [Rules](docs/formats/html.md#options)
 - Pages nested far too deeply are refused at once. Before, some ended BrewDoc without a message or ran far past `--timeout`.
 - The bot check of BunkerWeb is refused by name, no longer converted.
-- Links that end in an empty `#` or `?` lose it on Python 3.14 and 3.15 too. A link to `?` alone leads to the page without its query, as in a browser.
+- Links that end in an empty `#` or `?` lose it on Python 3.14 and 3.15 too.
 
 **Web pages with scripts**
 
