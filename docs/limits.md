@@ -100,13 +100,13 @@ Tables in `.odt` and `.odp`:
 | Parts of a message | 1,024 |
 | Levels of nested parts | 64 |
 | Characters of one header that describes a part, such as `Content-Type`. The rest is left out and named. A message whose parts cannot be found without it is refused | 4,096 |
-| Characters of one address list that the inspection report checks. The Markdown shows longer lists too | 65,536 |
+| Characters of one address list that the inspection report checks. The Markdown shows longer ones too | 65,536 |
 
 ## Web addresses
 
 | Limit | Value |
 |-|-:|
-| One web page (cut there, `partial` with `page_cut`) or data answer | 8 MiB |
+| One web page (cut there: `page_cut`) or data answer | 8 MiB |
 | One script or module | 24 MiB |
 | One document | 32 MiB |
 | All answers, also broken ones. As much again for answers to POST | 32 MiB |

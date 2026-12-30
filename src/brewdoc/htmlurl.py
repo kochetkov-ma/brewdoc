@@ -100,7 +100,8 @@ _V6_DENY = tuple(ipaddress.ip_network(value) for value in (
 # What `--allow-private` opens, and the addresses where clouds give out keys: no name may lead there.
 _PRIVATE = tuple(ipaddress.ip_network(value) for value in (
     "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16", "::1/128", "fc00::/7", "fe80::/10"))
-_CLOUD_KEYS = frozenset({"169.254.169.254", "169.254.170.2", "169.254.170.23", "100.100.100.200", "fd00:ec2::254", "fd00:ec2::23"})
+_CLOUD_KEYS = frozenset({"169.254.169.254", "169.254.170.2", "169.254.170.23", "100.100.100.200", "fd00:ec2::254", "fd00:ec2::23",
+                         "169.254.42.42", "fd00:42::42"})
 _OFFICE = "application/vnd.openxmlformats-officedocument."
 _OPEN = "application/vnd.oasis.opendocument."
 _XHTML = "application/xhtml+xml"
@@ -249,6 +250,8 @@ def _dns_lookup(host: str, port: int, deadline: float,
                 process.kill()  # Does nothing to a child that has ended.
     except subprocess.TimeoutExpired as exc:
         raise _error("URL DNS deadline exceeded", "dns", URLTimeoutError) from exc
+    except ValueError as exc:  # The child takes no host with a leading `-`.
+        raise _error("URL DNS resolution failed", "dns") from exc
     except OSError as exc:
         kind = _NoRoom if isinstance(exc, BlockingIOError) else BrewdocError
         raise _error("URL DNS worker failed", "dns", kind) from exc
@@ -275,7 +278,9 @@ def _resolve(host: str, port: int, deadline: float,
         addresses = (_dns_lookup if connections is None else connections.lookup)(host, port, deadline)
     own = connections and connections.private_host == host and tuple(value for value in addresses if _private_address(value, host))
     if not own and (not addresses or any(not isinstance(value, str) or not _public_address(value) for value in addresses)):
-        raise _error("URL private or special-use destination refused", "dns", URLPolicyError)
+        error = _error("URL private or special-use destination refused", "dns", URLPolicyError)
+        error.unspecified = host in ("0.0.0.0", "::")
+        raise error
     return tuple(dict.fromkeys(str(ipaddress.ip_address(value)) for value in own or addresses))
 
 
@@ -2491,7 +2496,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
             acquisition["challenge"] = getattr(exc, "challenge", None)
             if acquisition["challenge"] not in (None, "login"):
                 acquisition["first_cause"] = cause("captcha", acquisition["challenge"])
-            refusal = acquisition_refusal(exc, stage, scripts=scripts)
+            refusal = acquisition_refusal(exc, stage, scripts=scripts, private=allow_private is True)
             suffix = getattr(exc, "document_suffix", suffix)
             route = _html_receipt_route(article, links) if suffix == ".html" else ROUTES[suffix]
             code, receipt, markdown = EXIT_FAIL, _line(route, False, str(refusal), "url" + suffix, hint=refusal.hint), ""

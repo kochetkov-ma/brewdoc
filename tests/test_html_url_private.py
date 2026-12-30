@@ -107,6 +107,31 @@ def test_only_the_typed_host_may_be_private_and_only_with_the_switch(web):
     assert found == rows, "--allow-private must open the typed host and nothing else"
 
 
+def test_only_the_private_addresses_of_a_mixed_name_are_dialled(web, monkeypatch):
+    # GIVEN a typed name with a public, a scoped and a private address
+    dialled, real = [], htmlurl._connect
+    monkeypatch.setattr(htmlurl, "_connect", lambda url, address, *rest, **options: (
+        dialled.append(address), real(url, "127.0.0.1", *rest, **options))[1])
+    # WHEN it is read with the switch
+    result = read(web, "nas.local", "/", allow_private=True)
+    # THEN nobody outside is asked for a page of the own network
+    assert (result[:2], dialled) == ((0, TEXT), ["127.0.0.1"]), "a public address of the name must never be tried"
+
+
+def test_refusal_says_how_a_private_address_can_be_read(web):
+    # GIVEN private targets with and without the switch
+    typed = "Only the address you type can be private: type it and add --allow-private."
+    opened = "--allow-private opens only the address you type, and no name may lead to the keys of a cloud."
+    rows = {("127.0.0.1", "/", False): typed, ("public.test", "/in", False): typed, ("nas.local", "/other", True): opened,
+            ("cloud.test", "/", True): opened, ("0.0.0.0", "/", True): "Use 127.0.0.1.",
+            ("0.0.0.0", "/", False): "Use 127.0.0.1 and add --allow-private."}
+    # WHEN each is read
+    found = {row: htmlurl._run_url("http://%s:%d%s" % (row[0], web[0], row[1]), allow_private=row[2], timeout=20)[1]["hint"] for row in rows}
+    # THEN no hint names a switch that is on already
+    assert found == {row: ("The address is inside your network. " if hint == typed else "This address names no computer. " if "127" in hint else "") + hint
+                     for row, hint in rows.items()}, "the next step must work"
+
+
 @native_supported
 def test_scripts_reach_the_typed_host_on_all_its_ports_but_no_other_private_one(web):
     # GIVEN pages whose script asks the page's own .local host on another port, another private host, or a public one that leads back
@@ -128,7 +153,7 @@ def test_scripts_reach_the_typed_host_on_all_its_ports_but_no_other_private_one(
 def test_address_where_a_cloud_gives_out_keys_must_be_typed():
     # GIVEN the switch and the address by number or behind a name
     rows = {("169.254.169.254", "169.254.169.254"): True, ("169.254.169.254", "nas.local"): False, ("fd00:ec2::254", "fd00:ec2::254"): True,
-            ("fd00:ec2::254", "nas.local"): False, ("169.254.7.7", "nas.local"): True, ("224.0.0.1", "224.0.0.1"): False}
+            ("fd00:ec2::254", "nas.local"): False, ("169.254.42.42", "nas.local"): False, ("fd00:42::42", "nas.local"): False, ("169.254.7.7", "nas.local"): True, ("224.0.0.1", "224.0.0.1"): False}
     # WHEN each is judged
     found = {row: htmlurl._private_address(*row) for row in rows}
     # THEN only the typed number opens it

@@ -19,6 +19,7 @@ from types import SimpleNamespace
 import pytest
 
 from brewdoc import _standalone, cli, htmljs, htmlurl
+from table_contract import refusal
 
 
 def test_child_command_selects_the_bundle_or_the_isolated_interpreter(tmp_path, monkeypatch):
@@ -41,6 +42,17 @@ def test_child_command_selects_the_bundle_or_the_isolated_interpreter(tmp_path, 
     # THEN a bundle calls itself, and only Windows DNS bypasses the virtual environment
     assert actual == {(platform, frozen, operation): [*prefix, "--brewdoc-internal", operation, *operands[operation]]
                       for (platform, frozen, operation), prefix in expected.items()}, "no child may evaluate interpreter code"
+
+
+def test_dns_child_takes_every_host_name_but_no_option():
+    # GIVEN names that servers have, and operands that could be read as something else
+    hosts = {**dict.fromkeys(("my_site.example.com", "_a.example.com", "a-.example.com", "2606:4700::1"), "no refusal"),
+             "-a.example.com": "Invalid internal host", "a b": "Invalid internal host", "b\u00fccher.example": "Invalid internal host"}
+    # WHEN each is handed to the child
+    found = {host: refusal(_standalone.child_command, "dns", host, "443", "43210") for host in hosts}
+    unasked = refusal(htmlurl._dns_lookup, "-a.example.com", 443, htmlurl.time.monotonic() + 30, error=htmlurl.BrewdocError)
+    # THEN only a leading hyphen and signs outside host names are refused, as a name that does not exist
+    assert (found, unasked) == (hosts, "URL DNS resolution failed"), "a page must not be lost by its host name"
 
 
 def test_dns_lookup_bounds_its_child_and_names_every_refusal(tmp_path, monkeypatch):

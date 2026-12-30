@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import encodings.idna
 import ipaddress
 import re
 import time
@@ -20,6 +21,8 @@ _BLOCKED_PORTS = frozenset(map(int, (
     "0 1 7 9 11 13 15 17 19 20 21 22 23 25 37 42 43 53 69 77 79 87 95 101 102 103 104 109 110 111 113 115 117 119 123 135 137 "
     "139 143 161 179 389 427 465 512 513 514 515 526 530 531 532 540 548 554 556 563 587 601 636 989 990 993 995 1719 1720 "
     "1723 2049 3659 4045 4190 5060 5061 6000 6566 6665 6666 6667 6668 6669 6679 6697 10080").split()))
+_DOTS = re.compile("[.\u3002\uff0e\uff61]")
+_KEPT_LETTERS = re.compile("([\u00df\u03c2\u200c\u200d])")  # Browsers keep these, the `idna` codec replaces or drops them.
 _HEADER_LIMIT = 16 * 1024
 # The only script stops that keep the acquired HTML, with the snapshot kind and error category of each.
 QUOTA_LABELS = {"storage": "initial_html_storage_fallback", "jobs": "initial_html_job_fallback",
@@ -146,6 +149,18 @@ def _port(scheme: str, port: int | None = None) -> int:
     return port or (443 if scheme == "https" else 80)
 
 
+def _host_label(label: str) -> str:
+    """Write one label of a host in ASCII as browsers do: the codec would turn `ß` into `ss`, which is another site."""
+    if not label.isascii():
+        label = "".join(piece if _KEPT_LETTERS.fullmatch(piece) else encodings.idna.nameprep(piece)
+                        for piece in _KEPT_LETTERS.split(label))
+    if label.isascii():
+        return label
+    if label.startswith("xn--"):
+        raise UnicodeError("label starts with an ACE prefix")
+    return "xn--" + label.encode("punycode").decode("ascii")
+
+
 def _validate_url(url: str) -> str:
     """Canonicalize one unambiguous HTTP(S) URL without changing its query values."""
     if (not isinstance(url, str) or not url or len(url.encode("utf-8", "surrogatepass")) > 8192
@@ -168,7 +183,7 @@ def _validate_url(url: str) -> str:
         if ":" in host:
             host = "[%s]" % ipaddress.IPv6Address(host).compressed
         else:
-            host = host.rstrip(".").encode("idna").decode("ascii").lower()
+            host = ".".join(map(_host_label, _DOTS.split(host.rstrip(".")))).lower()
             if not host or len(host) > 253 or any(not re.fullmatch(
                     r"[a-z0-9_-]{1,63}", label) for label in host.split(".")):
                 raise URLPolicyError("URL host refused")

@@ -297,6 +297,8 @@ def test_valid_url_keeps_its_resource_and_normalizes_only_host_and_default_port(
             "http://nas:8443/a/../b": "http://nas:8443/b", "http://example.com:443/": "http://example.com:443/",
             "https://example.com:/": "https://example.com/", "https://[2606:4700:4700::1111]:0444/": "https://[2606:4700:4700::1111]:444/",
             "http://example.com:80": "http://example.com/", "https://example.com/a%2Fb?q=a%26b": "https://example.com/a%2Fb?q=a%26b",
+            "https://fa\u00df.de/": "https://xn--fa-hia.de/", "https://\u03b2\u03cc\u03bb\u03bf\u03c2.com/": "https://xn--nxasmm1c.com/",
+            "https://a\u200cb\u3002de/": "https://xn--ab-j1t.de/", "https://a\u200db.de/": "https://xn--ab-m1t.de/",
             "https://b\u00fccher.example/\u6771\u4eac": "https://xn--bcher-kva.example/\u6771\u4eac",
             "https://[2606:4700:4700::1111]:443/": "https://[2606:4700:4700::1111]/",
             "https://example.com/" + "a" * 8172: "https://example.com/" + "a" * 8172,
@@ -322,7 +324,7 @@ def test_unsafe_or_ambiguous_url_is_refused(htmlurl):
             "https://example.com:invalid/": HOST_REFUSED, "https://exam%70le.com/": HOST_REFUSED, "https://a..b/": HOST_REFUSED,
             "https://example.com/\nsecret": SYNTAX, "https://example.com/\x00secret": SYNTAX,
             "https://example.com\\@evil.example/": SYNTAX, "https://127.1/": HOST_REFUSED, "https://2130706433/": HOST_REFUSED,
-            "https://0177.0.0.1/": HOST_REFUSED, "https://0x7f000001/": HOST_REFUSED, "https://[fe80::1%25en0]/": HOST_REFUSED,
+            "https://0177.0.0.1/": HOST_REFUSED, "https://xn--\u00df.de/": HOST_REFUSED, "https://%s\u00df.de/" % ("a" * 60): HOST_REFUSED, "https://0x7f000001/": HOST_REFUSED, "https://[fe80::1%25en0]/": HOST_REFUSED,
             "https://example.com:25/a/../b": "URL port refused", "https://u:p@example.com/%2e%2e/": "URL credentials refused",
             "https://example.com/" + "a" * 8173: SYNTAX, "https://example.com/" + "\u00e9" * 4087: SYNTAX}
     found = {}
@@ -523,7 +525,7 @@ def test_private_dns_hard_failure_preserves_existing_output_and_exact_safe_recei
             "soft_window_origin": None, "timeout_seconds": 30.0, "http_status": None, "redirect_count": 0,
             "challenge": None, "charset": None, "charset_source": None, "render_js": None,
         },
-        "hint": "The address is inside your network. If you know the site, --allow-private reads it, but no other private address.",
+        "hint": "The address is inside your network. Only the address you type can be private: type it and add --allow-private.",
     }
     # THEN the whole refusal is sanitized and no snapshot or output is published
     assert (result, out.read_bytes(), sorted(path.name for path in tmp_path.iterdir())) == (

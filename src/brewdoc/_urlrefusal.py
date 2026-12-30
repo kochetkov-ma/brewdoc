@@ -17,6 +17,7 @@ _UNLOCK = "Open the file in its program, save a copy without a password and conv
 _LARGE = "Web pages may have 8 MiB and documents 32 MiB. " + _DOWNLOAD
 _NO_SCRIPTS = "Use --render-js never to read the page without its scripts."
 _OPTION = "Change the option named in the reason."
+_INSIDE = "URL private or special-use destination refused"
 _STATUS = "URL HTTP status refused: %d"
 # Every reason a receipt may show for a failed acquisition; `%` values come from BrewDoc, never from the page.
 REASONS = {
@@ -41,8 +42,8 @@ REASONS = {
     "URL DNS worker failed": "The host name could not be looked up. Try again later.",
     "URL DNS response invalid": "The host name could not be looked up. Try again later.",
     "URL DNS address limit exceeded": "The host name has too many addresses.",
-    "URL private or special-use destination refused": "The address is inside your network. If you know the site, --allow-private "
-                                                     "reads it, but no other private address.",
+    _INSIDE: "The address is inside your network. Only the address you type can be "
+                                                     "private: type it and add --allow-private.",
     "URL connect failed": "The server does not accept a connection. Check the address or try again later.",
     "URL connection peer refused": "The connection reached another address than the host name has. Check your network.",
     "URL transport failed": "The connection broke off. Try again later.",
@@ -175,9 +176,9 @@ def media_name(media: str) -> str:
     return media if media in _MEDIA_NAMES else "unlisted type"
 
 
-def acquisition_refusal(error: Exception, stage: str, *, scripts: bool = False) -> BrewdocError:
+def acquisition_refusal(error: Exception, stage: str, *, scripts: bool = False, private: bool = False) -> BrewdocError:
     """Name a listed cause and its next step; any other text, such as a system message, shows only its stage.
-    `scripts` tells that the page's own scripts caused the refusal."""
+    `scripts`: the page's own scripts caused the refusal. `private`: --allow-private is on."""
     cause = getattr(error, "cause", str(error)) if isinstance(error, BrewdocError) else ""
     if stage == "conversion" and cause and cause not in REASONS:
         return conversion_refusal(cause)
@@ -189,6 +190,10 @@ def acquisition_refusal(error: Exception, stage: str, *, scripts: bool = False) 
     hint = REASONS[cause]
     if cause == _STATUS:
         hint = _STATUSES.get(error.http_status, _FAULT if error.http_status >= 500 else hint)
+    elif getattr(error, "unspecified", False):
+        hint = "This address names no computer. Use 127.0.0.1" + ("." if private else " and add --allow-private.")
+    elif private and cause == _INSIDE:
+        hint = "--allow-private opens only the address you type, and no name may lead to the keys of a cloud."
     elif scripts:
         hint = "A script of the page caused this. " + _NO_SCRIPTS
     return BrewdocError(reason, hint)
