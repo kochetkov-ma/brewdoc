@@ -158,7 +158,7 @@ class PageCheck:
     `kind` is None for a readable page, "shell" for a JavaScript-only page, or a refusal name."""
     kind: str | None = None
     targets: tuple[str, ...] = ()  # Selectors of empty containers that inline scripts fill.
-    shell_text: tuple | None = None  # JavaScript notice, visible size and its unique mount.
+    shell_text: tuple | None = None  # JavaScript notice, visible text and its unique mount.
     primary_empty: bool | None = None  # None unless one primary section holds all visible text.
     linked_view: tuple | None = None  # Sparse page state beside a labelled noscript link.
     sparse: bool = False  # A readable short page that an outside script may still fill.
@@ -910,19 +910,23 @@ def _javascript_guide(body, notices: str) -> bool:
 
 
 def _notice_state(parser, title: str, text: str, notice: str, *, filled: bool) -> tuple:
-    """Record the visible size and unique mount beside one JavaScript notice."""
+    """Record the visible text and unique mount beside one JavaScript notice."""
     mount = None
     if notice not in (title + "\n" + text.lower()) and parser.body is not None:
         mount = _notice_mount(parser.body, filled=filled)
-    return notice, len("".join(text.split())), mount
+    return notice, text, mount
 
 
 def _filled_notice(parser, before: tuple, after: tuple) -> bool:
-    """Compare visible growth only against the original notice on this capture."""
-    original, initial, key = before
-    notice, size, mount = after
+    """Compare the visible text only against the original notice on this capture. Any new words outdo a notice that
+    no browser shows, but not as a loading label, a menu, another demand for scripts or a check for robots."""
+    original, old, key = before
+    notice, text, mount = after
+    initial, size = (len("".join(part.split())) for part in (old, text))
     filled = key is not None and key == mount and not initial and size > 0
-    return (original == notice and (filled or size - initial >= _SHELL_TEXT_LIMIT)
+    written = (not set(text.split()) <= set(old.split()) and "javascript" not in text.lower()
+               and not _ROBOT_QUESTION.search(text) and "text" in _text_kinds(parser.body, True))
+    return (original == notice and (filled or written or size - initial >= _SHELL_TEXT_LIMIT)
             and all(n.text(strip=True) for n in parser.css(_APP_ROOTS)[:_NODE_LIMIT]))
 
 

@@ -435,7 +435,19 @@ BOXED = '<p>Verify.</p><div class="%s" data-sitekey="k"></div><script>tag.src="h
 WAITING = '<script src="/app.js"></script><p>Enable JavaScript</p>'
 EMPTY = "<div id=app></div>" + APP
 OUTDATED = "<h1>Your browser is unsupported, sorry.</h1><p>Use a recent version of Firefox.</p>"
+FALLBACK = "<noscript>You need to enable JavaScript to run this app.</noscript>%s<div id=app>%s</div>" + APP
 SCRIPTED = {
+    "few new words beside a noscript notice": after(None, FALLBACK % ("", ""), FALLBACK % ("", "<h1>Bus 5</h1>")),
+    "new words in a short page beside a noscript notice": after(
+        None, FALLBACK % ("<p>%s</p>" % LONG, ""), FALLBACK % ("<p>%s</p>" % LONG, "<p>Bus 5</p>")),
+    "words in place of a longer label": after(None, FALLBACK % ("", "<p>Loading, please wait</p>"), FALLBACK % ("", "<p>Bus 5</p>")),
+    "no new words beside a noscript notice": after(
+        "shell", FALLBACK % ("", "<p>Fares</p><p>Loading...</p>"), FALLBACK % ("", "<p>Fares</p>")),
+    "loading label beside a noscript notice": after("shell", FALLBACK % ("", ""), FALLBACK % ("", "<p>Loading...</p>")),
+    "menu beside a noscript notice": after("shell", FALLBACK % ("", ""), FALLBACK % ("", "<nav><a href=/a>Fares</a></nav>")),
+    "demand beside a noscript notice": after("shell", FALLBACK % ("", ""), FALLBACK % ("", "<p>Please turn on JavaScript.</p>")),
+    "robot question beside a noscript notice": after(
+        "shell", FALLBACK % ("", ""), FALLBACK % ("", "<p>Verify that you are not a robot.</p>")),
     "200 new characters beside a stale notice": after(None, WAITING, WAITING + "A" * 200),
     "199 new characters": after("shell", WAITING, WAITING + "A" * 199),
     "no new characters": after("shell", WAITING + "A" * 200, WAITING + "A" * 200),

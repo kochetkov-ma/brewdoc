@@ -98,7 +98,9 @@ def test_page_shows_what_its_scripts_left(monkeypatch):
         "another base": (base % ("original/", "Pear 8 EUR"), base % ("other/", ""), {}, withdrawn),
         "another address": (CATALOG, offer % "", {"route_url": URL + "sold"}, withdrawn),
         "notice in noscript": (
-            notice % "", notice % "Bus 5", {}, (0, "settled", "javascript_dom", [], "Bus 5\n"))}
+            notice % "", notice % "Bus 5", {}, (0, "settled", "javascript_dom", [], "Bus 5\n")),
+        "notice in noscript, text in elements": (
+            notice % "", notice % "<h1>Bus 5</h1><p>Lisbon</p>", {}, (0, "settled", "javascript_dom", [], "# Bus 5\n\nLisbon\n"))}
     # WHEN each is converted
     found, expected = outcomes(table, lambda body, after, capture: shown(monkeypatch, body, after, **capture))
     # THEN a withdrawn or moved offer never comes back, and a page that only lost its text does
