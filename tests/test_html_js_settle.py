@@ -836,6 +836,33 @@ def test_receipt_names_the_limit_that_stopped_the_scripts(monkeypatch, script, e
         0, 'partial', *expected, expected[0] == 'javascript_dom'), 'a limit must be named in the receipt'
 
 
+CROWD = 'for(let n=0;n<1001;n++)setTimeout(()=>{},10000);'
+FARES = 'The shop in Lisbon opens daily from nine to six. ' * 4
+LATER = 'setTimeout(()=>{document.body.innerHTML="<p>%s</p>"},0)' % FARES
+
+
+@pytest.mark.parametrize('page,script,expected', [
+    pytest.param(FARES, 'document.body.innerHTML="";' + CROWD + LATER, True, id='emptied'),
+    pytest.param(FARES, 'document.body.innerHTML="<p>Loading...</p>";' + CROWD + LATER, True, id='loading'),
+    pytest.param(FARES[:49], 'document.body.innerHTML="";' + CROWD + LATER, True, id='one-sentence'),
+    pytest.param(FARES, 'document.querySelector("p").remove();' + CROWD, True, id='beside-the-main-section'),
+    pytest.param(FARES, 'throwing();</script><script>document.body.innerHTML="";' + CROWD + LATER, True, id='after-an-error'),
+    pytest.param(FARES, CROWD + 'document.body.append("Open today.")', False, id='nothing-lost'),
+])
+def test_ignored_timers_never_cost_text_of_the_original(monkeypatch, page, script, expected):
+    # GIVEN a short page whose script takes text away and would show it again in a timer beyond the limit
+    source = '<html><body><main><h1>Shop</h1></main><p>%s</p><script>%s</script></body></html>' % (page, script)
+    serve(htmlurl, monkeypatch, {SITE: ok((HTML_TYPE,), source.encode())})
+    # WHEN its scripts are forced to run
+    code, receipt, markdown = htmlurl._run_url(SITE, render_js='always', body_only=True)
+    acquisition = receipt['acquisition']
+    # THEN the original stands for a page that lost text, and only for that
+    assert (code, page.strip() in readable_markdown(markdown), 'Open today.' in markdown, acquisition['capture_status'],
+            acquisition['snapshot'] and acquisition['snapshot']['kind'], acquisition['first_cause']) == (
+        0, True, not expected, 'partial', 'initial_html_content_fallback' if expected else 'javascript_dom',
+        cause('limit', 'timers')), 'a page with too many timers must print no less than without its scripts'
+
+
 @pytest.mark.parametrize('hints,more', [
     pytest.param(32, '', id='loaded-ahead'), pytest.param(0, '', id='one-by-one'),
     pytest.param(32, '<div>Loading...</div>', id='page-that-still-loads'),

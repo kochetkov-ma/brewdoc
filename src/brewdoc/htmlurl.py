@@ -1855,6 +1855,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                 acquisition["counts"].update(capture["counts"])
                 if csp:
                     _record_partial(acquisition, "csp_policy_unsupported")
+                ignored_timers = capture.get("ignored_timers")
                 del capture
                 if unseen:  # A state that cannot be converted is nothing better.
                     if not _converts(source, final_url, route_url, styles):
@@ -1905,6 +1906,13 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                         acquisition["challenge"] = check.kind
                     source, check, snapshot_kind, stands = static, PageCheck(), "static_html", True
                     acquisition["capture_status"] = "static"
+                elif ignored_timers and before.kind is None and snapshot_kind == "javascript_dom" and (
+                        check.kind not in (None, "shell") or _scripts_lost_text(
+                            static, source, final_url, route_url, styles, rendered_styles, strict=True)):
+                    # A timer that never ran could have shown the text again.
+                    source, check, snapshot_kind, rendered_styles = static, PageCheck(), "initial_html_content_fallback", styles
+                    acquisition["first_cause"] = cause("limit", "timers")
+                    _record_partial(acquisition, snapshot_kind)
                 if unseen and check.kind not in (None, "shell"):
                     acquisition["challenge"], check = check.kind, before
                 if check.kind not in (None, "shell"):

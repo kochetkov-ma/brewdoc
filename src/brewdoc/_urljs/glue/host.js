@@ -202,6 +202,7 @@
     return 1;
   };
   globalThis.__smallLeft = () => leftFor;
+  globalThis.__smallIgnored = () => ignoredTimers;
   globalThis.__smallTask = () => { looks = 0; };
   globalThis.__smallClock = microseconds => { frameTime = undefined; return clock += microseconds / 1000; };
   globalThis.__smallErrors = () => controlJSON(errors);

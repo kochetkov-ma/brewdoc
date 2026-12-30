@@ -837,10 +837,10 @@ def _validate_capture(result, soft_window, document_url=None):
     from ._urljs.native import JOB_LIMIT
     _validate_page(result, document_url)
     required = {'html', 'capture_status', 'first_cause', 'errors', 'error_count', 'pending', 'counts',
-                'engine', 'dom_bundle', 'soft_window_seconds', 'unsupported', *{'route_url', 'fullest', 'left'} & set(result)}
+                'engine', 'dom_bundle', 'soft_window_seconds', 'unsupported', *{'route_url', 'fullest', 'left', 'ignored_timers'} & set(result)}
     if 'fullest' in result:
         _validate_page(result['fullest'], document_url)
-    if set(result) != required or not isinstance(result.get('left', ''), str):
+    if set(result) != required or not isinstance(result.get('left', ''), str) or result.get('ignored_timers', True) is not True:
         raise BrewdocError('JS resource capture metadata invalid')
     valid = type(result['capture_status']) is str and result['capture_status'] in ('settled', 'partial')
     valid = valid and result['engine'] == _ENGINE and result['dom_bundle'] == _DOM_BUNDLE
@@ -1030,7 +1030,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
                  'RunTimer', 'Clock', 'Task', 'Waiting', 'Shown', 'Errors', 'Ready', 'Shadow',
                  'Loaded', 'StartScript', 'EndScript', 'AbortScript',
                  'Scripts', 'ScriptDone', 'Styles', 'Base', 'BoundBase', 'SetBase', 'Route', 'Pending', 'Policy', 'Violation',
-                 'Blame', 'Note', 'Refused', 'Cause', 'Lacks', 'OwnPromise', 'Left', 'Message', 'Messages', 'LastMatch',
+                 'Blame', 'Note', 'Refused', 'Cause', 'Lacks', 'OwnPromise', 'Left', 'Ignored', 'Message', 'Messages', 'LastMatch',
                  'Cookies', 'Ahead')
         names += ('RawRoot', 'RawKey')
         native.save(['__small' + name for name in names])
@@ -1061,7 +1061,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
             """Use trusted native handles and enforce sticky host limits."""
             if (native.recovery_deadline is not None and name not in
                     ('AbortScript', 'Shown', 'Errors', 'Pending', 'Timers', 'Snapshot', 'Route', 'BoundBase', 'Cause',
-                     'Lacks', 'Left', 'Messages')):
+                     'Lacks', 'Left', 'Ignored', 'Messages')):
                 raise BrewdocError('JS resource recovery callback refused')
             if name in _TASKS:
                 task()
@@ -1182,7 +1182,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
             if emptied and len(final['html']) + len(fullest['html']) < BYTE_LIMIT:
                 final['fullest'] = fullest  # The page was nearly emptied after it had shown its content.
             left = call('Left')
-            return {**final, **({'left': left} if left else {}),
+            return {**final, **({'left': left} if left else {}), **({'ignored_timers': True} if int(call('Ignored')) else {}),
                     'capture_status': 'partial' if timed or recorded or first or any(pending.values()) or unknown_modules else 'settled',
                     'first_cause': first,
                     'errors': _capture_errors(recorded, _LISTED), 'error_count': min(len(recorded) + uncounted, _COUNT_LIMIT), 'pending': pending, 'counts': counts,
