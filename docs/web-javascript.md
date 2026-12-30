@@ -47,12 +47,12 @@ The default runs no scripts on a page that looks complete, because that takes lo
 
 ## Files loaded ahead
 
-While a page waits for a script file or data, BrewDoc loads in parallel: script files found together, static module imports, requests of scripts, and script files of `modulepreload` or `preload` links. Scripts still run in order.
+While a page waits for a script file or data, BrewDoc loads in parallel: script files found together, static module imports, requests of scripts, and files of `modulepreload` or `preload` links. Scripts still run in order.
 
-- At most 12 load at once, 6 per scheme and host, plus the one a script waits for. Up to 32 wait until a script asks for them, at most 24 of them imports or links, 16 links. At 32 MiB of answers this pauses.
+- At most 12 load at once, 6 per scheme and host, plus the one a script waits for. Up to 32 wait until a script asks, at most 24 of them imports or links, 16 links. At 32 MiB of answers this pauses.
 - Up to 300 files no script asks for come on top of the [300 requests](limits.md#web-addresses). A POST sent ahead counts in `sent` of the [receipt](receipt.md#web-addresses).
-- As in browsers, requests sent ahead lack cookies that earlier files or scripts set later.
-- `.local` names are never looked up for scripts: the request fails.
+- As in browsers, requests sent ahead lack cookies set later.
+- Scripts never look up `.local` names: the request fails.
 - `import()` and style sheets load one by one.
 
 ## When the capture ends
@@ -104,7 +104,7 @@ After 12 seconds of real time from the start of the call, or half of `--timeout`
 - `format_language_unsupported`, `format_time_zone_unsupported`, `format_option_unsupported`: BrewDoc lacks [a format](web-script-reference.md#other-languages) that a script used
 - `content_not_confirmed`: This may not be the right text. Scripts of a short page failed or removed text, a part of it is still `aria-busy`, all text is for screen readers, or an empty page lost its text again. Or the page [replaced readable words](web.md#redirects), or led to a worse one
 - `capture_timeout`: The time for scripts was over
-- `page_cut`: Long `data:` addresses of a page above 8 MiB were cut
+- `page_cut`: Long `data:` addresses were cut
 - `stylesheet_unavailable`: `--fetch-css` could not use the style sheets
 - `javascript_unavailable`: The engine is missing
 - `javascript_required`: Only the summary for search engines was found
@@ -150,10 +150,10 @@ Any other `category` is the step that refused, like `dns` or `resource`.
 | A script clears the content it should fill, or answers pass 32 MiB | The original page. `partial` |
 | Scripts fill an empty page, but it ends with less than a third of that text and only `Loading…`, a [notice](#pages-that-start-empty) or nothing. Or they stop at a limit | The earlier state with the most text. `partial` with `content_not_confirmed` |
 | Scripts show less on an empty page than its summary for search engines | [One of the two](#pages-that-start-empty). The summary is `partial` |
-| The page leads to another one after 300 requests | Refused. `--render-js never` reads the page without its scripts |
+| The page leads on after 300 requests | Refused. `--render-js never` reads the page without its scripts |
 | A script asks for a private address | Only this request fails. `partial` |
 | A script breaks a safety rule | Refused |
-| The page grows above 8 MiB | `page_cut`. If still larger, the last saved state or the original page, `partial` with cause `heap` |
+| The page grows above 8 MiB | `page_cut`. If still larger, the last saved state or the original, `partial` with `heap` |
 | The engine crashes or cannot be stopped | Refused |
 
 A page that [scripts can only add to](#when-scripts-run) or with text for screen readers stays as loaded.
