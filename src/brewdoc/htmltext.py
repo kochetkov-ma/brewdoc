@@ -1174,15 +1174,17 @@ def _separate_neighbours(body, landmarks: dict) -> None:
             attributes = node.attributes
             if state == "removed" or _roomless(tag, attributes):
                 continue
-            shown = seen and (state == "visible" or state == "hidden" and _aria_hidden(attributes))
+            shown = seen and (state != "invisible" or _aria_hidden(attributes))
             out = out or node
+            inner = [child for child in _children(node) if child.tag != "-comment"]
             seen = shown and near.leave_element(out.insert_before, tag, attributes, attributes.get("epub:type"),
-                                               node.child is None)
+                                               not inner)
             if seen and separate:
                 near.leave_room(out.insert_before, True)
+            seen = seen and state != "invisible"       # its box takes room, but its text shows no sign
             if tag == "img":
                 near.leave_out(out.insert_before, attributes.get("alt") or "", seen)
-            pending.extend((child, out, seen) for child in reversed(_children(node)))
+            pending.extend((child, out, seen) for child in reversed(inner))
             continue
         if tag in ("svg", "canvas") or tag == "img" and not (node.attributes.get("alt") or "").strip():
             words = separate or tag == "canvas"
@@ -1225,7 +1227,8 @@ def _prepare_destinations(parser, links: bool) -> None:
             text = node.text().strip()
             if "#" in source and text in ("#", "\u00b6", "\u00a7") and _is_permalink(node, source) or (
                     not text and source.startswith("#") and node.css_first("img") is None):
-                # A sign or an icon takes room, so it keeps the numbers around it apart.
+                # A sign or an icon takes room, so it keeps the numbers around it apart, also in a slide or behind a dialog.
+                node.attrs["class"] = node.attrs["data-aria-hidden"] = ""
                 node.attrs["aria-hidden" if text or node.css_first("svg") is not None else "hidden"] = "true"
                 for part in list(node.traverse(include_text=True)) if text else ():
                     if part.tag == "-text":

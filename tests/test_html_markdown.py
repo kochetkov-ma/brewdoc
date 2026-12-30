@@ -553,14 +553,16 @@ LEFT_OUT_TEXT = {
         'H<span hidden><b>x</b></span><sub>2</sub>O 5<audio>x</audio>7 2<b aria-hidden="true"><i hidden>x</i></b>10</p>',
         '127.0.0.1 $15 1,234 MP3 H₂O 57 210', 1, 0),
     "invisible text takes room": (
-        '<p>1<span style="visibility:hidden">,</span>5 soft<span style="visibility:hidden">null</span>ware</p>', '1 5 software', 1, 0),
+        '<p>1<span style="visibility:hidden">,</span>5 soft<span style="visibility:hidden">null</span>ware '
+        '5<b aria-hidden="true" style="visibility:hidden">,</b>7 soft<b aria-hidden="true" style="visibility:hidden">null</b>ware</p>',
+        '1 5 software 5 7 software', 1, 0),
     "icons part numbers but no words": (
         '<p>4.5<i aria-hidden="true"></i>120 2<b aria-hidden="true"><i></i></b>10 99%RTP<i aria-hidden="true"></i>21 A<i aria-hidden="true"></i>4 '
         'soft<i aria-hidden="true"></i>ware 3.<svg></svg>5 1,<img>234 5<svg></svg>.5 5<img>km a.<svg></svg>com $<svg></svg>5</p>',
         '4.5 120 2 10 99%RTP 21 A 4 software 3. 5 1, 234 5 .5 5 km a.com $5', 1, 0),
     "a sign that belongs to the number": (
-        '<p>$19<b aria-hidden="true">.</b>99 1<b aria-hidden="true">,</b>234 12<b aria-hidden="true"> : </b>30 a<b aria-hidden="true">:</b>3 '
-        '2<b aria-hidden="true">.</b>b 3%s<b aria-hidden="true">.</b>14</p>' % DOT, '$19.99 1,234 12:30 a 3 2 b 3 14', 1, 0),
+        '<p>$19<b aria-hidden="true">.</b>99 1<b aria-hidden="true">,</b>234 12<b aria-hidden="true"> : </b>30 1<b aria-hidden="true">, </b>234 5<b aria-hidden="true"> .</b>7 a<b aria-hidden="true">:</b>3 '
+        '2<b aria-hidden="true">.</b>b 3%s<b aria-hidden="true">.</b>14</p>' % DOT, '$19.99 1,234 12 30 1 234 5 7 a 3 2 b 3 14', 1, 0),
     "text behind an open dialog": (
         '<p>2<span data-aria-hidden="true" aria-hidden="true">/</span>7 2<span aria-hidden="true" data-aria-hidden="true">/</span>7 '
         'soft<span data-aria-hidden="true" aria-hidden="true" style="visibility:hidden">x y</span>ware</p>', '2/7 2 7 software', 1, 0),
@@ -586,7 +588,7 @@ LEFT_OUT_TEXT = {
         '<p>5<canvas>x</canvas>7 Yes<canvas>or</canvas>No 2<svg><text>7</text></svg>10</p>', '5 x 7 Yes or No 2 7 10', 1, 0),
     "a picture on a line of its own": ('<p>Yes<img style="display:block">No</p>', 'Yes No', 1, 0),
     "permalinks of an icon or without a sign": (
-        '<h2>2<a href="#x"><svg></svg></a>10 2<a href="#x"></a>10</h2>', '#### 2 10 210', 1, 0),
+        '<h2>2<a href="#x"><svg></svg></a>10 2<a href="#x"></a>10 2<a href="#x" style="visibility:hidden">#</a>10</h2>', '#### 2 10 210 2 10', 1, 0),
 }
 
 

@@ -195,10 +195,11 @@ SHARED_BODIES = [
     pytest.param('<h2>On ' + MATHML % (' display="block"', "<msup><mi>x</mi><mn>2</mn></msup>") + ' now</h2>',
                  '# On x^2 now\n', id="display-formula-in-a-heading"),
     pytest.param('<h2>Week 2%s10</h2><p>Week 2%s<b>10 hours</b> Yes%sNo 10%%%s$7 12<span style="display:none">34</span>7.0.0.1 '
-                 '1<span hidden="hidden">,</span>5 1<span style="visibility:hidden">,</span>5 $19<b aria-hidden="true">.</b>99 5<input type="text"/>7 5<script>8</script>7 '
+                 '1<span hidden="hidden">,</span>5 1<span style="visibility:hidden">,</span>5 $19<b aria-hidden="true">.</b>99 1<b aria-hidden="true">, </b>234 '
+                 '5<b aria-hidden="true" style="visibility:hidden">,</b>7 5<input type="text"/>7 5<script>8</script>7 '
                  '10<span hidden="hidden">^</span><sup>6</sup></p><p><a href="https://x.test/">Week 2%s10</a> '
                  '<code>1%s2</code></p><table><tr><th>5%s7</th></tr></table><pre>3%s4</pre>' % ((DOT,) * 8),
-                 '# Week 2 10\n\nWeek 2 **10 hours** Yes No 10% $7 127.0.0.1 15 1 5 $19.99 5 7 57 10⁶\n\n[Week 2 10](https://x.test/) '
+                 '# Week 2 10\n\nWeek 2 **10 hours** Yes No 10% $7 127.0.0.1 15 1 5 $19.99 1 234 5 7 5 7 57 10⁶\n\n[Week 2 10](https://x.test/) '
                  '`1 2`\n\n| 5 7 |\n| --- |\n\n```\n3 4\n```\n', id="left-out-text-keeps-its-neighbours-apart"),
     pytest.param('<p><ruby>東<rt aria-hidden="true">とう</rt>京</ruby> hyphen<b role="doc-pagebreak" aria-hidden="true">12</b>ation '
                  '19<b role="doc-pagebreak" aria-hidden="true">12</b>84 Yes<b aria-hidden="true">12</b>No log'
@@ -208,13 +209,14 @@ SHARED_BODIES = [
                  'Yes<audio controls="">x</audio>No 5<audio></audio>7 soft<audio></audio>ware 5<video hidden="hidden"></video>7 '
                  'Yes<b aria-hidden="true"><iframe></iframe></b>No 5<button></button>7</p>',
                  '5 7 Yes No 5 7 5 7 5 7 Yes No 57 software 57 Yes No 5 7\n', id="left-out-media-takes-room"),
-    pytest.param('<h2>2<a href="#x">#</a>10 soft<a href="#x">#</a>ware</h2><p>2<img src="x.png" alt=" "/>10 soft<img src="x.png"/>ware '
+    pytest.param('<h2>2<a href="#x">#</a>10 soft<a href="#x">#</a>ware 2<a href="#x" data-aria-hidden="true">#</a>10 '
+                 '2<a href="#x" class="slick-slide">#</a>10</h2><p>2<img src="x.png" alt=" "/>10 soft<img src="x.png"/>ware '
                  '2<svg xmlns="http://www.w3.org/2000/svg"><path/></svg>10 soft<svg xmlns="http://www.w3.org/2000/svg"></svg>ware '
                  '2<b aria-hidden="true"><img alt=" "/></b>10 2<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg"></svg>10 '
                  'Yes<img alt="star" aria-hidden="true"/>No 2<img hidden="hidden"/>10 10<img src="x.png"/><sup>6</sup> '
-                 '4.5<i aria-hidden="true"></i>120 soft<i aria-hidden="true"></i>ware 3.<img src="x.png"/>5 '
+                 '4.5<i aria-hidden="true"></i>120 4.5<i aria-hidden="true"><!-- x --></i>120 soft<i aria-hidden="true"></i>ware 3.<img src="x.png"/>5 '
                  '4<i aria-hidden="true"><style>a{}</style></i>8 1<i aria-hidden="true">&#173;</i>2</p>',
-                 '# 2 10 software\n\n2 10 software 2 10 software 2 10 2 10 Yes No 210 10⁶ 4.5 120 software 3. 5 48 12\n',
+                 '# 2 10 software 2 10 2 10\n\n2 10 software 2 10 software 2 10 2 10 Yes No 210 10⁶ 4.5 120 4.5 120 software 3. 5 48 12\n',
                  id="left-out-pictures-drawings-and-signs-part-numbers"),
     pytest.param('<img alt="S" srcset="a.png 1x, b.png 2x"/><img alt="Chart"/>',
                  '![S](a.png)\n\nChart\n', id="image-sources"),

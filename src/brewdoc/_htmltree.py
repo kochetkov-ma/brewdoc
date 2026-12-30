@@ -111,9 +111,9 @@ class _Neighbours:
         text = text.strip(_UNSEEN)
         if text:
             # One letter may be a part of the word around it. Two characters tell a single sign from more.
-            text = text.strip()
-            self.left = (self.left + (text or " "))[:2]
-            self.shown = self.shown or seen and not (len(text) == 1 and text.isalpha())
+            sign = text.strip()
+            self.left = (self.left + sign + " " * (sign != text))[:2]          # a blank beside a sign stays behind it
+            self.shown = self.shown or seen and not (len(sign) == 1 and sign.isalpha())
             self.place = place
 
     def leave_room(self, place, words: bool) -> None:
@@ -138,7 +138,7 @@ class _Neighbours:
         text = text.strip(_UNSEEN)
         if not text:
             return None
-        power = raised and self.left in ("", "^", "_")            # an icon says nothing against a power
+        power = raised and (not self.left or self.left.rstrip() in ("^", "_"))     # an icon says nothing against a power
         apart = self.place is not None and self.before and not power and _joins(self.before, text, self.shown)
         place = self.place if apart else None
         number = self.shown and self.left in (".", ",", ":") and self.before.isdigit() and text[0].isdigit()
@@ -153,7 +153,8 @@ def _display_state(node) -> tuple[str, str]:
 
 
 def _declared_state(node) -> tuple[str, str]:
-    """Read what attributes and inline styles say, also of an element that BrewDoc always leaves out."""
+    """Read what attributes and inline styles say, also of an element that BrewDoc always leaves out.
+    Browsers show what is only `hidden` from screen readers, but nothing of an `invisible` element."""
     attributes, tag = node.attributes, node.tag
     if "hidden" in attributes:
         return "removed", ""
@@ -179,7 +180,7 @@ def _declared_state(node) -> tuple[str, str]:
     if display == "none" or tag == "dialog" and "open" not in attributes and not display:
         state = "removed"
     elif effective.get("visibility", ("", False))[0] in ("hidden", "collapse"):
-        state = "hidden"
+        state = "invisible"
     return state, display
 
 
