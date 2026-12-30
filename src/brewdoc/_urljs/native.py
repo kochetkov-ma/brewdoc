@@ -378,17 +378,21 @@ class Context:
         value = self._string(message)
         self.lib.JS_Throw(self.context, value)
 
+    def module_address(self, base, specifier):
+        """Return the address that a module at this final address imports by this name, or raise ValueError."""
+        url = resolve(self.import_map, specifier, base)
+        if urlsplit(url).scheme not in ('http', 'https'):
+            raise ValueError('module URL requires HTTP(S)')
+        if len(url.encode('utf-8')) > 8192:
+            raise ValueError('module URL exceeds its limit')
+        return url
+
     def _normalize(self, context, base, name, opaque):
         """Resolve requested URL identities against final resource bases."""
         try:
             specifier = name.decode('utf-8')
             root = base.decode('utf-8')
-            url = resolve(self.import_map, specifier, self.module_bases.get(root, root))
-            if urlsplit(url).scheme not in ('http', 'https'):
-                raise ValueError('module URL requires HTTP(S)')
-            encoded = url.encode('utf-8')
-            if len(encoded) > 8192:
-                raise ValueError('module URL exceeds its limit')
+            encoded = self.module_address(self.module_bases.get(root, root), specifier).encode('utf-8')
             pointer = self.lib.js_malloc(context, len(encoded) + 1)
             if pointer:
                 ctypes.memmove(pointer, encoded + b'\0', len(encoded) + 1)

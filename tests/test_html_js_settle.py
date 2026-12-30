@@ -22,6 +22,7 @@ from brewdoc._urlpage import _WAITING, _page_check
 from test_html_js import AVAILABLE, IDLE
 from test_html_timeout import LOOPING_PAGE, URL, _html_response, _replace_worker
 from test_html_timeout_guards import WORKER_BOOT
+from test_html_url_connections import A, Server, answer, hop
 from test_html_url import HTML_TYPE, JS_ENVELOPE, RAN_ENGINE, converted, expected_url_success, ok, serve, static_page
 
 pytestmark = pytest.mark.skipif(not AVAILABLE, reason='Optional public native API is unavailable.')
@@ -302,7 +303,7 @@ def test_worker_tells_which_requests_come_next():
                   + script % 'a.js' + '<script type=module>import "./m.js"</script>',
                   [['s:a.js', 'm:m.js', 's:b.js', 'm:a.js'], 'm:m.js']),
         'links-have-half-of-the-room': (links + script % 'a.js' + '<script type=module>import "./l0.js";import "./l19.js";import "./l5.js"</script>',
-                                        [['s:a.js', *('m:l%d.js' % number for number in range(16))], 'm:l0.js',
+                                        [['s:a.js', *('m:l%d.js' % number for number in range(16))], ['m:l0.js', 'm:l19.js'],
                                          ['m:l19.js', 'm:l16.js'], 'm:l5.js']),
         'link-with-its-event': ('<script>' + insert % 'if(rel==="modulepreload")import("./"+href)' + 'add("modulepreload","m.js");'
                                 'add("preload","b.js","script")</script>', [['m:m.js', 's:b.js']]),
@@ -334,6 +335,92 @@ def test_worker_tells_which_requests_come_next():
                                               [message['request'] for message in data[1:]]), 'a hint is exactly the later request'
     assert records['links']['messages'][0]['ahead'] == [_file('m.js', 'module', **routed), _file('b.js', **routed), _file('a.js', 'module', **routed)], \
         'a link is told with the base of its time'
+
+
+def test_worker_tells_the_static_imports_of_a_module():
+    # GIVEN pages with modules, and the text of each file that is not empty
+    module = '<script type=module src=%s></script>'
+    many = ''.join('import "./s%d.js";' % number for number in range(34))
+    cases = {
+        'static-imports': (module % 'a.js', {'a.js': 'import "./b.js";import{c}from"./c.js";export*from"./d.js"', 'c.js': 'export const c=1'},
+                           ['m:a.js', ['m:b.js', 'm:c.js', 'm:d.js'], 'm:c.js', 'm:d.js']),
+        'inline-module': ('<script type=module>import "./b.js";import "./c.js"</script>', {}, [['m:b.js', 'm:c.js'], 'm:c.js']),
+        # One place gets free with each file, and the engine loads the imports of an import before the next file.
+        'imports-of-an-import-first': (module % 'a.js', {'a.js': many, 's1.js': 'import "./f.js";import "./g.js"'},
+                                       ['m:a.js', ['m:s0.js', *('m:s%d.js' % number for number in range(1, 33))], 'm:s1.js', ['m:f.js', 'm:g.js'],
+                                        'm:g.js', ['m:s2.js', 'm:s33.js'], *('m:s%d.js' % number for number in range(3, 34))]),
+        'import-map-and-blocked-name': ('<script type=importmap>{"imports":{"lib":"/l.js","no":null}}</script>' + module % 'a.js',
+                                        {'a.js': 'import "./b.js";import "lib";import "bare";import "no"'}, ['m:a.js', ['m:b.js', 'm:l.js'], 'm:l.js']),
+        'import-loaded-before': (module % 'a.js' + module % 'b.js', {'a.js': 'import "./c.js"', 'b.js': 'import "./d.js";import "./c.js";import "./e.js"'},
+                                 [['m:a.js', 'm:b.js'], 'm:c.js', 'm:b.js', ['m:d.js', 'm:e.js'], 'm:e.js']),
+        'import-in-a-string': (module % 'a.js', {'a.js': 'import "./b.js";const text=\'import "./x.js"\''}, ['m:a.js', ['m:b.js', 'm:x.js']]),
+        'dynamic-import': (module % 'a.js', {'a.js': 'import("./x.js").then(()=>import("./y.js"))'}, ['m:a.js', 'm:x.js', 'm:y.js']),
+        'rest-of-a-failed-module': (module % 'a.js' + '<script type=module>fetch("d")</script>', {'a.js': 'import "bare";import "./b.js"'}, ['m:a.js', 'a:d']),
+    }
+    pages = {name: {'body': '<p>article</p>' + page, 'answers': {
+        SITE + told[2:]: ('text/javascript', files.get(told[2:], '')) for asked in expected for told in ([asked] if isinstance(asked, str) else asked)}}
+        for name, (page, files, expected) in cases.items()}
+    # WHEN each is captured
+    records = capture_pages(pages)
+    # THEN each import is told once, in the order of the engine, and never more than fit
+    assert {name: _told(record) for name, record in records.items()} == {name: expected for name, (*_, expected) in cases.items()}, \
+        'the parent must hear which imports come next'
+
+
+def test_static_imports_are_found_without_reading_the_script():
+    # GIVEN forms of imports, look-alikes, and 1 MB of text that nearly matches, unclosed parts included
+    forms = {
+        'import"./a"': ['./a'], "import a from './a'": ['./a'], 'import a,{b as c}from"./a"': ['./a'], 'import*as a from"./a"': ['./a'],
+        'import a,*as b from"./a"': ['./a'], 'export{a}from"./a";export*from"./b"': ['./a', './b'], 'export * as a from "./a"': ['./a'],
+        'import {\n a,\n b\n} from "./a"': ['./a'], 'import $ from"./a"': ['./a'], 'x=1;import"./a"': ['./a'],
+        'import.meta.url': [], 'import("./a")': [], 'x.import"a"': [], 'reimport"a"': [], '$import"a"': [], '#import"a"': [], 'export default"a"': [],
+        'export const a="b"': [], 'export{a};b("c")': [], 'import"a\nb"': [], 'import""': [], 'import"%s"' % ('a' * 2049): [],
+        'import"./a";' * 301: ['./a'] * 300,
+    }
+    near = ('import ', 'import{', 'import{a,', 'import"', "import'", 'import"a\'import\'b', 'import*as a ', 'import a,', 'import a from ', 'export{a}', 'export*',
+            'import{a}from', 'import "a\\', 'a', ' ', '{', '"')
+    texts = [start + part * (1048576 // len(part)) for part in near for start in ('', 'import{', 'import ', 'import"', 'import a from')]
+    # WHEN each is searched
+    found, times = {text: htmljs._static_imports(text) for text in forms}, []
+    for text in texts:
+        begun = time.process_time()
+        htmljs._static_imports(text)
+        times.append(time.process_time() - begun)
+    # THEN only files that a module needs at once are named, in linear time
+    assert (found, [text[:30] for text, seconds in zip(texts, times) if seconds >= 0.1]) == (forms, []), 'a search must be exact and quick'
+
+
+@pytest.mark.parametrize('delay', [0, 0.1])
+def test_told_imports_change_neither_order_nor_output(monkeypatch, delay):
+    # GIVEN modules behind a redirect, and imports that no script may request
+    refused = ['https://printer.local/x.js', 'https://10.0.0.1/x.js', 'https://inside.test/x.js', 'http://a.test/x.js', 'https://a.test:22/x.js']
+    texts = {'/x/a.js': 'import "./b.js";import {c} from "./c.js";document.querySelector("p").append(" a"+c)',
+             '/x/b.js': 'import "./d.js";import "./e.js";document.querySelector("p").append(" b")',
+             '/x/c.js': 'export const c=1', '/x/d.js': 'document.querySelector("p").append(" d")', '/x/e.js': '', '/x/f.js': '',
+             '/r.js': 'import "./x/f.js";' + ''.join('import "%s";' % url for url in refused)}
+    answers = {A + path: answer(text.encode()).replace(b'text/plain', b'text/javascript', 1) for path, text in texts.items()} | {A + '/a.js': hop('/x/a.js')}
+    page = b'<main><p>Seats</p></main><script type=module src=/a.js></script><script type=module src=/r.js></script>'
+    fetch, load, hint = htmlurl._Ahead.fetch, htmlurl._fetch, htmlurl._Ahead.hint
+
+    def visited(told):
+        """Return the requests of the engine in order, code, receipt and text, then what was looked up and sent."""
+        asked, ahead = [], []
+        with monkeypatch.context() as patch:
+            patch.setattr(htmlurl._Ahead, 'fetch', lambda self, url, *args, **options: asked.append(url) or fetch(self, url, *args, **options))
+            patch.setattr(htmlurl._Ahead, 'hint', lambda self, url, *args, **options: told and (ahead.append(url), hint(self, url, *args, **options)))
+            patch.setattr(htmlurl, '_fetch', lambda url, **options: time.sleep(delay) or load(url, **options))
+            server = Server(patch, {A + '/': answer(page).replace(b'text/plain', b'text/html', 1)} | answers, {'inside.test': ('192.168.0.7',)})
+            code, receipt, markdown = htmlurl._run_url(A + '/', render_js='always', body_only=True)
+            assert server.finished(), 'every connection must end with the capture'
+        receipt['acquisition'].pop('unused_requests', None)
+        return (asked, code, receipt, markdown), ahead, {host for host in server.lookups if host.endswith('.local')}, sorted(url for _, _, url, *_ in server.seen)
+    # WHEN it is converted with and without files told ahead
+    (plain, *_), (told, ahead, looked_up, sent) = visited(False), visited(True)
+    # THEN order and output are the same, private addresses end before a connection, and nothing forbidden is looked up or sent
+    paths = ['/', '/a.js', '/r.js', '/x/a.js', '/x/b.js', '/x/c.js', '/x/d.js', '/x/e.js', '/x/f.js']
+    assert (told, readable_markdown(told[3]), ahead, looked_up, sent) == (
+        plain, 'Seats d b a1\n', [A + '/r.js', A + '/x/c.js', A + '/x/e.js', *refused[1:3]], set(), [A + path for path in paths]), \
+        'an import that is told may only save time'
 
 
 def test_reading_links_costs_the_page_no_time_and_ends_with_its_window():

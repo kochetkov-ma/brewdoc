@@ -493,11 +493,11 @@ def test_search_request_never_shares_a_connection(monkeypatch):
 
 @native_supported
 def test_modules_of_one_host_need_one_lookup_and_one_connection(monkeypatch):
-    # GIVEN a page that imports three modules, each from the same host
-    modules = {"%s/m%d.js" % (A, n): answer(b"window.n=(window.n||0)+1", "Content-Type: text/javascript").replace(
+    # GIVEN a page with a chain of three modules from one host, because imports of one file load together
+    modules = {"%s/m%d.js" % (A, n): answer((b"import './m%d.js';" % (n + 1) if n < 2 else b"") + b"window.n=(window.n||0)+1", "Content-Type: text/javascript").replace(
         b"Content-Type: text/plain\r\n", b"") for n in range(3)}
-    page = ("<html><body><p>0</p><script type=module>%s;document.querySelector('p').textContent=window.n+' modules'"
-            "</script></body></html>" % ";".join("import './m%d.js'" % n for n in range(3))).encode()
+    page = (b"<html><body><p>0</p><script type=module>import './m0.js';document.querySelector('p').textContent=window.n+' modules'"
+            b"</script></body></html>")
     server = Server(monkeypatch, {A + "/": answer(page).replace(b"text/plain", b"text/html"), **modules})
     # WHEN the page is rendered
     code, receipt, markdown = htmlurl._run_url(A + "/", render_js="always", body_only=True)

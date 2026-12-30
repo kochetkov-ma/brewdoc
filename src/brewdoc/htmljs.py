@@ -6,6 +6,7 @@ import base64
 import contextlib
 import importlib.metadata
 import ctypes
+import itertools
 import json
 import math
 import os
@@ -46,6 +47,11 @@ START_MS, REQUEST_MS, PASS_MS, FRAME_MS = 100, 100, 5, 16
 # Microseconds for one engine step, at most as long as a fast computer needs: at least 23.5 on an Apple M4 Max.
 STEP_US = 20
 _LAST_MATCH = re.compile(r'''RegExp(?:\.|\[["'`])\$''')  # `RegExp.$1` or `RegExp["$" + n]`, as OutSystems pages write it.
+# Static imports of a module. Text in strings and comments matches too, which costs at most an unused request.
+_IMPORT = re.compile(r'(?<![\w$.#])(?:import|export)(?=[\s{*"\'])')
+_CLAUSE = re.compile(r'''(?:import|export)\s*+(?:(?:[\w$]++\s*+,?\s*+)?(?:\*\s*+(?:as\s++[\w$]++\s*+)?|\{[^{}()"'`;=<>]{0,20000}+\}\s*+)?from\s*+)?'''
+                     r'''(?:"([^"\\\n]{1,2048})"|'([^'\\\n]{1,2048})')''')
+_FILE_IMPORTS, _WAITING_IMPORTS = 300, 4096  # Imports taken of one file, and those that wait to be told.
 # Host calls that run page code. Each is a task of its own, like each script and each drain of promise jobs.
 _TASKS = frozenset(('EndScript', 'ScriptDone', 'Styles', 'Ready', 'Loaded', 'Complete', 'RunTimer', 'Message'))
 # How far page time may jump in total: for a page without its main content, and for all others.
@@ -436,6 +442,12 @@ def _post_body(request):
     except ValueError:
         return False
     return body if len(body) <= POST_BODY_LIMIT else False
+
+
+def _static_imports(text: str) -> list[str]:
+    """Return the names of the first files that a module imports before it runs, in their order."""
+    clauses = (_CLAUSE.match(text, found.start()) for found in _IMPORT.finditer(text))
+    return [clause[1] or clause[2] for clause in itertools.islice(filter(None, clauses), _FILE_IMPORTS)]
 
 
 def _fit_message(writes: list[str]) -> bool:
@@ -950,6 +962,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
     ran = {}  # Address -> packed text of each script that ran. Only these addresses can appear in the first cause.
     written = []  # What scripts wrote to `document.cookie` and the parent does not know yet.
     coming, links = deque(), deque()  # Requests that follow for sure, and files that links name. The parent knows none of them.
+    imports = deque()  # Files that loaded modules import, in the order in which the engine asks for them.
     hinted, known = {}, set()  # Told but not yet asked -> whether only a link names it. All that was told or asked.
     def identity(record):
         """Name a request: data by its number, a file by kind and address, None without a usable address."""
@@ -966,22 +979,35 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
             coming.popleft()
         asked, hints = identity(record), []
         known.add(asked)
+        if record['kind'] != 'module':
+            imports.clear()  # No module loads now, so these belong to one that failed.
         if record.get('method') == 'POST':
             hinted.setdefault(asked, False)  # It takes a place too, because the parent loads it like its hints.
-        for source in (coming, links):
+        for source in (imports, coming, links):
             linked = source is links
             while source and len(hinted) < HINT_LIMIT and not (linked and sum(hinted.values()) >= _LINK_HINTS):
                 if source[0].get('method') == 'POST' and source[0]['round'] != record.get('round'):
                     break  # It may follow from an answer that the page has only now.
                 hint = source.popleft()
                 key = identity(hint)
-                if key is None or key == asked or key in (known if linked else hinted):
+                if key is None or key == asked or key in (hinted if source is coming else known):
                     continue
                 hinted[key] = linked
                 known.add(key)
                 hints.append(hint)
         hinted.pop(asked, None)
         return hints
+    def announce(text, base):
+        """Take the files that a module imports for the next requests, because the engine asks for one after the other."""
+        found = []
+        for specifier in _static_imports(text):
+            with contextlib.suppress(ValueError):  # The engine names the reason if the module really imports it.
+                record = {'url': native.module_address(base, specifier), 'kind': 'module'}
+                if identity(record) not in known:
+                    found.append(record)
+        imports.extendleft(reversed(found))
+        while len(imports) > _WAITING_IMPORTS:
+            imports.pop()
     def request(record):
         """Ask the authoritative parent for one bounded resource, and tell it what comes next."""
         nonlocal requested, soft_end, told
@@ -1010,6 +1036,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
             raise BrewdocError('JS module resource failed')
         ran[name] = ran[response['url']] = zlib.compress(response['body'].encode('utf-8'), 1)
         last_match = last_match or bool(_LAST_MATCH.search(response['body']))  # No call of the engine is possible in its loader.
+        announce(response['body'], response['url'])
         return response['body'], response['url']
     native = Context(module_source, guarded_stack=True, loading_deadline=deadline)
     booted = False
@@ -1299,6 +1326,8 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
                 last_match = last_match or bool(_LAST_MATCH.search(text))
                 task()
                 cookies()  # The files that a script imports are requested while it runs, when nothing can be taken.
+                if module:
+                    announce(text, name)
                 try:
                     native.eval(text, name, module=module, meta_url=name if script['src'] else script_base)
                     if active:
