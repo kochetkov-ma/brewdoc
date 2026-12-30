@@ -76,10 +76,13 @@ Nobody had seen a result of BrewDoc for the drawn pages when these decisions wer
 | Version | Build | SHA-256 of the wheel |
 |---|---|---|
 | Old | public BrewDoc 0.15.1 | `61b22c2d447b105bc88f550ba42d842a7d1d9f47bdae049643534934594c27f7` |
-| Candidate | BrewDoc 0.16.0, commit `6270200` | `476a03cd41f81693e7167660aa65933a1e1e46ed4ff8764c6ee2d64c9ea077e1` |
+| Candidate | BrewDoc 0.16.0, commit `7842c21` | `1f284f71c7f38fd7826cc2d5200dca8832f8167264b36a7171c53b994b4c8356` |
 
 If a check of known pages forces another candidate, its commit and hash replace these before the opening. The rules and
 the drawn pages stay. Chromium is the browser that chooses the facts and shows whether a page still has them.
+
+We changed the candidate on 2026-12-30, after the sealing and before the opening. No check asked for it: we wanted to
+explain `--render-js always` better. The first one was commit `6270200`. In the package only help text and README differ.
 
 ## The earlier sets
 
