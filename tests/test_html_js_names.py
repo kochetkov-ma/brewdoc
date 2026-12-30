@@ -196,7 +196,11 @@ NAMES = {
     "text-timer": ("globalThis.told=out;setTimeout(undefined);setTimeout('told(1+1)',5)", 2),
     "font-set": ("const f=new FontFace('Own','url(/own.woff2)');document.fonts.add(f);f.load().catch(e=>document.fonts.ready.then(set=>"
         "out([e.name,f.status,set===document.fonts,set.size,set.has(f),set.check('12px Own'),set.check('12px Other')])))",
-        ["NetworkError", "error", True, 1, True, False, True]),
+        ["NetworkError", "error", True, 1, True, True, True]),
+    # Pages show nothing until these promises are kept, as if no font face matched. The font itself is never loaded.
+    "font-set-that-loads": ("const f=new FontFace('Late','url(/late.woff2)');document.fonts.add(f);Promise.all(['400 1em Late','700 1em \"Other\"']"
+        ".map(font=>document.fonts.load(font,'abc'))).then(async all=>{await document.fonts.ready;document.fonts.delete(f);out([all,f.status,document.fonts.status])})",
+        [[[], []], "unloaded", "loaded"]),
     "transform-stream": ("const seen=[],source=new ReadableStream({start(c){c.enqueue(1);c.enqueue(2);c.close()}});"
         "(async()=>{for await(const n of source.pipeThrough(new TransformStream({transform(n,c){c.enqueue(n*2)},flush(c){c.enqueue('end')}})))"
         "seen.push(n);out([seen,source.locked])})()", [[2, 4, "end"], False]),

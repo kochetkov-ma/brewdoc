@@ -93,23 +93,17 @@
     }
   }
 
-  // The fonts that scripts add to the document. The document itself waits for none.
+  // The fonts that scripts add to the document. None is requested, so the document answers as if no font face matched:
+  // nothing to load and nothing to wait for.
   class FontFaceSet extends DOMEventTarget {
     #faces = new Set(); status = 'loaded'; ready = promiseResolve(this);
-    #named(font) {
-      return [...this.#faces].filter(({ family }) => asString(font).toLowerCase().includes(family.replace(/["']/g, '').toLowerCase()));
-    }
     get size() { return this.#faces.size; }
     add(face) { this.#faces.add(face); return this; }
     delete(face) { return this.#faces.delete(face); }
     clear() { this.#faces.clear(); }
     has(face) { return this.#faces.has(face); }
-    check(font) { return !this.#named(font).length; }
-    async load(font) {
-      const faces = this.#named(font);
-      for (const face of faces) await face.load();
-      return faces;
-    }
+    check() { return true; }
+    load() { return promiseResolve([]); }
     forEach(callback, self) { this.#faces.forEach(face => callback.call(self, face, face, this)); }
     values() { return this.#faces.values(); }
     [Symbol.iterator]() { return this.values(); }
