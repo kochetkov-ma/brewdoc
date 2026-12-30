@@ -479,6 +479,7 @@ def record_whole(store: Path, page_id: str, page: dict, versions: tuple[Path, ..
         reasons = []
         for turn, version in enumerate(versions):
             folder = draft / f"{turn}"
+            time.sleep(PAUSE)  # A new process does not know when the last one asked.
             run_page((version / "bin/python").absolute(), draft, page_id, folder, *LIVE_WINDOWS, live=timeout)
             if not (folder / "ran.json").exists():
                 return None, f"old recording kept, {version} crashed: {(folder / 'stderr').read_text()[-300:].strip()}"
@@ -519,6 +520,7 @@ def record(store: Path, result: dict, retry: bool, timeout: float, versions: tup
         sendable = any(not for_post(gap) and not gap["request_body_sha256"] for gap in judged["missing"])
         if cookies and versions and sendable and (retry or not page.get("whole")):
             fresh_page, report = record_whole(store, page_id, page, versions, timeout)
+            time.sleep(PAUSE)
             if fresh_page:
                 for item in fresh_page["answers"]:
                     manifest["files"][f"bodies/{item['body_sha256']}"] = item["body_sha256"]

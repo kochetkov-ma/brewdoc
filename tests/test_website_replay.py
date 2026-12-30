@@ -454,6 +454,39 @@ def test_page_that_sets_cookies_is_recorded_as_a_whole(tool, tmp_path, monkeypat
     assert again[1] == 1, "a loop of run and record must end"
 
 
+def test_every_request_of_a_recording_waits_a_second_after_the_one_before(tool, tmp_path, monkeypatch):
+    # GIVEN four pages of one host, a clock that only pauses move, and pages in the middle that new processes load
+    clock, times = [100.0], []
+    monkeypatch.setattr(tool, "time", SimpleNamespace(
+        monotonic=lambda: clock[0], time_ns=time.time_ns, sleep=lambda seconds: clock.append(clock.pop() + seconds)))
+    monkeypatch.setattr(tool, "fetch", lambda *_: times.append(clock[0]) or (200, [], b"ok"))
+
+    def run_page(python, _store, page_id, folder, *_, live):
+        """Ask once. One page is refused by both versions, the other ends without a result."""
+        times.append(clock[0])
+        folder.mkdir()
+        files = {"refused": {"ran.json": '{"exit": 1}', "receipt.json": '{"reason": "empty"}'}, "crashed": {"stderr": ""}}
+        for name, text in files[page_id].items():
+            (folder / name).write_text(text, encoding="utf-8")
+
+    monkeypatch.setattr(tool, "run_page", run_page)
+    (tmp_path / "pages").mkdir()
+    (tmp_path / "bodies").mkdir()
+    pages, files = {"first": PLAIN, "refused": KEYED_SENT[2], "crashed": KEYED_SENT[2], "last": PLAIN}, {}
+    for page_id in pages:
+        text = json.dumps({"url": SITE, "recorded_ms": 0, "answers": []}).encode()
+        (tmp_path / f"pages/{page_id}.json").write_bytes(text)
+        files[f"pages/{page_id}.json"] = tool.digest(text)
+    (tmp_path / "manifest.json").write_text(json.dumps({"format": tool.FORMAT, "files": files}), encoding="utf-8")
+    missed = {page_id: {"missing": [gap("GET", f"{SITE}/{page_id}", sent=sent)]} for page_id, sent in pages.items()}
+    # WHEN their gaps are recorded
+    lines, _code = tool.record(tmp_path, {"pages": missed}, False, 10, (Path("before"), Path("after")))
+    # THEN a second or more lies between two requests, whichever process sends them
+    assert ([line.partition(":")[0] for line in lines if not line.startswith(" ")], times) == (
+        ["REPLAY AGAIN first", "INCOMPLETE refused", "INCOMPLETE crashed", "REPLAY AGAIN last"], [100.0, 101.0, 102.0, 104.0, 105.0]), \
+        "a site must never get two requests within a second"
+
+
 def result(*hits, cause=None, missing=()):
     """Describe a run of one page with the facts 'price' and 'stock'."""
     facts = [[[name], hit] for name, hit in zip(("price", "stock"), hits, strict=True)]
