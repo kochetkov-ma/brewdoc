@@ -43,7 +43,7 @@ These fail as if switched off in a browser: `indexedDB`, `Worker`, `WebSocket`, 
 
 ## Other languages
 
-Numbers, percent and common currencies look as in browsers in 26 languages: Chinese, Croatian, Czech, Danish, Dutch, English, Finnish, French, German, Greek, Hungarian, Indonesian, Italian, Japanese, Korean, Norwegian, Polish, Portuguese, Romanian, Russian, Slovak, Spanish, Swedish, Turkish, Ukrainian and Vietnamese. Dates of Australia, Britain, Canada and New Zealand look as in browsers. Other formats:
+Numbers, percent and common currencies look as in browsers in 26 languages: Chinese, Croatian, Czech, Danish, Dutch, English, Finnish, French, German, Greek, Hungarian, Indonesian, Italian, Japanese, Korean, Norwegian, Polish, Portuguese, Romanian, Russian, Slovak, Spanish, Swedish, Turkish, Ukrainian and Vietnamese. Single dates of Australia, Britain, Canada and New Zealand in usual forms look as in browsers. Others:
 
 | A script formats | You get |
 |---|---|
