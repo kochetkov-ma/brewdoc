@@ -6,7 +6,7 @@ When scripts run and why text can be missing.
 
 Scripts run in QuickJS-NG, LinkeDOM builds the page. No download, browser, layout or screen.
 
-**Many script pages need more than this engine.** On 48 known pages where facts were missing, 0.16.0 finds 150 of 244, 0.15.1 50. 11 of them give nothing. We developed with them: expect less on others. [Live test](../benchmarks/results/0.16.0/README.md)
+**Many script pages need more than this engine.** On 60 drawn by lot 0.16.0 finds 187 of 297 facts, 0.15.1 155. [20 give nothing](../benchmarks/results/0.16.0/sealed-script-pages/README.md). On 48 known pages with gaps: [150 of 244](../benchmarks/results/0.16.0/README.md).
 
 | Installation | Scripts |
 |---|---|

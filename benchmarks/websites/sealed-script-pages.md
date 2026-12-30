@@ -1,12 +1,19 @@
 # Sealed script pages
 
-Sixty pages that scripts build and 15 reserves decide once whether BrewDoc 0.16.0 shows more of such pages than the
-public 0.15.1. We tune BrewDoc on known pages, so a gain there proves little. This is the third set. We commit the rules
+Sixty pages that scripts build and 15 reserves decided once whether BrewDoc 0.16.0 shows more of such pages than the
+public 0.15.1. We tune BrewDoc on known pages, so a gain there proves little. This is the third set. We committed the rules
 on this page before the draw. The [selection program](sealed-script-pages/select.mjs) is that of the second set,
 unchanged. [sealed-script-pages.json](sealed-script-pages.json) holds the numbers and patterns that the programs use.
 
-**Sealed on 2026-12-30 at 09:39 UTC and not opened yet.** We publish the result whatever it shows: a gain, a loss or
-neither.
+## Result
+
+**Sealed on 2026-12-30 at 09:39 UTC and opened the same day at 10:46 UTC for 0.16.0: a gain is proved.** 8 pages are better than
+with 0.15.1, none is worse, 52 are equal. That gives 0.78% in the sign test. A candidate of 0.16.0 finds 187 of 297 facts, 0.15.1
+finds 155. On 20 of the 60 pages 0.16.0 finds none. One page fell out, a reserve took its place. During the opening
+[one program failed and was changed](#what-is-public-when).
+[Every page, the hosts left out and what we found about the better pages](../results/0.16.0/sealed-script-pages/README.md)
+
+This set is used up. The rules below are unchanged.
 
 ## The sealed set
 
@@ -84,16 +91,17 @@ the drawn pages stay. Chromium is the browser that chooses the facts and shows w
 We changed the candidate on 2026-12-30, after the sealing and before the opening. No check asked for it: we wanted to
 explain `--render-js always` better. The first one was commit `6270200`. In the package only help text and README differ.
 
-## The earlier sets
+## All sets
 
-Both are used up. In both a gain is not proved.
+All three are used up. In the first two a gain is not proved, in the third it is.
 
 | Set | Compared | Pages | Better | Worse | Facts found | Details |
 |---|---|---:|---:|---:|---|---|
 | First, 2026-12-27 | candidate of 0.13.0 with 0.12.1 | 30 | 9 | 2 | 68 and 32 of 150 | [result](../results/0.13.0/sealed-script-pages/README.md), [rules and seal](https://github.com/kochetkov-ma/brewdoc/blob/v0.13.0/benchmarks/websites/sealed-script-pages.md) |
 | Second, 2026-12-28 | candidate of 0.14.0 with 0.13.0 | 60 | 3 | 0 | 128 and 113 of 300 | [result](../results/0.14.0/sealed-script-pages/README.md), [rules and seal](https://github.com/kochetkov-ma/brewdoc/blob/v0.14.0/benchmarks/websites/sealed-script-pages.md) |
+| Third, 2026-12-30 | candidate of 0.16.0 with 0.15.1 | 60 | 8 | 0 | 187 and 155 of 297 | [result](../results/0.16.0/sealed-script-pages/README.md), rules and seal on this page |
 
-They taught us what to change:
+The first two taught us what to change:
 
 - **30 pages were too few.** With as many better and worse pages in proportion, 30 pages prove a gain in 47 of 100
   draws, 60 pages in 84. The second and third set have 60.
@@ -192,16 +200,20 @@ No BrewDoc version runs on a candidate. Every host that is left out is recorded 
 The archive holds the list, facts, browser text and a recording of each page. The coordinator keeps its key. The
 developers of the web engine see only totals until the opening is complete.
 
-The files `round.json` and `STRIKES.tsv` beside the selection program belong to the second set until the result of this
-one is public. Five private programs apply rule 8 and open the set. Their SHA-256 shows later whether we changed them:
+The files `round.json` and `STRIKES.tsv` beside the selection program belong to the second set. Five private programs apply
+rule 8 and open the set. Their SHA-256 shows whether we changed them:
 
 | Program | SHA-256 |
 |---|---|
 | Rule 8, `unknown_program.py` | `878146151f563d3b2bf7661a869d1db0fbe0fa8e83a32f78b1b2ac56ee2ae767` |
 | The opening, `open_set.py` | `f93c3a41701c7e7bba229145a8dab8cd76ac41b52d5fdda888666190929dd5a3` |
-| Its loads in Chromium, `browser.mjs` | `9048a5449be876f60389599b22a2ba2f7ce87450f68e5a76e0d4274f93f13b1c` |
+| Its loads in Chromium, `browser.mjs`, until 10:56 UTC on 2026-12-30 | `9048a5449be876f60389599b22a2ba2f7ce87450f68e5a76e0d4274f93f13b1c` |
+| The same, changed during the opening | `b17e341de431dc0146374d866027619401d6d125e9a17b4ddd8ed4ee1cb935f0` |
 | Its loads with BrewDoc, `live.py` | `d504f590983d2521583f2491270078cd9f286131358cb91213426578209f5ced` |
 | Its check for time limits, `judge.py` | `c69d24b344137a152fa21976fc185586d76767422b9f9fd2332f5ba227c2a273` |
+
+**Why `browser.mjs` changed:** it passed on only the first 64 KiB of a page's text, so the opening stopped after 87 of 360 loads. Now it
+writes all bytes. How it loads and reads a page is the same. The 87 loads were kept, and the same command went on.
 
 The public [facts.py](../competitors/facts.py) decides whether a text holds a fact. The opening uses a copy with the same
 bytes.

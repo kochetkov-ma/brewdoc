@@ -17,8 +17,9 @@ The [0.14.0 live pages](0.14.0/competitors/README.md) hold the scores of BrewDoc
 60 public pages that we know. 0.14.0 finds the same as 0.13.0. The [run before](0.13.0/competitors/README.md) compared 0.13.0
 with 0.12.1. All other comparisons with other tools are still those of 0.12.0.
 
-The sealed script pages were drawn by lot. In both sets a gain is not proved:
-[0.14.0 against 0.13.0](0.14.0/sealed-script-pages/README.md) on 60 pages,
+The sealed script pages were drawn by lot. [0.16.0 against 0.15.1](0.16.0/sealed-script-pages/README.md) on 60 pages proves a gain: 8 pages
+are better, none is worse, with 187 and 155 of 297 facts. On 20 pages 0.16.0 finds none. In the two sets before a gain is not proved:
+[0.14.0 against 0.13.0](0.14.0/sealed-script-pages/README.md) on 60 other pages,
 [0.13.0 against 0.12.1](0.13.0/sealed-script-pages/README.md) on 30 others.
 
 The [0.12.0 comparison with other tools](0.12.0/competitors/README.md) holds the scores behind the

@@ -3,7 +3,8 @@
 **On 48 pages where facts were missing before, 0.16.0 finds 150 of 244 facts, 0.15.1 finds 50.** On 63 pages that were complete before,
 0.16.0 finds 325 of 330 and 0.15.1 finds 323. By [our rule](#the-rule) no page lost a fact, and no page that 0.15.1 read is refused now.
 
-**This is no general rate.** We knew all these pages and wrote 0.16.0 with them. Expect less on others.
+**This is no general rate.** We knew all these pages and wrote 0.16.0 with them. Expect less on others:
+on [60 pages drawn by lot](sealed-script-pages/README.md) 0.16.0 finds 187 of 297 facts, 0.15.1 finds 155.
 
 **Many pages still fail.** On 11 of the 48 pages 0.16.0 finds nothing.
 

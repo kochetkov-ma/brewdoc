@@ -134,7 +134,8 @@ byte for byte those of the second set's archive.
 [numbers](https://github.com/kochetkov-ma/brewdoc/blob/v0.14.0/benchmarks/websites/sealed-script-pages.json) are at `v0.14.0`.
 The files of the first set are in
 [v0.13.0](https://github.com/kochetkov-ma/brewdoc/tree/v0.13.0/benchmarks/websites/sealed-script-pages),
-its [result](../results/0.13.0/sealed-script-pages/README.md) is public.
+its [result](../results/0.13.0/sealed-script-pages/README.md) is public. So is the
+[result of the third set](../results/0.16.0/sealed-script-pages/README.md).
 
 The program expects four more files in its folder:
 
@@ -143,8 +144,8 @@ The program expects four more files in its folder:
 - `round.json`: the answer of drand for the round that the rules name.
 - `tranco/49PKX.csv`: the Tranco list named in the rules.
 - `known-hosts.txt`: the hosts that we knew. We do not publish this list. It is checked against its SHA-256, so the
-  program stops without it. [left-out.json](../results/0.14.0/sealed-script-pages/left-out.json) names the 971 hosts
-  that it removed from the second set.
+  program stops without it. The [second](../results/0.14.0/sealed-script-pages/left-out.json) and the
+  [third](../results/0.16.0/sealed-script-pages/left-out.json) `left-out.json` name the 971 and 2,092 hosts that it removed.
 
 `npm ci` installs its three packages. `node select.mjs` makes the first load, `--second-pass` the second one and
 `--pack FOLDER STRIKES.tsv` writes the set. Run the two passes one after the other: each opens up to four browser pages.
