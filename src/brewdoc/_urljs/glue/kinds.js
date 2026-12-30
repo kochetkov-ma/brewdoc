@@ -239,7 +239,7 @@
       permissions: { query: options => promiseResolve(Object.assign(new DOMEventTarget(), { name: options?.name, state: 'denied', onchange: null })) } });
     const member = (name, field) => defineProperty(Document$1.prototype, name, { configurable: true, enumerable: true, ...field });
     for (const [name, tag] of entries({ forms: 'form', images: 'img', scripts: 'script', embeds: 'embed', plugins: 'embed' }))
-      member(name, { get() { return findBelow(this, 'tag ' + tag, node => node.localName === tag); } });
+      member(name, { get() { return findBelow(this, name, node => node.localName === tag, name === 'forms'); } });
     for (const [name, kinds, attribute] of [['links', /^(?:a|area)$/, 'href'], ['anchors', /^a$/, 'name']]) member(name, { get() {
       return findBelow(this, name, node => rawAttribute(node, attribute) !== null && matches(kinds, node.localName), false, attribute);
     } });

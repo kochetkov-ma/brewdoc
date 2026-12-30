@@ -7,7 +7,7 @@
 |---|---|
 | Scripts | Classic scripts, modules, static and dynamic imports, import maps. Modules need a JavaScript media type. Classic scripts run with others too, but not as image, audio, video, CSV, HTML page or with `nosniff` |
 | Page | Reading and changing elements, events (at most 64 inside each other), custom elements, open shadow roots with slots, also those from the server (`shadowrootmode`), `MutationObserver`, `DOMContentLoaded`, `load`, `document.doctype`, handlers in attributes such as `onload` |
-| Forms and tables | Fields, also those tied by `form="id"`, rows and their events. Form checks know `required` and messages of the page. Scripts find the `tbody` that browsers add to a table, and markup after `</body>` inside the body |
+| Forms and tables | Fields, also those tied by `form="id"`, rows and their events. Form checks know `required` and messages of the page. Collections find elements by id or name with `namedItem`. Scripts find the `tbody` that browsers add to a table, and markup after `</body>` inside the body |
 | Built-ins | Scripts may change built-in functions, as polyfills do. BrewDoc's own reading, reports and requests stay as they are. `window` is the global object |
 | `RegExp.$1` to `$9` | Work if a script contains `RegExp.$` or `RegExp["$`. In an imported module only in later tasks, such as timers. Unlike in browsers, calls such as `querySelector` and `className`, and formats of numbers and dates, change them |
 | Visibility | `IntersectionObserver` reports every shown element as visible, and again when its list grew above it, at most five times on a page |

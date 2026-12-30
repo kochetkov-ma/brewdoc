@@ -715,6 +715,13 @@ DOM_REPAIRS = {
         "d.innerHTML='<form id=near><p>'+parts+'</p></form>'+parts+parts.replaceAll(' name',' form=near name');document.body.append(d);const near=d.firstChild;"
         "const seen=[...d.querySelectorAll('fieldset,output,object')].map(e=>e.form===near?'near':e.form),sent=[...new FormData(near)].length;d.remove();out([seen,sent])",
         [["near"] * 3 + [None] * 3 + ["near"] * 3, 0]),
+    "collections-by-name": ("const d=document.createElement('div');d.innerHTML='<form id=f name=g class=c><input name=q></form><img name=i><a href=/x id=l>1</a><table><tr id=r><td id=k></table>';document.body.append(d);"
+        "const [f,i,a,t]=d.children,r=t.rows[0],lists=[[document.forms,'g',f],[document.images,'i',i],[document.links,'l',a],[d.children,'f',f],[t.rows,'r',r],[r.cells,'k',r.cells[0]],"
+        "[d.getElementsByClassName('c'),'g',f]],seen=lists.map(([l,name,node])=>[l.namedItem(name)===node,l.namedItem('zz'),l.namedItem(''),'namedItem' in l].join());"
+        "seen.push([d.childNodes,d.querySelectorAll('form'),d.getElementsByTagName('form'),document.getElementsByName('g')].map(l=>'namedItem' in l||typeof l.namedItem).join());"
+        "const named=[document.forms.g===f,document.forms.f===f,document.forms.zz,document.images.i,document.forms.length,document.forms.item(0)===f];f.setAttribute('name','h');named.push(document.forms.g,document.forms.h===f);"
+        "d.remove();out([seen,named.map(String),document.forms.namedItem('h')])",
+        [["true,,,true"] * 7 + [",".join(["undefined"] * 4)], ["true", "true", "undefined", "undefined", "1", "true", "undefined", "true"], None]),
     "submit-with-a-button": ("const f=document.createElement('form'),seen=[];f.innerHTML='<button name=b>go</button>';f.onsubmit=e=>seen.push(e.submitter&&e.submitter.name);"
         "f.requestSubmit(f.firstChild);f.requestSubmit();f.requestSubmit(null);out(seen)", ["b", None, None]),
     # Next.js keeps its tree of routes here: deep, with the same part in several places. Old scripts replace built-ins.

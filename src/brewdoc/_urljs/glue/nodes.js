@@ -25,7 +25,7 @@
     return previous.nodeType === -1 ? previous[START] : previous;
   };
   class ChildList {
-    constructor(parent, elements) { this.parent = parent; this.elements = elements; this.unsure = false; this.forget(); }
+    constructor(parent, elements) { this.parent = parent; this.elements = elements; this.byItem = !!elements; this.unsure = false; this.forget(); }
     forget() { this.size = this.at = -1; this.node = null; }
     fresh() {
       if (this.unsure || building) { this.forget(); this.unsure = building > 0; }
@@ -80,11 +80,19 @@
     get(target, key) {
       if (key === 'length') return this.fresh().count();
       const index = placeOf(key);
-      return index < 0 ? target[key] : this.fresh().read(index);
+      return index >= 0 ? this.fresh().read(index) : key === 'namedItem' && this.byItem ? name => this.search(asString(name)) ?? null : target[key];
+    }
+    // Finds an element of the list by its id or name.
+    search(name) {
+      if (!name) return undefined;
+      this.fresh();
+      for (let index = 0, node; node = this.read(index); index++)
+        if (rawAttribute(node, 'id') === name || rawAttribute(node, 'name') === name) return node;
+      return undefined;
     }
     has(target, key) {
       const index = placeOf(key);
-      return index < 0 ? key in target : index < this.fresh().count();
+      return index < 0 ? key in target || key === 'namedItem' && this.byItem : index < this.fresh().count();
     }
     ownKeys(target) {
       const keys = [], size = this.fresh().count();
@@ -239,7 +247,7 @@
     return node;
   };
   class FoundList extends ChildList {
-    constructor(parent, name, fits) { super(parent, true); this.name = name; this.fits = fits; this.known = false; this.used = 0; this.seen = -1; }
+    constructor(parent, name, fits) { super(parent, true); this.name = name; this.byItem = !matches(/^(?:tag|name) /, name); this.fits = fits; this.known = false; this.used = 0; this.seen = -1; }
     forget() { this.size = -1; this.at = 0; this.node = this.parent; }
     fresh() {
       if (writing) dropWriting();
@@ -300,16 +308,9 @@
       if (this.node === after || this.node === this.parent[END]) this.at += hits;
       else if (this.node !== before && getEnd(this.node) !== before && this.node !== this.parent) { this.at = 0; this.node = this.parent; }
     }
-    // The fields of a form also answer by their names.
-    named(target, key) {
-      if (!this.byName || !key || typeof key !== 'string' || key in target) return undefined;
-      this.fresh();
-      for (let index = 0, node; node = this.read(index); index++)
-        if (rawAttribute(node, 'id') === key || rawAttribute(node, 'name') === key) return node;
-      return undefined;
-    }
+    // The forms of a page and the fields of a form also answer by their names. Other lists would walk the page for each unknown name.
+    named(target, key) { return this.byName && typeof key === 'string' && !(key in target) ? this.search(key) : undefined; }
     get(target, key) {
-      if (key === 'namedItem' && this.byName) return name => this.named(create(null), asString(name)) ?? null;
       return super.get(target, key) ?? this.named(target, key);
     }
     has(target, key) { return super.has(target, key) || !!this.named(target, key); }
