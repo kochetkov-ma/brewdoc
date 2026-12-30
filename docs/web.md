@@ -53,13 +53,13 @@ BrewDoc follows up to 10 redirects, script steps and reloads included: by the se
 - a step from `https` to `http`
 - a repeated address, unless the server has changed its cookies since the last visit and no page has forwarded in between
 
-**A script opens another address** (`location.href = …`). BrewDoc follows if scheme and host stay the same (`www.` aside) and the page shows only one of these:
+**A script opens another address** (`location.href = …`). BrewDoc follows if scheme and host stay the same (`www.` aside) and the page shows only one of:
 
 - a loading text or a note that it leads on
-- under ten words and no number
-- links to its own site without numbers, such as languages, if the script opens one of them and adds only dialogs
+- under ten words, no number
+- links to its own site without numbers, such as languages, if the script opens one and adds only dialogs
 
-A page with little text needs the last one, except with `--render-js always`. The server may then lead on to any public site. Setting `location.search` or `location.pathname` never opens the new address, but counts as a reload.
+A page with little text needs the last one, or the second and an inline script that opens an address, except with `--render-js always`. The server may then lead on to any public site. Setting `location.search` or `location.pathname` counts as a reload.
 
 **A script reloads its page.** Such a page may do so once, if the server has changed its cookies. Before that it may load only the classic scripts named in its HTML, and no request may carry a cookie set by a script. A page with more text can reload only by [one fixed script](web-script-reference.md#a-page-that-only-sets-a-cookie).
 

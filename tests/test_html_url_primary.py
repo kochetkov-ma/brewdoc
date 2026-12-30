@@ -5,6 +5,7 @@ import json
 import pytest
 
 from brewdoc import htmljs, htmlurl, service
+from brewdoc._urljs.causes import cause
 from inspection_contract import readable_markdown, rendering_result
 from table_contract import outcomes
 from test_html import supported_html
@@ -360,7 +361,9 @@ def test_earlier_state_of_a_shell_stands_only_for_a_later_one_without_content(mo
     # WHEN plain --url converts it in the real engine
     code, receipt, markdown = htmlurl._run_url(URL, render_js="implicit", body_only=True)
     acquisition = receipt["acquisition"]
-    # THEN the last state is the result unless it is empty, a loading label or a notice
+    # THEN the last state is the result unless it is empty, a loading label or a notice, and a limit is the cause
+    assert acquisition["first_cause"] == {"root.innerHTML=''" + NEST: cause("limit", "dom")}.get(later), \
+        "the receipt must say why an earlier state stands"
     assert (code, acquisition["capture_status"], acquisition["snapshot"]["kind"],
             [error["category"] for error in acquisition["errors"]], readable_markdown(markdown) or receipt["reason"]) == expected, \
         "only content may stand for a later state, and only for one without content"

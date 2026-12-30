@@ -26,13 +26,13 @@ By default and with `--render-js auto` one of these is enough:
 - The main section holds only a loading message and a script file is linked, or it is empty and a module or deferred script is.
 - A short page writes its content with `document.write`.
 - The page has no readable text outside menu and footer, or only `Loading…` or `Please wait`, and links a script file that is no known tracker, imports a module or opens an address. A `<title>` in the body, `<noscript>` in the head and text for screen readers cut to 1 by 1 pixel do not count. If scripts bring nothing better, it is `partial`.
-- Short page: The main section has under 300 characters, an empty `div`, list, section or table with an `id` or `class`, and a script file that is no known tracker. Or it has under 1,000 characters and a loading text or a part marked `aria-busy="true"`. Or the page has under ten words, no number, and an inline script that opens an address.
+- Short page: The main section has under 300 characters, an empty `div`, list, section or table with an `id` or `class`, and a script file that is no known tracker. Or it has under 1,000 characters and a loading text or a part marked `aria-busy="true"`. Or the page has under ten words, no number, and an inline script that opens an address: with a script file or module it has little text.
 - Page with little text: It is not short, the main section has under 400 characters, or under 1,500 and ten such empty places, the page under 20,000 and 10,000 tags (`<` in its HTML), and such a script file.
 
-On a short page and a page with little text, scripts can only add text. New text of a short page replaces its `<noscript>` text, a page with little text keeps it, unless it only asks for JavaScript. Known trackers get no request from these pages, except on their own site. If a script's server does not answer, both kinds wait up to [12 seconds](#when-the-capture-ends), plus the time for POSTs. `--no-render-js` avoids this.
+On short pages and pages with little text, scripts can only add text. New text of a short page replaces its `<noscript>` text, a page with little text keeps it, but no text that names JavaScript and no number or mail address. Known trackers get no request from these pages, except on their own site. If a script's server does not answer, both kinds wait up to [12 seconds](#when-the-capture-ends), plus the time for POSTs. `--no-render-js` avoids this.
 
 - A short page is kept as loaded if words, links, table cells or numbers disappear, unless it had under ten words, no number, and gets 20 times as many: `partial`. If nothing changes or still loads, it is `static`.
-- A page with little text changes only if all words stay, each number in its paragraph or row, and new text comes, not just a button, login, error or cookie notice. Else it is `static`, also if a script leads away, except from a list of links. `errors` or `first_cause` names what failed.
+- A page with little text changes only if all words stay, each number in its paragraph or row, and new text comes, not just a button, login, error or cookie notice. Else it is `static`, also if a script leads away and BrewDoc [stays](web.md#redirects). `errors` or `first_cause` names what failed.
 
 A captcha is refused before any script runs:
 
@@ -47,10 +47,10 @@ If a page looks complete but loads more later, the [first cause](#the-first-caus
 
 While a page waits for a script file or data, BrewDoc loads in parallel: script files found together, requests of scripts, and script files that links name with `modulepreload` or `preload`. Scripts still run in order.
 
-- At most 12 load ahead at once, 6 per scheme and host, plus the one a script waits for. Up to 32 may wait until a script asks for them, 16 named only by links. At 32 MiB of answers this pauses.
+- At most 12 load at once, 6 per scheme and host, plus the one a script waits for. Up to 32 may wait until a script asks for them, 16 named only by links. At 32 MiB of answers this pauses.
 - Up to 300 files that no script asks for come on top of the [300 requests](limits.md#web-addresses). A POST sent ahead counts in `sent` of the [receipt](receipt.md#web-addresses).
 - As in browsers, a request sent ahead lacks cookies that an earlier file or script sets later.
-- Names ending in `.local` are looked up only when a script asks for them, never while loading ahead.
+- Names ending in `.local` are looked up only when a script asks for them.
 - Other module imports and style sheets load one by one.
 
 ## When the capture ends
@@ -58,15 +58,15 @@ While a page waits for a script file or data, BrewDoc loads in parallel: script 
 Scripts are done when no request is open, no script waits and no timer is due within 500 ms. Two cases wait longer:
 
 - A timer is known to fill an empty or `Loading…` container: up to 12 seconds of page time.
-- The main section shows nothing but headings, buttons and a loading label, or an empty container with an `id` or `class`: up to 3 seconds of page time, or 100 timers.
+- The main section shows only headings, buttons and a loading label, or an empty container with an `id` or `class`: up to 3 seconds of page time, or 100 timers.
 
-Animation frames and intervals of up to 100 ms run for up to 3 seconds of page time or 100 timers, but stop before a timer that is due in more than 500 ms.
+Animation frames and intervals of up to 100 ms run for up to 3 seconds of page time or 100 timers, but stop before a timer due in over 500 ms.
 
 After 200 timers, BrewDoc looks for more text only every tenth timer and before requests, so it may miss brief text.
 
-If nothing is left or failed, the capture is `settled`, else `partial`.
+With nothing left or failed, the capture is `settled`, else `partial`.
 
-**Page time** is a clock of its own: 100 ms for the start and each request, a little for script work. When idle it jumps to the next timer, so a busy computer does not decide which timers run. `Date` starts at the real date in your time zone.
+**Page time** is a clock of its own: 100 ms for the start and each request, a little for script work. When idle it jumps to the next timer, so a busy computer does not decide which run. `Date` starts at the real date in your time zone.
 
 After 12 seconds of real time from the start of the call, or half of `--timeout` if that is less, plus up to a third of `--timeout` for POSTs, BrewDoc takes the page as it is, as `partial`, or `static` with little text and nothing new.
 
@@ -74,11 +74,11 @@ After 12 seconds of real time from the start of the call, or half of `--timeout`
 
 `partial` warns, but proves no loss. Once scripts ran, each is enough, unless a page with little text gets nothing new (`static`):
 
-- The page has a content security policy, in the header `Content-Security-Policy` or its HTML. BrewDoc ignores it.
+- The page has a content security policy, in a header or its HTML. BrewDoc ignores it.
 - A script uses `localStorage` or `sessionStorage`, or asks for computed styles.
-- A script opens a `WebSocket` or `EventSource`, loads a font, or waits for the answer of a worker or a database. A mere test for these functions does not count.
-- A module imports another file. BrewDoc cannot see its end. Then `pending.modules` is `null`.
-- A script opens another address, or an endless list was stopped after five more parts.
+- A script opens a `WebSocket` or `EventSource`, loads a font, or waits for the answer of a worker or database. A mere test for them does not count.
+- A module imports another file. BrewDoc cannot see its end: `pending.modules` is `null`.
+- A script opens another address, or an endless list stopped after five more parts.
 - A visible text still says only `Loading` or `Please wait`, also in German, French, Spanish, Portuguese or Russian. If scripts never started or added nothing, it counts in a main section under 1,000 characters.
 - On a short page a part of the main section is still marked `aria-busy="true"`.
 - Something is left: a timer due in over 500 ms, a repeating timer after its first tick, an animation frame or an open promise. `errors` can be empty, `pending` shows the rest.
@@ -132,7 +132,7 @@ Any other `category` is the step that refused, like `dns` or `resource`.
 - A name outside BrewDoc's lists is `other`.
 - `script_line` counts from the start of the script. Host and line are `null` if unknown. An error counts from where it was made.
 - `requests` and `repeated_post` stop no script and are named only without another cause. A repeated POST [gets the first answer again](web-script-reference.md#post-requests). A script file or static import above 300 gives `script_error`, with `counts.requests` at 300 or more, because POSTs count there too.
-- If a limit brings back the original page, it is the cause.
+- If a limit brings back the original page or an earlier state, it is the cause.
 - An error that the page catches and prints with `console.error` counts only if the capture is incomplete without another cause.
 - `null`: none seen. The page can still be `partial`: see `errors` and `pending`.
 
@@ -142,7 +142,7 @@ Any other `category` is the step that refused, like `dns` or `resource`.
 |---|---|
 | One script has an error | The others run on. `partial` |
 | A script file or data request fails or is above 300, or a data answer is above 8 MiB | The page continues without it. `partial` |
-| A page limit is reached: script size, waiting timers, promise jobs and messages, storage, memory | The original page, or of an empty one an earlier state. `partial` |
+| A page limit is reached: script size, waiting timers, promise jobs and messages, storage, memory, nesting | The original page, or of an empty one an earlier state. `partial` |
 | Time is over, or a 601st timer is due | The page as it is, on a slow computer the last saved state, or the original page if the engine does not answer. `partial` |
 | A script clears the content it should fill | The original page. `partial` |
 | With `--render-js always` scripts take text from a main section of 300 characters or more | [The original page](#which-page-wins). `partial` |

@@ -203,12 +203,12 @@ def test_page_with_little_text_never_gets_worse(monkeypatch):
         "mail address beside the word JavaScript": (
             ARTICLE + "<noscript>Without JavaScript write to info@museum.test</noscript>", added(PRICE), (
                 *kept[:2], ARTICLE_TEXT + "\n\nWithout JavaScript write to info@museum.test")),
-        **{"place before a demand for scripts, " + name: (
-            news + ARTICLE + "<noscript>%s</noscript>" % text, news + added(PRICE), (*kept[:2], news_text + ARTICLE_TEXT + "\n\n" + text))
-           for name, text in {
-               "full stop": "Tickets at gate four. Please enable JavaScript.", "exclamation mark": "Tickets at gate four! Please enable JavaScript.",
-               "question mark": "Lost at gate four? Please enable JavaScript.",
-               "Japanese": "\u5207\u7b26\u306f\u7a93\u53e3\u3067\u3002JavaScript\u3092\u4f7f\u7528\u3057\u307e\u3059\u3002"}.items()},
+        "phone number before a demand for scripts": (
+            news + ARTICLE + "<noscript>Call 555 0100. Please enable JavaScript.</noscript>", news + added(PRICE), (
+                *kept[:2], news_text + ARTICLE_TEXT + "\n\nCall 555 0100. Please enable JavaScript.")),
+        "place in a line of its own before a demand for scripts": (
+            news + ARTICLE + "<noscript><p>Tickets at gate four</p><p>Please enable JavaScript.</p></noscript>", news + added(PRICE), (
+                *kept[:2], news_text + ARTICLE_TEXT + "\n\nTickets at gate four\n\nPlease enable JavaScript.")),
         "link of a noscript gone": (ARTICLE + "<noscript><a href=/may>May</a></noscript>", added(PRICE), (
             *kept[:2], ARTICLE_TEXT + "\n\n[May](https://site.test/may)")),
         "table of a noscript gone": (
@@ -216,9 +216,12 @@ def test_page_with_little_text_never_gets_worse(monkeypatch):
             added("<p>Rui 555 Ana 777 Kettle</p>"), (*kept[:2], ARTICLE_TEXT + "\n\n| Ana | 555 |\n| --- | --- |\n| Rui | 777 |")),
         "noscript that asks for scripts": (ARTICLE + "<noscript>Please turn on JavaScript.</noscript>", added("<p>Kettle 25 EUR</p>"), (
             "settled", "javascript_dom", ARTICLE_TEXT + PRICE)),
-        "noscript that asks for scripts in three sentences": (
-            ARTICLE + "<noscript>JavaScript is off. Enable it at www.site.test! Any browser can.</noscript>", added("<p>Kettle 25 EUR</p>"), (
-                "settled", "javascript_dom", ARTICLE_TEXT + PRICE)),
+        **{"noscript that asks for scripts, " + name: (ARTICLE + "<noscript>%s</noscript>" % text, added("<p>Kettle 25 EUR</p>"), (
+            "settled", "javascript_dom", ARTICLE_TEXT + PRICE)) for name, text in {
+                "then how": "JavaScript is off. Enable it at www.site.test! Any browser can.",
+                "German": "Diese Seite ben\u00f6tigt JavaScript. Bitte aktivieren Sie es.",
+                "Japanese": "JavaScript\u304c\u7121\u52b9\u3067\u3059\u3002\u6709\u52b9\u306b\u3057\u3066\u304f\u3060\u3055\u3044\u3002",
+                "after an apology": "We're sorry. This site needs JavaScript."}.items()},
         "noscript that asks for scripts in marked words": (
             ARTICLE + "<noscript>Please <a href=https://enable-javascript.com>turn on</a> <b>JavaScript</b> to go on.</noscript>",
             added("<p>Kettle 25 EUR</p>"), ("settled", "javascript_dom", ARTICLE_TEXT + PRICE)),
@@ -305,15 +308,27 @@ def test_nested_noscript_is_read_once():
 
 
 @native_supported
-def test_script_file_leads_no_reader_away_from_a_page_with_little_text(monkeypatch):
-    # GIVEN an error page whose script file opens the start page
-    answers = {PAGE + "app.js": ok(JS, b"location.href='/home'"),
-               PAGE + "home": ok((HTML_TYPE,), document("<main><p>%s</p></main>" % ("Boats leave daily. " * 40)).encode())}
-    # WHEN Auto runs it
-    result = read(monkeypatch, "<main><h1>Page not found</h1></main>" + SCRIPT, answers)
-    # THEN the page that was asked for stays
-    assert result == ((0, "static", "static_html", ["page_redirect_not_followed"], "# Page not found"), [PAGE + "app.js"]), \
-        "another page must not take its place"
+def test_page_of_a_few_words_keeps_them_whatever_its_scripts_could_open(monkeypatch):
+    # GIVEN pages of a few words whose script file opens the start page, or adds text beside code that opens nothing
+    guard, hello = "<script>if(top!==self)top.location=self.location</script>", b"document.body.insertAdjacentHTML('beforeend','<p>Welcome</p>')"
+    module, shop = "<script type=module>import('/app.js')</script>", "<main><h1>Harbour shop</h1></main>"
+    phone, stays = "<noscript>Call 555 0100</noscript>", ("static", "static_html", [])
+    home = ok((HTML_TYPE,), document("<main><p>%s</p></main>" % ("Boats leave daily. " * 40)).encode())
+    table = {
+        "error page": ("<main><h1>Page not found</h1></main>" + SCRIPT, b"location.href='/home'",
+                       ("static", "static_html", ["page_redirect_not_followed"], "# Page not found")),
+        "phone number beside a frame guard": (shop + phone + guard + SCRIPT, hello, (*stays, "# Harbour shop\n\nCall 555 0100")),
+        "phone number beside a function that never runs": (
+            shop + phone + "<script>function go(){location.href='/home'}</script>" + SCRIPT, hello, (*stays, "# Harbour shop\n\nCall 555 0100")),
+        "cookie notice beside a frame guard": (shop + guard + SCRIPT, hello.replace(b"Welcome", b"We use cookies. Accept or reject them."),
+                                               (*stays, "# Harbour shop")),
+        "module beside a frame guard": (shop + guard + module, hello, ("partial", "javascript_dom", [], "# Harbour shop\n\nWelcome"))}
+
+    # WHEN Auto runs each
+    found, expected = outcomes({name: (body, script, ((0, *result), [PAGE + "app.js"])) for name, (body, script, result) in table.items()},
+                               lambda body, script: read(monkeypatch, body, {PAGE + "app.js": ok(JS, script), PAGE + "home": home}))
+    # THEN the page that was asked for stays, with all its facts
+    assert found == expected, "neither another page nor a greeting may take its place"
 
 
 def test_page_with_little_text_needs_no_engine(monkeypatch):

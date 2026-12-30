@@ -166,6 +166,7 @@ class PageCheck:
     old_browser: bool = False  # A short page that tells the reader to change the browser.
     unseen: bool = False  # A shell whose text no browser shows. It may start scripts, but never cost the text.
     thin: bool = False  # A readable page with little text. Its scripts may only add to it, and leave no doubt.
+    few: bool = False  # A few words beside an inline script that opens an address: even a thin page may lead there.
 
 
 def _fallback_in_body(html: str) -> str:
@@ -270,9 +271,6 @@ def _has_page_text(body) -> bool:
 # A sign in front of a number and a currency sign change its meaning; other punctuation does not count.
 _WORDS = re.compile(r"(?<!\w)[-+\u2212](?=[\s$\xa2-\xa5\u20a0-\u20cf]*\d)|[$\xa2-\xa5\u20a0-\u20cf]|\w+")
 
-# Each sentence of a text that only asks for scripts names one of these.
-_DEMAND, _SENTENCE_END = re.compile("javascript|browser|enable", re.I), re.compile(r"[.!?](?:\s+|$)|\u3002")
-
 
 def _page_body(page: str | bytes):
     """Parse a snapshot and return its body without code and noscript text."""
@@ -282,9 +280,8 @@ def _page_body(page: str | bytes):
 
 
 def _asks_for_scripts(text: str) -> bool:
-    """Tell a mere demand for JavaScript from a text that also holds a number, a mail address or another sentence."""
-    return ("javascript" in text.lower() and "@" not in text and not any(map(str.isdigit, text))
-            and all(_DEMAND.search(part) for part in _SENTENCE_END.split(text) if any(map(str.isalpha, part))))
+    """Tell a mere demand for JavaScript, in any language, from a text that also holds a number or a mail address."""
+    return "javascript" in text.lower() and "@" not in text and not any(map(str.isdigit, text))
 
 
 def _page_units(area, base: str = "", skip=lambda text: False) -> tuple[list[tuple[str, ...]], bool]:
@@ -1060,12 +1057,12 @@ def _decide_page(html: str, url: str, headers: tuple[tuple[str, str], ...], *, b
                    if _script_kind(script.attributes.get("type"), "nomodule" in script.attributes)]
     writes, targets, deferred = False, [], False
     shell_text = primary_empty = linked_view = None
-    sparse = empty = old_browser = unseen = thin = False
+    sparse = empty = old_browser = unseen = thin = few = False
 
     def decided(kind: str | None) -> PageCheck:
         """Return this decision with the evidence collected so far."""
         return PageCheck(kind, tuple(targets), shell_text, primary_empty, linked_view, sparse, empty, old_browser, unseen,
-                         thin)
+                         thin, few)
 
     if scripts and render_js is not None:
         writes, targets, deferred = _content_writes(parser, scripts)
@@ -1173,9 +1170,10 @@ def _decide_page(html: str, url: str, headers: tuple[tuple[str, str], ...], *, b
     if empty:
         return decided("shell")
     short, thin = _little_text(_main_area(body) or body, busy) if filler else (False, False)
-    sparse = (short or bare and (filler or leaves) or opens and visible < _SHELL_TEXT_LIMIT and _says_little(
-        _page_parts(*_snapshot(html, url, sheets=sheets and sheets.copy()))[0]))
-    thin = thin and not sparse and visible < _THIN_PAGE_LIMIT and html.count("<") < _THIN_TAG_LIMIT
+    few = opens and visible < _SHELL_TEXT_LIMIT and _says_little(
+        _page_parts(*_snapshot(html, url, sheets=sheets and sheets.copy()))[0])
+    sparse = short or bare and (filler or leaves) or few and leaves
+    thin = (thin or few) and not sparse and visible < _THIN_PAGE_LIMIT and html.count("<") < _THIN_TAG_LIMIT
     return decided(None)
 
 

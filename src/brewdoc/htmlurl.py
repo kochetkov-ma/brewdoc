@@ -1771,7 +1771,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                                 raise
                             _bounded(capture["fullest"]["html"])
                             capture = htmljs._initial_capture(source, soft_window, label="conversion") | {
-                                "fullest": capture["fullest"], "left": capture.get("left")}
+                                "fullest": capture["fullest"], "left": capture.get("left"), "first_cause": cause("limit", "dom")}
                     except URLTimeoutError:
                         capture = htmljs._initial_capture(source, soft_window)
                     except (BrewdocError, OSError, ValueError) as exc:
@@ -1794,7 +1794,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                         target = _next_hop(final_url, left, [*redirects], acquisition["http_status"],
                                            budget["cookies"], "include", budget["visits"])
                         follow, words = _script_redirect(states, final_url, target)
-                        if check.thin or not follow:
+                        if check.thin and not check.few or not follow:
                             # A page with little text is what the reader asked for, unless it only offers what the script takes.
                             follow, words = _chosen_link(static, final_url, target)
                             if follow and enriched(static, capture["html"], final_url, capture.get("route_url", final_url), styles, styles):
