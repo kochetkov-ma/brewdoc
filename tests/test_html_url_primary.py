@@ -62,6 +62,32 @@ def test_auto_runs_the_scripts_of_a_page_without_its_record(monkeypatch, body, t
         0, "settled", text, [URL, BOOT][:1 + body.count("/boot.js")]), "a loading label must not stand for the record"
 
 
+SHOE = "<h1>Blue shoe</h1><p>Leather, 89 EUR, in stock in Lisbon and Porto.</p>"
+LINKS = '<div class="menu" aria-hidden="true">%s</div>' % "".join('<a href="/c%d">Shoes and hats</a>' % index for index in range(14))
+NOTICE = '<div role="dialog"><p>We use cookies on this site</p></div>'
+APPEND = 'const page=document.createElement("main");page.innerHTML="%s";document.body.append(page);' % SHOE
+
+
+@native_supported
+@pytest.mark.parametrize("body,script", [
+    (LINKS + NOTICE, APPEND),
+    (LINKS + NOTICE, APPEND + 'document.querySelector(".menu").remove()'),
+    (LINKS + '<div id="app" style="display:none"><main>%s</main></div>' % SHOE + NOTICE,
+     'document.getElementById("app").style.display=""'),
+    ('<div aria-hidden="true">Menu Shop</div>' + NOTICE, APPEND),
+], ids=["page-comes-late", "menu-goes", "page-is-shown-late", "short-menu"])
+def test_auto_counts_no_hidden_menu_beside_a_dialog_as_text(monkeypatch, body, script):
+    # GIVEN a hidden menu and a dialog, and a script that shows the page itself
+    serve(htmlurl, monkeypatch, {URL: page_hop('<body>%s<script src="/boot.js"></script></body>' % body),
+                                 BOOT: ok((("Content-Type", "text/javascript"),), script.encode())})
+    # WHEN Auto converts it in the real engine
+    code, receipt, markdown = rendering_result(htmlurl._run_url(URL, render_js="auto", body_only=True))
+    # THEN the page stands, and nothing of the menu
+    assert (code, receipt["acquisition"]["snapshot"]["kind"], sorted(filter(None, markdown.split("\n")))) == (
+        0, "javascript_dom", ["# Blue shoe", "Leather, 89 EUR, in stock in Lisbon and Porto.", "We use cookies on this site"]), \
+        "a menu that nobody sees must not keep the page after scripts out"
+
+
 def test_engine_learns_which_places_await_content(monkeypatch):
     # GIVEN a page whose script writes into an empty place, and an engine that records its options
     seen = []

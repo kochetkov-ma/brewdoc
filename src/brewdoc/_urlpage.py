@@ -543,6 +543,8 @@ def _guarded_reload(html: str, url: str, shown: str) -> tuple[str, str] | None:
     return None
 
 
+# A place that a script fills, with the zero before a counter.
+_UNFILLED = re.compile(r"0?\{\{[^{}]{0,500}\}\}")
 # Children of a body that neither show text nor wait for some.
 _NO_PLACE = frozenset({"-text", "-comment", "noscript", "link", "meta", "br", "hr", "input"})
 
@@ -566,6 +568,22 @@ def _dialog_words(area) -> tuple[list[str], list[str]]:
     return words
 
 
+def _holds_page_text(area) -> bool:
+    """Tell whether a hidden element holds text of a page: more than a few words outside its links, controls, page chrome
+    and dialogs, without loading labels, bare numbers and texts with places that no script filled."""
+    words, beside = [], {}
+    for child in htmltext._children(area):
+        for node in _page_nodes(child):
+            if node.tag != "-text" or not any(map(str.isalpha, text := node.text())):
+                continue
+            if not (_LOADING.fullmatch(text) or _WAITING.fullmatch(text.strip()) or "{{" in text and _UNFILLED.search(text)
+                    or _inherited(node.parent, beside, lambda parent: parent.tag == "a" or _is_dialog(parent) or None)):
+                words += _WORDS.findall(text)
+                if not _says_little(words):
+                    return True
+    return False
+
+
 def _uncover(body) -> None:
     """Show the direct children of a body that `aria-hidden` hides only because an open dialog covers the page.
     Any other shown child means that the page is not covered, so what is hidden beside it is a menu or the like."""
@@ -576,12 +594,13 @@ def _uncover(body) -> None:
         if node.tag in _NO_PLACE or node.tag == "img" and not node.attributes.get("alt") or (
                 state := htmltext._display_state(node)[0]) in ("removed", "invisible"):
             continue
-        inside, outside = _dialog_words(node)
         if state == "hidden":
             # Beside `aria-hidden` this mark says that it was hidden before the dialog.
-            if outside and "data-aria-hidden" not in node.attributes:
+            if "data-aria-hidden" not in node.attributes and _holds_page_text(node):
                 covered.append(node)
-        elif inside and not outside:
+            continue
+        inside, outside = _dialog_words(node)
+        if inside and not outside:
             dialogs += 1
         elif inside or not node.attributes.get("aria-live") or not _says_little(outside):
             return
@@ -591,15 +610,15 @@ def _uncover(body) -> None:
         node.attrs["aria-hidden"] = "true"
 
 
-def _url_visibility(parser, html: str, *, checking: bool = False, sheets=None, base=None, scripting=False) -> bool:
+def _url_visibility(parser, html: str, *, checking: bool = False, sheets=None, base=None, scripting=False,
+                    uncover: bool = False) -> bool:
     """Apply display rules and report newly hidden ad slots or consent overlays."""
     if sheets:
         if not apply_display(parser, lambda href: sheets.get(_sheet_url(base, href)), scripting=scripting):
             sheets.clear()
     elif "/*" in html or re.search("<style", html, re.I):
         apply_display(parser, scripting=scripting)
-    # A check goes on judging the dialog alone, so that long text behind it cannot let a bot check through.
-    if (not checking and parser.body is not None
+    if (uncover and parser.body is not None
             and re.search("aria-hidden", html, re.I) and re.search("dialog|aria-modal", html, re.I)):
         _uncover(parser.body)
     if not any(marker in html for marker in ("adsbygoogle", "WPAdBlock", "onetrust-banner-sdk")):
@@ -634,12 +653,14 @@ def _url_visibility(parser, html: str, *, checking: bool = False, sheets=None, b
     return bool(marked)
 
 
-def _snapshot(html: str, final_url: str, *, sheets=None, scripting=False, route_url=None) -> tuple[bytes, str]:
-    """Normalize URL-only declarations and inert relative targets through the HTML parser."""
+def _snapshot(html: str, final_url: str, *, sheets=None, scripting=False, route_url=None,
+              uncover: bool = False) -> tuple[bytes, str]:
+    """Normalize URL-only declarations and inert relative targets through the HTML parser.
+    With `uncover`, for printing only, also show the page behind an open dialog."""
     parser = htmltext.LexborHTMLParser(_fallback_in_body(html) if scripting else html)
     sheet_base = _page_base(parser, final_url) if sheets else None
     base = _page_base(parser, final_url, normalize=True, route_url=route_url)
-    _url_visibility(parser, html, sheets=sheets, base=sheet_base, scripting=scripting)
+    _url_visibility(parser, html, sheets=sheets, base=sheet_base, scripting=scripting, uncover=uncover)
     for node in parser.css("noscript") if scripting else ():
         node.attrs["hidden"] = ""  # Inspection still reads it.
     for node in parser.css("meta[charset]"):

@@ -16,7 +16,7 @@ from brewdoc._urlnotice import (_AGREE, _AMOUNT, _CONSENT_NAMES, _COOKIES, _DIAL
                                  _read_notice, _text_of)
 from brewdoc._urlpage import (_EMBEDDED_TEXT_LIMIT, _OLD_BROWSER, _SPARSE_TEXT_LIMIT, _embedded_snapshot,
                               _fallback_in_body, _inherited, _lacks_text, _main_area, _page_body, _page_nodes, _page_parts, _page_units,
-                              _says_little, _snapshot, _unscripted, _WORDS)
+                              _says_little, _snapshot, _UNFILLED, _unscripted, _WORDS)
 from brewdoc.common import BrewdocError, new_tally
 
 _MARK = re.compile(r"<\w+>")
@@ -37,8 +37,6 @@ _GROWTH = 10
 _WHOLE = 100
 # A page of a few words is a shell beside one with so many times more. A longer page than this is more than a barrier.
 _OUTGROWN, _BARRIER = 20, 400
-# A place that a script fills, with the zero before a counter.
-_UNFILLED = re.compile(r"0?\{\{[^{}]{0,500}\}\}")
 _CODE = frozenset({"code", "pre"})
 # Beside an error message, a title or a part of the program is no content.
 _ASIDE = _CODE | {"h1", "h2", "h3", "h4", "h5", "h6"}

@@ -1970,8 +1970,9 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
             del static
             stage = "snapshot"
             scripted = snapshot_kind == "javascript_dom"
+            # Only the chosen page is uncovered: every choice above counts what a dialog covers as hidden.
             snapshot, base = _snapshot(source, final_url, sheets=styles, scripting=scripted,
-                                       route_url=route_url if scripted else None)
+                                       route_url=route_url if scripted else None, uncover=True)
             if _lacks_text(snapshot):
                 raise _no_text_refusal(source, rendered=acquisition["engine"] is not None, site=opened)
             compare(snapshot, route_url)

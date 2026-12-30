@@ -696,6 +696,7 @@ SHOWN_HALL = HALL.replace("aria-hidden", 'data-aria-hidden="true" aria-hidden', 
 OFFER = '<div class="overlay"><div role="dialog"><p>Choose a city</p></div></div>'
 COOKIES = '<div role="alertdialog"><p>We use cookies</p></div>'
 MENU = '<div class="menu" aria-hidden="true">Menu</div>'
+LINKS = '<div aria-hidden="true">%s<button>Buy 2</button></div>' % ('<a href="https://x.test/7">Hall 7 and more</a>' * 9)
 LIVE = '<div aria-live="polite">%s</div>'
 COVERED = {  # Body, and the body of its snapshot where that differs.
     "dialog-covers-app": (HALL + LIVE % "" + OFFER, SHOWN_HALL + LIVE % "" + OFFER),
@@ -721,26 +722,30 @@ COVERED = {  # Body, and the body of its snapshot where that differs.
     "menu-beside-bare-text": (MENU + "Hall 7" + COOKIES,),
     "menu-beside-empty-app": (MENU + '<div id="root"></div>' + COOKIES,),
     "nested-aria-hidden": ("<main>" + HALL + "</main>" + OFFER,),
+    "menu-beside-frame": (LINKS + '<iframe src="/x"></iframe>' + COOKIES,),
+    "loading-label-beside-video": ('<div aria-hidden="true"><p>Loading…</p><p>0%</p></div><video src="a.mp4"></video>' + COOKIES,),
+    "template-beside-page-hidden-by-style": (
+        '<div aria-hidden="true">{{product.title}} {{price}}</div><div style="display:none"><p>Hall 7</p></div>' + COOKIES,),
     "no-dialog": (HALL + "<div><p>Choose a city</p></div>",)}
 
 
 def test_page_behind_an_open_dialog_is_shown_only_if_the_dialog_covers_all_of_it():
     # GIVEN pages with a part hidden by `aria-hidden`, with and without an open dialog over the whole rest
     # WHEN each becomes a snapshot
-    found = {name: _snapshot("<body>%s</body>" % body, PAGE)[0].decode() for name, (body, *_shown) in COVERED.items()}
+    found = {name: _snapshot("<body>%s</body>" % body, PAGE, uncover=True)[0].decode() for name, (body, *_shown) in COVERED.items()}
     # THEN only what the dialog covers is marked as shown
     assert found == {name: "<html><head></head><body>%s</body></html>" % bodies[-1] for name, bodies in COVERED.items()}, \
         "a hidden menu beside a readable page must stay hidden"
 
 
-def test_long_text_behind_a_dialog_lets_no_bot_check_through():
+def test_long_text_behind_a_dialog_hides_no_bot_check():
     # GIVEN a long page behind a dialog that asks for a proof, and behind one that only offers something
     story = '<div aria-hidden="true"><p>%s</p></div><div role="dialog"><p>%%s</p></div>' % ("Hall 7 opens at 9. " * 80)
     # WHEN each is checked before and after its scripts
     found = {text: [_page_check(story % text, PAGE, (), scripting=scripting).kind for scripting in (False, True)]
              for text in ("Please enable cookies", "Choose a city")}
     # THEN the dialog alone decides
-    assert found == {"Please enable cookies": ["generic"] * 2, "Choose a city": [None] * 2}, "a bot check must stay refused"
+    assert found == {"Please enable cookies": ["generic"] * 2, "Choose a city": [None] * 2}, "long text behind the dialog must not hide a bot check from the receipt"
 
 
 def test_snapshot_freezes_targets_charset_and_base():
