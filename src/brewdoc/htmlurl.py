@@ -583,9 +583,8 @@ def _transfer_error(exc: Exception, stage: str, deadline: float) -> BrewdocError
 
 def _read_response(response, deadline: float, limit: int | None = None, *, text: bool = False,
                    load: _Load | None = None, flaws: dict | None = None, stream=None) -> tuple[bytes, bytes]:
-    """Bound transferred and inflated entity bytes while enforcing response framing. `text` expects no packed file.
-    `load` waits while the page holds too much. `flaws` is for a page: it gets what is wrong, and what came is returned.
-    Of several lengths the smallest may be right: then `stream` waits only shortly for more, as without a readable one."""
+    """Read a body within the byte limits. `text`: no packed file. `load` waits while the page holds too much.
+    `flaws`, for a page, gets what is wrong. With lengths in doubt `stream` waits only shortly for more."""
     limit = _BODY_LIMIT if limit is None else limit
     if load:
         load.check()  # Headers that a cut ended look complete.

@@ -75,7 +75,7 @@ REASONS = {
     "URL redirect target refused": "The page forwards to an address that BrewDoc cannot read. Open it in a browser.",
     "URL redirect limit exceeded after %d hops (last status %d)": "Open the address in a browser and use the one it "
                                                                   "ends at.",
-    "URL redirect repeated": "The address forwards in a circle. " + _SAVE,
+    "URL redirect repeated": "The page keeps reloading or forwarding. " + _SAVE,
     "URL HTTPS downgrade refused": _SAVE,
     _STATUS: "The server refuses this request. Check the address.",
     "URL login page refused": "The page needs a login. " + _SAVE,

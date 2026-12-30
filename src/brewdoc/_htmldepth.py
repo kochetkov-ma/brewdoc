@@ -161,9 +161,10 @@ _LAST_NUMBER = re.compile(r"""[^\S\n]*+[\s\0.,:/'\u2019\u00b7\u00d7\u2212\u2013\
 _ENTITY = re.compile(r"&#?\w+;")
 _DIGIT = re.compile(r"\d")
 _KEPT_DEPTH = 100  # From so many open elements on only those with a meaning stay.
-_PLAIN = frozenset("div span font b i u em strong small big center section blockquote form nobr".split())
+_PLAIN = frozenset("div span font b i u em strong small big center form nobr".split())
 _UNTRACKED = _VOID | frozenset("body html head colgroup option optgroup rb rp rt rtc".split())  # Closed by what follows.
 _HEADINGS = frozenset("h%d" % level for level in range(1, 7))
+_ENDS_PARAGRAPH = _HEADINGS | {"hr", "listing", "search", "xmp"}  # As the blocks do.
 _ONCE = frozenset("a button form nobr select".split())  # A second one inside closes the first or is ignored.
 _LISTS = frozenset("ul ol dl menu".split())
 # These end a drawing unless they stand in one of its text elements.
@@ -376,8 +377,8 @@ def _flat_text(html: str, scripting: bool = False) -> str:
                     index == hidden and (name != "span" or last(_LINE_ENDS) < index) or name in _BLOCKS or name in _CELLS or name == "table"):
                 close(index)
         else:
-            if hidden != _NOWHERE and name in _CLOSES:
-                targets, inner = _CLOSES[name]
+            if hidden != _NOWHERE and (name in _CLOSES or name in _ENDS_PARAGRAPH):
+                targets, inner = _CLOSES.get(name, _CLOSES["p"])
                 index = last(targets)
                 if index >= 0 and len(stack) - index <= 8 and inner.issuperset(stack[index + 1:]):
                     close(index)

@@ -49,10 +49,10 @@ The address may point to any [supported format](formats/README.md). The bytes de
 
 BrewDoc follows up to 10 redirects, script steps and reloads included: by the server or by a page that only forwards within 5 seconds. A step from `https` to `http` on the same host is asked by `https`, unless that is the same address. It stops at:
 
-- an address that it does not read
-- a repeated address, unless the server changed its cookies since the last visit and no page forwarded in between
+- an address it does not read
+- a repeated address, unless the server has since changed its cookies and no page forwarded in between
 
-Then you get the page before it, `partial` with `redirect_stopped`, or an error if there is none. `errors` names the address. A redirect's own text counts only if it names no web address.
+You get the page before it, `partial` with `redirect_stopped`, or without one an error. `errors` names the address. A redirect's own text counts only if it names no web address.
 
 **A script opens another address** (`location.href = …`). BrewDoc follows if the page shows only one of:
 
@@ -84,7 +84,7 @@ BrewDoc prints every page that shows something. A login, captcha, error status, 
 | `URL TLS certificate refused` | Expired or unknown | Check the address, or `--insecure` |
 | `URL HTTP status refused: 404`, `URL content type refused`, `URL document format` | Error without text, or binary data | Check the address |
 | `URL content encoding`, `URL .docx content`, `URL response byte limit` | Damaged, or above 32 MiB | Download it |
-| `URL page has no readable text, only a captcha`, `URL page content was not produced`, `URL request count`, `URL aggregate byte`, `JavaScript limit`, `JavaScript engine crashed`, `JavaScript capture failed` | Only a captcha, or its scripts fail | Save it in a browser and convert it |
+| `URL page has no readable text, only a captcha`, `URL page content was not produced`, `URL redirect repeated`, `URL request count`, `URL aggregate byte`, `JavaScript limit`, `JavaScript engine crashed`, `JavaScript capture failed` | Only a captcha, failing scripts, or endless reloads | Save it in a browser and convert it |
 | `JavaScript engine unavailable` | Engine missing | Leave out `--render-js` |
 | `URL page has no readable text without its scripts` | Scripts not run | Try `--render-js always` |
 | `URL page has no readable text`, nothing after it | No label, or its scripts fail | Open it in a browser |

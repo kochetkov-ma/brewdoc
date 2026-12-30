@@ -35,11 +35,11 @@ On the last two kinds scripts can only add text. New text of a short page replac
 - A short page is kept as loaded if words, links, table cells or numbers disappear, unless it had under ten words, no number, and gets 20 times as many: `partial`. Unfilled `{{…}}` does not count as words, but then at least 100 must come. If nothing changes or still loads, it is `static`.
 - A page with little text changes only if all words stay, each number in its paragraph or row, and new text comes, not just a button, login, error or cookie notice. Else it is `static`, also if a script leads away and BrewDoc [stays](web.md#redirects). `errors` or `first_cause` names what failed.
 
-A page with a captcha is read like any other: `partial`, named in `challenge`. The captcha stays on it, but never replaces earlier text.
+A captcha page is read like any other: `partial`, named in `challenge`. The captcha stays, but never replaces earlier text.
 
-- Under 1,000 characters a box such as `.g-recaptcha` or a frame of a captcha service counts. Its script alone counts only if the page, after its own scripts, has under 200 or asks if you are a robot.
+- Under 1,000 characters a box such as `.g-recaptcha` or a frame of a captcha service counts. Its script alone counts only if after its scripts the page has under 200 or asks if you are a robot.
 - Scripts of a mere bot check do not run: they would answer it.
-- Requests, redirects and navigations to a known check fail.
+- Requests, redirects and navigations to known checks fail, except script files.
 
 Articles or footers about enabling JavaScript make no page empty.
 

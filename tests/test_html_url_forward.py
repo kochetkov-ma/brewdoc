@@ -343,7 +343,12 @@ def test_page_nested_too_deeply_shows_what_the_same_page_shows_without_the_nesti
         "<div hidden><div><template><div hidden></template></div>SECRET</div>ok": ("ok", "plain_text_only"),
         "<template><p>T</p></template>Price": ("Price", "content_not_confirmed"),
         "<span hidden><p>A</span>SECRET": ("", "plain_text_only"),
+        "<section><header><h2>Title</h2><p>Lead text</p></header><p>Body text</p></section>": (
+            "# Title\n\nLead text\n\nBody text", "content_not_confirmed"),
+        "<blockquote><p>Text</p><footer>Author</footer></blockquote>": ("> Text\n>\n> Author", "content_not_confirmed"),
         "<style>.x{display:none}</style><div class=x>SECRET</div>ok": ("ok", "content_not_confirmed")}
+    lines = {**{text: plain for text, (plain, _mark) in [*table.items()][:-3]},  # a heading or rule ends a paragraph
+             "<p hidden>S<h2>Title</h2>": "Title", "<p hidden>S<hr>Price": "Price"}
 
     def shown(opened, text):
         """Return what is printed behind these open elements, and the marks of the receipt."""
@@ -351,12 +356,12 @@ def test_page_nested_too_deeply_shows_what_the_same_page_shows_without_the_nesti
         _code, receipt, markdown = htmlurl._run_url(START, render_js=None, body_only=True)
         return markdown.removeprefix("Go").strip(), [error["category"] for error in receipt["acquisition"]["errors"]]
 
-    # WHEN URL acquisition converts them behind one container and behind 300, and all but the last behind 300 lists
+    # WHEN URL acquisition converts them behind one container and behind 300, and those without marks behind 300 lists
     found = {text: (shown("<div>", text), shown("<div>" * 300, text)) for text in table}
-    bare = {text: shown("<ul><li>" * 300, text) for text in [*table][:-1]}
+    bare = {text: shown("<ul><li>" * 300, text) for text in lines}
     # THEN depth neither loses text nor shows a hidden part
     assert found == {text: ((plain, []), (plain, [mark])) for text, (plain, mark) in table.items()}, "an end tag in doubt must not decide"
-    assert bare == {text: (table[text][0], ["plain_text_only"]) for text in bare}, "bare text must follow the same end tags"
+    assert bare == {text: (plain, ["plain_text_only"]) for text, plain in lines.items()}, "bare text must follow the same end tags"
 
 
 def test_page_that_broke_off_loses_only_the_number_that_may_go_on():
