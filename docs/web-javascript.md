@@ -41,7 +41,7 @@ A captcha is refused before any script runs:
 
 Also refused: a page titled only `Login`, `Log in` or `Sign in` with a password field. Other login pages convert. An article or footer about enabling JavaScript makes no page empty.
 
-If a page looks complete but loads more later, the [first cause](#the-first-cause) is `scripts_not_started`. Try `--render-js always`.
+If a page looks complete but loads more, the [first cause](#the-first-cause) is `scripts_not_started`. Try `--render-js always`.
 
 ## Files loaded ahead
 
@@ -66,7 +66,7 @@ After 200 timers, BrewDoc looks for more text only every tenth timer and before 
 
 With nothing left or failed, the capture is `settled`, else `partial`.
 
-**Page time** is a clock of its own: 100 ms for the start and each request, a little for script work. When idle it jumps to the next timer, so a busy computer does not decide which run. `Date` starts at the real date in your time zone.
+**Page time** is a clock of its own: 100 ms for the start and each request, a little for script work. When idle it jumps to the next timer, so a busy computer does not decide which timers run. `Date` starts at the real date in your time zone.
 
 After 12 seconds of real time from the start of the call, or half of `--timeout` if that is less, plus up to a third of `--timeout` for POSTs, BrewDoc takes the page as it is, as `partial`, or `static` with little text and nothing new.
 
@@ -140,7 +140,7 @@ Any other `category` is the step that refused, like `dns` or `resource`.
 
 | Event | Result |
 |---|---|
-| One script has an error | The others run on. `partial` |
+| One script has an error | The others run. `partial` |
 | A script file or data request fails or is above 300, or a data answer is above 8 MiB | The page continues without it. `partial` |
 | A page limit is reached: script size, waiting timers, promise jobs and messages, storage, memory, nesting | The original page, or of an empty one an earlier state. `partial` |
 | Time is over, or a 601st timer is due | The page as it is, on a slow computer the last saved state, or the original page if the engine does not answer. `partial` |
