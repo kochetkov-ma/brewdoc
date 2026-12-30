@@ -6,6 +6,7 @@ import re
 from bisect import bisect_left
 from collections import Counter
 from collections.abc import Iterable, Iterator
+from itertools import pairwise
 
 from brewdoc import htmltext
 from brewdoc._htmltree import _BREAKS
@@ -255,17 +256,24 @@ def enriched(static: str, scripted: str, final_url: str, route_url: str, before_
 
 def _loses_value(old, new) -> bool:
     """Tell whether a block of text or table row with a number is gone. New words may join a block that was one text with
-    a letter and still is one between the same texts of the old page: no value may change its name."""
+    a letter, if it stays one text, no new block stands before it and the texts of the old page around it stay."""
     (texts, blocks), (shown, others) = _blocks(old), _blocks(new)
     had = Counter(map(_joined, blocks))
     lost = {text for text in had - Counter(map(_joined, others)) if any(map(str.isdigit, "".join(text)))}
     whole = Counter(block[0] for block in blocks if len(block) == 1)
     if any(whole[text] < had[text] or not _LETTER.search("".join(text)) for text in lost):
         return True
-    known = set(texts)
-    before, after = ([(), *(text for text in state if text in known), ()] for state in (texts, shown))
-    return bool(Counter(place for place in zip(before, before[1:], before[2:]) if place[1] in lost)
-                - Counter(place for place in zip(after, after[1:], after[2:]) if place[1] in lost))
+    known = {text for text, _block in texts}
+    return bool(Counter(place for place in _places(texts, known) if place[1] in lost)
+                - Counter(place for place in _places(shown, known) if place[1] in lost))
+
+
+def _places(texts: list[tuple[tuple[str, ...], list]], known: set[tuple[str, ...]]) -> list[tuple]:
+    """Return each known text between the one before it, or None after a block of only new words, and the next known one."""
+    held = {id(block) for text, block in texts if text in known}
+    line = [(), *(text if text in known else None for text, block in texts if text in known or id(block) not in held), ()]
+    pairs = [pair for pair in pairwise(line) if pair[1] is not None]
+    return [(*pair, after) for pair, (_text, after) in pairwise(pairs)]
 
 
 def _joined(block: list[tuple[str, ...]]) -> tuple[str, ...]:
@@ -273,8 +281,8 @@ def _joined(block: list[tuple[str, ...]]) -> tuple[str, ...]:
     return tuple(word for text in block for word in text)
 
 
-def _blocks(area) -> tuple[list[tuple[str, ...]], list[list[tuple[str, ...]]]]:
-    """Return the words of each text in source order, and the texts and marks of each block of text and table row."""
+def _blocks(area) -> tuple[list[tuple[tuple[str, ...], list]], list[list[tuple[str, ...]]]]:
+    """Return the words of each text with its block in source order, and the texts and marks of each block and table row."""
     texts, blocks, homes = [], [], {}
     for node in _page_nodes(area):
         home = homes.get(node.parent.mem_id)
@@ -286,7 +294,7 @@ def _blocks(area) -> tuple[list[tuple[str, ...]], list[list[tuple[str, ...]]]]:
             home.append(("<cell>",))
         elif node.tag == "-text" and (words := tuple(_WORDS.findall(node.text().lower()))):
             home.append(words)
-            texts.append(words)
+            texts.append((words, home))
     return texts, blocks
 
 

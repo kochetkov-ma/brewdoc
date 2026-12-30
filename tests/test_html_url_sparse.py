@@ -227,6 +227,8 @@ def test_page_with_little_text_never_gets_worse(monkeypatch):
                "prices under other names": (
                    "<p>Ana</p><p>10 EUR</p><p>Rui</p><p>20 EUR</p>",
                    "<p>Ana</p><p><b>New</b> 20 EUR</p><p>Rui</p><p><b>New</b> 10 EUR</p>", "Ana\n\n10 EUR\n\nRui\n\n20 EUR"),
+               "a price under a new name": (
+                   "<p>Tea</p><p>Only 5 EUR</p>", "<p>Tea</p><p>Sold out</p><p>Coffee</p><p><b>New</b> Only 5 EUR</p>", "Tea\n\nOnly 5 EUR"),
                "prices joined to other names": (
                    "<p>Ana</p><p>10 EUR</p><p>Rui</p><p>20 EUR</p>", "<p><b>Ana</b> 20 EUR</p><p><b>Rui</b> 10 EUR</p>",
                    "Ana\n\n10 EUR\n\nRui\n\n20 EUR")}.items()},
