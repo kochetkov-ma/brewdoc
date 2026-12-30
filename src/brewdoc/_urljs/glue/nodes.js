@@ -305,7 +305,10 @@
         if (rawAttribute(node, 'id') === key || rawAttribute(node, 'name') === key) return node;
       return undefined;
     }
-    get(target, key) { return super.get(target, key) ?? this.named(target, key); }
+    get(target, key) {
+      if (key === 'namedItem' && this.byName) return name => this.named(create(null), asString(name)) ?? null;
+      return super.get(target, key) ?? this.named(target, key);
+    }
     has(target, key) { return super.has(target, key) || !!this.named(target, key); }
   }
   // Lists in an order of their own, such as the rows of a table, are built again after a change of the tree.

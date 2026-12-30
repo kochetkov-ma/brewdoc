@@ -667,6 +667,8 @@ DOM_REPAIRS = {
         "e.setAttribute('form','f');seen.push(f.elements.length,e.form===f);e.setAttribute('form','');out([...seen,f.elements.length,o.elements.length,e.form])", [0, 1, True, 0, 0, None]),
     "form-that-gets-its-id-after-a-read": ("const f=document.createElement('form');f.innerHTML='<input form=late>';document.body.append(f);const l=f.elements,seen=[l.length];"
         "f.id='late';seen.push(l.length,l[0]===f.firstChild);f.remove();out(seen)", [0, 1, True]),
+    "field-by-its-name": ("const f=document.createElement('form');f.innerHTML='<input name=q><input id=r>';const l=f.elements;"
+        "out([l.namedItem('q')===l[0],l.namedItem('r')===l[1],l.namedItem('zz'),l.namedItem(''),'namedItem' in f.childNodes])", [True, True, None, None, False]),
     "submit-with-a-button": ("const f=document.createElement('form'),seen=[];f.innerHTML='<button name=b>go</button>';f.onsubmit=e=>seen.push(e.submitter&&e.submitter.name);"
         "f.requestSubmit(f.firstChild);f.requestSubmit();f.requestSubmit(null);out(seen)", ["b", None, None]),
     # Next.js keeps its tree of routes here: deep, with the same part in several places. Old scripts replace built-ins.
