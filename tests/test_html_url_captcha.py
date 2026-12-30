@@ -66,12 +66,12 @@ def test_page_with_a_check_is_printed_as_far_as_a_reader_sees_it(monkeypatch):
         "library, then text": ((BOX["recaptcha"][BOX["recaptcha"].index("<script"):] + APP.replace(' id="app"', ""), LONG), {}, (
             0, "settled", None, None, long_text, True)),
         "catalog turned into a question": ((CONTACT % "", human + BOX["hcaptcha"]), {"render_js": "always"}, (
-            0, "partial", "hcaptcha", None, TEXT, True)),
+            0, "partial", "hcaptcha", "hcaptcha", TEXT, True)),
         "bot check whose scripts would answer it": ((ANUBIS,), {"render_js": "always"}, shown(
             "anubis", "# Making sure you're not a bot!\n\nLoading...\n\nProtected by [Anubis](https://github.com/TecharoHQ/anubis)", False)),
         "catalog whose scripts move to a check": ((CONTACT % "", CONTACT % ""), {
             "render_js": "always", "capture": {"route_url": "https://example.com/showcaptcha"}}, (
-                0, "partial", "yandex-smartcaptcha", None, TEXT, True)),
+                0, "partial", "yandex-smartcaptcha", "yandex-smartcaptcha", TEXT, True)),
         "form of another service": ((SMARTCAPTCHA,), {}, shown(
             "yandex-smartcaptcha", "# Подтвердите, что запросы отправляли вы, а не робот\n\nНам очень жаль, но запросы с вашего "
             "устройства похожи на автоматические.\n\nЯ не робот\n\nYandex SmartCaptcha", False)),
@@ -109,9 +109,15 @@ ANSWERS = ["https://a1.token.awswaf.com/a1/verify", "https://a1.token.awswaf.com
            "https://a1.edge.sdk.awswaf.com/a1/mp_verify", "https://api.hcaptcha.com/getcaptcha/k",
            "https://www.google.com/recaptcha/api2/reload", "https://www.recaptcha.net/recaptcha/enterprise/userverify",
            "https://example.com/cdn-cgi/challenge-platform/h/b/jsd/r/1", "https://example.com/.well-known/ddos-guard/mark/",
-           "https://example.com/.within.website/x/cmd/anubis/api/pass-challenge"]
+           "https://example.com/.within.website/x/cmd/anubis/api/pass-challenge",
+           "https://a1.token.awswaf.com/a1/verify;x=1", "https://a1.token.awswaf.com/a1/Verify", "https://api.hcaptcha.com/authenticate",
+           "https://geo.captcha-delivery.com/interstitial/", "https://smartcaptcha.yandexcloud.net/api/check",
+           "https://eu-api.friendlycaptcha.eu/api/v1/puzzle", "https://client-api.arkoselabs.com/fc/gt2/public_key/1",
+           "https://api.funcaptcha.com/fc/gfct/", "https://a1.token.awswaf.com/a1/challenge.js", "https://example.com/_sec/verify?provider=crypto",
+           "https://example.com/_sec/cp_challenge/verify"]
 PASS = "/.within.website/x/cmd/anubis/api/pass-challenge?response=1"
-ORDINARY = ["https://example.com/api/recaptcha/page", "https://nothcaptcha.com/getcaptcha", "https://example.com/verify"]
+ORDINARY = ["https://example.com/api/recaptcha/page", "https://nothcaptcha.com/getcaptcha", "https://example.com/verify", "https://www.arkoselabs.com/wp-json/",
+            "https://example.com/_sec/verified"]
 
 
 def write(html):
@@ -177,6 +183,14 @@ def test_mark_of_a_check_costs_no_page_its_scripts_or_text(monkeypatch):
             0, "partial", "anubis", ("Kettles",))),
         "page that leads on to the answer of a check": (("<p>Kettles from Lisbon</p><meta http-equiv=refresh content='0;url=%s'>" % PASS, ""), {
             "shop": SHORT}, (0, "partial", "anubis", ("Kettles",))),
+        "script that leads on to a redirect to the answer": (("<p>Kettles from Lisbon</p>" + PLAIN, "location.href='/led?%s'" % PASS), {
+            "mode": "always"}, (0, "partial", "anubis", ("Kettles",))),
+        "note that leads on to a redirect to the answer": (("<p>Redirecting you to our Kettles</p><script>location.href='/led?%s'</script>" % PASS, ""), {}, (
+            0, "partial", "anubis", ("Kettles",))),
+        "page that leads on to a redirect to the answer": (("<p>Kettles from Lisbon</p><meta http-equiv=refresh content='0;url=/led?%s'>" % PASS, ""), {}, (
+            0, "partial", "anubis", ("Kettles",))),
+        "empty page that leads on to a redirect to the answer": (("<script>location.href='/led?%s'</script>" % PASS, ""), {}, (
+            1, "refused", "anubis", ())),
         "question whose script leads on": (("<p>Please verify you are human</p>" + BOX["recaptcha"] + PLAIN, leads), {"mode": "always"}, (
             0, "partial", "recaptcha", ("verify you are human",))),
         "words that lead to a question": ((PLAIN + "<p>Kettles from Lisbon</p>", leads), {"shop": QUESTION}, (
@@ -206,7 +220,19 @@ def test_mark_of_a_check_costs_no_page_its_scripts_or_text(monkeypatch):
     found, expected = outcomes(table, shown)
     # THEN scripts run, a question never stands in place of text, and no page leads to the answer of a check
     assert found == expected, "a mark must not cost an ordinary page its scripts, nor a check its text"
-    assert [url for url in asked if "pass-challenge" in url] == [], "a page must not answer a check by leading on"
+    assert [url for url in asked if "pass-challenge" in url.partition("?")[0]] == [], "a page must not answer a check by leading on"
+
+
+def test_address_of_the_reader_is_asked_even_where_a_check_gets_its_answers(monkeypatch):
+    # GIVEN the answer address of a check, typed by the reader or behind a redirect of the typed address
+    target = "https://example.com" + PASS
+    hop = {"status": 302, "headers": (("Location", PASS),), "entity": b"", "body": b""}
+    calls = serve(htmlurl, monkeypatch, {PAGE: hop, target: page_hop(page(CATALOG))})
+    # WHEN both are converted
+    found = [(code, receipt["acquisition"]["challenge"], "Steel kettle" in markdown) for code, receipt, markdown in (
+        htmlurl._run_url(address, render_js="implicit", body_only=True) for address in (target, PAGE))]
+    # THEN no page led there, so it is read like any other
+    assert (found, calls) == ([(0, None, True)] * 2, [target, PAGE, target]), "only pages must not lead to the answer of a check"
 
 
 def test_no_request_of_a_script_reaches_a_known_check(monkeypatch):

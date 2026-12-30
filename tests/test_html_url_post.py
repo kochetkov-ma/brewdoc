@@ -273,13 +273,12 @@ FAILS_ALONE = {  # name: (requests before the other content, answers, (text show
     "other-port": ([post(A + ":8443/d", "a=1"), post(A + ":8443/d#top", "a=1"), post(A + ":8443/e", "a=1")], {}, ("failed;" * 3, [], tally(0, 2))),
     "other-port-and-a-header-that-browsers-drop": (
         [post(A + ":8443/d", "a=1"), post(A + ":8443/d", "a=1", headers={"Host": "a.test"})], {}, ("failed;" * 2, [], tally(0, 1))),
-    "results-of-a-bot-check": (  # Only its script and other names of the host may be asked.
+    "results-of-a-bot-check": (  # Only a script file of its host, and hosts of another name, may be asked.
         [post(WAF + path, "a=1") for path in (
             "/a1/mp_verify?region=eu", "/a1/report", "/a1/telemetry", "/voucher", "/a1/verify", "/a1/mp_verify/", "/a1/%6dp_verify", "/a1/reports")]
         + [post("https://notawswaf.com/report", "a=1")],
-        {WAF + "/a1/reports": OPEN, "https://notawswaf.com/report": OPEN},
-        ("failed;" * 7 + "ok;" * 2, [sent(WAF + "/a1/reports", b"a=1"), sent("https://notawswaf.com/report", b"a=1")],
-         tally(2, 7, (WAF[8:], "/a1/reports"), ("notawswaf.com", "/report")))),
+        {"https://notawswaf.com/report": OPEN},
+        ("failed;" * 8 + "ok;", [sent("https://notawswaf.com/report", b"a=1")], tally(1, 8, ("notawswaf.com", "/report")))),
     "redirect-to-results-of-a-bot-check": (
         [{"url": "/go"}], {A + "/go": hop(WAF + "/a1/voucher")}, ("failed;", [("GET", A + "/go", ANY, b"")], None)),
     "insecure-address": ([post("http://a.test/d", "a=1")], {}, ("failed;", [], tally(0, 1))),

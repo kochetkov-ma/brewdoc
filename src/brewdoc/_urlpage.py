@@ -34,21 +34,26 @@ _CHALLENGE_CODE = (*_CHECK_CODE, "/cdn-cgi/challenge-platform/", "/_fs-ch-")
 _CAPTCHA_SERVICES = (("token.awswaf.com/", "aws-waf"), ("hcaptcha.com/", "hcaptcha"), ("google.com/recaptcha/", "recaptcha"),
                      ("recaptcha.net/recaptcha/", "recaptcha"), ("gstatic.com/recaptcha/", "recaptcha"),
                      ("challenges.cloudflare.com/turnstile/", "cloudflare"), ("check.ddos-guard.net/", "ddos-guard"))
-# Where known checks get their answers and tasks, by host and decoded path. BrewDoc answers no check, so nothing goes there.
+# Hosts that serve only a check, and where other hosts take answers, by decoded path. BrewDoc answers no check, so nothing goes there.
+_CHECK_HOSTS = {
+    "aws-waf": r"(?:.*\.)?awswaf\.com", "hcaptcha": r"api\.hcaptcha\.com", "datadome": r"(?:.*\.)?captcha-delivery\.com",
+    "yandex-smartcaptcha": r"smartcaptcha\.(?:yandexcloud\.net|cloud\.yandex\.(?:ru|com))",
+    "friendlycaptcha": r"(?:.*\.)?frcapi\.com|(?:.*-)?api\.friendlycaptcha\.(?:com|eu)",
+    "arkose": r"(?!www\.).*\.(?:arkoselabs|funcaptcha)\.com"}
 _CHECK_ANSWERS = {
-    "aws-waf": r"(?:[^/]*\.)?awswaf\.com\.?/(?:.*/)?(?:mp_verify|verify|report|telemetry|voucher|inputs|problem)",
     "hcaptcha": r"(?:[^/]*\.)?hcaptcha\.com\.?/(?:getcaptcha|checkcaptcha|checksiteconfig|siteverify)(?:/.*)?",
     "recaptcha": r"(?:(?:www|recaptcha)\.)?(?:google\.com|recaptcha\.net)\.?/recaptcha/(?:api2|enterprise|api)/"
                  r"(?:reload|userverify|replaceimage|clr|siteverify)",
-    "yandex-smartcaptcha": r"smartcaptcha\.(?:yandexcloud\.net|cloud\.yandex\.ru)\.?/(?:validate|check)",
-    "datadome": r"api-js\.datadome\.co\.?/js|geo\.captcha-delivery\.com\.?/(?:captcha|interstitial)/check",
+    "datadome": r"api-js\.datadome\.co\.?/js",
     "cloudflare": r"[^/]*/cdn-cgi/challenge-platform/(?!(?:.*/)?(?:scripts|orchestrate)/).*",
     "ddos-guard": r"[^/]*/\.well-known/ddos-guard/(?!.*\.js$).*",
+    "akamai": r"[^/]*/_sec/(?:cp_challenge/)?verify(?:/.*)?",
     "anubis": r"[^/]*/(?:.*/)?\.within\.website/x/cmd/anubis/api/.*",
     "fastly": r"[^/]*/_fs-ch-[^/]*/fst-post-back",
-    "friendlycaptcha": r"api\.friendlycaptcha\.com\.?/api/v1/puzzle|[^/]*\.frcapi\.com\.?/api/v2/captcha/.*",
     "human": r"collector(?:-[^/]*)?\.perimeterx\.net\.?/api/.*"}
+_CHECK_HOST = re.compile("(?:" + "|".join("(%s)" % host for host in _CHECK_HOSTS.values()) + r")\.?")
 _CHECK_RESULTS = re.compile("(?:" + "|".join("(%s)" % place for place in _CHECK_ANSWERS.values()) + ")/*", re.DOTALL)
+_CHECK_SCRIPT = re.compile(r"[\w./-]+\.m?js", re.ASCII)
 # The box that a visitor must answer. Its script may come from another script, so any address on the page counts.
 _CAPTCHA_BOX = ".g-recaptcha, .h-captcha, .cf-turnstile, [data-sitekey]"
 _ROBOT_QUESTION = re.compile(r"not a robot|\bare (?:a )?human\b|\bverify (?:that )?you(?:r visit| are)\b|kein roboter|"
@@ -1102,10 +1107,14 @@ def _primary_collapsed(before: PageCheck, after: PageCheck, original: str, rende
     return context is not None and context == _primary_context(original, rendered=False)
 
 
-def _answers_check(url: str) -> str | None:
-    """Name the known check that gets its answers at this valid address, however the address is written."""
+def _answers_check(url: str, kind: str | None = None) -> str | None:
+    """Name the known check that a request to this valid address may answer, however it is written.
+    Of a host that serves only a check, a page may load a script file: `kind` "script" or "module"."""
     parts = urlsplit(url)
-    found = _CHECK_RESULTS.fullmatch(parts.hostname + re.sub("//+", "/", unquote(parts.path)))
+    path = re.sub("//+", "/", unquote(parts.path))
+    if not (kind in ("script", "module") and _CHECK_SCRIPT.fullmatch(path)) and (host := _CHECK_HOST.fullmatch(parts.hostname)):
+        return tuple(_CHECK_HOSTS)[host.lastindex - 1]
+    found = _CHECK_RESULTS.fullmatch(parts.hostname + path)
     return tuple(_CHECK_ANSWERS)[found.lastindex - 1] if found else None
 
 

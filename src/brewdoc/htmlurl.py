@@ -874,9 +874,9 @@ def _text_snapshot(body: bytes, label: str | None) -> bytes:
     return body if body.removeprefix(codecs.BOM_UTF8) == snapshot else snapshot
 
 
-def _withheld(url: str) -> BrewdocError | None:
+def _withheld(url: str, kind: str) -> BrewdocError | None:
     """Return why no script may ask this valid address, directly or by a redirect, else None."""
-    if name := _answers_check(url):
+    if name := _answers_check(url, kind):
         refusal = _error("URL answer to a bot check refused", "url")
         refusal.check = name
         return refusal
@@ -962,6 +962,7 @@ def _new_budget(connections: _Connections | None = None, scripts: bool = False) 
             "scripts": scripts,  # Whether they may run, so that a page may lead on by a known form of one.
             # Whether a page may still set a cookie and load again. Once one did, `reload_cookie` holds its name.
             "reload": scripts,
+            "check": None,  # The check that the last page asked for would have answered by leading on.
             "may_reload": True,  # Whether scripts may reload their page. Not after one with content did by its cookie.
             # Stylesheets of the current page by address, None where a request would repeat one, and the bytes of all pages.
             "css_cache": {}, "css_bytes": 0,
@@ -1089,10 +1090,12 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
     chain = budget if kind == "html" else {"cookies": CookieJar(), "visits": {}}  # Pages share a jar and what was sent to each address.
     cookies, visits = cookies or chain["cookies"], chain["visits"]
     mode, hops = MODES.get(kind, credentials), []
-    response = site = answered = None
+    response = site = behind = None  # `behind`: the last page that led on, with its address and the redirects before it.
+    if kind == "html":
+        budget["check"] = None
     try:
         while True:
-            if kind not in ("html", "css") and (refusal := _withheld(current)):
+            if kind not in ("html", "css") and (refusal := _withheld(current, kind)):
                 raise refusal
             if kind == "css":
                 current = current.partition("#")[0]
@@ -1139,10 +1142,17 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
                 location = _location(_header(response["headers"], "location") or "")
                 if not location:
                     raise _error("URL redirect target refused", "redirect", URLPolicyError)
-                target = _next_hop(current, location, redirects, response["status"], cookies, mode, visits)
-                redirects.append(current)
-                current = target
-                continue
+                # A page may lead to the answer of a check by a redirect too. An address of the reader's own is asked.
+                if kind == "html" and (behind or earlier) and (name := _check_target(current, location)):
+                    budget["check"] = name
+                    if behind is None:
+                        raise _captcha_refusal(name)  # The caller still has the page.
+                    response, current, redirects = behind
+                else:
+                    target = _next_hop(current, location, redirects, response["status"], cookies, mode, visits)
+                    redirects.append(current)
+                    current = target
+                    continue
             if kind == "html" and not 200 <= response["status"] < 300:
                 check = None
                 if htmltext._SUPPORTED_RUNTIME and htmltext.LexborHTMLParser is not None:
@@ -1156,11 +1166,13 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
                 if check in (None, "shell"):
                     raise _error("URL HTTP status refused: %d", "status", BrewdocError, response["status"])
                 raise _page_refusal(check, response["status"])
-            if 200 <= response["status"] < 300:
+            if 200 <= response["status"] < 300 and not (kind == "html" and budget["check"]):
                 page = _validate_media(response["body"], response["headers"], kind, current)
                 location = page and _forward(_bounded(page), current, response["headers"], budget["scripts"])
-                answered = location and _check_target(current, location)
-                if location and not answered:
+                if location and (name := _check_target(current, location)):
+                    budget["check"], location = name, None
+                if location:
+                    behind = response, current, [*redirects]
                     visits.clear()
                     target = _next_hop(current, location, redirects, response["status"], cookies, mode, visits)
                     redirects.append(current)
@@ -1170,6 +1182,7 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
                         and (cookie := _reload_cookie(page, current, response["headers"])) and _wrote(cookies, cookie, current)
                         and cookies.header(current, mode) not in visits[_request_key(current)]):
                     budget.update(reload=False, reload_cookie=cookie[0])
+                    behind = response, current, [*redirects]
                     redirects.append(current)
                     continue
             excluded = {"connection", "transfer-encoding", "content-encoding", "content-length",
@@ -1182,7 +1195,7 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
                              "entity_sha256": hashlib.sha256(response["entity"]).hexdigest(),
                              "body_sha256": hashlib.sha256(response["body"]).hexdigest(),
                              "redirects": tuple(redirects), "hops": tuple(hops)}
-                            | ({"credentials": credentials} if post else {}) | ({"check": answered} if answered else {}))
+                            | ({"credentials": credentials} if post else {}))
             if kind == "css":
                 for resource in (*redirects, current):
                     cache[_request_key(resource)] = response
@@ -1654,7 +1667,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                                         parser=parser, scripting=scripting, own=own)
                 del parser
             csp = any(key.lower() == "content-security-policy" for key, _ in response["headers"])
-            leads_to_check = response.get("check")
+            leads_to_check = budget["check"]
             del response
             if render_js and _runnable_scripts(source):
                 acquisition["first_cause"] = cause("scripts_not_started")
@@ -1714,7 +1727,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                 def answered_here(request: dict) -> dict | BrewdocError | None:
                     """Return what a request gets that never leaves, else None."""
                     address = request["url"].partition("#")[0]
-                    if refusal := _withheld(address):
+                    if refusal := _withheld(address, request["kind"]):
                         # No page waits for what Cloudflare measures on ordinary pages, so it costs them no label.
                         return {"status": 204, "headers": (), "body": b"", "final_url": address} if (
                             getattr(refusal, "check", None) == "cloudflare" and "/jsd/" in address) else refusal
@@ -1864,6 +1877,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                             followed = lead(target, words, unsure or bool(words), least)
                             if not followed[0]:
                                 return followed
+                            leads_to_check = leads_to_check or budget["check"]
+                            withheld = leads_to_check or withheld
                             own_words = {word.lower() for word in _script_redirect([static], final_url, target)[1]}
                             if (own_words and check.kind == "shell" and not check.old_browser and "javascript" not in own_words
                                     and own_words >= {word.lower() for word in words}):
@@ -2037,6 +2052,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                     acquisition["first_cause"] = cause("captcha", withheld)
             if check.captcha:
                 acquisition.update(capture_status="partial", challenge=check.captcha, first_cause=cause("captcha", check.captcha))
+            elif acquisition["capture_status"] == "partial" and acquisition["challenge"] not in (None, "login"):
+                acquisition["first_cause"] = acquisition["first_cause"] or cause("captcha", acquisition["challenge"])
             del source
             if styles:
                 acquisition["unsupported_resources"].remove("stylesheets")
