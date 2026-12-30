@@ -858,12 +858,6 @@ def _named_suffix(headers: tuple[tuple[str, str], ...], url: str) -> str:
     return posixpath.splitext(name or unquote(urlsplit(url).path.rpartition("/")[2]))[1].lower()
 
 
-def _proved_suffix(body: bytes, headers: tuple[tuple[str, str], ...], url: str) -> str | None:
-    """Choose a document route from the bytes; the file name settles only what they leave open."""
-    named = _named_suffix(headers, url)
-    return _proved_format(body) or (named if named in _MAGIC and _MAGIC[named](body) else None)
-
-
 def _holds_binary(body: bytes, label: str | None = None) -> bool:
     """Tell a file under a text label from text; UTF-16 text is full of NUL bytes by nature."""
     return _MAGIC[".pdf"](body) or _PACKED.match(body) is not None or (
@@ -899,8 +893,9 @@ def _media_suffix(body: bytes, headers: tuple[tuple[str, str], ...], url: str) -
     suffix = _MEDIA.get(media)
     if suffix in _TEXT and not _holds_binary(body, _charset(headers)):
         return suffix, _charset(headers)
-    if suffix in (None, *_TEXT):
-        holds = _proved_suffix(body, headers, url)
+    if suffix in (None, *_TEXT):  # The file name settles only what the bytes leave open.
+        named = _named_suffix(headers, url)
+        holds = _proved_format(body) or (named if named in _MAGIC and _MAGIC[named](body) else None)
     else:
         holds = _proved_format(body) or (
             suffix if (_MAGIC[suffix](body) if suffix in _MAGIC else not _HTML_START.match(body)) else None)  # No mail starts with a tag.
@@ -911,7 +906,7 @@ def _media_suffix(body: bytes, headers: tuple[tuple[str, str], ...], url: str) -
     if media and media not in _MEDIA:
         raise _error("URL content type refused: %s", "media", BrewdocError, media_name(media))
     if suffix in (None, *_TEXT):
-        raise _unproved(body, _named_suffix(headers, url), "URL document format not recognized")
+        raise _unproved(body, named, "URL document format not recognized")
     raise _unproved(body, suffix, "URL %s content does not match its media type", suffix)
 
 
@@ -2226,11 +2221,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                             capture["snapshot_kind"] = "initial_html_content_fallback"
                         capture["first_cause"] = capture["first_cause"] or spent_budget(exc)
                         capture["errors"][-1]["resource_url"] = getattr(exc, "resource_url", None)
-                    if capture.get("fullest"):
-                        try:
-                            _bounded(capture["fullest"]["html"])
-                        except BrewdocError:  # Only this earlier state is unusable, not the page.
-                            capture["fullest"] = None
+                    if capture.get("fullest") and _too_deep(capture["fullest"]["html"]):
+                        capture["fullest"] = None  # Only this earlier state is unusable, not the page.
                 left = capture.get("left") or ""
                 answered = left and _check_target(final_url, left)
                 leads_to_check = leads_to_check or answered
