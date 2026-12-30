@@ -14,7 +14,7 @@
     return found;
   };
   const { HTMLTableElement, HTMLTableRowElement, HTMLTableSectionElement: Section, HTMLFormElement, HTMLLabelElement, HTMLDetailsElement,
-    HTMLDialogElement, HTMLVideoElement, HTMLAudioElement, HTMLFieldSetElement } = { ...HTMLClasses, ...globalExports };
+    HTMLDialogElement, HTMLVideoElement, HTMLAudioElement, HTMLFieldSetElement, HTMLOutputElement, HTMLObjectElement } = { ...HTMLClasses, ...globalExports };
 
   // Loaders for old browsers look for this name before they add a script.
   reflect(HTMLClasses.HTMLScriptElement, { noModule: 'nomodule' }, true);
@@ -28,6 +28,29 @@
     const made = parent.ownerDocument.createElement(name), next = index === -1 ? undefined : list[index];
     if (next) next.parentNode.insertBefore(made, next); else (list.at(-1)?.parentNode ?? parent).appendChild(made);
     return made;
+  };
+  // Pages add thousands of rows and cells at the end, so these are added without a list of those before.
+  const addTo = (parent, name) => {
+    const made = parent.ownerDocument.createElement(name);
+    parent.appendChild(made);
+    return made;
+  };
+  const hasRow = part => {
+    let child = lastOf(part);
+    while (child && child.localName !== 'tr') child = childBefore(child);
+    return !!child;
+  };
+  // What holds the last row: the last foot with rows, else the last body or row of the table itself, else the last head.
+  const lastHolder = table => {
+    let body = null, head = null;
+    for (let child = lastOf(table); child; child = childBefore(child)) {
+      const name = child.localName;
+      if (name === 'tfoot' && hasRow(child)) return child;
+      if (!body && name === 'tr') body = table;
+      else if (!body && name === 'tbody' && hasRow(child)) body = child;
+      else if (!body && !head && name === 'thead' && hasRow(child)) head = child;
+    }
+    return body ?? head;
   };
   const removeAt = (list, index) => {
     const node = list.at(index);
@@ -54,15 +77,20 @@
     return part;
   });
   setMethod(HTMLTableElement.prototype, 'insertRow', function (index = -1) {
+    if (index === -1) return addTo(lastHolder(this) ?? childrenNamed(this, /^tbody$/).at(-1) ?? this.createTBody(), 'tr');
     const rows = rowsOf(this);
     return insertAt(rows, index, 'tr', rows.length ? this : childrenNamed(this, /^tbody$/).at(-1) ?? this.createTBody());
   });
   setMethod(HTMLTableElement.prototype, 'deleteRow', function (index) { removeAt(rowsOf(this), index); });
   reader(Section, 'rows', function () { return builtList(this, 'rows', part => childrenNamed(part, /^tr$/)); });
-  setMethod(Section.prototype, 'insertRow', function (index = -1) { return insertAt(childrenNamed(this, /^tr$/), index, 'tr', this); });
+  setMethod(Section.prototype, 'insertRow', function (index = -1) {
+    return index === -1 ? addTo(this, 'tr') : insertAt(childrenNamed(this, /^tr$/), index, 'tr', this);
+  });
   setMethod(Section.prototype, 'deleteRow', function (index) { removeAt(childrenNamed(this, /^tr$/), index); });
   reader(HTMLTableRowElement, 'cells', function () { return builtList(this, 'cells', row => childrenNamed(row, /^t[dh]$/)); });
-  setMethod(HTMLTableRowElement.prototype, 'insertCell', function (index = -1) { return insertAt(childrenNamed(this, /^t[dh]$/), index, 'td', this); });
+  setMethod(HTMLTableRowElement.prototype, 'insertCell', function (index = -1) {
+    return index === -1 ? addTo(this, 'td') : insertAt(childrenNamed(this, /^t[dh]$/), index, 'td', this);
+  });
   setMethod(HTMLTableRowElement.prototype, 'deleteCell', function (index) { removeAt(childrenNamed(this, /^t[dh]$/), index); });
   reader(HTMLTableRowElement, 'rowIndex', function () { const table = this.closest('table'); return table ? rowsOf(table).indexOf(this) : -1; });
   reader(HTMLTableRowElement, 'sectionRowIndex', function () { return childrenNamed(this.parentNode ?? this, /^tr$/).indexOf(this); });
@@ -178,6 +206,8 @@
     return field;
   };
   reader(HTMLFormElement, 'elements', function () { return fieldsOf(this); });
+  // No `name` or `type` here: with them `FormData` would send a fieldset.
+  for (const kind of [HTMLFieldSetElement, HTMLOutputElement, HTMLObjectElement]) reader(kind, 'form', function () { return formOf(this); });
   reader(HTMLFieldSetElement, 'elements', function () { return findBelow(this, 'fields', isField, true); });
   reader(HTMLFormElement, 'length', function () { return fieldsOf(this).length; });
   reflect(HTMLFormElement, { action: 'action', method: 'method', target: 'target', enctype: 'enctype' });

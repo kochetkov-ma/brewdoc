@@ -508,6 +508,18 @@ DOM_REPAIRS = {
         "t.createTHead().insertRow().insertCell().textContent='No';t.createCaption().textContent='Stock';t.insertRow().insertCell().textContent='2';t.deleteRow(1);"
         "out([t.outerHTML,t.rows.length,t.rows[1].rowIndex,t.tBodies.length,t.rows[1].cells[0].cellIndex])",
         ["<table><caption>Stock</caption><thead><tr><td>No</td></tr></thead><tbody><tr><td>2</td></tr></tbody></table>", 2, 1, 1, 0]),
+    "last-row-of-a-table": ("const row=(t,at)=>{try{const r=t.insertRow(at);r.id='n';return t.outerHTML.replace(/<\\/?table>/g,'')}catch(e){return e.name}},d=document.createElement('div'),"
+        "of=(html,at)=>{d.innerHTML='<table>'+html+'</table>';return row(d.firstChild,at)},bare=document.createElement('table');bare.append(document.createElement('tr'),'x');"
+        "const b='<tbody><tr></tr></tbody>',h='<thead><tr></tr></thead>',f='<tfoot><tr></tr></tfoot>';"
+        "out([of(''),of(h),of(h+'<tbody></tbody>'),of(b+'<tfoot></tfoot>'),of(f+b),of(b+b+'<tbody></tbody>'),of('<tbody><tr><td><table>'+f+'</table></td></tr></tbody>'),row(bare),"
+        "of(b,0),of(b,1),of(b,-2),of(b,9),(()=>{d.innerHTML='<table>'+b+'</table>';const s=d.querySelector('tbody'),r=s.insertRow();return [s.lastChild===r,s.insertRow(0)===s.firstChild,"
+        "r.insertCell()===r.lastChild,r.insertCell(0)===r.firstChild,...[-2,9].flatMap(at=>[()=>s.insertRow(at),()=>r.insertCell(at)]).map(call=>{try{return call()}catch(e){return e.name}})]})()])",
+        ['<tbody><tr id="n"></tr></tbody>', '<thead><tr></tr><tr id="n"></tr></thead>', '<thead><tr></tr><tr id="n"></tr></thead><tbody></tbody>',
+         '<tbody><tr></tr><tr id="n"></tr></tbody><tfoot></tfoot>', '<tfoot><tr></tr><tr id="n"></tr></tfoot><tbody><tr></tr></tbody>',
+         '<tbody><tr></tr></tbody><tbody><tr></tr><tr id="n"></tr></tbody><tbody></tbody>',
+         '<tbody><tr><td><tfoot><tr></tr></tfoot></td></tr><tr id="n"></tr></tbody>', '<tr></tr>x<tr id="n"></tr>',
+         '<tbody><tr id="n"></tr><tr></tr></tbody>', '<tbody><tr></tr><tr id="n"></tr></tbody>', "IndexSizeError", "IndexSizeError",
+         [True, True, True, True, *["IndexSizeError"] * 4]]),
     "nodes-made-with-new": ("const p=document.createElement('p'),f=new DocumentFragment();f.append(new Text('ab'),new Comment('c'),new Option('Red','r'));p.append(f);"
         "const rest=p.firstChild.splitText(1);out([p.innerHTML,rest.data,rest instanceof Text,f instanceof DocumentFragment])",
         ['ab<!--c--><option value="r">Red</option>', "b", True, True]),
@@ -687,6 +699,10 @@ DOM_REPAIRS = {
         "d.remove();out([n,d.children[2].form===null])", [1, True]),
     "field-by-its-name": ("const f=document.createElement('form');f.innerHTML='<input name=q><input id=r>';const l=f.elements;"
         "out([l.namedItem('q')===l[0],l.namedItem('r')===l[1],l.namedItem('zz'),l.namedItem(''),'namedItem' in f.childNodes])", [True, True, None, None, False]),
+    "form-of-a-fieldset-output-or-object": ("const d=document.createElement('div'),parts='<fieldset name=a></fieldset><output name=b>1</output><object name=c></object>';"
+        "d.innerHTML='<form id=near><p>'+parts+'</p></form>'+parts+parts.replaceAll(' name',' form=near name');document.body.append(d);const near=d.firstChild;"
+        "const seen=[...d.querySelectorAll('fieldset,output,object')].map(e=>e.form===near?'near':e.form),sent=[...new FormData(near)].length;d.remove();out([seen,sent])",
+        [["near"] * 3 + [None] * 3 + ["near"] * 3, 0]),
     "submit-with-a-button": ("const f=document.createElement('form'),seen=[];f.innerHTML='<button name=b>go</button>';f.onsubmit=e=>seen.push(e.submitter&&e.submitter.name);"
         "f.requestSubmit(f.firstChild);f.requestSubmit();f.requestSubmit(null);out(seen)", ["b", None, None]),
     # Next.js keeps its tree of routes here: deep, with the same part in several places. Old scripts replace built-ins.
@@ -962,6 +978,8 @@ LOOPS = {
         "p.innerHTML='<i></i>'.repeat(300);for(let i=0;i<1000;i++){d.append(p);n+=f.elements.length}d.remove()", 1000),
     "fields-of-a-large-form": ("d.innerHTML='<form id=f>'+'<p><input name=a></p>'.repeat(5000)+'</form><button form=f></button>';document.body.append(d);const f=d.firstChild;"
         "for(let i=0;i<f.elements.length;i++){f.elements[i].after('x');n+=f.elements[i].form===f}for(let i=0;i<2000;i++){f.elements[0].remove();n+=f.elements.length>3000}d.remove()", 7001),
+    "rows-and-cells-added-at-the-end": ("const t=document.createElement('table'),b=document.createElement('table').createTBody();for(let i=0;i<4000;i++)"
+        "for(const r of [t.insertRow(),b.insertRow()])for(let k=0;k<3;k++)r.insertCell();n=t.rows.length+b.querySelectorAll('td').length", 16000),
     "links-and-places": ("const s=make();s.innerHTML='<a href=/x>1</a>'.repeat(3000);document.body.append(s);for(let i=0;i<document.links.length;i++){"
         "document.links[i].textContent='z';n++}n+=s.querySelectorAll('a:nth-child(2n)').length;s.remove()", 4500),
     "types-after-an-element": ("n=new DOMParser().parseFromString('<!--a-->'.repeat(10000)+'<p></p>'+'<!DOCTYPE a>'.repeat(10000),'text/html').querySelectorAll('p').length", 1),
