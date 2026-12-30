@@ -378,7 +378,7 @@ CASES = {
         + par(field('HYPERLINK "https://example.org/"', run("Unit 2") + PHOTO + run("10")) + run(" and ")
               + run("7", "<w:b/>") + PHOTO + run("8", "<w:b/>") + cite("footnote", 1))
         + par(run("e") + PHOTO + run("") + run("-x", RAISED) + run(" Great") + PHOTO + run("! See 3") + PHOTO + run(",") + run("5, a") + PHOTO
-              + run(",5 or 4") + PHOTO + run(", Yes") + PHOTO + run("No 2\u200b") + PHOTO + run("\u200b10 ")
+              + run(",5 or 4") + PHOTO + run(", Yes") + run("") + PHOTO + run("No 2\u200b") + PHOTO + run("\u200b10 ")
               + field('HYPERLINK "https://example.org/"', run("site")) + PHOTO + run(", x"))
         + par(run("wo") + vml("<v:shape><v:imagedata/></v:shape>", 'style="position:absolute"', "group") + run("rds 2")
               + vml("<v:shape><v:imagedata/></v:shape>", "", "group") + run("10"))
