@@ -50,11 +50,11 @@ def wire(monkeypatch, pages):
     return calls
 
 
-def followed(monkeypatch, start, pages):
+def followed(monkeypatch, start, pages, mode="implicit"):
     """Return code, stage, reason, hops and requests of one chain."""
     with monkeypatch.context() as patch:
         seen = wire(patch, pages)
-        code, receipt, _markdown = htmlurl._run_url(start, render_js="implicit")
+        code, receipt, _markdown = htmlurl._run_url(start, render_js=mode)
     acquisition = receipt["acquisition"]
     return code, acquisition["refusal_stage"], receipt["reason"], acquisition["redirect_count"], seen
 
@@ -452,6 +452,44 @@ def test_script_that_leaves_a_nearly_empty_page_is_followed_inside_its_site(monk
     found, expected = outcomes(table, lambda pages: followed(monkeypatch, START, NAMELESS | pages))
     # THEN only an empty page leads on, by the rules of a redirect, and a failed step costs nothing
     assert found == expected, "a stub that forwards by script must not pass for the document"
+
+
+DREAMWEAVER = """<html><head><title>Pier</title>
+<script language="JavaScript">\n\n<!--\nfunction MM_goToURL() { //v3.0
+  var i, args=MM_goToURL.arguments; document.MM_returnValue = false;
+  for (i=0; i<(args.length-1); i+=2) eval(args[i]+".location='"+args[i+1]+"'");\n}\n//-->\n</script></head>
+<body onLoad="MM_goToURL('parent','next');return document.MM_returnValue">\n</body></html>"""
+
+
+def test_empty_page_with_the_dreamweaver_form_is_followed_inside_its_site(monkeypatch):
+    # GIVEN the form that Dreamweaver wrote into empty pages, exact and with one thing changed
+    def page(old="", new=""):
+        """Return the page with one part replaced."""
+        assert old in DREAMWEAVER, "the changed part must exist"
+        return {START: page_hop(DREAMWEAVER.replace(old, new) if old else DREAMWEAVER), NEXT: page_hop(STORY)}
+
+    done, stays = (0, None, CONVERTED, 1, [START, NEXT]), (1, "no_readable_text", WAITING, 0, [START])
+    table = {
+        "dreamweaver": (page(), "implicit", done), "dreamweaver-render-js-auto": (page(), "auto", done),
+        "dreamweaver-without-comment": (page("<!--\nfunction", "function"), "implicit", done),
+        "dreamweaver-www-host": (page("'next'", "'https://www.site.test/docs/next'") | {WWW + "/docs/next": page_hop(STORY)}, "implicit",
+                                 (0, None, CONVERTED, 1, [START, WWW + "/docs/next"])),
+        "dreamweaver-no-render-js": (page(), None, stays),
+        "dreamweaver-other-site": (page("'next'", "'https://other.test/a'"), "implicit", stays),
+        "dreamweaver-with-text": (page("\n</body>", STORY + "</body>"), "implicit", (0, None, CONVERTED, 0, [START])),
+        "dreamweaver-with-noscript": (page("\n</body>", "<noscript><p>Pears</p></noscript></body>"), "implicit", (0, None, CONVERTED, 0, [START])),
+        "dreamweaver-second-script": (page("</head>", "<script>var a=1</script></head>"), "implicit", stays),
+        "dreamweaver-two-pairs": (page("'next')", "'next','parent','third')"), "implicit", stays),
+        "dreamweaver-another-frame": (page("'parent'", "'opener'"), "implicit", stays),
+        "dreamweaver-escaped-address": (page("'next'", r"'n\x65xt'"), "implicit", stays),
+        "dreamweaver-changed-function": (page("i+=2", "i+=1"), "implicit", stays),
+        "dreamweaver-all-in-a-comment": (page("//v3.0\n", "//v3.0 "), "implicit", stays),
+        "dreamweaver-javascript-address": (page("'next'", "'javascript:alert(1)'"), "implicit", stays),
+        "dreamweaver-to-itself": (page("'next'", "'/docs/'"), "implicit", (1, "redirect", REPEATED, 0, [START]))}
+    # WHEN URL acquisition reads each
+    found, expected = outcomes(table, lambda pages, mode: followed(monkeypatch, START, pages, mode))
+    # THEN only the exact form on an empty page leads on, inside its site and not without scripts
+    assert found == expected, "no other page may be left because of its onload"
 
 
 HOURS = "<main><table><tr><td>Mon</td><td>9-17</td></tr></table></main>"

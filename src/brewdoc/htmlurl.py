@@ -43,7 +43,7 @@ from brewdoc._urlcookie import MODES, Cookie, CookieJar
 from brewdoc._urlcss import MAX_CSS, stylesheet_hrefs
 from brewdoc._urlpage import (_RECEIPT_ERROR_LIMIT, _TRACKERS, PageCheck, _acquisition, _chosen_link, _client_redirect,
                               _failed_startup, _guarded_reload, _html_syntax, _lacks_text,
-                              _no_text_refusal, _own_host, _page_base, _page_check, _page_refusal,
+                              _no_text_refusal, _onload_target, _own_host, _page_base, _page_check, _page_refusal,
                               _primary_collapsed, _quiet, _record_partial, _reload_cookie, _runnable_scripts,
                               _script_gain, _script_redirect, _sheet_url, _shows_loading, _snapshot)
 from brewdoc._urlchoice import (_converts, _scripts_lost_text, _shell_content, _stands_for, enriched, may_replace,
@@ -908,11 +908,11 @@ def _site_of(address: str, current: str) -> str | None:
     return None if _request_key(target)[0] == _request_key(current)[0] else "%s://%s" % (parts.scheme, parts.hostname)
 
 
-def _forward(page: str, url: str, headers: tuple[tuple[str, str], ...]) -> str | None:
-    """Return the target of a page that only forwards, where the HTML parser is available."""
+def _forward(page: str, url: str, headers: tuple[tuple[str, str], ...], scripts: bool) -> str | None:
+    """Return the target of a page that only forwards, where the HTML parser is available. `scripts` allows the known form of one."""
     if not htmltext._SUPPORTED_RUNTIME or htmltext.LexborHTMLParser is None:
         return None
-    return _client_redirect(page, url, headers)
+    return _client_redirect(page, url, headers) or (_onload_target(page, url, headers) if scripts else None)
 
 
 @dataclass(slots=True)
@@ -925,13 +925,14 @@ class _Hop:
     cookies: tuple[Cookie, ...] = ()  # Set by its answer.
 
 
-def _new_budget(connections: _Connections | None = None, reload: bool = False) -> dict:
+def _new_budget(connections: _Connections | None = None, scripts: bool = False) -> dict:
     """Return what all requests of one call share: counts, limits and what earlier pages leave behind."""
     return {"connections": connections, "accepted_requests": 0, "decoded_bytes": 0,
             # Of the chain of pages: its jar, the values of `Cookie` sent to each address, and the pages that scripts reloaded.
             "cookies": CookieJar(), "visits": {}, "reloaded": set(), "cookie_requests": 0,
+            "scripts": scripts,  # Whether they may run, so that a page may lead on by a known form of one.
             # Whether a page may still set a cookie and load again. Once one did, `reload_cookie` holds its name.
-            "reload": reload,
+            "reload": scripts,
             "may_reload": True,  # Whether scripts may reload their page. Not after one with content did by its cookie.
             # Stylesheets of the current page by address, None where a request would repeat one, and the bytes of all pages.
             "css_cache": {}, "css_bytes": 0,
@@ -1126,7 +1127,7 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
                 raise _page_refusal(check, response["status"])
             if 200 <= response["status"] < 300:
                 page = _validate_media(response["body"], response["headers"], kind, current)
-                location = page and _forward(_bounded(page), current, response["headers"])
+                location = page and _forward(_bounded(page), current, response["headers"], budget["scripts"])
                 if location:
                     visits.clear()
                     target = _next_hop(current, location, redirects, response["status"], cookies, mode, visits)
@@ -1512,7 +1513,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
     repeated = bool(_sent) and _sent["repeated"]  # A page on the way here asked for an answered POST again.
     connections = _sent["budget"]["connections"] if _sent else _Connections()
     # Where scripts may run, one page of the call may set a cookie and load again.
-    budget = _sent["budget"] if _sent else _new_budget(connections, reload=bool(render_js))
+    budget = _sent["budget"] if _sent else _new_budget(connections, scripts=bool(render_js))
     jar = budget["cookies"]
 
     def lead(target: str, words: frozenset[str], unsure: bool, least: int) -> tuple[int, dict, str]:

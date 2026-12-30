@@ -136,6 +136,12 @@ _GUARDED_RELOAD = re.compile(
     r"""\s*if\s*\(\s*window\.location\.href\.indexOf\("(?P<word>[\w=-]+)"\)\s*>=\s*0\s*\)\s*\{"""
     r"""\s*if\s*\(!getCookie\('(?P<guard>[\w-]+)'\)\)\s*\{(?=\s*document\.cookie\s*=\s*["'](?P=guard)=)"""
     + _COOKIE_TEXT.pattern + r"\}\s*\}", re.ASCII)
+# The function that Dreamweaver wrote into pages, and its call for one address. A line comment must end with its line.
+_ONLOAD_FUNCTION = re.compile(
+    r"\s*+(?:<!--[ \t]*+[\r\n]\s*+)?function\s+MM_goToURL\(\)\s*\{\s*//v3\.0[ \t]*+[\r\n]\s*var\s+i\s*,\s*args\s*=\s*MM_goToURL\.arguments\s*;"
+    r"\s*document\.MM_returnValue\s*=\s*false\s*;\s*for\s*\(i\s*=\s*0\s*;\s*i\s*<\s*\(args\.length\s*-\s*1\)\s*;\s*i\s*\+=\s*2\)"
+    r"""\s*eval\(args\[i\]\s*\+\s*"\.location='"\s*\+\s*args\[i\+1\]\s*\+\s*"'"\)\s*;\s*\}\s*(?://[ \t]*-->\s*)?""", re.ASCII)
+_ONLOAD_CALL = re.compile(r"\s*+MM_goToURL\('parent',\s*'([^'\\\r\n]+)'\)\s*;\s*return document\.MM_returnValue\s*;?\s*", re.ASCII)
 # A `<noscript>` counts only without content: it may hold the only text of the page, which a failed reload would lose.
 _BLANK_PAGE = frozenset(("html", "head", "body", "meta", "title", "script", "noscript", "-comment"))
 _VOID_ELEMENTS = frozenset("area base br col embed hr img input link meta param source track wbr".split())
@@ -476,9 +482,9 @@ def _client_redirect(html: str, url: str, headers: tuple[tuple[str, str], ...]) 
         return target  # The caller refuses it with every other unusable target.
 
 
-def _reload_cookie(html: str, url: str, headers: tuple[tuple[str, str], ...]) -> tuple[str, str] | None:
-    """Return name and value of the one literal cookie that an empty page sets before it loads itself again."""
-    if (len(html) > _RELOAD_PAGE_LIMIT or "document.cookie" not in html
+def _blank_page_script(html: str, needed: str) -> tuple[str, str] | None:
+    """Return the code of the one inline script of an empty page, and the `onload` of its body."""
+    if (len(html) > _RELOAD_PAGE_LIMIT or needed not in html
             or not htmltext._SUPPORTED_RUNTIME or htmltext.LexborHTMLParser is None):
         return None
     parser = htmltext.LexborHTMLParser(_fallback_in_body(html))
@@ -486,15 +492,33 @@ def _reload_cookie(html: str, url: str, headers: tuple[tuple[str, str], ...]) ->
     if len(scripts) != 1 or "src" in scripts[0].attributes or _script_kind(
             scripts[0].attributes.get("type"), "nomodule" in scripts[0].attributes) != "script":
         return None
-    code = scripts[0].text()
-    match = _COOKIE_LITERAL.fullmatch(code) or _COOKIE_TEXT.fullmatch(code) or _COOKIE_HELPER.fullmatch(code)
-    if match is None:
-        return None
     for node in parser.root.traverse(include_text=True):
         if (node.parent.tag not in ("script", "title") and node.text().strip() if node.tag == "-text" else
                 node.tag not in _BLANK_PAGE or node.parent is not None and node.parent.tag == "noscript"):
             return None
+    return scripts[0].text(), parser.body.attributes.get("onload") or "" if parser.body is not None else ""
+
+
+def _reload_cookie(html: str, url: str, headers: tuple[tuple[str, str], ...]) -> tuple[str, str] | None:
+    """Return name and value of the one literal cookie that an empty page sets before it loads itself again."""
+    code, _onload = _blank_page_script(html, "document.cookie") or ("", "")
+    match = _COOKIE_LITERAL.fullmatch(code) or _COOKIE_TEXT.fullmatch(code) or _COOKIE_HELPER.fullmatch(code)
+    if match is None:
+        return None
     return (match["name"], match["value"]) if _page_check(html, url, headers).kind in (None, "shell") else None
+
+
+def _onload_target(html: str, url: str, headers: tuple[tuple[str, str], ...]) -> str | None:
+    """Return the address of the same site that an empty page opens by the `MM_goToURL` of Dreamweaver."""
+    code, onload = _blank_page_script(html, "MM_goToURL") or ("", "")
+    match = _ONLOAD_FUNCTION.fullmatch(code) and _ONLOAD_CALL.fullmatch(onload)
+    if not match:
+        return None
+    try:
+        target = _validate_url(_joined_url(url, _browser_target(match[1])))
+    except (BrewdocError, ValueError):
+        return None
+    return target if _site_key(target) == _site_key(url) and _page_check(html, url, headers).kind in (None, "shell") else None
 
 
 def _guarded_reload(html: str, url: str, shown: str) -> tuple[str, str] | None:
