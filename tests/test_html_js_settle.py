@@ -158,6 +158,15 @@ def test_capture_waits_only_for_work_that_can_add_missing_content():
            'document.getElementById("aux").innerHTML="<p>Aux</p>";document.getElementById("rows").innerHTML="<p>Late</p>"},850);%s</script>')
     cases = {
         'write-into-an-empty-place': (shop + late % 850, (ends + ' Late', 'settled', 1, IDLE)),
+        'write-behind-a-dialog': (shop.replace('id="rows"', 'id="rows" data-aria-hidden="true" aria-hidden="true"') + late % 850,
+                                  (ends + ' Late', 'settled', 1, IDLE)),
+        'write-into-another-slide': (shop.replace('id="rows"', 'id="rows" class="slick-slide" aria-hidden="true"') + late % 850,
+                                     (ends + ' Late', 'settled', 1, IDLE)),
+        'write-into-a-copied-slide': (shop.replace('id="rows"', 'id="rows" class="slick-slide slick-cloned" aria-hidden="true"') + late % 850,
+                                      (ends, 'partial', 0, {**IDLE, 'timers': 1})),
+        'write-into-a-hidden-place-behind-a-dialog': (
+            shop.replace('id="rows"', 'id="rows" aria-hidden="true" data-aria-hidden="true"') + late % 850,
+            (ends, 'partial', 0, {**IDLE, 'timers': 1})),
         'write-beside-text': (stock + late % 850, (ends + ' Stock', 'partial', 0, {**IDLE, 'timers': 1})),
         'write-after-the-soft-window': (shop + late % 15000, (ends, 'partial', 0, {**IDLE, 'timers': 1})),
         'second-place-still-empty': (aux % ('A', ''), (ends + ' Aux Late', 'settled', 1, IDLE)),

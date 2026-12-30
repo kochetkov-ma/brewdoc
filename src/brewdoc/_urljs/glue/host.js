@@ -123,6 +123,14 @@
       if (rawAttribute(parent, 'hidden') !== null || hiddenByStyle(rawAttribute(parent, 'style'))) return true;
     return false;
   }
+  // The same rule as `_aria_hidden` in `_htmltree.py`.
+  function ariaHidden(node) {
+    if (lowerCase(trimText(rawAttribute(node, 'aria-hidden') ?? '')) !== 'true') return false;
+    if (rawAttribute(node, 'data-aria-hidden') === 'true')
+      for (let next = node[NEXT]; next.name !== 'aria-hidden'; next = next[NEXT]) if (next.name === 'data-aria-hidden') return false;
+    const names = rawAttribute(node, 'class') ?? '';
+    return !matches(/(?:^|\s)slick-slide(?!\S)/, names) || matches(/(?:^|\s)slick-cloned(?!\S)/, names);
+  }
   // The selector library needs built-ins that a page may have broken. Then nothing counts as found.
   const firstMatch = selector => { try { return queryOne(selector); } catch { return null; } };
   // The same words as `_WAITING` in `_urlpage.py`.
@@ -133,8 +141,7 @@
     for (let next = node[NEXT]; next !== node[END]; next = next[NEXT]) if (next.nodeType === 1) return false;
     const text = trimText(textOf(node));
     if (text && text !== label && !matches(WAITING, text)) return false;
-    for (let parent = node; parent?.nodeType === 1; parent = parent.parentNode)
-      if (lowerCase(trimText(rawAttribute(parent, 'aria-hidden') ?? '')) === 'true') return false;
+    for (let parent = node; parent?.nodeType === 1; parent = parent.parentNode) if (ariaHidden(parent)) return false;
     return !concealed(node);
   }
   // The main area shows only headings, buttons and a loading label, or an empty block that waits to be filled.

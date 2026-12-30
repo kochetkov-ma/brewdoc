@@ -420,6 +420,20 @@
     if (small !== name) for (let next = this[NEXT]; next.nodeType === 2; next = next[NEXT]) if (next.name === small) return next;
     return null;
   });
+  // Browsers put a new attribute behind the others, LinkeDOM before them. `_aria_hidden` in `_htmltree.py` reads the order.
+  for (const name of ['setAttribute', 'setAttributeNode']) {
+    const write = Element$1.prototype[name];
+    setMethod(Element$1.prototype, name, function (...given) {
+      const first = this[NEXT], result = applyFunction(write, this, given), added = this[NEXT];
+      let last = added;
+      if (added !== first && added.nodeType === 2) while (last[NEXT].nodeType === 2) last = last[NEXT];
+      if (last !== added) {
+        knownAdjacent(this, added[NEXT]);
+        knownSiblings(last, added, last[NEXT]);
+      }
+      return result;
+    });
+  }
   for (const { prototype } of [Element$1, SVGElement$1]) {
     watchAttribute(prototype, ['setAttribute', 'removeAttribute'], (element, name, given) => given[0] = attributeName(element, name));
     watchAttribute(prototype, ['setAttributeNode', 'removeAttributeNode'], (element, attribute) => attribute?.name);

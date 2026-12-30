@@ -65,6 +65,15 @@ PAGE_PARTS = {
         '<div class="slick-slide-note tab-panel" aria-hidden="true"><p>Panel</p></div>'
         '<div aria-hidden="true"><div class="slick-slide" aria-hidden="true"><p>Menu</p></div></div>',
         "One\n\nTwo", 2, 0),
+    # The library `aria-hidden` sets its mark first, also on what the page hid before.
+    "page-behind-an-open-dialog": ('<main data-aria-hidden="true" aria-hidden="true"><p>Page <i aria-hidden="true">icon</i></p></main>'
+        '<div aria-hidden="true" data-aria-hidden="true"><p>Menu</p></div>'
+        '<p data-aria-hidden="true" aria-hidden="true" hidden>Attribute</p>'
+        '<p data-aria-hidden="true" aria-hidden="true" style="display:none">Display</p>'
+        '<p data-aria-hidden="true" aria-hidden="true" style="visibility:hidden">Visibility</p>'
+        '<p data-aria-hidden="false" aria-hidden="true">Unmarked</p>'
+        '<div aria-hidden="true"><p data-aria-hidden="true" aria-hidden="true">Inside</p></div>'
+        '<p data-inert-ed="true" inert>Inert</p><div role="dialog"><p>Offer</p></div>', "Page\n\nInert\n\nOffer", 3, 0),
     "empty-markup-does-not-invent-text": ('<p><strong></strong></p><span><em></em></span><h1></h1><p>Kept</p>',
         'Kept', 1, 0),
     "svg-canvas-noscript-and-unknown-text": ('<svg><title>Name</title> <desc>Description</desc> <text>東京</text></svg>'

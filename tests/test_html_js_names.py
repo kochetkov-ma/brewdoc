@@ -368,6 +368,10 @@ DOM_REPAIRS = {
         "let turns=0;while(l.length&&turns++<9)p.removeAttributeNode(l[0]);p.setAttribute('n','1');l.removeNamedItem('n');"
         "out([...read,turns,l.length,l[0]===undefined,l===p.attributes,l instanceof a.constructor,p.className,d.innerHTML])",
         [3, "id", "two", None, "one", True, ["id", "class", "data-n"], ["0", "1", "2"], 3, 0, True, True, True, "", "<p></p>"]),
+    "order-of-new-attributes": ("const d=document.createElement('div');d.innerHTML='<p id=a title=b></p><x-order id=a title=b></x-order>';"
+        "document.body.append(d);const [p,e]=d.children;p.setAttribute('data-n','1');p.setAttribute('id','c');p.hidden=true;"
+        "p.setAttributeNode(document.createAttribute('lang'));customElements.define('x-order',class extends HTMLElement{});"
+        "out([p,e].map(n=>[...n.attributes].map(a=>a.name)));d.remove()", [["id", "title", "data-n", "hidden", "lang"], ["id", "title"]]),
     "attributes-of-an-upgraded-element": ("const d=document.createElement('div');d.innerHTML='<x-late id=a n=1></x-late>';document.body.append(d);const e=d.firstChild,"
         "l=e.attributes;let seen;customElements.define('x-late',class extends HTMLElement{connectedCallback(){seen=this.getAttribute('n')}});"
         "out([seen,l.length,e.id,e.getAttribute('n')]);d.remove()", ["1", 2, "a", "1"]),

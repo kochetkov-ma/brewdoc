@@ -81,9 +81,9 @@ const own=%s,key=Symbol('mark'),seen=[own[key],key in own];own[key]=7;seen.push(
 seen.push(delete own[key],own[key],key in own);out([seen,%s])"""
 KEPT = {
     "style": ("el.style", "[`${own}`,[].concat(own).length,el.outerHTML]",
-              ["color:red", 1, '<p title="t" data-a="1" style="color:red"></p>']),
+              ["color:red", 1, '<p style="color:red" data-a="1" title="t"></p>']),
     "computed": ("getComputedStyle(el)", "own.color", "red"),
-    "dataset": ("el.dataset", "[{...own},el.getAttributeNames()]", [{"a": "1"}, ["title", "data-a", "style"]]),
+    "dataset": ("el.dataset", "[{...own},el.getAttributeNames()]", [{"a": "1"}, ["style", "data-a", "title"]]),
     "attributes": ("el.attributes", "own.length", 3),
     "class-list": ("el.classList", "[...own]", []),
     "svg-class": ("document.createElementNS('http://www.w3.org/2000/svg','g').className", "own.baseVal", ""),

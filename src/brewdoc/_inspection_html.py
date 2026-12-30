@@ -310,7 +310,7 @@ class _SourceParser(HTMLParser):
         raw = self.get_starttag_text()
         location = self.location(start, start + len(raw))
         self.context.charge("records", 1 + len(attrs), location)
-        self.source_elements.append((tag, dict(reversed(attrs))))
+        self.source_elements.append((tag, {**dict(attrs), **dict(reversed(attrs))}))  # First value and place of each name.
         attrs = [list(attribute) for attribute in attrs]
         counts = self.stack[-1][2] if self.stack else self.roots
         counts[tag] = counts.get(tag, 0) + 1

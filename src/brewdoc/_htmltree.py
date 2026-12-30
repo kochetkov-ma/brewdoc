@@ -66,8 +66,12 @@ def _code_script(text: str, position: str) -> str:
 
 
 def _aria_hidden(attributes: dict[str, str | None]) -> bool:
-    """Tell whether `aria-hidden` hides an element. The slides of a `slick` show take turns, so only its copies count."""
+    """Tell whether `aria-hidden` hides an element. The slides of a `slick` show take turns, so only its copies count.
+    An open dialog sets its mark before `aria-hidden` on what it covers, but behind it on what was hidden already."""
     if (attributes.get("aria-hidden") or "").strip().lower() != "true":
+        return False
+    if attributes.get("data-aria-hidden") == "true" and next(
+            name for name in attributes if name in ("aria-hidden", "data-aria-hidden")) == "data-aria-hidden":
         return False
     names = (attributes.get("class") or "").split()
     return "slick-slide" not in names or "slick-cloned" in names
