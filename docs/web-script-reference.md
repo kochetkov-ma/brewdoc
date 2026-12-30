@@ -42,16 +42,16 @@ These fail as if switched off in a browser: `indexedDB`, `Worker`, `WebSocket`, 
 
 ## Other languages
 
-Numbers, percent and common currencies look as in browsers in 26 languages: Chinese, Croatian, Czech, Danish, Dutch, English, Finnish, French, German, Greek, Hungarian, Indonesian, Italian, Japanese, Korean, Norwegian, Polish, Portuguese, Romanian, Russian, Slovak, Spanish, Swedish, Turkish, Ukrainian and Vietnamese. Other formats, also British dates, show clear forms:
+Numbers, percent and common currencies look as in browsers in 26 languages: Chinese, Croatian, Czech, Danish, Dutch, English, Finnish, French, German, Greek, Hungarian, Indonesian, Italian, Japanese, Korean, Norwegian, Polish, Portuguese, Romanian, Russian, Slovak, Spanish, Swedish, Turkish, Ukrainian and Vietnamese. Dates of Australia, Britain, Canada and New Zealand look as in browsers. Other formats show clear forms:
 
 | A script formats | You get |
 |---|---|
 | A date or time | `2026-12-27`, `14:05` |
 | Another number or money | `1234.5`, `1234.50 EUR` |
-| A time in a zone other than UTC | The time in UTC with the label `UTC` |
+| A time in another zone | The time in UTC, labelled `UTC` |
 | Words, such as a month alone or `3 days ago` | English words. Lists without `and` |
 
-For these, and for number ranges in another language, the capture is `partial`, `errors` names the kind of format and `first_cause` the function. Whole numbers below 1,000 and the plurals of 23 other languages are correct and need no mark.
+For these and number ranges in another language, the capture is `partial`, `errors` names the kind of format and `first_cause` the function. Whole numbers below 1,000 and plurals of 23 other languages are correct and unmarked.
 
 ## Requests of scripts
 
