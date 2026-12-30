@@ -49,18 +49,20 @@ The address may point to any [supported format](formats/README.md). The type com
 
 ## Redirects
 
-BrewDoc follows up to 10 redirects, script steps and reloads included: by the server or by a page that only forwards within 5 seconds. It refuses:
+BrewDoc follows up to 10 redirects, script steps and reloads included: by the server or by a page that only forwards within 5 seconds. A step from `https` to `http` on the same host is asked by `https`, unless that is the same address. It stops at:
 
-- a step from `https` to `http`, except on the same host: there BrewDoc asks by `https`
+- an address that it does not read, such as a private one
 - a repeated address, unless the server changed its cookies since the last visit and no page forwarded in between
 
-**A script opens another address** (`location.href = …`). BrewDoc follows if the host stays the same (`www.` aside) and the scheme too, or by the `https` rule above, and the page shows only one of:
+Then you get the page before it, `partial` with `redirect_stopped`, or an error if there is none. `errors` names the address. A redirect's own text counts only if it names no web address.
+
+**A script opens another address** (`location.href = …`). BrewDoc follows if the page shows only one of:
 
 - a loading text or a note that it leads on
-- under ten words, no number
+- under ten words, no number, if the host (`www.` aside) and scheme stay the same
 - links to its own site without numbers, such as languages, if the script opens one and adds only dialogs
 
-A page with little text needs the last, or the second and an inline script opening an address, except with `--render-js always`. The server may then lead to any public site. Setting `location.search` or `.pathname` counts as a reload of the old address.
+A page with little text needs the last, or the second and an inline script opening an address, except with `--render-js always`. Setting `location.search` or `.pathname` counts as a reload of the old address.
 
 **A script reloads its page.** It may do so once, if the server changed its cookies. Before that it may load only the classic scripts named in its HTML, and no request may carry a cookie set by a script. A page with more text can reload only by [one fixed script](web-script-reference.md#a-page-that-only-sets-a-cookie).
 
@@ -70,7 +72,7 @@ A page with little text needs the last, or the second and an inline script openi
 | After the fixed script the new page has less than half the text. Or the first page has words of its own, and the new one shows only a login, error or notice, or under 300 characters without these words | The first page, `partial` |
 | The new page replaces words of the first one, but not by the fixed script | The new page, `partial` |
 | The script is not followed | The first page, `partial`, or `static` if it has little text and got nothing new |
-| The same on an empty page | A refusal. `reason` names another site |
+| The same on an empty page | An error. `errors` names the address |
 
 ## When a page is refused
 
@@ -89,7 +91,6 @@ BrewDoc prints every page that shows something. A login, error status, notice or
 | `URL document does not match its media type` | Wrong label | Download the file and correct its ending |
 | `URL page has no readable text without its scripts` | The scripts did not run | Try `--render-js always` |
 | `URL page has no readable text`, nothing after it | Not even a label, or its scripts fail here | Open it in a browser |
-| `URL page has no readable text and its script` | It opens another site | Convert that site if you trust it |
 | `URL request count limit exceeded`, `URL aggregate byte limit exceeded`, `JavaScript limit or safety rule stopped the page` | The scripts break a limit or a safety rule | Add `--render-js never` |
 
 BrewDoc never solves a captcha or logs in. Text beside one is [`partial`](web-javascript.md#when-scripts-run). It knows them only by fixed marks.

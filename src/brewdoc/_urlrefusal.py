@@ -80,7 +80,7 @@ REASONS = {
     "URL redirect limit exceeded after %d hops (last status %d)": "Open the address in a browser and use the one it "
                                                                   "ends at.",
     "URL redirect repeated": "The address forwards in a circle. " + _SAVE,
-    "URL HTTPS downgrade refused": "The secure page forwards to an insecure one. Check the http:// address yourself.",
+    "URL HTTPS downgrade refused": _NO_SCRIPTS,
     _STATUS: "The server refuses this request. Check the address.",
     "URL login page refused": "The page needs a login. " + _SAVE,
     "URL page has no readable text, only a captcha or bot check: %s": "BrewDoc answers no such check. " + _SAVE,
@@ -101,8 +101,6 @@ REASONS = {
     "JavaScript limit or safety rule stopped the page": _NO_SCRIPTS,
     "JavaScript capture failed": _NO_SCRIPTS,
     "URL page has no readable text": "The page is empty, or holds only menus, forms or images without a description.",
-    "URL page has no readable text and its script opens another address: %s":
-        "BrewDoc does not follow that step by itself. Convert the other address if you trust it.",
     "URL page has no readable text without its scripts": "Retry with --render-js always.",
 }
 # Reasons for which the best loaded state is printed after all -> its category in `errors`.
@@ -114,7 +112,6 @@ _KEPT = {
     "URL redirect target refused": "redirect_stopped",
     "URL redirect limit exceeded after %d hops (last status %d)": "redirect_stopped",
     "URL redirect repeated": "redirect_stopped",
-    "URL HTTPS downgrade refused": "redirect_stopped",
 }
 _STATUSES = {
     401: "The page needs a login. " + _SAVE, 403: "The site refuses automated readers. " + _SAVE,

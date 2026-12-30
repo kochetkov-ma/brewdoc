@@ -921,15 +921,14 @@ def test_url_refusal_reports_its_real_stage_and_redacted_failing_url(htmlurl, mo
         return {SECRET_URL: ok((("Content-Type", content_type),), b"<p>x</p>")}
 
     table = {
-        "lone percent": ({SECRET_URL: moved("/a%")}, ("redirect", target, SECRET_SHOWN, 1, 302, 0)),
-        "backslash": ({SECRET_URL: moved("/a\\b")}, ("redirect", target, SECRET_SHOWN, 1, 302, 0)),
-        "credentials": ({SECRET_URL: moved("https://user:pw@example.com/")}, ("redirect", target, SECRET_SHOWN, 1, 302, 0)),
+        "lone percent": ({SECRET_URL: moved("/a%")}, ("redirect", target, site + "a%", 1, 302, 0)),
+        "backslash": ({SECRET_URL: moved("/a\\b")}, ("redirect", target, site + "a\\b", 1, 302, 0)),
+        "credentials": ({SECRET_URL: moved("https://user:pw@example.com/")}, ("redirect", target, site, 1, 302, 0)),
         "no location": ({SECRET_URL: {"status": 302, "headers": (), "entity": b"", "body": b""}},
                         ("redirect", target, SECRET_SHOWN, 1, 302, 0)),
-        "downgrade": ({SECRET_URL: moved("http://other.example/plain")},
-                      ("redirect", "URL HTTPS downgrade refused", SECRET_SHOWN, 1, 302, 0)),
+        "circle": ({SECRET_URL: moved(SECRET_URL)}, ("redirect", "URL redirect repeated", SECRET_SHOWN, 1, 302, 0)),
         "one byte too long by https": ({SECRET_URL: moved("http://example.com/".ljust(8192, "a"))},
-                                       ("redirect", target, SECRET_SHOWN, 1, 302, 0)),
+                                       ("redirect", target, "http://example.com/".ljust(8192, "a"), 1, 302, 0)),
         "missing page behind a redirect": (
             {SECRET_URL: moved("/next"), site + "next": dict(ok((HTML_TYPE,), b""), status=404)},
             ("status", "URL HTTP status refused: 404", site + "next", 2, 404, 1)),
@@ -943,8 +942,8 @@ def test_url_refusal_reports_its_real_stage_and_redacted_failing_url(htmlurl, mo
                          ("encoding", "URL charset declared more than once", SECRET_SHOWN, 1, 200, 0)),
         "two types with charsets": (page_as("text/html; charset=utf-8, text/html; charset=koi8-r"),
                                     ("encoding", "URL charset declared more than once", SECRET_SHOWN, 1, 200, 0)),
-        "eleven hops": (redirect_chain(302), ("redirect", limit % 302, site + "hop10", 11, 302, 10)),
-        "eleven hops, last 307": (redirect_chain(307), ("redirect", limit % 307, site + "hop10", 11, 307, 10))}
+        "eleven hops": (redirect_chain(302), ("redirect", limit % 302, site + "hop11", 11, 302, 10)),
+        "eleven hops, last 307": (redirect_chain(307), ("redirect", limit % 307, site + "hop11", 11, 307, 10))}
 
     def run_chain(hops):
         """Return the whole result of one chain."""
@@ -1481,6 +1480,7 @@ def test_error_status_prints_its_page_and_only_an_answer_without_text_is_refused
         "empty check": (403, (HTML_TYPE, marked), "", nothing(403, "cloudflare")),
         "missing page behind a guard": (404, (HTML_TYPE, guard), "<p>No such kettle</p>", shown("No such kettle")),
         "page that leads on": (404, HTML_TYPE, on, (0, "static", None, [], "Kettles", [PAGE, PAGE.replace("page", "next")], False)),
+        "redirect without a target": (302, HTML_TYPE, "<p>Moved</p>", (0, "partial", None, ["redirect_stopped"], "Moved", [PAGE], False)),
         "check that leads on": (403, (HTML_TYPE, marked), on, shown("Moved", challenge="cloudflare")),
         "guard that leads on": (403, (HTML_TYPE, ("X-DataDome", "protected")), on, shown("Moved", challenge="datadome")),
         "app shell that may be a check, scripts forced": (403, HTML_TYPE, HN_SHELL, "always", shown(

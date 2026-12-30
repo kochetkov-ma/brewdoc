@@ -45,7 +45,8 @@ from brewdoc._urlpage import (_RECEIPT_ERROR_LIMIT, _TRACKERS, _acquisition, _an
                               _client_redirect, _failed_startup, _guarded_reload, _html_syntax, _lacks_text,
                               _no_text_refusal, _onload_target, _own_host, _page_base, _page_check, _page_parts, _page_refusal,
                               _primary_collapsed, _quiet, _record_partial, _reload_cookie, _runnable_scripts, _says_little,
-                              _script_gain, _script_redirect, _sheet_url, _shows_loading, _snapshot, _status_refusal)
+                              _script_gain, _script_redirect, _sheet_url, _shows_loading, _site_key, _snapshot,
+                              _status_refusal)
 from brewdoc._urlchoice import (State, _converts, _scripts_lost_text, _shell_content, _stands_for, enriched, may_replace,
                                 outgrown, printable_states, readable_words, text_before)
 from brewdoc._urlnotice import holds_content, only_notice
@@ -894,31 +895,49 @@ def _check_target(current: str, location: str) -> str | None:
         return None
 
 
-def _next_hop(current: str, location: str, redirects: list[str], status: int, cookies: CookieJar, mode: str,
-              visits: dict[tuple, set[str]]) -> str:
-    """Validate one HTTP or client redirect: shared hop limit, HTTPS kept on the same host or refused, no address twice with the same cookies.
-    A page that leads on clears `visits`, so nothing leads back to it or to one before it: checks for bots do that."""
-    if len(redirects) == _REDIRECT_LIMIT:
-        raise _error("URL redirect limit exceeded after %d hops (last status %d)", "redirect", URLPolicyError,
-                     _REDIRECT_LIMIT, status)
+def _leads_nowhere(current: str, location: str) -> bool:
+    """Tell whether a browser could not open the target of a redirect either: there is none, or it is no web address."""
     try:
-        target = _validate_url(_joined_url(current, location))
+        return not location or urlsplit(_joined_url(current, location)).scheme not in ("http", "https")
+    except (BrewdocError, ValueError):
+        return False
+
+
+def _next_hop(current: str, location: str, redirects: list[str], status: int, cookies: CookieJar, mode: str,
+              visits: dict[tuple, set[str]], page: bool = True) -> str:
+    """Validate one HTTP or client redirect: shared hop limit, HTTPS kept on the same host, no address twice with the same cookies.
+    Only a `page` may go on by HTTP, as in browsers, and its refusal names the target.
+    A page that leads on clears `visits`, so nothing leads back to it or to one before it: checks for bots do that."""
+    address = None
+
+    def refusal(message: str, *values: object) -> BrewdocError:
+        """Return a refusal that names the address to which a page leads, if it is one."""
+        error = _error(message, "redirect", URLPolicyError, *values)
+        if page and address and _display_url(address) != "[invalid URL]":
+            error.resource_url = address
+        return error
+
+    try:
+        target = _validate_url(address := _joined_url(current, location))
     except (BrewdocError, ValueError) as exc:
-        raise _error("URL redirect target refused", "redirect", URLPolicyError) from exc
+        raise refusal("URL redirect target refused") from exc
+    if len(redirects) == _REDIRECT_LIMIT:
+        raise refusal("URL redirect limit exceeded after %d hops (last status %d)", _REDIRECT_LIMIT, status)
     here, there = urlsplit(current), urlsplit(target)
     if here.scheme == "https" and there.scheme != "https":
-        target = urlunsplit(there._replace(scheme="https"))
-        if there.netloc != here.netloc or _request_key(target) == _request_key(current):
-            raise _error("URL HTTPS downgrade refused", "redirect", URLPolicyError)
-        try:
-            target = _validate_url(target)  # One byte longer now.
-        except BrewdocError as exc:
-            raise _error("URL redirect target refused", "redirect", URLPolicyError) from exc
+        secure = urlunsplit(there._replace(scheme="https"))
+        if there.netloc == here.netloc and _request_key(secure) != _request_key(current):
+            try:
+                target = _validate_url(secure)  # One byte longer now.
+            except BrewdocError as exc:
+                raise refusal("URL redirect target refused") from exc
+        elif not page:
+            raise refusal("URL HTTPS downgrade refused")
     key = _request_key(target)
     if key in map(_request_key, (*redirects, current)):
         value = cookies.header(target, mode)
         if value in visits.get(key, {value}):
-            raise _error("URL redirect repeated", "redirect", URLPolicyError)
+            raise refusal("URL redirect repeated")
     return target
 
 
@@ -926,16 +945,6 @@ def _wrote(jar: CookieJar, cookie: tuple[str, str], url: str) -> bool:
     """Write the literal cookie of a page. The jar refuses a proof of a bot check and one that the server hides."""
     jar.write("%s=%s; path=/" % cookie, url)
     return "=".join(cookie) in jar.header(url, "include").split("; ")
-
-
-def _site_of(address: str, current: str) -> str | None:
-    """Name another site that a script opened by scheme and host, because the rest may hold a secret."""
-    try:
-        target = _validate_url(address)
-    except (BrewdocError, ValueError):
-        return None
-    parts = urlsplit(target)
-    return None if _request_key(target)[0] == _request_key(current)[0] else "%s://%s" % (parts.scheme, parts.hostname)
 
 
 def _forward(page: str, url: str, headers: tuple[tuple[str, str], ...], scripts: bool) -> str | None:
@@ -1183,8 +1192,8 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
                 raise _too_large(cap)
             hop.size = _answer_size(response)
             _charge(budget, hop.size, post)
-            if response["status"] in _REDIRECTS:
-                location = _location(_header(response["headers"], "location") or "")
+            location = _location(_header(response["headers"], "location") or "") if response["status"] in _REDIRECTS else None
+            if location is not None and not (kind == "html" and response["body"].strip() and _leads_nowhere(current, location)):
                 if not location:
                     raise _error("URL redirect target refused", "redirect", URLPolicyError)
                 # A page may lead to the answer of a check by a redirect too. An address of the reader's own is asked.
@@ -1194,7 +1203,7 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
                         raise _captcha_refusal(name)  # The caller still has the page.
                     response, current, redirects = behind
                 else:
-                    target = _next_hop(current, location, redirects, response["status"], cookies, mode, visits)
+                    target = _next_hop(current, location, redirects, response["status"], cookies, mode, visits, kind == "html")
                     redirects.append(current)
                     current = target
                     continue
@@ -1263,7 +1272,7 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
         if post and isinstance(exc, (URLPolicyError, URLResourceError, URLTimeoutError)):
             # A forbidden address, a redirect and an unusable, too large or missing answer fail only this POST.
             exc = _failed_again(exc, BrewdocError)
-        exc.resource_url = current
+        exc.resource_url = getattr(exc, "resource_url", None) or current
         exc.http_status = None if response is None else response["status"]
         exc.redirect_count = len(redirects)
         exc.hops = tuple(hops)
@@ -1595,7 +1604,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
     suffix = ".html"
     stage = "timeout"
     final_url = None
-    page = check = stopped = followed = opened = withheld = None  # `withheld`: the check that a page would have answered.
+    # `opened`: why the address that scripts opened is not asked. `withheld`: the check that a page would have answered.
+    page = check = stopped = followed = opened = withheld = None
     unsure = bool(_sent) and _sent["unsure"]  # Whether this page took the place of words that may have been the content.
     words_before = _sent["words"] if _sent else frozenset()  # Scripts left these words behind to come here.
     least = _sent["least"] if _sent else 0  # So many readable characters must stand in place of a page with content.
@@ -1638,7 +1648,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
             receipt.update(reason=str(refusal), hint=refusal.hint)
             return code, receipt, markdown
         if not _succeeded(acquisition["http_status"]):
-            _record_partial(acquisition, "http_status_error", acquisition["final_url"])
+            _record_partial(acquisition, "redirect_stopped" if acquisition["http_status"] in _REDIRECTS else "http_status_error",
+                            acquisition["final_url"])
             receipt["reason"] += ". HTTP status %d" % acquisition["http_status"]
         if acquisition["capture_status"] == "partial":
             receipt["reason"] += ". Partial page capture. Some content may be missing."
@@ -1962,12 +1973,13 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                 leads_to_check = leads_to_check or answered
                 withheld = leads_to_check or withheld
                 if left and not check.captcha and not answered:  # A check may have sent it.
-                    opened = _site_of(left, final_url)
                     states = [static, capture["html"], (capture.get("fullest") or capture)["html"]]
-                    with contextlib.suppress(URLPolicyError):  # An address that repeats or is not allowed leaves this page.
+                    try:
                         target = _next_hop(final_url, left, [*redirects], acquisition["http_status"],
                                            budget["cookies"], "include", budget["visits"])
                         follow, words = _script_redirect(states, final_url, target)
+                        if _site_key(target) != _site_key(final_url) and _shell_content(static):
+                            follow = False  # The data of the page says more than another site may.
                         words = words.union(check.note)  # A login or a few words must not take the place of a longer note.
                         if check.thin and not check.few or not follow:
                             # A page with little text is what the reader asked for, unless it only offers what the script takes.
@@ -1992,6 +2004,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                             if (own_words and check.kind == "shell" and not check.old_browser and "javascript" not in own_words
                                     and own_words >= {word.lower() for word in words}):
                                 unseen = True  # Words of the page itself stay as well, but no notice about scripts.
+                    except URLPolicyError as exc:  # An address that repeats or is not allowed leaves this page.
+                        opened = _failed_again(exc)
                 snapshot_kind = capture.get("snapshot_kind", "javascript_dom")
                 route_url = capture.get("route_url", final_url)
                 source, fullest = capture["html"], capture.get("fullest")
@@ -2126,7 +2140,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                     if implicit and acquisition["engine"] is None:
                         raise _error("URL page needs JavaScript and the engine is unavailable", "prerequisites")
                     if opened:
-                        raise _no_text_refusal(source, rendered=True, site=opened)
+                        raise opened
                     raise _page_refusal(check.kind, rendered=acquisition["engine"] is not None)
                 source, snapshot_kind = content
                 if snapshot_kind == "embedded_data":
@@ -2150,7 +2164,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                     raise stopped
                 if captcha := check.captcha or acquisition["challenge"] or withheld:
                     raise _captcha_refusal(captcha)
-                raise _no_text_refusal(source, rendered=acquisition["engine"] is not None, site=opened)
+                raise opened or _no_text_refusal(source, rendered=acquisition["engine"] is not None)
             if words_before and check.asks:  # A check takes the place of no words.
                 raise _captcha_refusal(check.captcha)
             compare(covered, route_url)
@@ -2200,9 +2214,9 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
             code, receipt, markdown = kept
         else:
             if (final_url is not None and not _succeeded(acquisition["http_status"]) and isinstance(exc, (BrewdocError, OSError))
-                    and stage in ("challenge", "javascript", "javascript_required", "no_readable_text", "prerequisites")):
+                    and stage in ("challenge", "javascript", "javascript_required", "no_readable_text", "prerequisites", "redirect")):
                 exc, stage = _status_refusal(acquisition["http_status"], getattr(exc, "challenge", None)), "status"
-            scripts = scripts and stage not in ("challenge", "javascript_required", "no_readable_text", "status")
+            scripts = scripts and stage not in ("challenge", "javascript_required", "no_readable_text", "redirect", "status")
             acquisition["capture_status"] = "refused"
             acquisition["refusal_stage"] = stage
             acquisition["counts"]["requests"] = budget["accepted_requests"]

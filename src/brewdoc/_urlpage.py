@@ -443,10 +443,8 @@ def _site_key(url: str) -> str:
 
 
 def _script_redirect(pages: list[str], url: str, target: str) -> tuple[bool, frozenset[str]]:
-    """Tell whether to follow scripts to a checked address of the same site, and which words that leaves behind.
+    """Tell whether to follow scripts to a checked address, and which words that leaves behind: a few, but none for another site.
     Words count unless they say that something loads or that the page leads on."""
-    if _site_key(target) != _site_key(url):
-        return False, frozenset()
     words = set()
     for html in pages:
         parser, labels, links = htmltext.LexborHTMLParser(_fallback_in_body(html)), {}, {}
@@ -462,7 +460,7 @@ def _script_redirect(pages: list[str], url: str, target: str) -> tuple[bool, fro
         if not _says_little(parts):
             return False, frozenset()
         words.update(parts)
-    return True, frozenset(words)
+    return not words or _site_key(target) == _site_key(url), frozenset(words)
 
 
 def _chosen_link(html: str, url: str, target: str) -> tuple[bool, frozenset[str]]:
@@ -716,11 +714,8 @@ def _lacks_text(snapshot: bytes) -> bool:
     return not any(char.isalnum() for _kind, lines, _prefix in blocks for char in str(lines or ""))
 
 
-def _no_text_refusal(html: str, *, rendered: bool, site: str | None = None) -> BrewdocError:
-    """Refuse a page without text, naming the site that its scripts opened, or its scripts when they did not run."""
-    if site:
-        return _error("URL page has no readable text and its script opens another address: %s", "no_readable_text",
-                      BrewdocError, site)
+def _no_text_refusal(html: str, *, rendered: bool) -> BrewdocError:
+    """Refuse a page without text, naming its scripts when they did not run."""
     waiting = not rendered and _runnable_scripts(html)
     return _error("URL page has no readable text without its scripts" if waiting
                   else "URL page has no readable text", "no_readable_text")

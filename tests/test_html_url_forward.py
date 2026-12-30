@@ -27,7 +27,7 @@ TEXT = "The ferry leaves at 9.\n"
 FOLLOW = '<a href="next">If you are not redirected automatically, follow this link</a>'
 CONVERTED = "html rendered: 1 chapters, 0 tables, 1 text regions, 0 column splits"
 REPEATED, PRIVATE = "URL redirect repeated", "URL private or special-use destination refused"
-DOWNGRADE = "URL HTTPS downgrade refused"
+REFUSED = "URL redirect target refused"
 
 
 LEADS = "If you are not redirected automatically, follow this link\n"
@@ -95,7 +95,7 @@ def test_client_redirect_passes_every_check_of_an_http_redirect(monkeypatch):
     metadata, forward = "https://169.254.169.254/latest", stub("0; url=next")
     stopped, both = ["redirect_stopped"], [START, NEXT]
     table = {
-        "downgrade": ({START: stub("0; url=http://other.test/plain")}, (stopped, 0, [START])),
+        "private by HTTP": ({START: stub("0; url=http://127.0.0.1/admin")}, (stopped, 0, [START, "http://127.0.0.1/admin"])),
         "loopback": ({START: stub("0; url=https://127.0.0.1/admin")}, (stopped, 0, [START, "https://127.0.0.1/admin"])),
         "private name": ({START: stub("0; url=https://intranet.test/")}, (stopped, 0, [START, "https://intranet.test/"])),
         "redirect after it": ({START: forward, NEXT: moved(metadata)}, (stopped, 0, [START, NEXT, metadata])),
@@ -185,7 +185,7 @@ def mixed(hops):
     return {START: stub("0; url=/0")} | chain | {"%s/%d" % (SITE, hops): page_hop(STORY)}
 
 
-THIRD = SITE + "/docs/third"
+THIRD, FAR_AWAY = SITE + "/docs/third", "http://other.test/docs/third"
 
 
 def test_client_redirects_chain_inside_the_shared_limit_with_every_check(monkeypatch):
@@ -206,8 +206,8 @@ def test_client_redirects_chain_inside_the_shared_limit_with_every_check(monkeyp
         "to itself by HTTP": ({START: forward, NEXT: moved("/docs/next")}, (0, None, CONVERTED + PARTIAL, 0, [START, NEXT])),
         "second hop private": ({START: forward, NEXT: stub("0; url=https://10.0.0.1/")},
                                (0, None, CONVERTED + PARTIAL, 1, [START, NEXT, "https://10.0.0.1/"])),
-        "second hop downgrade": ({START: forward, NEXT: stub("0; url=http://other.test/docs/third")},
-                                 (0, None, CONVERTED + PARTIAL, 1, [START, NEXT])),
+        "second hop by HTTP": ({START: forward, NEXT: stub("0; url=" + FAR_AWAY), FAR_AWAY: page_hop(STORY)},
+                               (0, None, CONVERTED, 2, [START, NEXT, FAR_AWAY])),
         "second hop upgraded": ({START: forward, NEXT: stub("0; url=http://site.test/docs/third"), THIRD: page_hop(STORY)},
                                 (0, None, CONVERTED, 2, [START, NEXT, THIRD])),
         "second page has text": ({START: forward, NEXT: stub("0; url=third", STORY + "<p>%s</p>" % ("x" * 300))}, (
@@ -221,6 +221,12 @@ def test_client_redirects_chain_inside_the_shared_limit_with_every_check(monkeyp
 def test_http_redirects_never_ask_for_an_address_again(monkeypatch):
     # GIVEN HTTP redirects whose targets differ from an earlier address in one part or in none
     plain, query, lower = "http://site.test/docs/", START + "?page=2", moved("http://site.test/docs/next")
+    away, shown = "http://www.site.test/docs/", CONVERTED + ". HTTP status 302" + PARTIAL
+
+    def sends(target):
+        """Return a redirect that carries a page."""
+        return dict(page_hop(STORY), status=302, headers=(("Content-Type", "text/html"), ("Location", target)))
+
     table = {
         "to itself": (START, {START: moved("/docs/")}, (1, "redirect", REPEATED, 0, [START])),
         "back to the start": (START, {START: moved("next"), NEXT: moved("/docs/")}, (1, "redirect", REPEATED, 1, [START, NEXT])),
@@ -228,10 +234,14 @@ def test_http_redirects_never_ask_for_an_address_again(monkeypatch):
         "another query": (START, {START: moved("?page=2"), query: page_hop(STORY)}, (0, None, CONVERTED, 1, [START, query])),
         "https instead of http": (plain, {plain: moved(START), START: page_hop(STORY)}, (0, None, CONVERTED, 1, [plain, START])),
         "same host upgraded": (START, {START: lower, NEXT: page_hop(STORY)}, (0, None, CONVERTED, 1, [START, NEXT])),
-        "upgrade to itself": (START, {START: moved(plain + "#top")}, (1, "redirect", DOWNGRADE, 0, [START])),
-        "upgrade to itself from http": (plain, {plain: moved(START), START: moved(plain)}, (1, "redirect", DOWNGRADE, 1, [plain, START])),
+        "same address by http": (START, {START: moved(plain), plain: page_hop(STORY)}, (0, None, CONVERTED, 1, [START, plain])),
+        "circle of https and http": (plain, {plain: moved(START), START: moved(plain)}, (1, "redirect", REPEATED, 1, [plain, START])),
         "upgrade loop": (START, {START: lower, NEXT: moved(plain)}, (1, "redirect", REPEATED, 1, [START, NEXT])),
-        "www host refused": (START, {START: moved("http://www.site.test/docs/")}, (1, "redirect", DOWNGRADE, 0, [START]))}
+        "www host by http": (START, {START: moved(away), away: page_hop(STORY)}, (0, None, CONVERTED, 1, [START, away])),
+        "page without a target": (START, {START: sends("")}, (0, None, shown, 0, [START])),
+        "page beside a script address": (START, {START: sends("javascript:go()")}, (0, None, shown, 0, [START])),
+        "page beside a target that is refused": (START, {START: sends("https://site.test:8443/")}, (1, "redirect", REFUSED, 0, [START])),
+        "nothing without a target": (START, {START: moved("")}, (1, "redirect", REFUSED, 0, [START]))}
     # WHEN URL acquisition follows each
     found, expected = outcomes(table, lambda start, pages: followed(monkeypatch, start, pages))
     # THEN a repeated address refuses before its second request and a different one converts
@@ -433,7 +443,6 @@ def test_page_that_stays_empty_after_its_scripts_refuses(monkeypatch):
 APP = SITE + "/app.js"
 WWW = "https://www.site.test"
 PARTIAL = ". Partial page capture. Some content may be missing."
-OPENS = EMPTY + " and its script opens another address: "
 NAMELESS = {APP: ok((("Content-Type", "text/javascript"),), b"function go(){location.href='/docs/next'}")}
 
 
@@ -449,13 +458,14 @@ def test_script_that_leaves_a_nearly_empty_page_is_followed_inside_its_site(monk
     gone = {"status": 404, "headers": (("Content-Type", "text/html"),), "entity": b"gone", "body": b"gone"}
     note = "<main><p>One moment</p><div id=more></div></main>"
     long = "<main><p>%s</p><p>Loading...</p></main>" % ("word " * 60)
+    article = '<script type="application/ld+json">{"@type":"Article","headline":"Ferry","articleBody":"%s"}</script>' % ("The ferry leaves at 9. " * 20)
     stubs = {"%s/%d" % (SITE, index): leaving("location='/%d'" % (index + 1), note) for index in range(10)}
     table = {
         "at once": ({START: leaving("go()"), NEXT: story}, (0, None, CONVERTED, 1, [START, APP, NEXT])),
         "inline script alone": ({START: page_hop("<script>location.replace('/docs/next')</script>"), NEXT: story},
                                 (0, None, CONVERTED, 1, [START, NEXT])),
-        "inline script beside a label": ({START: page_hop("<p>Loading...</p><script>location='https://other.test/'</script>")}, (
-            0, None, CONVERTED + PARTIAL, 0, [START])),
+        "inline script beside a label": ({START: page_hop("<p>Loading...</p><script>location='https://other.test/'</script>"), "https://other.test/": story}, (
+            0, None, CONVERTED, 1, [START, "https://other.test/"])),
         "handler in mixed case": ({START: page_hop("<script src=/app.js></script><body onLoad=go()></body>"), NEXT: story},
                                   (0, None, CONVERTED, 1, [START, APP, NEXT])),
         "stopped at a limit": ({START: leaving("go();(function f(){setTimeout(f)})()"), NEXT: story},
@@ -473,14 +483,16 @@ def test_script_that_leaves_a_nearly_empty_page_is_followed_inside_its_site(monk
         "back": ({START: leaving("go()"), NEXT: leaving("location='/docs/'", note.replace("One moment", "The ferry leaves at 9."))},
                  (0, None, CONVERTED + PARTIAL, 1, [START, APP, NEXT, APP])),
         "back to an empty page": ({START: leaving("go()"), NEXT: leaving("location='/docs/'")},
-                                  (1, "no_readable_text", EMPTY, 1, [START, APP, NEXT, APP])),
-        "to itself": ({START: leaving("location.reload()")}, (1, "no_readable_text", EMPTY, 0, [START, APP])),
-        "only its query": ({START: leaving("location.search='?page=2'")}, (1, "no_readable_text", EMPTY, 0, [START, APP])),
-        "only its path": ({START: leaving("location.pathname='/docs/next'")}, (1, "no_readable_text", EMPTY, 0, [START, APP])),
-        "to another site": ({START: leaving("location='https://other.test/a?token=secret'")}, (
-            1, "no_readable_text", OPENS + "https://other.test", 0, [START, APP])),
+                                  (1, "redirect", REPEATED, 1, [START, APP, NEXT, APP])),
+        "to itself": ({START: leaving("location.reload()")}, (1, "redirect", REPEATED, 0, [START, APP])),
+        "only its query": ({START: leaving("location.search='?page=2'")}, (1, "redirect", REPEATED, 0, [START, APP])),
+        "only its path": ({START: leaving("location.pathname='/docs/next'")}, (1, "redirect", REPEATED, 0, [START, APP])),
+        **{"to another site from " + name: ({START: leaving("location='https://other.test/a'", body), "https://other.test/a": story}, (
+            0, None, reason, 0, [START, APP])) for name, body, reason in (
+                ("a few words", "<main><p>Museum closed until spring</p></main>", CONVERTED),
+                ("an article in its data", article, CONVERTED.replace("1 text", "2 text") + PARTIAL))},
         "to a private address": ({START: leaving("location='https://intranet.test/'")}, (
-            1, "no_readable_text", OPENS + "https://intranet.test", 0, [START, APP])),
+            1, "dns", PRIVATE, 1, [START, APP, "https://intranet.test/"])),
         "to a private address by HTTP": ({START: leaving("go()", note), NEXT: moved("https://intranet.test/")}, (
             0, None, CONVERTED + PARTIAL, 0, [START, APP, NEXT, "https://intranet.test/"])),
         "to its www host and on": ({START: leaving("location='https://www.site.test/a'"), WWW + "/a": leaving("location='https://site.test/docs/next'"),
@@ -488,12 +500,12 @@ def test_script_that_leaves_a_nearly_empty_page_is_followed_inside_its_site(monk
             0, None, CONVERTED, 2, [START, APP, WWW + "/a", WWW + "/app.js", NEXT])),
         "to its www host and back": ({START: leaving("location='https://www.site.test/a'"), WWW + "/a": leaving("location='%s'" % START),
                                       WWW + "/app.js": NAMELESS[APP]}, (
-            1, "no_readable_text", OPENS + SITE, 1, [START, APP, WWW + "/a", WWW + "/app.js"])),
-        **{"to " + other: ({START: leaving("location='%s/a?token=secret'" % other)}, (
-            1, "no_readable_text", OPENS + other, 0, [START, APP])) for other in (
-                "https://m.site.test", "https://www.m.site.test", "http://www.site.test")},
+            1, "redirect", REPEATED, 1, [START, APP, WWW + "/a", WWW + "/app.js"])),
+        **{"to " + other: ({START: leaving("location='%s/a?token=secret'" % other), other + "/a?token=secret": story}, (
+            0, None, CONVERTED, 1, [START, APP, other + "/a?token=secret"])) for other in (
+                "https://other.test", "https://m.site.test", "http://www.site.test")},
         "to another port of its www host": ({START: leaving("location='https://www.site.test:8443/'")}, (
-            1, "no_readable_text", EMPTY, 0, [START, APP])),
+            1, "redirect", REFUSED, 0, [START, APP])),
         "to another site by HTTP": ({START: leaving("go()"), NEXT: moved("https://other.test/story"), "https://other.test/story": story}, (
             0, None, CONVERTED, 2, [START, APP, NEXT, "https://other.test/story"])),
         "to a private address by HTTP from an empty page": ({START: leaving("go()"), NEXT: moved("https://intranet.test/")}, (
@@ -511,8 +523,7 @@ def test_script_that_leaves_a_nearly_empty_page_is_followed_inside_its_site(monk
         **{"to a missing page from " + name: ({START: leaving("go()", body), NEXT: gone}, (
             0, None, reason + PARTIAL, 0, [START, APP, NEXT])) for name, body, reason in (
                 ("text for readers without scripts", "<noscript>%s</noscript>" % STORY, CONVERTED),
-                ("an article in its data", '<script type="application/ld+json">{"@type":"Article","headline":"Ferry","articleBody":"%s"}</script>' % (
-                    "The ferry leaves at 9. " * 20), CONVERTED.replace("1 text", "2 text")))},
+                ("an article in its data", article, CONVERTED.replace("1 text", "2 text")))},
         "from a page with text": ({START: leaving("go()", long), NEXT: story}, (
             0, None, CONVERTED.replace("1 text", "2 text") + PARTIAL, 0, [START, APP]))}
     # WHEN plain URL conversion runs their scripts
@@ -677,7 +688,8 @@ def test_page_that_is_only_a_note_that_it_leads_on_gives_way_only_to_content(mon
         "note": (sends, note, long, left), "note, login": (sends, note, SIGN_IN, kept),
         "note, refusal": (sends, note, "Access denied", kept), "note, few words": (sends, note, STORY, kept),
         "note, only in a click": ("function go(){%s}" % sends, note, long, ((*stays[0], NOTE), *stays[1:])),
-        "note, another site": ("location='https://other.test/a'", note, long, (("partial", 0, NOTE), 1, [START])),
+        "note, another site": ("location='%s'" % FAR_AWAY, note, long, (*left[:2], [START, FAR_AWAY])),
+        "note, login of another site": ("location='%s'" % FAR_AWAY, note, SIGN_IN, (*kept[:2], [START, FAR_AWAY])),
         "note under a header": (sends, "<header><h1>Harbour museum</h1></header>" + note, long,
                                 ((*stays[0], "# Harbour museum\n\n" + NOTE), *stays[1:])),
         "note beside a picture": (sends, note + "<img src=/a.png alt='Opening hours'>", long,
@@ -695,7 +707,7 @@ def test_page_that_is_only_a_note_that_it_leads_on_gives_way_only_to_content(mon
     def follow(code, body, target):
         """Return state, hops and text of one start page, its doubts, and what was requested."""
         with monkeypatch.context() as patch:
-            seen = wire(patch, {START: page_hop("<script>%s</script>%s" % (code, body)), NEXT: page_hop("<div>%s</div>" % target)})
+            seen = wire(patch, {START: page_hop("<script>%s</script>%s" % (code, body)), **dict.fromkeys((NEXT, FAR_AWAY), page_hop("<div>%s</div>" % target))})
             _code, receipt, markdown = htmlurl._run_url(START, render_js="implicit", body_only=True, links=False)
         acquisition = receipt["acquisition"]
         doubts = [error["category"] for error in acquisition["errors"]].count("content_not_confirmed")
@@ -924,7 +936,7 @@ def test_script_that_reloads_its_page_is_followed_only_after_a_new_cookie_of_the
         "server": ({START: markup(page % "", SETS), again: story}, read(first, code, again, cookie=ABSENT, stored=1, hops=1)),
         "server, file named from the base of the page": (
             {START: markup(names, SETS), again: story}, read(first, code, again, cookie=ABSENT, stored=1, hops=1)),
-        "server, for ever": ({START: markup(page % "", SETS)}, unread(first, code, again, code, cookie=ABSENT, stored=1, reason=EMPTY, hops=1)),
+        "server, for ever": ({START: markup(page % "", SETS)}, unread(first, code, again, code, cookie=ABSENT, stored=1, reason=REPEATED, hops=1)),
         "script that leads on to an address that leads back": (
             {START: markup(page.replace("reload()", "replace('next')") % ""), NEXT: sent_on("/docs/", SETS), again: story},
             unread(first, (APP, None), (NEXT, None), cookie=ABSENT, stored=1, reason=REPEATED, hops=1)),
@@ -964,8 +976,8 @@ def test_script_that_reloads_its_page_is_followed_only_after_a_new_cookie_of_the
         "guard cookie of 4,097 bytes": (
             {START: markup(guarded.replace(COOKIE, larger), SEEN), (START, "seen=1; " + larger): markup(STORY * 2)},
             read(first, cookie=ABSENT, stored=1)),
-        "script alone": ({START: markup(page % writes), again: story}, unread(first, (APP, None), cookie=ABSENT, reason=EMPTY, hops=0)),
-        "nobody": ({START: markup(page % "")}, unread(first, (APP, None), cookie=ABSENT, reason=EMPTY, hops=0))}
+        "script alone": ({START: markup(page % writes), again: story}, unread(first, (APP, None), cookie=ABSENT, reason=REPEATED, hops=0)),
+        "nobody": ({START: markup(page % "")}, unread(first, (APP, None), cookie=ABSENT, reason=REPEATED, hops=0))}
     # WHEN plain URL conversion runs their scripts
     found, expected = outcomes(table, lambda answers: printed(monkeypatch, capsys, START, {APP: script} | answers))
     # THEN only another cookie of the server makes the same address a new page, once per page, without data asked for, and never one that led there

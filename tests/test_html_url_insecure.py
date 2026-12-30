@@ -29,7 +29,7 @@ ANSWERS = {
     "/first.js": ("200 OK", "text/javascript", "0"),
     "/data": ("200 OK", "text/plain", "The ferry leaves at 9."),
     "/away": ("302 Found\r\nLocation: https://expired.test/", "text/html", ""),
-    "/down": ("302 Found\r\nLocation: http://plain.test/", "text/html", ""),
+    "/down": ("302 Found\r\nLocation: http://inside.test/", "text/html", ""),
     "/inside": ("302 Found\r\nLocation: https://inside.test/", "text/html", ""),
     "/scripts": ("200 OK", "text/html", '<main><p>Loading...</p></main><script src="https://self-signed.test/first.js"></script>'
                 '<script src="https://self-signed.test/app.js"></script>'),  # The second one is loaded ahead.
@@ -152,10 +152,10 @@ def test_insecure_reads_a_site_with_a_bad_certificate_and_the_receipt_says_so(we
 
 
 def test_insecure_keeps_every_other_refusal(web):
-    # GIVEN a private address, a redirect to one, and a step from https down to http on another host
+    # GIVEN a private address, a redirect to one, and one that also leaves https
     urls = {"https://inside.test/": "URL private or special-use destination refused",
             "https://self-signed.test/inside": "URL private or special-use destination refused",
-            "https://self-signed.test/down": "URL HTTPS downgrade refused"}
+            "https://self-signed.test/down": "URL private or special-use destination refused"}
     # WHEN each is read with the switch
     found = {url: read(url, insecure=True) for url in urls}
     # THEN each is refused as ever, and no request reaches the next address
