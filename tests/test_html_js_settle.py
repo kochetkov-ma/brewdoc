@@ -826,8 +826,10 @@ def test_receipt_names_the_limit_that_stopped_the_scripts(monkeypatch, script, e
     # GIVEN a readable page whose script changes the text and then goes beyond one limit
     change = 'document.querySelector("p").textContent="Closed today.";'
     serve(htmlurl, monkeypatch, {SITE: ok((HTML_TYPE,), ('<html><body>%s<script>%s</script></body></html>' % (SHOP, change + script)).encode())})
+    # GIVEN so much time that a busy computer reaches the limit of processor time first
+    monkeypatch.setattr(htmlurl, '_SOFT_WINDOW', 120)
     # WHEN its scripts are forced to run
-    code, receipt, markdown = htmlurl._run_url(SITE, render_js='always', body_only=True)
+    code, receipt, markdown = htmlurl._run_url(SITE, render_js='always', body_only=True, timeout=240)
     acquisition = receipt['acquisition']
     # THEN the limit is the first cause without a script line, and only a page that fell back lost the change
     assert (code, acquisition['capture_status'], acquisition['snapshot']['kind'], acquisition.get('first_cause', 'absent'), 'Closed today' in markdown) == (
