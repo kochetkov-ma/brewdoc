@@ -13,7 +13,7 @@ from itertools import pairwise
 from brewdoc import htmltext
 from brewdoc._htmltree import _BREAKS
 from brewdoc._urlnotice import (_AGREE, _AMOUNT, _CONSENT_NAMES, _COOKIES, _DIALOGS, _NOTICE_WORDS, _WORD, _far_from_cookies,
-                                 _read_notice, _text_of)
+                                 _read_notice, _text_of, holds_content)
 from brewdoc._urlpage import (_EMBEDDED_TEXT_LIMIT, _OLD_BROWSER, _SPARSE_TEXT_LIMIT, _embedded_snapshot,
                               _fallback_in_body, _inherited, _lacks_text, _main_area, _page_body, _page_nodes, _page_parts, _page_units,
                               _says_little, _snapshot, _UNFILLED, _unscripted, _WORDS)
@@ -196,6 +196,15 @@ def _shell_content(static: str, unseen: bool = False) -> tuple[str, str] | None:
             _words(_page_units(_page_body(static))[0]))):
         return static, "static_html"
     return (summary, "embedded_data") if summary else None
+
+
+def text_before(static: str, url: str) -> tuple[str, str] | None:
+    """Return what a page says without its scripts, however short, and its snapshot kind. No check may take its place."""
+    for html, kind in ((static, "static_html"), (_embedded_snapshot(static, 1), "embedded_data")):
+        # Words in <noscript> count only as embedded data.
+        if html and readable_words(page := _snapshot(html, url)[0]) and holds_content(page, url):
+            return html, kind
+    return None
 
 
 def shows_barrier(page: bytes, url: str) -> bool:

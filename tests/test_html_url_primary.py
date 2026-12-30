@@ -214,14 +214,12 @@ def test_restored_original_is_identified_by_its_exact_bytes(monkeypatch):
 
 
 def test_refusal_after_the_scripts_keeps_the_output(monkeypatch, tmp_path):
-    # GIVEN a readable catalog that its scripts turn into a challenge, a login or a page with an unusable base
+    # GIVEN a readable catalog that its scripts turn into a login or a page with an unusable base
     output = tmp_path / "catalog.md"
     output.write_bytes(b"previous")
     form = "<form><input type=password></form>"
     base = '<html><head><base href="ftp://test.test/"></head><body><main>%s</main></body></html>'
     table = {
-        "captcha path": ("<main>Challenge</main>", {"route_url": "https://fixture.test/showcaptcha"},
-                         ("challenge", "yandex-smartcaptcha")),
         "login": ("<title>Sign in</title>" + form, {}, ("challenge", "login")),
         "login in a document": ("<html><head><title>Sign in</title></head><body>%s</body></html>" % form, {}, (
             "challenge", "login")),

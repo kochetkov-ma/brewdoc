@@ -1273,6 +1273,7 @@ def test_url_receipt_names_the_decoding_charset_and_its_source(htmlurl, monkeypa
 # Issue #66 page check and --render-js auto. Pages reduce D0 live captures of 2026-10-19 to their
 # markers; synthetic project-authored markup, source site named beside each constant.
 CAPTCHA = "URL captcha or bot challenge refused: %s (HTTP %d)"
+ONLY_CAPTCHA = "URL page has no readable text, only a captcha or bot check: %s"
 LOGIN = "URL login page refused"
 STATIC_SHELL = "URL page needs JavaScript; retry with --render-js auto"
 JS_SHELL = "URL page content was not produced by the bounded JavaScript engine"
@@ -1398,6 +1399,11 @@ def scripted(htmlurl, monkeypatch, hops, html):
     return events
 
 
+def captcha_cause(name):
+    """Return the first cause of a page that shows this check."""
+    return {"kind": "captcha", "name": name, "script_host": None, "script_line": None}
+
+
 def played(monkeypatch, html, *asks, errors=(), running=0, **capture):
     """Replace the engine: request each (kind, address) as the page would, then return `html` as the final page.
     Policy refusals and timeouts end the run as in the real parent process; other failures become errors of the page."""
@@ -1428,22 +1434,21 @@ def played(monkeypatch, html, *asks, errors=(), running=0, **capture):
 
 
 @pytest.mark.parametrize("hops,final,shown,challenge,reason,redirect_count,charset_source", [
-    ({PAGE: moved("/showcaptcha?cc=1"), CAPTCHA_URL: page_hop(SMARTCAPTCHA)}, CAPTCHA_URL,
-     "https://example.com/showcaptcha?cc=[redacted]", "yandex-smartcaptcha",
-     CAPTCHA % ("yandex-smartcaptcha", 200), 1, "meta"),
+    ({PAGE: moved("/showcaptcha?cc=1"), CAPTCHA_URL: page_hop('<meta charset="utf-8"><form action="/checkcaptcha"></form>')}, CAPTCHA_URL,
+     "https://example.com/showcaptcha?cc=[redacted]", "yandex-smartcaptcha", ONLY_CAPTCHA % "yandex-smartcaptcha", 1, "meta"),
     ({PAGE: page_hop(LOGIN_FORM % "Sign in")}, PAGE, PAGE, "login", LOGIN, 0, "default"),
-    ({PAGE: page_hop(BUNKERWEB)}, PAGE, PAGE, "bunkerweb", CAPTCHA % ("bunkerweb", 200), 0, "default"),
-], ids=["captcha-behind-a-redirect", "login", "proof-of-work"])
-def test_static_page_check_refuses_captcha_challenge_and_login_pages_with_a_plain_reason(
+], ids=["captcha-behind-a-redirect", "login"])
+def test_static_page_check_refuses_empty_captcha_and_login_pages_with_a_plain_reason(
         htmlurl, monkeypatch, hops, final, shown, challenge, reason, redirect_count, charset_source):
-    # GIVEN a captcha or login page answered with HTTP 200
+    # GIVEN a login page, or one with nothing but a captcha, answered with HTTP 200
     calls = serve(htmlurl, monkeypatch, hops)
-    expected = page_refused(shown, hops[final]["body"], "challenge", reason, redirect_count=redirect_count,
-                            challenge=challenge, charset_source=charset_source)
+    expected = page_refused(shown, hops[final]["body"], "challenge" if reason == LOGIN else "no_readable_text", reason, redirect_count=redirect_count,
+                            challenge=challenge, charset_source=charset_source,
+                            first_cause=None if reason == LOGIN else captcha_cause(challenge))
     assert calls == [], "acquisition starts without a request"
     # WHEN static URL acquisition checks the decoded page
     result = htmlurl._run_url(PAGE)
-    # THEN it refuses at challenge, names the challenge and keeps the main-document status
+    # THEN it refuses, names the challenge and keeps the main-document status
     assert (result, calls) == ((1, expected, ""), list(hops)), \
         "a captcha or login page must refuse with its name instead of converting as content"
 
@@ -1629,15 +1634,15 @@ def test_embedded_data_comes_from_the_static_source_when_the_capture_is_still_a_
 
 @pytest.mark.parametrize("render_js,envelope,expected_events", [
     ("implicit", {"render_js": "auto"}, [PAGE]), ("auto", {"render_js": "auto"}, ["runtime", PAGE]),
-    (True, JS_ENVELOPE, ["runtime", PAGE]),
+    (True, {"render_js": "always"}, ["runtime", PAGE]),
 ], ids=["default", "auto", "always"])
-def test_javascript_modes_refuse_a_challenge_before_running_any_script(
+def test_javascript_modes_refuse_an_empty_challenge_before_running_any_script(
         htmlurl, monkeypatch, render_js, envelope, expected_events):
     # GIVEN a challenge that looks like a page shell, answered with HTTP 202, and an observable JS runtime
     html = aws_waf(AWS_WAF_GOKU)
     events = scripted(htmlurl, monkeypatch, {PAGE: dict(page_hop(html), status=202)}, RENDERED_HN)
-    expected = page_refused(PAGE, html.encode(), "challenge", CAPTCHA % ("aws-waf", 202), challenge="aws-waf",
-                            http_status=202, first_cause=UNSTARTED, **envelope)
+    expected = page_refused(PAGE, html.encode(), "no_readable_text", ONLY_CAPTCHA % "aws-waf", challenge="aws-waf",
+                            http_status=202, first_cause=captcha_cause("aws-waf"), **envelope)
     assert events == [], "acquisition starts without events"
     # WHEN URL acquisition checks the decoded page
     result = htmlurl._run_url(PAGE, render_js=render_js)

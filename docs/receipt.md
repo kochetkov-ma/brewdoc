@@ -104,7 +104,7 @@ The receipt of [calamine-inventory-table.xlsx](../tests/fixtures/xlsx/calamine-i
 | `render_js`, `mode` | Chosen script mode and what ran |
 | `charset`, `charset_source` | Character set and where it was named |
 | `tls_verified` | `false` with `--insecure`, else missing |
-| `refusal_stage`, `challenge` | Step that refused, and the captcha or login |
+| `refusal_stage`, `challenge` | Step that refused, and the captcha or login, also on a page that was read |
 
 Query values in addresses are removed. Runs can differ in `unused_requests`, and in `post` if the page ends early.
 

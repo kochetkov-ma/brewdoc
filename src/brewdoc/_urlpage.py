@@ -11,7 +11,7 @@ import re
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from html import escape
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from brewdoc import htmltext
 from brewdoc._urlcss import apply_display
@@ -22,28 +22,39 @@ from brewdoc.common import BrewdocError, _joined_url, new_tally
 _RECEIPT_ERROR_LIMIT = 16
 # Weak challenge markers and shell evidence count only below this visible text length.
 _PAGE_TEXT_LIMIT = 1000
-_WEAK_CHALLENGES = {"ddos-guard": ("/.well-known/ddos-guard/",), "aws-waf": ("token.awswaf.com", "gokuprops"),
-                    "hcaptcha": ("hcaptcha.com",), "recaptcha": ("/recaptcha/",),
-                    "cloudflare": ("challenges.cloudflare.com/turnstile", "_cf_chl_opt", "__cf_chl_f_tk"),
-                    "generic": ("checking your browser", "проверка браузера", "проверяем браузер",
-                                "проверка вашего браузера", "please enable cookies", "вы не робот",
-                                "are you a robot")}
+# Marks in the scripts and addresses of a page that is a bot check. The check answers itself, so its scripts never run.
+_CHECK_CODE = {"/.well-known/ddos-guard/": "ddos-guard", "gokuprops": "aws-waf", "_cf_chl_opt": "cloudflare",
+               "__cf_chl_f_tk": "cloudflare"}
+# What such a page says while it works, and what a page says that waits for its visitor.
+_CHECKING = ("checking your browser", "проверка браузера", "проверяем браузер", "проверка вашего браузера")
+_ASKING = ("please enable cookies", "вы не робот", "are you a robot")
 # These count in the scripts and addresses of a page, never in its text.
-_CHALLENGE_CODE = ("/.well-known/ddos-guard/", "gokuprops", "_cf_chl_opt", "__cf_chl_f_tk", "/cdn-cgi/challenge-platform/",
-                   "/_fs-ch-")
-# Captcha services: they count only in the address of a script or frame, and lose to shell evidence.
-_CAPTCHA_HOSTS = frozenset({"token.awswaf.com", "hcaptcha.com", "/recaptcha/",
-                            "challenges.cloudflare.com/turnstile"})
+_CHALLENGE_CODE = (*_CHECK_CODE, "/cdn-cgi/challenge-platform/", "/_fs-ch-")
+# Captcha services by host and path. Their script alone is no check: it fills no page, but shops load it too.
+_CAPTCHA_SERVICES = (("token.awswaf.com/", "aws-waf"), ("hcaptcha.com/", "hcaptcha"), ("google.com/recaptcha/", "recaptcha"),
+                     ("recaptcha.net/recaptcha/", "recaptcha"), ("gstatic.com/recaptcha/", "recaptcha"),
+                     ("challenges.cloudflare.com/turnstile/", "cloudflare"), ("check.ddos-guard.net/", "ddos-guard"))
+# Where known checks get their answers and tasks, by host and decoded path. BrewDoc answers no check, so nothing goes there.
+_CHECK_ANSWERS = {
+    "aws-waf": r"(?:[^/]*\.)?awswaf\.com\.?/(?:.*/)?(?:mp_verify|verify|report|telemetry|voucher|inputs|problem)",
+    "hcaptcha": r"(?:[^/]*\.)?hcaptcha\.com\.?/(?:getcaptcha|checkcaptcha|checksiteconfig|siteverify)(?:/.*)?",
+    "recaptcha": r"(?:(?:www|recaptcha)\.)?(?:google\.com|recaptcha\.net)\.?/recaptcha/(?:api2|enterprise|api)/"
+                 r"(?:reload|userverify|replaceimage|clr|siteverify)",
+    "yandex-smartcaptcha": r"smartcaptcha\.(?:yandexcloud\.net|cloud\.yandex\.ru)\.?/(?:validate|check)",
+    "datadome": r"api-js\.datadome\.co\.?/js|geo\.captcha-delivery\.com\.?/(?:captcha|interstitial)/check",
+    "cloudflare": r"[^/]*/cdn-cgi/challenge-platform/(?!(?:.*/)?(?:scripts|orchestrate)/).*",
+    "ddos-guard": r"[^/]*/\.well-known/ddos-guard/(?!.*\.js$).*",
+    "anubis": r"[^/]*/(?:.*/)?\.within\.website/x/cmd/anubis/api/.*",
+    "fastly": r"[^/]*/_fs-ch-[^/]*/fst-post-back",
+    "friendlycaptcha": r"api\.friendlycaptcha\.com\.?/api/v1/puzzle|[^/]*\.frcapi\.com\.?/api/v2/captcha/.*",
+    "human": r"collector(?:-[^/]*)?\.perimeterx\.net\.?/api/.*"}
+_CHECK_RESULTS = re.compile("(?:" + "|".join("(%s)" % place for place in _CHECK_ANSWERS.values()) + ")/*", re.DOTALL)
 # The box that a visitor must answer. Its script may come from another script, so any address on the page counts.
 _CAPTCHA_BOX = ".g-recaptcha, .h-captcha, .cf-turnstile, [data-sitekey]"
 _ROBOT_QUESTION = re.compile(r"not a robot|\bare (?:a )?human\b|\bverify (?:that )?you(?:r visit| are)\b|kein roboter|"
                              r"pas un robot|n[ãa]o (?:é|sou) um rob[ôo]|no (?:eres|soy) un robot|не робот", re.I)
-# reCAPTCHA for one site key only rates a visit. Its frame says that it stays invisible.
-# Settings before the one that counts end at the next such address, else each address is searched to the end.
-_SCORE_CHECK = re.compile("|".join(
-    r"/recaptcha/%s\?(?:(?:[^#/]|/(?!recaptcha/%s\?))*&)?%s" % (file, file, setting) for file, setting in (
-        (r"(?:api|enterprise)\.js", r"render=(?!(?:explicit|onload)(?:&|$))[\w-]"),
-        (r"(?:api2|enterprise)/anchor", r"size=invisible(?:&|$)"))))
+# The frame of a reCAPTCHA that only rates a visit says that it stays invisible.
+_SCORE_FRAME = re.compile(r"[^?#]*/recaptcha/(?:api2|enterprise)/anchor\?(?:[^#]*&)?size=invisible(?:&|$)")
 # An empty app root is shell evidence only below this visible text length.
 _SHELL_TEXT_LIMIT = 200
 _NO_JAVASCRIPT = ("enable javascript", "javascript enabled", "включите javascript", "отключен javascript")
@@ -91,9 +102,6 @@ _LEAVES = re.compile(r"(?<![\w$.\-])(?:(?:window|document|self|top|parent)\s?\.\
                      r"(?:(?:\.href)?\s*=(?![=>])|\.(?:replace|assign)\s*\()")
 _TRACKERS = re.compile(r"google-analytics|googletagmanager|googlesyndication|doubleclick|cloudflareinsights|"
                        r"connect\.facebook|hotjar|mc\.yandex|matomo|plausible\.io", re.I)
-# Where the bot check of AWS WAF sends its results, by host and path. BrewDoc answers no check, so nothing goes there.
-_CHECK_RESULTS = re.compile("(?:" + "|".join((
-    r"(?:[^/]*\.)?awswaf\.com\.?/(?:.*/)?(?:mp_verify|verify|report|telemetry|voucher)",)) + ")/*", re.DOTALL)
 _SOURCE_HOST = re.compile(r"(?:https?:)?//([^/?#:]+)", re.I)
 # What a page shows instead of its content when it finds the engine too old.
 _OLD_BROWSER = re.compile(r"browser (?:is |version is )?(?:unsupported|not supported|no longer supported|out of date|"
@@ -169,7 +177,7 @@ _XHTML = re.compile(r"<!--.*?(?:-->|\Z)|<(script|style)(?=[\s/>])" + _ATTRIBUTES
 @dataclass(frozen=True)
 class PageCheck:
     """One page decision, plus the evidence a check after JavaScript compares with this one.
-    `kind` is None for a readable page, "shell" for a JavaScript-only page, or a refusal name."""
+    `kind` is None for a readable page, "shell" for a JavaScript-only page, or "login"."""
     kind: str | None = None
     targets: tuple[str, ...] = ()  # Selectors of empty containers that inline scripts fill.
     shell_text: tuple | None = None  # JavaScript notice, visible size and its unique mount.
@@ -182,6 +190,9 @@ class PageCheck:
     thin: bool = False  # A readable page with little text. Its scripts may only add to it, and leave no doubt.
     few: bool = False  # A few words beside an inline script that opens an address: even a thin page may lead there.
     note: tuple[str, ...] = ()  # The words of a page that says only that it leads on, in ten words or more.
+    captcha: str | None = None  # The captcha or bot check that the page shows. It refuses no page that was answered with 2xx.
+    solving: bool = False  # Whether the page is a check that answers itself, so that its scripts must not run.
+    asks: bool = False  # Whether the page says that it checks its visitor. Such words never replace other text.
 
 
 def _fallback_in_body(html: str) -> str:
@@ -468,6 +479,12 @@ def _chosen_link(html: str, url: str, target: str) -> tuple[bool, frozenset[str]
     return True, frozenset((*labels, *said))
 
 
+def _may_lead(html: str, url: str, headers: tuple[tuple[str, str], ...]) -> bool:
+    """Tell whether a page may lead on or load again: neither a login nor a page with a captcha or bot check."""
+    check = _page_check(html, url, headers)
+    return check.captcha is None and check.kind in (None, "shell")
+
+
 def _client_redirect(html: str, url: str, headers: tuple[tuple[str, str], ...]) -> str | None:
     """Return where a page that only forwards sends its reader; reloads and challenge pages stay as they are."""
     if not re.search("refresh", html, re.I):
@@ -481,7 +498,7 @@ def _client_redirect(html: str, url: str, headers: tuple[tuple[str, str], ...]) 
         return None
     if not _only_forwards(parser):
         return None
-    if _page_check(html, url, headers).kind not in (None, "shell"):
+    if not _may_lead(html, url, headers):
         return None
     try:
         return _joined_url(base, target)
@@ -512,7 +529,7 @@ def _reload_cookie(html: str, url: str, headers: tuple[tuple[str, str], ...]) ->
     match = _COOKIE_LITERAL.fullmatch(code) or _COOKIE_TEXT.fullmatch(code) or _COOKIE_HELPER.fullmatch(code)
     if match is None:
         return None
-    return (match["name"], match["value"]) if _page_check(html, url, headers).kind in (None, "shell") else None
+    return (match["name"], match["value"]) if _may_lead(html, url, headers) else None
 
 
 def _onload_target(html: str, url: str, headers: tuple[tuple[str, str], ...]) -> str | None:
@@ -525,7 +542,7 @@ def _onload_target(html: str, url: str, headers: tuple[tuple[str, str], ...]) ->
         target = _validate_url(_joined_url(url, _browser_target(match[1])))
     except (BrewdocError, ValueError):
         return None
-    return target if _site_key(target) == _site_key(url) and _page_check(html, url, headers).kind in (None, "shell") else None
+    return target if _site_key(target) == _site_key(url) and _may_lead(html, url, headers) else None
 
 
 def _guarded_reload(html: str, url: str, shown: str) -> tuple[str, str] | None:
@@ -1085,16 +1102,21 @@ def _primary_collapsed(before: PageCheck, after: PageCheck, original: str, rende
     return context is not None and context == _primary_context(original, rendered=False)
 
 
-def _loaded_captchas(parser, page) -> tuple[str, bool, bool]:
-    """Return where to look for captcha services, whether a check only rates the visit, and whether a box stands there."""
+def _answers_check(url: str) -> str | None:
+    """Name the known check that gets its answers at this valid address, however the address is written."""
+    parts = urlsplit(url)
+    found = _CHECK_RESULTS.fullmatch(parts.hostname + re.sub("//+", "/", unquote(parts.path)))
+    return tuple(_CHECK_ANSWERS)[found.lastindex - 1] if found else None
+
+
+def _loaded_captcha(parser, page) -> tuple[str | None, bool]:
+    """Name the captcha service that a page loads, and tell whether a box or frame of it stands there."""
     if parser.css_first(_CAPTCHA_BOX) is not None:
-        return page(), False, True
-    sources = [(node.attributes["src"] or "").lower() for node in parser.css("script[src], iframe[src], frame[src]")]
-    kept = [source for source in sources if not _SCORE_CHECK.search(source)]
-    rated = len(kept) < len(sources)
-    if rated:  # Its library comes from an address of its own.
-        kept = [source for source in kept if "/recaptcha/releases/" not in source]
-    return "\n".join(kept), rated, False
+        return next((name for place, name in _CAPTCHA_SERVICES if place in page()), None), True
+    known = [(name, node.tag != "script" and not _SCORE_FRAME.match(source))
+             for node in parser.css("iframe[src], frame[src], script[src]")
+             if (name := _captcha_service(source := (node.attributes["src"] or "").lower()))]
+    return max(known, key=lambda found: found[1], default=(None, False))
 
 
 def _page_code(parser) -> str:
@@ -1113,9 +1135,37 @@ def _imports_file(code: str) -> bool:
     return False
 
 
-def _names_captcha(source: str) -> bool:
-    """Tell whether a script comes from a captcha service, so that it fills no page."""
-    return any(host in source.lower() for host in _CAPTCHA_HOSTS)
+def _captcha_service(source: str) -> str | None:
+    """Name the captcha service from which a script or frame comes, by its host and not by a path of the page's own."""
+    place = re.match(r"\s*(?:https?:)?//([^?#]*)", source.lower())
+    host, slash, path = place[1].partition("/") if place else ("", "", "")
+    return next((name for known, name in _CAPTCHA_SERVICES if path.startswith(known.partition("/")[2])
+                 and ("." + host).endswith("." + known.partition("/")[0])), None) if slash else None
+
+
+def _whole_check(parser, title: str, code: str, lowered, fields: set, path: str, blocked: int) -> str | None:
+    """Name the bot check that is a whole page, however long. `blocked` makes marks of DataDome and QRATOR count."""
+    if ("cf-mitigated", "challenge") in fields or (
+            any(value in title for value in ("just a moment", "attention required"))
+            and ("/cdn-cgi/challenge-platform/" in code or "_cf_chl_opt" in code)):
+        return "cloudflare"
+    if title.strip() == "client challenge" and "/_fs-ch-" in code:
+        return "fastly"
+    if path == "/showcaptcha" or parser.css('form[action*="/checkcaptcha"]'):
+        return "yandex-smartcaptcha"
+    if blocked and ("captcha-delivery.com" in lowered() or any(key == "x-datadome" for key, _ in fields)):
+        return "datadome"
+    # The form for the answer and the link of the footer, both only as elements, never as text.
+    if ("bwantibot" in lowered() and parser.css('a[href*="bunkerweb.io/"][href*="utm_source=bwantibot"]')
+            and parser.css('form#form input#challenge[type="hidden"][name="challenge"]')):
+        return "bunkerweb"
+    # The task of its page, only as an element, never as text.
+    if "anubis_challenge" in lowered() and parser.css("script#anubis_challenge"):
+        return "anubis"
+    # On an ordinary page the header only names the proxy.
+    if ("server", "ddos-guard") in fields and (blocked or title.strip() == "ddos-guard"):
+        return "ddos-guard"
+    return "qrator" if blocked == 439 or (blocked and ("server", "qrator") in fields) else None
 
 
 def _decide_page(html: str, url: str, headers: tuple[tuple[str, str], ...], *, blocked: int = 0,
@@ -1131,32 +1181,16 @@ def _decide_page(html: str, url: str, headers: tuple[tuple[str, str], ...], *, b
     fields = {(key.lower(), value.strip().lower()) for key, value in headers}
     title = " ".join(node.text().lower() for node in parser.css("head title"))
     code = _page_code(parser) if any(marker in lowered() for marker in _CHALLENGE_CODE) else ""
-    if ("cf-mitigated", "challenge") in fields or (
-            any(value in title for value in ("just a moment", "attention required"))
-            and ("/cdn-cgi/challenge-platform/" in code or "_cf_chl_opt" in code)):
-        return PageCheck("cloudflare")
-    if title.strip() == "client challenge" and "/_fs-ch-" in code:
-        return PageCheck("fastly")
-    if urlsplit(route_url or url).path == "/showcaptcha" or parser.css('form[action*="/checkcaptcha"]'):
-        return PageCheck("yandex-smartcaptcha")
-    if blocked and ("captcha-delivery.com" in lowered() or any(key == "x-datadome" for key, _ in fields)):
-        return PageCheck("datadome")
-    # The form for the answer and the link of the footer, both only as elements, never as text.
-    if ("bwantibot" in lowered() and parser.css('a[href*="bunkerweb.io/"][href*="utm_source=bwantibot"]')
-            and parser.css('form#form input#challenge[type="hidden"][name="challenge"]')):
-        return PageCheck("bunkerweb")
-    # The task of its page, only as an element, never as text.
-    if "anubis_challenge" in lowered() and parser.css("script#anubis_challenge"):
-        return PageCheck("anubis")
-    if blocked == 439 or (blocked and ("server", "qrator") in fields):
-        return PageCheck("qrator")
+    captcha = _whole_check(parser, title, code, lowered, fields, urlsplit(route_url or url).path, blocked)
+    solving = asks = captcha is not None
+    if solving and blocked:
+        return PageCheck(captcha=captcha)
     if parser.css('form input[type="password"]') and title.strip() in ("login", "log in", "sign in"):
         return PageCheck("login")
     # Collect shell evidence before stripping; Lexbor parses body noscript content into elements.
     scripts = parser.css("script")
     # Without a box, a captcha counts only by an address that the page loads, never by its settings, links or text.
-    loaded, rated, box = _loaded_captchas(parser, lowered)
-    framed = any(_names_captcha(frame.attributes["src"] or "") for frame in parser.css("iframe[src], frame[src]"))
+    service, box = _loaded_captcha(parser, lowered)
     noise = _url_visibility(parser, html, checking=True, sheets=sheets, scripting=scripting,
                             base=_page_base(parser, url) if sheets else None)
     if auto and scripts:
@@ -1170,12 +1204,13 @@ def _decide_page(html: str, url: str, headers: tuple[tuple[str, str], ...], *, b
     def decided(kind: str | None) -> PageCheck:
         """Return this decision with the evidence collected so far."""
         return PageCheck(kind, tuple(targets), shell_text, primary_empty, linked_view, sparse, empty, old_browser, unseen,
-                         thin, few, note)
+                         thin, few, note, captcha, solving, asks)
 
     if scripts and render_js is not None:
         writes, targets, deferred = _content_writes(parser, scripts)
     external, mount = _external_startup(scripts) if auto else (False, False)
-    own_scripts = [script for script in scripts if not _names_captcha(script.attributes.get("src") or "")]
+    own_scripts = [script for script in scripts if not _captcha_service(source := script.attributes.get("src") or "")
+                   and not any(mark in source.lower() for mark in _CHALLENGE_CODE)]
     linked = compared and any((source := (script.attributes.get("src") or "").strip()) and not _tracked(source, own)
                               for script in own_scripts)
     filler = external and linked
@@ -1221,8 +1256,6 @@ def _decide_page(html: str, url: str, headers: tuple[tuple[str, str], ...], *, b
     empty_root = any(not n.text(strip=True) for n in roots)
     notice = None
     if visible < _PAGE_TEXT_LIMIT:
-        if ("server", "ddos-guard") in fields:
-            return decided("ddos-guard")
         notices = "\n".join((title, text, fallback)).lower()
         notice = next((message for message in _NO_JAVASCRIPT if message in notices
                        and not (message == "enable javascript" and shown and _javascript_guide(body, notices))), None)
@@ -1233,17 +1266,21 @@ def _decide_page(html: str, url: str, headers: tuple[tuple[str, str], ...], *, b
             node.text(separator=" ") for node in body.css("h1, h2")[:_NODE_LIMIT])) is not None
         # Additional startup hints must never exempt a page from challenge checks.
         shell = own_scripts and (notice or empty_root) and not (box and before is not None and visible < _SHELL_TEXT_LIMIT)
-        found = [name for name, markers in _WEAK_CHALLENGES.items()
-                 if any(marker in (notices if name == "generic" else loaded if marker in _CAPTCHA_HOSTS else code)
-                        for marker in markers if not (shell and marker in _CAPTCHA_HOSTS))]
-        if found:
-            # An empty page may load the library for a form that its own scripts bring. They cannot pass a check.
-            library = (found == ["recaptcha"] and not visible and linked and before is None
-                       and not box and not framed and not _ROBOT_QUESTION.search(title + "\n" + fallback))
-            return decided("shell" if library else found[0])
-        if rated and not shell and (visible < _SHELL_TEXT_LIMIT or _ROBOT_QUESTION.search(text)):
-            # Its own scripts may still fill the page. Without them, or after them, nothing but the check is left.
-            return decided("shell" if linked and before is None else "recaptcha")
+        checking = any(words in notices for words in _CHECKING)
+        question = checking or any(words in notices for words in _ASKING) or _ROBOT_QUESTION.search(notices) is not None
+        mark = next((name for code_mark, name in _CHECK_CODE.items() if code_mark in code), None)
+        generic = "generic" if checking or any(words in notices for words in _ASKING) else None
+        alone = bool(blocked or question or visible < _SHELL_TEXT_LIMIT)  # Hardly anything beside a check.
+        solving = solving or not sections and (checking or alone and mark is not None and not linked)
+        # Beside the page's own scripts a mark or library says nothing until they ran.
+        early = linked and before is None and not solving and not question
+        named = mark if alone and not early else None
+        if service and not shell and (box or alone and not early):
+            named = named or service
+        if named or generic:
+            captcha, asks = captcha or named or generic, asks or solving or question
+        elif service and early and alone and not shell:
+            return decided("shell")
     if require_content and (not primary_text or _loading_only(primary_text)
                             or _loading_section(primary or body, primary_text) or not _has_page_text(body)):
         return decided("shell")
@@ -1302,11 +1339,13 @@ def _page_check(html: str, url: str, headers: tuple[tuple[str, str], ...], *, pa
     if before is not None or check.sparse:
         return check
     blank = check.kind == "shell" or options["render_js"] == "always" and not _has_page_text(_page_body(page))
-    if check.kind is None and not blank:
+    if check.kind is None and not blank and check.captcha is None:
         return check
     printed = _decide_page(html, url, headers, **options)
-    if printed.kind is not None:
+    if printed.kind is not None or printed.captcha:
         return check
+    if check.captcha:
+        return printed  # With that text the page is long enough to be no mere check.
     return replace(check, unseen=True) if blank else printed
 
 
@@ -1331,7 +1370,7 @@ def _json_ld_texts(value: object) -> Iterator[str]:
             yield from _json_ld_texts(item)
 
 
-def _embedded_snapshot(html: str) -> str | None:
+def _embedded_snapshot(html: str, least: int = _EMBEDDED_TEXT_LIMIT) -> str | None:
     """Build HTML from a shell's title, description, JSON-LD and noscript text, or None when too short."""
     parser = htmltext.LexborHTMLParser(html)
 
@@ -1356,11 +1395,18 @@ def _embedded_snapshot(html: str) -> str | None:
         except (ValueError, RecursionError):
             pass  # Broken or too deep JSON-LD carries no page text.
     body = [text for text in dict.fromkeys(texts) if text and text not in (title, description)]
-    if sum(map(len, body)) < _EMBEDDED_TEXT_LIMIT:
+    if sum(map(len, body)) < least:
         return None
     blocks = (["<h1>%s</h1>" % escape(title)] if title else []) + [
         "<p>%s</p>" % escape(text) for text in [description, *body] if text]
     return "<html><head><title>%s</title></head><body>%s</body></html>" % (escape(title), "".join(blocks))
+
+
+def _captcha_refusal(name: str) -> BrewdocError:
+    """Refuse a page on which nothing but a captcha or bot check can be seen."""
+    error = _error("URL page has no readable text, only a captcha or bot check: %s", "no_readable_text", BrewdocError, name)
+    error.challenge = name
+    return error
 
 
 def _page_refusal(check: str, status: int, *, rendered: bool = False) -> BrewdocError:

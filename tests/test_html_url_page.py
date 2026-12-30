@@ -176,9 +176,14 @@ def captcha_shell(source):
             '<script src="/static/js/main.js"></script></body></html>' % source)
 
 
+def named(found):
+    """Return the check that a page shows, else its decision."""
+    return found.captcha or found.kind
+
+
 def case(kind, html, *headers, url=PAGE, **options):
     """Pair the expected decision with the check of one page."""
-    return kind, lambda: _page_check(html, url, headers, **options).kind
+    return kind, lambda: named(_page_check(html, url, headers, **options))
 
 
 def auto(starts, body):
@@ -186,7 +191,7 @@ def auto(starts, body):
     def check():
         """Name the reason to run scripts, if any."""
         found = _page_check("<html><body>%s</body></html>" % body, PAGE, (), render_js="auto")
-        return found.kind or ("sparse" if found.sparse else None)
+        return named(found) or ("sparse" if found.sparse else None)
     return starts, check
 
 
@@ -196,14 +201,14 @@ def beside(starts, content, body, head="<title>Cup</title>", mode="auto"):
         """Judge the page before its scripts."""
         found = _page_check("<html><head>%s<noscript>%s</noscript></head><body>%s</body></html>" % (head, content, body), PAGE, (),
                             render_js=mode)
-        return found.kind or ("sparse" if found.sparse else None), found.unseen
+        return named(found) or ("sparse" if found.sparse else None), found.unseen
     return starts, check
 
 
 def after(kind, source, rendered):
     """Pair the expected decision with the check of a page whose scripts turned `source` into `rendered`."""
-    return kind, lambda: _page_check(rendered, PAGE, (), scripting=True, before=_page_check(
-        source, PAGE, (), render_js="auto")).kind
+    return kind, lambda: named(_page_check(rendered, PAGE, (), scripting=True, before=_page_check(
+        source, PAGE, (), render_js="auto")))
 
 
 CHALLENGES = {
@@ -752,7 +757,7 @@ def test_long_text_behind_a_dialog_hides_no_bot_check():
     # GIVEN a long page behind a dialog that asks for a proof, and behind one that only offers something
     story = '<div aria-hidden="true"><p>%s</p></div><div role="dialog"><p>%%s</p></div>' % ("Hall 7 opens at 9. " * 80)
     # WHEN each is checked before and after its scripts
-    found = {text: [_page_check(story % text, PAGE, (), scripting=scripting).kind for scripting in (False, True)]
+    found = {text: [_page_check(story % text, PAGE, (), scripting=scripting).captcha for scripting in (False, True)]
              for text in ("Please enable cookies", "Choose a city")}
     # THEN the dialog alone decides
     assert found == {"Please enable cookies": ["generic"] * 2, "Choose a city": [None] * 2}, "long text behind the dialog must not hide a bot check from the receipt"
@@ -889,6 +894,7 @@ FRAME = '<h1>One moment</h1><p>Confirm that you are human.</p><iframe src="%s"><
     pytest.param("cloudflare", BOXED % ("cf-turnstile", "challenges.cloudflare.com/turnstile/v0/api.js"), id="turnstile-box-with-a-late-script"),
     pytest.param(None, "<h1>How checks work</h1><p>A check sets _cf_chl_opt or gokuProps, adds __cf_chl_f_tk or loads "
                  "/.well-known/ddos-guard/check.js.</p>", id="article-about-checks"),
+    pytest.param(None, "<p>Fares.</p>" + FRAME % "https://hcaptcha.com.fares.test/anchor", id="host-that-only-begins-like-a-service"),
     pytest.param("ddos-guard", '<p>One moment.</p><script src="/.well-known/ddos-guard/js-challenge/index.js"></script>', id="ddos-guard-script"),
     pytest.param("aws-waf", '<p>One moment.</p><script>window.gokuProps={"key":"a"}</script>', id="aws-settings"),
     pytest.param("cloudflare", '<p>A verificar se é humano.</p><form action="/?__cf_chl_f_tk=a"></form>'
@@ -907,10 +913,10 @@ FRAME = '<h1>One moment</h1><p>Confirm that you are human.</p><iframe src="%s"><
                  id="empty-page-with-the-library-and-a-robot-fallback"),
     pytest.param("recaptcha", LIBRARY + '<script src="https://www.googletagmanager.com/gtm.js"></script>',
                  id="empty-page-with-the-library-and-only-a-tracker-beside"),
-    pytest.param("recaptcha", LIBRARY + OWN + "<p>Welcome</p>", id="library-and-one-word-of-text"),
-    pytest.param("recaptcha", LIBRARY + OWN + '<script src="https://challenges.cloudflare.com/turnstile/v0/api.js"></script>',
+    pytest.param("shell", LIBRARY + OWN + "<p>Welcome</p>", id="library-and-one-word-of-text"),
+    pytest.param("shell", LIBRARY + OWN + '<script src="https://challenges.cloudflare.com/turnstile/v0/api.js"></script>',
                  id="empty-page-with-the-library-and-turnstile-too"),
-    pytest.param("recaptcha", LIBRARY + OWN + '<script>window._cf_chl_opt={cType:"managed"}</script>',
+    pytest.param("shell", LIBRARY + OWN + '<script>window._cf_chl_opt={cType:"managed"}</script>',
                  id="empty-page-with-the-library-and-a-cloudflare-mark"),
 ])
 def test_only_the_address_of_a_script_or_frame_names_a_captcha(decision, body):
@@ -918,20 +924,21 @@ def test_only_the_address_of_a_script_or_frame_names_a_captcha(decision, body):
     started = time.thread_time()
     # WHEN it is checked
     head, _end, body = body.rpartition("</head>")
-    found = _page_check("<html><head>%s</head><body>%s</body></html>" % (head, body), PAGE, (), render_js="auto").kind
+    found = _page_check("<html><head>%s</head><body>%s</body></html>" % (head, body), PAGE, (), render_js="auto")
     spent = time.thread_time() - started
     # THEN only an address that the page loads counts
-    assert found == decision, "a captcha address in plain text must not refuse a readable page, and a loaded one must"
+    assert named(found) == decision, "a captcha address in plain text must not refuse a readable page, and a loaded one must"
     assert spent < 0.5, "a page must not outlast its deadline in the check"
 
 
 def test_empty_page_with_the_recaptcha_library_is_judged_after_its_scripts(monkeypatch):
     # GIVEN an empty page that links the library and a script of its own, and what that made of it
     text = "<main><p>%s</p></main>" % ("We sell pears and plums. " * 60)
-    refused = (1, "URL captcha or bot challenge refused: recaptcha (HTTP 200)")
+    refused = (1, "URL page has no readable text, only a captcha or bot check: recaptcha")
     table = {"filled": ("auto", text, (0, "We sell pears and plums. " * 59 + "We sell pears and plums.\n")),
              "still empty": ("auto", "", refused), "asks for the box": ("auto", '<div class="g-recaptcha"></div>', refused),
-             "asks in words": ("auto", "<p>Confirm that you are not a robot</p>", refused), "scripts off": (None, text, refused)}
+             "asks in words": ("auto", "<p>Confirm that you are not a robot</p>", (
+                 0, "Confirm that you are not a robot\n")), "scripts off": (None, text, refused)}
 
     def convert(mode, added):
         """Return the exit code and the text or refusal."""

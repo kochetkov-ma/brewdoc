@@ -90,7 +90,8 @@ def test_client_redirect_passes_every_check_of_an_http_redirect(monkeypatch, tmp
     # GIVEN forwarding pages whose target or chain breaks one acquisition rule, and an earlier output
     output = tmp_path / "page.md"
     output.write_bytes(b"previous")
-    refused, generic = "URL redirect target refused", "URL captcha or bot challenge refused: generic (HTTP 200)"
+    refused, only = "URL redirect target refused", "URL page has no readable text, only a captcha or bot check: hcaptcha"
+    box = '<div class="h-captcha"></div><script src="https://js.hcaptcha.com/1/api.js"></script>'
     metadata, forward = "https://169.254.169.254/latest", stub("0; url=next")
     table = {
         "downgrade": ({START: stub("0; url=http://other.test/plain")}, ("redirect", DOWNGRADE, 0, [START])),
@@ -104,9 +105,9 @@ def test_client_redirect_passes_every_check_of_an_http_redirect(monkeypatch, tmp
         "back to the start": ({START: moved("next"), NEXT: stub("0; url=/docs/")}, ("redirect", REPEATED, 1, [START, NEXT])),
         "missing target": ({START: forward, NEXT: dict(page_hop("<p>Gone</p>"), status=404)},
                            ("status", "URL HTTP status refused: 404", 1, [START, NEXT])),
-        "challenge behind": ({START: forward, NEXT: page_hop("<p>Please enable cookies</p>")},
-                             ("challenge", generic, 1, [START, NEXT])),
-        "challenge first": ({START: stub("0; url=next", "<p>Checking your browser</p>")}, ("challenge", generic, 0, [START])),
+        "challenge behind": ({START: forward, NEXT: page_hop(box)},
+                             ("no_readable_text", only, 1, [START, NEXT])),
+        "challenge first": ({START: stub("0; url=next", box)}, ("no_readable_text", only, 0, [START])),
         "picture behind": ({START: forward, NEXT: ok((("Content-Type", "image/png"),), b"\x89PNG")},
                            ("media", "URL content type refused: image/png", 1, [START, NEXT]))}
 
@@ -992,9 +993,9 @@ def test_page_is_not_fetched_again_without_one_literal_cookie_and_a_reload(monke
         "script that is only text": (LITERAL.replace("<script>", "<script type=text/plain>"), (), unread(
             (START, None), cookie=ABSENT, reason="URL page has no readable text")),
         "captcha": (LITERAL.replace("<body>", "<body>" + captcha), (), unread(
-            (START, None), cookie=ABSENT, reason="URL captcha or bot challenge refused: recaptcha (HTTP 200)")),
+            (START, None), cookie=ABSENT, reason="URL page has no readable text, only a captcha or bot check: recaptcha")),
         "challenge in the title": (LITERAL.replace("<body>", "<title>Checking your browser</title><body>"), (), unread(
-            (START, None), cookie=ABSENT, reason="URL captcha or bot challenge refused: generic (HTTP 200)")),
+            (START, None), cookie=ABSENT, reason="URL page has no readable text, only a captcha or bot check: generic")),
         "ordinary page": (STORY, (), read((START, None), cookie=ABSENT)),
         **{"%s, %s" % (name, " ".join(flags)): (page, flags, waits) for name, page in (("helper function", HELPER), ("literal", LITERAL))
            for flags in (("--no-render-js",), ("--render-js", "never"))}}

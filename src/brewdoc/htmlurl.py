@@ -26,7 +26,7 @@ import threading
 import time
 import zlib
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from html import escape
 from pathlib import Path, PurePosixPath
 from urllib.parse import unquote, urlsplit, urlunsplit
@@ -41,13 +41,13 @@ from brewdoc._inspection_common import InspectionContext
 from brewdoc._ole import embedded_document_name
 from brewdoc._urlcookie import MODES, Cookie, CookieJar
 from brewdoc._urlcss import MAX_CSS, stylesheet_hrefs
-from brewdoc._urlpage import (_CHECK_RESULTS, _RECEIPT_ERROR_LIMIT, _TRACKERS, PageCheck, _acquisition, _chosen_link, _client_redirect,
-                              _failed_startup, _guarded_reload, _html_syntax, _lacks_text,
+from brewdoc._urlpage import (_RECEIPT_ERROR_LIMIT, _TRACKERS, _acquisition, _answers_check, _captcha_refusal, _chosen_link,
+                              _client_redirect, _failed_startup, _guarded_reload, _html_syntax, _lacks_text,
                               _no_text_refusal, _onload_target, _own_host, _page_base, _page_check, _page_parts, _page_refusal,
                               _primary_collapsed, _quiet, _record_partial, _reload_cookie, _runnable_scripts, _says_little,
                               _script_gain, _script_redirect, _sheet_url, _shows_loading, _snapshot)
 from brewdoc._urlchoice import (_converts, _scripts_lost_text, _shell_content, _stands_for, enriched, may_replace,
-                                outgrown, readable_words)
+                                outgrown, readable_words, text_before)
 from brewdoc._urlnotice import holds_content, only_notice
 from brewdoc._urljs import HINT_LIMIT
 from brewdoc._urljs.causes import cause, spent_budget
@@ -876,12 +876,21 @@ def _text_snapshot(body: bytes, label: str | None) -> bytes:
 
 def _withheld(url: str) -> BrewdocError | None:
     """Return why no script may ask this valid address, directly or by a redirect, else None."""
-    parts = urlsplit(url)
-    if _CHECK_RESULTS.fullmatch(parts.hostname + unquote(parts.path)):
-        return _error("URL answer to a bot check refused", "url")
-    if parts.hostname.endswith(".local"):  # The time of a lookup would tell the names of the user's network.
+    if name := _answers_check(url):
+        refusal = _error("URL answer to a bot check refused", "url")
+        refusal.check = name
+        return refusal
+    if urlsplit(url).hostname.endswith(".local"):  # The time of a lookup would tell the names of the user's network.
         return _error("URL private or special-use destination refused", "url")
     return None
+
+
+def _check_target(current: str, location: str) -> str | None:
+    """Name the check that a page answers by leading on to this address. Such an address is never asked."""
+    try:
+        return _answers_check(_validate_url(_joined_url(current, location)))
+    except (BrewdocError, ValueError):  # Refused where it is followed.
+        return None
 
 
 def _next_hop(current: str, location: str, redirects: list[str], status: int, cookies: CookieJar, mode: str,
@@ -1080,7 +1089,7 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
     chain = budget if kind == "html" else {"cookies": CookieJar(), "visits": {}}  # Pages share a jar and what was sent to each address.
     cookies, visits = cookies or chain["cookies"], chain["visits"]
     mode, hops = MODES.get(kind, credentials), []
-    response = site = None
+    response = site = answered = None
     try:
         while True:
             if kind not in ("html", "css") and (refusal := _withheld(current)):
@@ -1140,8 +1149,8 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
                     try:
                         source = _bounded(_page_source(response["body"], response["headers"],
                                                        _charset(response["headers"]))[0])
-                        check = _page_check(source, current, response["headers"],
-                                            blocked=response["status"]).kind
+                        found = _page_check(source, current, response["headers"], blocked=response["status"])
+                        check = found.captcha or found.kind
                     except BrewdocError:
                         pass  # An undecodable error page keeps the plain status refusal.
                 if check in (None, "shell"):
@@ -1150,7 +1159,8 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
             if 200 <= response["status"] < 300:
                 page = _validate_media(response["body"], response["headers"], kind, current)
                 location = page and _forward(_bounded(page), current, response["headers"], budget["scripts"])
-                if location:
+                answered = location and _check_target(current, location)
+                if location and not answered:
                     visits.clear()
                     target = _next_hop(current, location, redirects, response["status"], cookies, mode, visits)
                     redirects.append(current)
@@ -1172,7 +1182,7 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
                              "entity_sha256": hashlib.sha256(response["entity"]).hexdigest(),
                              "body_sha256": hashlib.sha256(response["body"]).hexdigest(),
                              "redirects": tuple(redirects), "hops": tuple(hops)}
-                            | ({"credentials": credentials} if post else {}))
+                            | ({"credentials": credentials} if post else {}) | ({"check": answered} if answered else {}))
             if kind == "css":
                 for resource in (*redirects, current):
                     cache[_request_key(resource)] = response
@@ -1526,7 +1536,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
     suffix = ".html"
     stage = "timeout"
     final_url = None
-    followed = opened = None
+    followed = opened = withheld = None  # `withheld`: the check that a page would have answered.
     unsure = bool(_sent) and _sent["unsure"]  # Whether this page took the place of words that may have been the content.
     words_before = _sent["words"] if _sent else frozenset()  # Scripts left these words behind to come here.
     least = _sent["least"] if _sent else 0  # So many readable characters must stand in place of a page with content.
@@ -1624,7 +1634,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
             own = frozenset(urlsplit(address).hostname for address in (*redirects, final_url))
             check = _page_check(source, final_url, response["headers"], render_js=render_js, own=own,
                                 scripting=render_js == "always")
-            if check.kind is None and budget["reload"] and not budget["reloaded"] and (cookie := _guarded_reload(source, final_url, jar.shown())):
+            if check.kind is None and not check.captcha and budget["reload"] and not budget["reloaded"] and (cookie := _guarded_reload(source, final_url, jar.shown())):
                 with contextlib.suppress(URLPolicyError):  # Without another cookie of the server its answer would be the same.
                     _next_hop(final_url, final_url, [*redirects], response["status"], budget["cookies"], "include", budget["visits"])
                     if _wrote(budget["cookies"], cookie, final_url):
@@ -1634,7 +1644,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                         if not followed[0]:
                             return followed
                         unsure = True
-            if fetch_css and check.kind in (None, "shell") and re.search("<link", source, re.I):
+            if fetch_css and check.kind in (None, "shell") and not check.solving and re.search("<link", source, re.I):
                 parser = htmltext.LexborHTMLParser(source)
                 scripting = render_js == "always" or (render_js == "auto" and check.kind == "shell" and not check.unseen)
                 budget["css_cache"] = dict.fromkeys(map(_request_key, (*redirects, final_url)))
@@ -1644,6 +1654,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                                         parser=parser, scripting=scripting, own=own)
                 del parser
             csp = any(key.lower() == "content-security-policy" for key, _ in response["headers"])
+            leads_to_check = response.get("check")
             del response
             if render_js and _runnable_scripts(source):
                 acquisition["first_cause"] = cause("scripts_not_started")
@@ -1651,11 +1662,15 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                 raise _page_refusal(check.kind, acquisition["http_status"])
             static = source
             route_url = final_url
+            withheld = leads_to_check
             # Text that no browser shows may start scripts, but stays when they bring nothing better.
             unseen = check.unseen
             # A sparse or thin page is readable. Its scripts run only to be sure, so nothing they do may cost its text.
             kept = check.sparse or check.thin or unseen
             run_scripts = render_js == "always" or render_js == "auto" and (check.kind == "shell" or kept)
+            if check.solving:  # They would answer the check.
+                run_scripts = False
+                acquisition.update({key: value for key, value in _acquisition(False).items() if key in javascript})
             stands = False  # A thin page to which its scripts added nothing.
             snapshot_kind = "static_html"
             acquisition["capture_status"] = "static"
@@ -1700,7 +1715,9 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                     """Return what a request gets that never leaves, else None."""
                     address = request["url"].partition("#")[0]
                     if refusal := _withheld(address):
-                        return refusal
+                        # No page waits for what Cloudflare measures on ordinary pages, so it costs them no label.
+                        return {"status": 204, "headers": (), "body": b"", "final_url": address} if (
+                            getattr(refusal, "check", None) == "cloudflare" and "/jsd/" in address) else refusal
                     host = urlsplit(address).hostname
                     if (check.sparse or check.thin or check.empty) and not _own_host(host, own) and _TRACKERS.search(host):
                         return {"status": 204, "headers": (("Access-Control-Allow-Origin", "*"),), "body": b"",
@@ -1721,7 +1738,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
 
                 def fetch(request: dict) -> dict:
                     """Revalidate the finite parent request before guarded acquisition."""
-                    nonlocal unanswered, repeated, asked
+                    nonlocal unanswered, repeated, asked, withheld
                     post = isinstance(request, dict) and request.get("method") == "POST"
                     if (not isinstance(request, dict) or request.get("kind") not in ("script", "module", "api")
                             or post and not allow_post or request.get("method", "GET") not in ("GET", "HEAD", "POST")
@@ -1738,6 +1755,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                         return answer
                     asked |= kind != "script" or _request_key(address) not in named
                     if answer is not None:
+                        withheld = withheld or getattr(answer, "check", None)
                         raise _failed_again(answer)  # Else it keeps this frame, and the frame a body.
                     if post:
                         left_in, places = (len(redirects), request.get("round")), len(budget["post_places"])
@@ -1780,6 +1798,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                                 target = answer["final_url"].partition("#")[0]
                                 answers[kind, target] = answer | {"final_url": target}
                     if isinstance(answer, BrewdocError):
+                        withheld = withheld or getattr(answer, "check", None)  # A redirect led there.
                         raise _failed_again(answer)
                     unanswered |= kind == "api" and answer["status"] >= 400
                     # Every tag sees its own fragment, unless the redirect set one.
@@ -1816,7 +1835,11 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                             _bounded(capture["fullest"]["html"])
                         except BrewdocError:  # Only this earlier state is unusable, not the page.
                             capture["fullest"] = None
-                if (left := capture.get("left") or ""):
+                left = capture.get("left") or ""
+                answered = left and _check_target(final_url, left)
+                leads_to_check = leads_to_check or answered
+                withheld = leads_to_check or withheld
+                if left and not check.captcha and not answered:  # A check may have sent it.
                     opened = _site_of(left, final_url)
                     states = [static, capture["html"], (capture.get("fullest") or capture)["html"]]
                     with contextlib.suppress(URLPolicyError):  # An address that repeats or is not allowed leaves this page.
@@ -1884,7 +1907,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                                                    route_url=route)[0], route)
 
                 if fullest and before.kind == "shell" and (
-                        check.kind == "shell" or check.kind is None and not shows_content(source, route_url)):
+                        check.kind == "shell" or check.captcha or check.kind is None and not shows_content(source, route_url)):
                     # A shell had nothing to lose, so an earlier state with content stands for a last one without.
                     earlier_route = fullest.get("route_url", final_url)
                     earlier_styles = styles.copy() if styles else styles
@@ -1897,31 +1920,31 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                             acquisition["error_count"] -= 1
                             snapshot_kind = "javascript_dom"
                         _record_partial(acquisition, "content_not_confirmed", acquisition["final_url"])
+                revealed = None if before.captcha else check.captcha  # A check that only the scripts brought.
                 if before.sparse:
                     gain = loading = False
                     if check.kind is None:
                         gain, loading = _script_gain(static, source, final_url, route_url, styles, rendered_styles)
-                    if check.kind != "shell":
-                        acquisition["challenge"] = check.kind
-                    doubt = gain is False or loading or unanswered or repeated or gain is None and not _quiet(acquisition)
-                    if not gain and not (gain is False and check.kind is None and outgrown(
+                    acquisition["challenge"] = check.captcha or (check.kind if check.kind != "shell" else None)
+                    doubt = gain is False or bool(check.captcha) or loading or unanswered or repeated or gain is None and not _quiet(acquisition)
+                    if not gain and not (gain is False and check.kind is None and not check.asks and outgrown(
                             static, source, final_url, route_url, styles, rendered_styles)):
-                        source, check, snapshot_kind = static, PageCheck(), "static_html"
+                        source, check, snapshot_kind = static, before, "static_html"
                     if doubt:
                         _record_partial(acquisition, "content_not_confirmed", acquisition["final_url"])
                     elif not gain:
                         acquisition.update(capture_status="static", errors=[], error_count=0, first_cause=None)
                 elif before.thin and (check.kind or time.monotonic() >= deadline  # The comparison itself takes seconds.
                                       or not enriched(static, source, final_url, route_url, styles, rendered_styles)):
-                    if check.kind != "shell":
-                        acquisition["challenge"] = check.kind
-                    source, check, snapshot_kind, stands = static, PageCheck(), "static_html", True
+                    acquisition["challenge"] = check.captcha or (check.kind if check.kind != "shell" else None)
+                    source, check, snapshot_kind, stands = static, before, "static_html", True
                     acquisition["capture_status"] = "static"
                 elif ignored_timers and before.kind is None and snapshot_kind == "javascript_dom" and (
                         check.kind not in (None, "shell") or _scripts_lost_text(
                             static, source, final_url, route_url, styles, rendered_styles, strict=True)):
                     # A timer that never ran could have shown the text again.
-                    source, check, snapshot_kind, rendered_styles = static, PageCheck(), "initial_html_content_fallback", styles
+                    acquisition["challenge"] = check.captcha
+                    source, check, snapshot_kind, rendered_styles = static, before, "initial_html_content_fallback", styles
                     acquisition["first_cause"] = cause("limit", "timers")
                     _record_partial(acquisition, snapshot_kind)
                 if unseen and check.kind not in (None, "shell"):
@@ -1934,28 +1957,43 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                              or _primary_collapsed(before, check, static, source)
                              or check.kind is None and _failed_startup(acquisition, before, check))
                         or before.kind is None and not (before.sparse or before.thin)
-                        and _scripts_lost_text(static, source, final_url, route_url, styles, rendered_styles)):
-                    source, check, snapshot_kind = static, PageCheck(), "initial_html_content_fallback"
+                        and (revealed and not enriched(static, source, final_url, route_url, styles, rendered_styles)
+                             or _scripts_lost_text(static, source, final_url, route_url, styles, rendered_styles))):
+                    acquisition["challenge"] = check.captcha
+                    source, check, snapshot_kind = static, replace(before, kind=None), "initial_html_content_fallback"
                     _record_partial(acquisition, snapshot_kind)
                 elif snapshot_kind != "static_html":
                     if before.kind == "shell" and check.kind is None:
                         page = _snapshot(source, final_url, sheets=rendered_styles and rendered_styles.copy(),
                                          scripting=True, route_url=route_url)[0]
                         notice, content = only_notice(page, route_url), _shell_content(static, unseen)
+                        if not content and (check.asks or withheld):
+                            content = text_before(static, final_url)
                         # Such text is readable without scripts, so no login, error or few other words take its place.
                         old = readable_words(static) if unseen else ()
-                        if content and (notice or unseen and not may_replace(page, route_url, old)
+                        if content and (notice or check.asks and not {*readable_words(_snapshot(content[0], final_url)[0])} <= {*readable_words(page)}
+                                        or unseen and not may_replace(page, route_url, old)
                                         or not _stands_for(page, route_url, content[0], acquisition["capture_status"] == "settled")):
-                            check = before
+                            acquisition["challenge"], check = check.captcha, before
                         elif notice and only_notice(_snapshot(  # What a cookie dialog covers will be printed too.
                                 source, final_url, sheets=rendered_styles and rendered_styles.copy(), scripting=True,
                                 route_url=route_url, uncover=True)[0], route_url):
+                            if check.captcha:
+                                raise _captcha_refusal(check.captcha)
                             raise _error("URL page shows only %s after its scripts", "no_readable_text", BrewdocError,
                                          notice)
                         del page
                     styles = rendered_styles
             if check.kind:  # The last capture is still a shell: convert what the page holds without scripts or refuse.
-                if not (content := _shell_content(static, unseen)):
+                content = _shell_content(static, unseen)
+                if not content and run_scripts and (check.captcha or acquisition["challenge"] or withheld):
+                    content = text_before(static, final_url)
+                if not content and (check.captcha or withheld):
+                    page = _snapshot(source, final_url, sheets=styles and styles.copy(), scripting=True, route_url=route_url)[0]
+                    if not holds_content(page, route_url):
+                        raise _captcha_refusal(check.captcha or withheld)
+                    content = source, snapshot_kind
+                if not content:
                     if implicit and acquisition["engine"] is None:
                         raise _error("URL page needs JavaScript and the engine is unavailable", "prerequisites")
                     if opened:
@@ -1967,7 +2005,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                     _record_partial(acquisition, "javascript_required", acquisition["final_url"])
                 elif snapshot_kind == "static_html":
                     _record_partial(acquisition, "content_not_confirmed", acquisition["final_url"])
-                else:
+                elif snapshot_kind != "javascript_dom":
                     _record_partial(acquisition, snapshot_kind)
             del static
             stage = "snapshot"
@@ -1980,7 +2018,11 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                                        uncover=not article or _says_little(_page_parts(covered)[0])
                                        or only_notice(covered, route_url) is not None)
             if _lacks_text(snapshot):
+                if captcha := check.captcha or acquisition["challenge"] or withheld:
+                    raise _captcha_refusal(captcha)
                 raise _no_text_refusal(source, rendered=acquisition["engine"] is not None, site=opened)
+            if words_before and check.asks:  # A check takes the place of no words.
+                raise _captcha_refusal(check.captcha)
             compare(covered, route_url)
             del covered
             if scripted and _shows_loading(snapshot):
@@ -1989,6 +2031,12 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
             elif (stands or acquisition["first_cause"] == cause("scripts_not_started")) and _shows_loading(
                     snapshot, short=True):
                 acquisition["capture_status"] = "partial"
+            if leads_to_check or withheld and acquisition["capture_status"] != "static":
+                acquisition.update(capture_status="partial", challenge=acquisition["challenge"] or withheld)
+                if (acquisition["first_cause"] or {"kind": "script_error"})["kind"] in ("script_error", "loading_text", "scripts_not_started"):
+                    acquisition["first_cause"] = cause("captcha", withheld)
+            if check.captcha:
+                acquisition.update(capture_status="partial", challenge=check.captcha, first_cause=cause("captcha", check.captcha))
             del source
             if styles:
                 acquisition["unsupported_resources"].remove("stylesheets")
@@ -2039,6 +2087,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
         if scripts:
             acquisition["first_cause"] = acquisition["first_cause"] or spent
         acquisition["challenge"] = getattr(exc, "challenge", None)
+        if acquisition["challenge"] and stage == "no_readable_text":
+            acquisition["first_cause"] = cause("captcha", acquisition["challenge"])
         refusal = acquisition_refusal(exc, stage, scripts=scripts)
         suffix = getattr(exc, "document_suffix", suffix)
         route = _html_receipt_route(article, links) if suffix == ".html" else ROUTES[suffix]
