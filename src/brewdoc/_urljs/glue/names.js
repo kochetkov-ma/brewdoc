@@ -198,6 +198,16 @@
     replaceSync() { this.cssRules = []; }
     replace() { this.replaceSync(); return promiseResolve(this); }
   }
+  // LinkeDOM refuses a rule with an empty declaration, such as `font-size:;`. Browsers skip the declaration and keep the rule.
+  for (const { prototype } of [libExports.CSSStyleSheet, libExports.CSSGroupingRule]) {
+    const insert = saved(prototype.insertRule);
+    setMethod(prototype, 'insertRule', function insertRule(rule, index) {
+      try { return insert(this, rule, index); } catch (reason) {
+        const empty = /("[^"]*"|'[^']*')|([{;])\s*(?:(?:[\w-]+\s*:\s*)?;\s*)+/g;
+        try { return insert(this, asString(rule).replace(empty, (all, text, start) => text ?? start), index); } catch { throw reason; }
+      }
+    });
+  }
   // No layout exists, so no size ever changes.
   class ResizeObserver {
     constructor(callback) { if (typeof callback !== 'function') throw new NativeTypeError('observer callback required'); }

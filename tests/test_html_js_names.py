@@ -255,6 +255,13 @@ ITEMS = ("const d=document.createElement('ul');d.innerHTML='<li>1</li><li>2</li>
          "seen=[],see=()=>seen.push(d.textContent);")
 PICTURE = "'data:image/gif;base64,R0lGODlhAQABAAAAACw='"
 DOM_REPAIRS = {
+    # tiny-slider inserts a size that it does not know. Browsers skip the empty declaration and refuse only a broken rule.
+    "style-rule-with-an-empty-value": ("const {sheet}=document.head.appendChild(document.createElement('style')),seen=[],add=(owner,rule,index)=>{try{owner.insertRule(rule,index);"
+        "seen.push(owner.cssRules[0].cssText)}catch(e){seen.push(e.name)}};for(const rule of ['#a > .b{font-size:;}','a{;;color:;}','a{color:;margin:0}','a{content:\"; b:;\";color:;}',"
+        "'>>{color:;}','{color:;}','a{color:;}b{}','a{color:;}}'])add(sheet,rule);add(sheet,'a{color:;}',99);add(sheet,'@media print{a{color:;}}');"
+        "const media=sheet.cssRules[0];add(media,'b{color:;}');add(media,'>>{color:;}');out([...seen,sheet.cssRules.length])",
+        ["#a > .b { }", "a { }", "a { margin: 0; }", 'a { content: "; b:;"; }', *["SyntaxError"] * 4, "IndexSizeError", "@media print {\n  a { }\n}",
+         "b { }", "SyntaxError", 5]),
     # Video players listen to the list, copy it and use the track that they add. hls.js asks by a timer if `onchange` is missing.
     "text-tracks": ("const seen=[],see=()=>{};for(const kind of ['video','audio']){const player=document.createElement(kind),{textTracks:list}=player;"
         "list.addEventListener('change',see);list.removeEventListener('change',see);const track=player.addTextTrack('subtitles','Text','en');track.mode='disabled';"
