@@ -725,6 +725,12 @@ DOM_REPAIRS = {
         "const named=[document.forms.g===f,document.forms.f===f,document.forms.zz,document.images.i,document.forms.length,document.forms.item(0)===f];f.setAttribute('name','h');named.push(document.forms.g,document.forms.h===f);"
         "d.remove();out([seen,named.map(String),document.forms.namedItem('h')])",
         [["true,,,true"] * 7 + [",".join(["undefined"] * 4)], ["true", "true", "undefined", "undefined", "1", "true", "undefined", "true"], None]),
+    "fields-of-a-disabled-fieldset": ("const d=document.createElement('div'),x=n=>'<input required name='+n+'>';d.innerHTML='<form><fieldset disabled>'+x('a')+'<p>'+x('b')+'</p><legend>'+x('c')+'<fieldset>'+x('d')+'</fieldset></legend>'"
+        "+'<legend>'+x('e')+'</legend><fieldset><legend>'+x('f')+'</legend></fieldset></fieldset><fieldset>'+x('g')+'</fieldset></form>';const f=d.firstChild,s=f.firstChild,"
+        "sent=()=>[...new FormData(f).keys()].join(''),missing=()=>[...f.querySelectorAll('input')].filter(i=>!i.checkValidity()).map(i=>i.name).join(''),"
+        "able=()=>[...f.querySelectorAll('input')].filter(i=>i.willValidate).map(i=>i.name).join(''),seen=[s.disabled,sent(),missing(),able()];"
+        "s.disabled=false;seen.push(s.hasAttribute('disabled'),sent(),missing(),able());s.disabled=true;out([...seen,s.getAttribute('disabled'),sent(),s.elements[0].disabled])",
+        [True, "cdg", "cdg", "cdg", False, "abcdefg", "abcdefg", "abcdefg", "", "cdg", False]),
     "submit-with-a-button": ("const f=document.createElement('form'),seen=[];f.innerHTML='<button name=b>go</button>';f.onsubmit=e=>seen.push(e.submitter&&e.submitter.name);"
         "f.requestSubmit(f.firstChild);f.requestSubmit();f.requestSubmit(null);out(seen)", ["b", None, None]),
     # Next.js keeps its tree of routes here: deep, with the same part in several places. Old scripts replace built-ins.

@@ -206,6 +206,17 @@
     return field;
   };
   reader(HTMLFormElement, 'elements', function () { return fieldsOf(this); });
+  reflect(HTMLFieldSetElement, { disabled: 'disabled' }, true);
+  // A disabled fieldset disables the fields inside it, except those in its first legend.
+  const isDisabled = field => {
+    if (field.disabled) return true;
+    for (let node = field, above; above = node.parentNode; node = above) {
+      if (above.localName !== 'fieldset' || rawAttribute(above, 'disabled') === null) continue;
+      if (node.localName !== 'legend') return true;
+      for (let before = childBefore(node); before; before = childBefore(before)) if (before.localName === 'legend') return true;
+    }
+    return false;
+  };
   // No `name` or `type` here: with them `FormData` would send a fieldset.
   for (const kind of [HTMLFieldSetElement, HTMLOutputElement, HTMLObjectElement]) reader(kind, 'form', function () { return formOf(this); });
   reader(HTMLFieldSetElement, 'elements', function () { return findBelow(this, 'fields', isField, true); });
@@ -253,7 +264,7 @@
   });
   // A form field is checked for `required` and for a message of the page. No user types here, so no other rule can fail.
   const messages = new WeakMap();
-  const isMissing = field => field.hasAttribute('required') && !field.disabled && !(/^(?:checkbox|radio)$/i.test(field.type)
+  const isMissing = field => field.hasAttribute('required') && !isDisabled(field) && !(/^(?:checkbox|radio)$/i.test(field.type)
     ? field.checked : field.value);
   class ValidityState {
     #field;
@@ -279,7 +290,7 @@
   }
   for (const kind of fieldKinds) {
     defineProperty(kind.prototype, 'validity', { configurable: true, enumerable: true, get() { return new ValidityState(this); } });
-    defineProperty(kind.prototype, 'willValidate', { configurable: true, enumerable: true, get() { return !this.disabled; } });
+    defineProperty(kind.prototype, 'willValidate', { configurable: true, enumerable: true, get() { return !isDisabled(this); } });
     defineProperty(kind.prototype, 'validationMessage', { configurable: true, enumerable: true, get() {
       return weakGet(messages, this) || (isMissing(this) ? 'Please fill out this field.' : ''); } });
     setMethod(kind.prototype, 'setCustomValidity', function (message) { weakSet(messages, this, asString(message)); });
