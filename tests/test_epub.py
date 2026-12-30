@@ -219,9 +219,9 @@ SHARED_BODIES = [
                  '4<i aria-hidden="true"><style>a{}</style></i>8 1<i aria-hidden="true">&#173;</i>2</p>',
                  '# 2 10 software 2 10 2 10\n\n2 10 software 2 10 software 2 10 2 10 Yes No 210 10⁶ 4.5 120 4.5 120 software 3. 5 48 12\n',
                  id="left-out-pictures-drawings-and-signs-part-numbers"),
-    pytest.param('<p>10<sup>2</sup>%s3 CO<sub>2</sub>%semissions 10<sup>2</sup>%s/3 10%s<sup>6</sup> 10<sub>2</sub>%s<sup>3</sup> 3%s,5 1%s:30, '
+    pytest.param('<p>10<sup>2</sup>%s3 CO<sub>2</sub>%semissions 10<sup>2</sup>%s/3 10%s<sup>6</sup> 10<sub>2</sub>%s<sup>3</sup> 3%s,5 1%s:30 10<sup>2</sup>%s,5, '
                  '10<sup>2%s3</sup> 10<sup><i>2</i>%s3</sup> 10<sup>2</sup>%s<sup>3</sup> 2<sup>1%s<sup>3</sup></sup> 2<sup>1<sup>3</sup>%s4</sup></p>'
-                 % ((PICTURE,) * 12), '10² 3 CO₂ emissions 10²/3 10⁶ 10₂³ 3 ,5 1 :30, 10^(2 3) 10^(2 3) 10² ³ 2^(1³) 2^(1³ 4)\n',
+                 % ((PICTURE,) * 13), '10² 3 CO₂ emissions 10²/3 10⁶ 10₂³ 3,5 1:30 10²,5, 10^(2 3) 10^(2 3) 10² ³ 2^(1³) 2^(1³ 4)\n',
                  id="pictures-beside-and-between-scripts"),
     pytest.param('<p>10<sup>%s6</sup> m<sup>2%s</sup> 10<sup><img alt=" "/>6</sup> 10<sup><img alt="x" hidden=""/>6</sup> 10<sup><a id="q"></a>6</sup> 10<sup><a id="r">6</a></sup> '
                  '10<sup><a href="#t"></a>6</sup> 10<sup><a href="https://x.test/">%s</a>6</sup> 10<sup><code></code>6</sup> 10<sup>%s6</sup> '

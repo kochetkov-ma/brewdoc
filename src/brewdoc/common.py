@@ -1027,8 +1027,6 @@ _STARTS_PART = re.compile(r"[^\W_]|[$\xa2-\xa5\u20a0-\u20cf]|[-+.\u2212][0-9]")
 def _fuses(before: str, text: str, words: bool) -> bool:
     """Tell whether `text` right behind `before` would read as one word or number, although something stood between.
     Without `words` only numbers count."""
-    if before.isdigit() and text[0] in ",:" and text[1:2].isdigit():
-        return True
     start = _STARTS_PART.match(text)
     return start is not None and (before.isalnum() or before in _AFTER_PART) and (
         words or before.isdigit() or start[0][-1].isdigit())

@@ -561,8 +561,8 @@ LEFT_OUT_TEXT = {
         '1 5 software 5 7 software', 1, 0),
     "icons part numbers but no words": (
         '<p>4.5<i aria-hidden="true"></i>120 2<b aria-hidden="true"><i></i></b>10 99%RTP<i aria-hidden="true"></i>21 A<i aria-hidden="true"></i>4 '
-        'soft<i aria-hidden="true"></i>ware 3.<svg></svg>5 1,<img>234 5<svg></svg>.5 5<img>km a.<svg></svg>com $<svg></svg>5</p>',
-        '4.5 120 2 10 99%RTP 21 A 4 software 3. 5 1, 234 5 .5 5 km a.com $5', 1, 0),
+        'soft<i aria-hidden="true"></i>ware 3.<svg></svg>5 1,<img>234 5<svg></svg>.5 5<img>km a.<svg></svg>com $<svg></svg>5 3<img>,5 1<img>:30 10<sup>2</sup><img>,5</p>',
+        '4.5 120 2 10 99%RTP 21 A 4 software 3. 5 1, 234 5 .5 5 km a.com $5 3,5 1:30 10²,5', 1, 0),
     "a sign that belongs to the number": (
         '<p>$19<b aria-hidden="true">.</b>99 1<b aria-hidden="true">,</b>234 12<b aria-hidden="true"> : </b>30 1<b aria-hidden="true">, </b>234 5<b aria-hidden="true"> .</b>7 a<b aria-hidden="true">:</b>3 '
         '2<b aria-hidden="true">.</b>b 3%s<b aria-hidden="true">.</b>14</p>' % DOT, '$19.99 1,234 12 30 1 234 5 7 a 3 2 b 3 14', 1, 0),

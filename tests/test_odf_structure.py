@@ -211,12 +211,12 @@ DRAWINGS = [
                  + p("e" + PHOTO + span("-x", "Sup") + " Great" + PHOTO + "! See 3" + PHOTO + ",<text:span>5</text:span>, a" + PHOTO + ",5 or 4"
                      + PHOTO + ", Yes" + PHOTO + "No <text:a xlink:href=\"https://e.org/\">site</text:a>" + PHOTO + ", x 10" + span("2" + PHOTO + "3", "Sup")
                      + " 10" + span("2", "Low") + PHOTO + span("3", "Sup") + " 10" + span("2", "Sup") + PHOTO + "3 CO" + span("2", "Low") + PHOTO
-                     + "emissions 10" + span("2", "Sup") + PHOTO + "/3")
+                     + "emissions 10" + span("2", "Sup") + PHOTO + "/3 1" + PHOTO + ":30 10" + span("2", "Sup") + PHOTO + ",5")
                  + h("Total 2" + PHOTO + "10", 2) + p('<text:a xlink:href="https://e.org/">2' + PHOTO + "10</text:a>" + NOTE % p("3" + PHOTO + "4"))
                  + grid(cell(p("2" + PHOTO + "10")) + cell(p(PHOTO))),
-                 "Week 2 10 hours, 3 ,5, 4 5, 5 6, mc 2, 78 words\n\ne^(-x) Great! See 3 ,5, a,5 or 4, Yes No [site](https://e.org/), x 10^(2 3) 10₂³ 10² 3 CO₂ emissions 10²/3\n\n### Total 2 10\n\n[2 10](https://e.org/)[^1]\n\n"
+                 "Week 2 10 hours, 3,5, 4 5, 5 6, mc 2, 78 words\n\ne^(-x) Great! See 3,5, a,5 or 4, Yes No [site](https://e.org/), x 10^(2 3) 10₂³ 10² 3 CO₂ emissions 10²/3 1:30 10²,5\n\n### Total 2 10\n\n[2 10](https://e.org/)[^1]\n\n"
                  "| 2 10 |  |\n| --- | --- |\n\n[^1]: 3 4\n",
-                 ["pictures without alternative text: 25", "form controls: 1"], id="objects-in-the-line"),
+                 ["pictures without alternative text: 27", "form controls: 1"], id="objects-in-the-line"),
     pytest.param("<draw:frame%s><draw:image/>%s</draw:frame>" % (NAMED, alt("Plan", "")) + "<draw:frame%s><draw:image/></draw:frame>" % NAMED,
                  'Image: alt="Plan"\n', ["pictures without alternative text: 1"], id="pictures"),
 ]
