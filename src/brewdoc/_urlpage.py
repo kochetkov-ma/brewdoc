@@ -402,10 +402,8 @@ def _page_base(parser, final_url: str, *, normalize: bool = False, route_url: st
             if normalize:
                 base.attrs["href"] = target
             return target
-        except (ValueError, URLSyntaxError):
+        except (ValueError, URLPolicyError):
             pass
-        except URLPolicyError as exc:
-            raise _error("URL page base refused", "snapshot", URLPolicyError) from exc
     return route_url or final_url
 
 
@@ -570,7 +568,7 @@ def _guarded_reload(html: str, url: str, shown: str) -> tuple[str, str] | None:
 # A place that a script fills, with the zero before a counter.
 _UNFILLED = re.compile(r"0?\{\{[^{}]{0,500}\}\}")
 # Children of a body that neither show text nor wait for some.
-_NO_PLACE = frozenset({"-text", "-comment", "noscript", "link", "meta", "br", "input"})
+_NO_PLACE = frozenset({"-text", "-comment", "noscript", "link", "meta", "br", "hr", "input"})
 
 
 def _is_dialog(node) -> bool:
@@ -1411,6 +1409,35 @@ def _embedded_snapshot(html: str, least: int = _EMBEDDED_TEXT_LIMIT) -> str | No
     blocks = (["<h1>%s</h1>" % escape(title)] if title else []) + [
         "<p>%s</p>" % escape(text) for text in [description, *body] if text]
     return "<html><head><title>%s</title></head><body>%s</body></html>" % (escape(title), "".join(blocks))
+
+
+def _labels_snapshot(html: str, url: str, sheets=None, scripting: bool = False) -> str | None:
+    """Build HTML from the title, the description and all visible labels of a page without text, or None without any.
+    It never shows what a field holds."""
+    parser = htmltext.LexborHTMLParser(html)
+    _url_visibility(parser, html, sheets=sheets, base=_page_base(parser, url) if sheets else None, scripting=scripting)
+    title = " ".join(" ".join(node.text() for node in parser.css("head title")).split())
+    node = parser.css_first('meta[name="description"], meta[property="og:description"]')
+    lines, memo = [title, node.attributes.get("content") if node is not None else ""], {}
+    parser.strip_tags(["script", "style", "template", *(["noscript"] if scripting else [])])
+    for node in parser.css("a, button, label, option, input, textarea, img, iframe, frame"):
+        if _inherited(node, memo, lambda parent: htmltext._hidden(parent) or None) or _counts_visits(node):
+            continue
+        attributes = node.attributes
+        if node.tag in ("iframe", "frame"):
+            lines.append(attributes.get("title"))
+            try:
+                address = urlsplit(_validate_url(_joined_url(url, attributes.get("src") or "")))
+            except (ValueError, URLPolicyError):
+                continue
+            if attributes.get("src"):
+                lines.append("%s://%s%s" % address[:3])  # A query can hold a secret.
+        elif node.tag in ("input", "textarea"):
+            lines += [attributes.get("placeholder")] if attributes.get("type") != "hidden" else []
+        else:
+            lines += [attributes.get("alt")] if node.tag == "img" else [node.text(separator=" ")]
+    lines = [line for line in dict.fromkeys(" ".join((line or "").split()) for line in lines) if any(map(str.isalnum, line))]
+    return "<html><body>%s</body></html>" % "".join("<p>%s</p>" % escape(line) for line in lines) if lines else None
 
 
 def _captcha_refusal(name: str) -> BrewdocError:

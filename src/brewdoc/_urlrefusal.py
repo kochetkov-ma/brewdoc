@@ -76,7 +76,6 @@ REASONS = {
     "URL document is password-protected": _UNLOCK,
     "URL content disposition refused": "The server sends a damaged file name. " + _DOWNLOAD,
     "URL duplicate %s header refused": "The server contradicts itself. " + _DOWNLOAD,
-    "URL page base refused": "The page builds its links on an address that BrewDoc cannot read. " + _SAVE,
     "URL redirect target refused": "The page forwards to an address that BrewDoc cannot read. Open it in a browser.",
     "URL redirect limit exceeded after %d hops (last status %d)": "Open the address in a browser and use the one it "
                                                                   "ends at.",
@@ -106,6 +105,18 @@ REASONS = {
     "URL page has no readable text and its script opens another address: %s":
         "BrewDoc does not follow that step by itself. Convert the other address if you trust it.",
     "URL page has no readable text without its scripts": "Retry with --render-js always.",
+}
+# Reasons for which the best loaded state is printed after all -> its category in `errors`.
+_KEPT = {
+    "URL login page refused": "login_page",
+    "URL page shows only %s after its scripts": "notice_only",
+    "URL captcha or bot challenge refused: %s (HTTP %d)": "captcha",
+    "URL page has no readable text, only a captcha or bot check: %s": "captcha",
+    "URL page needs JavaScript and the engine is unavailable": "javascript_unavailable",
+    "URL redirect target refused": "redirect_stopped",
+    "URL redirect limit exceeded after %d hops (last status %d)": "redirect_stopped",
+    "URL redirect repeated": "redirect_stopped",
+    "URL HTTPS downgrade refused": "redirect_stopped",
 }
 _STATUSES = {
     401: "The page needs a login. " + _SAVE, 403: "The site refuses automated readers. " + _SAVE,
@@ -159,6 +170,14 @@ application/x-tar application/xml audio/mp4 audio/mpeg audio/ogg audio/wav font/
 image/bmp image/gif image/jpeg image/png image/svg+xml image/tiff image/webp image/x-icon text/calendar
 text/css text/csv text/javascript text/rtf text/xml video/mp4 video/mpeg video/quicktime video/webm
 """.split())
+
+
+def kept_category(error: Exception, stage: str, arrived: bool) -> str:
+    """Name why a page is only what was left to print. Without `arrived` the page to which it led did not load."""
+    if category := _KEPT.get(getattr(error, "cause", str(error))):
+        return category
+    return ("redirect_stopped" if not arrived else "javascript_unavailable" if stage == "prerequisites" else
+            "content_not_confirmed")
 
 
 def media_name(media: str) -> str:

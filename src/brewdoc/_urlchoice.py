@@ -8,6 +8,7 @@ import re
 from bisect import bisect_left
 from collections import Counter
 from collections.abc import Iterable, Iterator
+from dataclasses import dataclass
 from itertools import pairwise
 
 from brewdoc import htmltext
@@ -15,7 +16,7 @@ from brewdoc._htmltree import _BREAKS
 from brewdoc._urlnotice import (_AGREE, _AMOUNT, _CONSENT_NAMES, _COOKIES, _DIALOGS, _NOTICE_WORDS, _WORD, _far_from_cookies,
                                  _read_notice, _text_of, holds_content)
 from brewdoc._urlpage import (_EMBEDDED_TEXT_LIMIT, _OLD_BROWSER, _SPARSE_TEXT_LIMIT, _embedded_snapshot,
-                              _fallback_in_body, _inherited, _lacks_text, _main_area, _page_body, _page_nodes, _page_parts, _page_units,
+                              _fallback_in_body, _inherited, _labels_snapshot, _lacks_text, _main_area, _page_body, _page_check, _page_nodes, _page_parts, _page_units,
                               _says_little, _snapshot, _UNFILLED, _unscripted, _WORDS)
 from brewdoc.common import BrewdocError, new_tally
 
@@ -170,6 +171,56 @@ def _scripts_lost_text(static: str, scripted: str, final_url: str, route_url: st
     except BrewdocError:
         return True
     return _lost(before, _page_units(area and section or body, base)[0])
+
+
+@dataclass(frozen=True)
+class State:
+    """One loaded state of a page. `facts` are the receipt fields of its answer, `step` tells that its markup led on."""
+    html: str
+    url: str
+    route: str
+    facts: dict
+    styles: dict | None = None
+    scripted: bool = False
+    step: bool = False
+
+    def sheets(self) -> dict | None:
+        """Return a copy of the styles, because reading a page can empty them."""
+        return self.styles and self.styles.copy()
+
+
+def printable_states(states: list[State]) -> Iterator[tuple[State, str | bytes, str, bool]]:
+    """Yield what can be printed of these states, best first: the state, its page, its base and whether only labels are left.
+    More words win, but no notice, login, check or demand for scripts over other text, and a page that led on comes last."""
+    for step in (False, True):
+        found, same = [], [state for state in states if state.step == step]
+        for place, state in enumerate(same):
+            try:
+                page, base = _snapshot(state.html, state.url, sheets=state.sheets(), scripting=state.scripted,
+                                       route_url=state.route, uncover=True)
+                if _lacks_text(page):
+                    continue
+                check = _page_check(state.html, state.url, (), sheets=state.sheets(), scripting=state.scripted)
+                clear = not (check.kind or check.asks or shows_barrier(page, state.route))
+            except BrewdocError:
+                continue
+            found.append((clear, len(readable_words(page)), place, page, base))
+        for _clear, _words_held, place, page, base in sorted(found, key=lambda item: item[:3], reverse=True):
+            yield same[place], page, base, False
+        for state in reversed(same):
+            try:
+                if labels := _labels_snapshot(state.html, state.url, state.sheets(), state.scripted):
+                    yield state, *_snapshot(labels, state.url), True
+            except BrewdocError:
+                continue
+
+
+def dwarfs(static: str, scripted: str, final_url: str, route_url: str, before_styles, styles) -> bool:
+    """Tell whether scripts put ten times as many words in place of a short text, and no notice, error or login."""
+    page = _snapshot(scripted, final_url, sheets=styles and styles.copy(), scripting=True, route_url=route_url)[0]
+    old = readable_words(_snapshot(static, final_url, sheets=before_styles and before_styles.copy())[0])
+    return (len(old) <= _WHOLE and len(readable_words(page)) >= _GROWTH * max(len(old), 1)
+            and not shows_barrier(page, route_url))
 
 
 def _converts(html: str, final_url: str, route_url: str, sheets) -> bool:
