@@ -10,7 +10,7 @@ import unicodedata
 from bisect import bisect_left, bisect_right
 from collections import Counter, defaultdict
 from copy import copy
-from itertools import groupby, pairwise, zip_longest
+from itertools import accumulate, groupby, pairwise, zip_longest
 from operator import attrgetter, itemgetter
 
 from pdfminer.encodingdb import name2unicode
@@ -93,6 +93,12 @@ def _bands(lines) -> list[list]:
     return bands
 
 
+def _nearest(glyphs, char):
+    """The one of these glyphs, ordered from left to right, that starts closest to `char`; `char` itself if there is none."""
+    at = bisect_left(glyphs, char["x0"], key=itemgetter("x0"))
+    return min(glyphs[max(0, at - 1):at + 1] or [char], key=lambda c: abs(c["x0"] - char["x0"]))
+
+
 def _with_scripts(chars, band, *, preserve_unicode: bool) -> list:
     """Glyphs of a layout block; the first one of a raised or lowered run holds the whole script on the line of its base."""
     spaces, written, gone = {c["_source_index"]: c for c in chars if c["text"].isspace()}, {}, set()
@@ -102,10 +108,11 @@ def _with_scripts(chars, band, *, preserve_unicode: bool) -> list:
             continue
         for word in extract_words(_spaced(line["chars"], spaces), y_tolerance=2 * max(c["size"] for c in line["chars"]),
                                   return_chars=True, **WORD_GAP):
-            text, plain, own = "", [c for c in word["chars"] if c["_source_index"] not in marks], dict(marks)
+            glyphs = {c["_source_index"]: c for c in word["chars"]}
+            text, plain, own = "", [c for i, c in glyphs.items() if i not in marks], {i: marks[i] for i in glyphs if i in marks}
             for kind, run in groupby(word["chars"], key=lambda c: marks.get(c["_source_index"], ("",))[0]):
                 first, *rest = run
-                base = min(plain or [first], key=lambda c: abs(c["x0"] - first["x0"]))
+                base = _nearest(plain, first)
                 if kind in ("sub", "super") and abs(first["bottom"] - base["bottom"]) > MAX_RISE * base["size"]:
                     for char in (first, *rest):
                         del own[char["_source_index"]]
@@ -113,10 +120,15 @@ def _with_scripts(chars, band, *, preserve_unicode: bool) -> list:
                 if index in own:
                     # ASCII notation is longer, so it must take its room before the columns are laid out.
                     unit = unit if preserve_unicode else _ascii_notation(unit, text[-1:])
-                    first = next(c for c in word["chars"] if c["_source_index"] == index)
-                    base = min(plain or [first], key=lambda c: abs(c["x0"] - first["x0"]))
+                    base = _nearest(plain, glyphs[index])
                     written[index] = {"text": " " * text.endswith(" ") + unit, "top": base["top"], "bottom": base["bottom"]}
                 text += unit
+            for scripted, run in groupby(word["chars"], key=lambda c: c["_source_index"] in own):
+                run, holder = list(run) if scripted else [], {}
+                # A script ends where its last glyph ends, else a blank would come before the text after it.
+                for char, end in zip(run, accumulate((c["x1"] for c in run), max)):
+                    holder = written.get(char["_source_index"], holder)
+                    holder["x1"] = end
             gone.update(c["_source_index"] for c in word["chars"] if c["_source_index"] in own)
     return [dict(c, **written.get(c["_source_index"], {})) for c in chars if c["_source_index"] in written or c["_source_index"] not in gone]
 
