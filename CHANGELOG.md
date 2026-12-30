@@ -2,6 +2,42 @@
 
 Changes for users, newest first. Versions from 0.9.1 on link to notes and downloads.
 
+## 0.16.0 (draft, not released)
+
+`--url` keeps cookies during one call and loads files in parallel, so it reads more pages that need scripts.
+
+TODO: live results of 0.15.1 and 0.16.0 on the same pages: facts, lost pages, time.
+
+**First: what BrewDoc sends has changed**
+
+- **Cookies** that a page, its files or its scripts set go back to its site during the same call, also with `--no-render-js`. So a site can recognise the requests of one call. They go only to the host of the page without `www.` and hosts below it, never reach the disk and end with the call. BrewDoc never reads the cookies of your browser. 0.15.1 sent only the one cookie of an [empty page that reloads](docs/web-script-reference.md#a-page-that-only-sets-a-cookie). [Details](docs/web-script-reference.md#cookies)
+- The receipt counts them in `cookies`. No value is ever shown, and a name only in `reload_cookie`. Known proofs of a passed bot check, such as `cf_clearance`, are not kept.
+- Script files and data load in parallel, POSTs too: at most 12 at once, 6 per host. Some leave before a script asks for them. `unused_requests` in the receipt counts those that none asked for. [Details](docs/web-javascript.md#files-loaded-ahead)
+- A page may send 300 requests, before 150. One more fails alone, in 0.15.1 it refused the page. POSTs keep their own 75 places, CORS questions included.
+- If a script sets a header that browsers drop, such as `Cookie` or `User-Agent`, the request goes out without it. In 0.15.1 the request was not sent.
+
+**These can change your results too**
+
+- Pages with little text now run their scripts, which can only add text there. If a server is silent, this takes up to 12 seconds. `--no-render-js` switches it off. [Which pages](docs/web-javascript.md#when-scripts-run)
+- Page scripts and `<style>` rules see a window 1,280 pixels wide, before 1,024.
+
+**Web pages: read now**
+
+- A page with almost no text that reloads itself after its server set a cookie, or whose script opens one of its links, such as a language. More forms of the empty page that sets a cookie and reloads.
+- Scripts find `document.cookie`, `RegExp.$1`, `FileList`, the document type, fields tied by `form="id"` and the `tbody` that browsers add.
+- Single dates of Australia, Britain, Canada and New Zealand look as in browsers.
+- Each message between scripts is its own task, as in browsers. 50,000 promise jobs and messages may run, before 5,000 jobs. Scripts may use 384 MiB of memory (128), the engine process 768 MiB (448).
+- A page that scripts grow above 8 MiB gives its last saved state as `partial`. 0.15.1 refused it.
+- Very long runs of blanks, unclosed texts in scripts and padded `Authorization` headers no longer hold up BrewDoc.
+
+**Fixes, also for local files**
+
+- HTML, mail and EPUB: numbers and words stay apart where a visible sign, picture or form field is left out. `Week 2•10 hours` with a dot hidden from screen readers gave `Week 210 hours`, now `Week 2 10 hours`. [Rules](docs/formats/html.md#what-is-lost)
+- Word and OpenDocument text: so do those around a picture or other object in the line.
+- HTML: all slides of a `slick` slide show are printed, before only the current one. So is the page behind an open dialog that marked it with `data-aria-hidden`.
+
+**Limits:** no PUT, PATCH and DELETE requests, no logins, no pages that need layout or a whole browser. Style sheets and most module imports still load one after another. A page that a script opens does not get the cookies that scripts wrote.
+
 ## [0.15.1](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.15.1) (2026-12-29)
 
 Page scripts may now send data by default, as in a browser.
@@ -85,44 +121,16 @@ Then we fixed more defects. On recordings of these pages, with extra time, 0.14.
 
 Web pages that need scripts: on 20 that we know BrewDoc finds 67 of 112 facts, before 4. On 30 drawn by lot it finds 68 of 150, before 32, and nothing on 15 of them: by our rule no proof of a gain. [Results](docs/benchmarks.md#which-tool-finds-the-facts-on-live-web-pages)
 
-**Cost:** 20 recorded pages that need scripts take 4.6 times the processor work of 0.12.1 in total, and 91 instead of 53 MiB of memory (median). Pages that run no scripts take about 5% more, local files about the same. [Measured](docs/speed.md)
+**Cost:** 20 recorded pages that need scripts take 4.6 times the processor work of 0.12.1 and 91 instead of 53 MiB of memory (median). [Measured](docs/speed.md)
 
-**Look at these first, they can change your results**
-
-- `--article` also leaves out link lists, rows of cards below an article, footers, share buttons, cookie notices, form fields, short text before the title and, outside forums, comments. [Rules](docs/formats/html.md#options) and [scores](docs/benchmarks.md#which-tool-finds-the-main-text-of-a-saved-web-page)
-- `--article` uses the whole page when it finds less than half of the text, or when more long paragraphs stand outside the main part. `article_fallback` is then `true`. The new `article_share` is the share of text kept.
-- `--article` shows text that React sites send hidden, in its place.
-- If scripts remove the content of a page, you get it as loaded, an earlier state or its summary for search engines. [Which page wins](docs/web-javascript.md#which-page-wins)
-- If the scripts of an empty page show only an error message, a named cookie window, share links or a breadcrumb, you get its summary for search engines (JSON-LD or `<noscript>`) from 200 characters on. Otherwise the page is refused [with the reason](docs/web.md#when-a-page-is-refused). Content beside an error message stays.
-- More pages start their scripts: those without readable text that link a script file or import a module, and those that show only `Loading...`, also beside a menu.
-- More pages are `partial`: if they still show `Loading`, also in German, French, Spanish, Portuguese or Russian, or if scripts wait for a worker, a database or a font.
-- `promise_completion_unobservable` appears only if [work may be missing](docs/web-javascript.md#why-a-capture-is-partial).
-- Fewer pages are refused as a captcha: its address in page settings does not count, nor a reCAPTCHA that only rates visits beside 200 characters of text.
-- After scripts ran, the text of closed `<details>` is printed too.
-
-**Web pages with scripts**
-
+- `--article` also leaves out link lists, cards, footers, share buttons, cookie notices, form fields and most comments. It uses the whole page when it finds less than half of the text. [Rules](docs/formats/html.md#options)
+- More pages start their scripts, and more are `partial`. If scripts remove the content of a page, you get an earlier state or its summary. [Which page wins](docs/web-javascript.md#which-page-wins)
 - `first_cause` in the receipt names [what stopped a page first](docs/web-javascript.md#the-first-cause).
-- Small test pages built with Angular, Alpine, Lit, Stencil, SvelteKit and htmx show the data that they request if they are empty at first. Beside other text it can stay missing: try `--render-js always`. Components can be nested and hold content from the server.
-- Scripts find [many more functions](docs/web-script-reference.md), such as `FormData`, `ReadableStream`, import maps and `HEAD` requests, and may change built-in ones.
-- Scripts may send [their own headers](docs/web-script-reference.md#requests-of-scripts), to other sites only with permission, but never cookies or logins.
-- Scripts format numbers, money, dates and plurals in English, such as `$1,234.50`. [Other languages and time zones](docs/web-script-reference.md#other-languages) no longer stop a page: they show `2026-12-27`, `1234.50 EUR` and UTC, marked `partial`.
-- Numbers that count up and parts that fade in show their last state. Lists that load more at their end show up to five more parts.
-- Pages with random numbers always give the same Markdown.
-- Pages with core-js keep the class names of their elements. Old SVG links (`xlink:href`) and data gzipped twice are read.
+- Scripts find many more functions, may send their own headers and format numbers, money and dates in English.
+- Limits: 150 requests instead of 100, 2 seconds of work per step (0.25), 128 MiB of memory for scripts (64).
+- Without Python: [`install.sh`](INSTALL.md#containers), the image `ghcr.io/kochetkov-ma/brewdoc`, and downloads and npm packages for Linux ARM64 and Alpine.
 
-**Limits**
-
-- A web page may need 150 requests instead of 100. Broken answers now count against the 32 MiB in total. A too large data answer no longer costs the whole page.
-- Scripts may use 2 seconds of work per step (before 0.25), 128 MiB of memory (64) and 1 MiB of stored text (64 KiB). The engine process may use 448 MiB (256). [All limits](docs/limits.md#scripts)
-- A script that calls itself without end gets an error and no longer refuses the page.
-- With `--url`, the headers of an answer are [limited too](docs/limits.md#web-addresses). Addresses whose path starts with `//` are requested as written.
-
-**Installation**
-
-- Without Python: [`install.sh`](INSTALL.md#containers) installs BrewDoc with one line on Debian, Ubuntu, Alpine, Amazon Linux and AlmaLinux. Or copy it from the image `ghcr.io/kochetkov-ma/brewdoc`.
-- Downloads and npm packages for Linux ARM64 and for Alpine, x64 and ARM64. [Platforms](INSTALL.md#platforms)
-- `brewdoc --self-check` also runs a web script and says if there is no folder for temporary files.
+[Full list of 0.13.0](https://github.com/kochetkov-ma/brewdoc/blob/v0.15.1/CHANGELOG.md#0130-2026-12-27)
 
 ## [0.12.1](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.12.1) (2026-12-25)
 
@@ -138,18 +146,11 @@ Web pages that need scripts: on 20 that we know BrewDoc finds 67 of 112 facts, b
 - The Markdown file ends with a short `## Source summary` if there is something to list. The data of the former sections `Links`, `Active content` and `Extracted content` is in a separate file: `--artifact inspection/report=report.json`.
 - `--body-only` writes no source data. Its headings start at `#`, and sheet names are always printed.
 - Workbook cells show units, dates and whole numbers as people do: `12.34%`, `2024-03-15`, `50` instead of `50.0`. The cell address no longer stands in the cell. Empty formatted cells are listed below the table.
-- Word and OpenDocument chapters start only at Title and Heading 1, so `unit_keys` in the receipt changes.
-- A typed `#` or `*` in Word, PowerPoint and OpenDocument files stays text.
-- The receipt lists fewer `artifacts` and gains `artifacts_total` and `hint`. The text of `reason` changed for many refusals.
 - A document or page without readable text is refused.
 - Some wrong commands exit with 2 instead of 1. `--out` and `--artifact` refuse names of other input formats, such as `a.docx`.
-- Workbooks above 2,000,000 filled cells and cut `.xlsb` sheets are refused.
 - In Python `render_pdf()`, `render_doc()` and `render_presentation()` write `10^6` and `H_2O`. Before, `10⁶` became `106`.
 - PDF text: headings and lists are Markdown, lines of a paragraph are joined, and tables have other rows and headers.
 - `pip install brewdoc` no longer installs pdfplumber, Pillow and pypdfium2. If your code needs one, install it yourself.
-- A PDF with a page that unpacks to more than 64 MiB is refused.
-- A web page that reaches a limit for scripts gives its original content as a partial result, no refusal.
-- A web page opened by `https` no longer loads scripts and data by `http`.
 
 **More complete**
 
