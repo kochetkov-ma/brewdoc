@@ -17,7 +17,7 @@ from urllib.parse import unquote, urlsplit
 from brewdoc import htmltext
 from brewdoc._htmltree import _declared_state, _is_slide
 from brewdoc._urlcss import apply_display
-from brewdoc._urlpolicy import (_BODY_LIMIT, _CONTENT_TAGS, _WRITES, URLPolicyError, URLResourceError, URLSyntaxError,
+from brewdoc._urlpolicy import (_BODY_LIMIT, _CONTENT_TAGS, _WRITES, URLPolicyError, URLResourceError,
                                 _browser_target, _error, _request_key, _script_kind, _stored_writes, _validate_url)
 from brewdoc.common import BrewdocError, _joined_url, new_tally
 
@@ -811,11 +811,9 @@ def _loading_only(text: str) -> bool:
 def _loading_text(node) -> bool:
     """Recognize an exact loading label, corroborating a named subject with its section heading."""
     label = " ".join(node.text().split())
-    match = re.fullmatch(r"loading(?: (.{1,100}?))?\s*(?:…|\.\.\.)", label, re.I)
+    match = re.fullmatch(r"loading (.{1,100}?)\s*(?:…|\.\.\.)", label, re.I)
     if not match:
-        return not label.lower().startswith("loading") and _WAITING.fullmatch(label) is not None
-    if not match[1]:
-        return True
+        return _loading_only(label)
     section = next((p for p in htmltext._ancestors(node) if p.tag in ("main", "article")), None)
     headings = section.css("h1") if section is not None else []
     return (len(headings) == 1 and not htmltext._hidden(headings[0])
@@ -1253,10 +1251,8 @@ def _decide_page(html: str, url: str, headers: tuple[tuple[str, str], ...], *, b
     text = " ".join(body.text(separator=" ").split()) if shown else ""
     visible = len(text)
     roots = parser.css(_APP_ROOTS)[:_NODE_LIMIT] if scripts and visible < _SHELL_TEXT_LIMIT else []
-    loading = external
-    sections = []
-    if shown and (roots or targets or deferred or loading or compared or require_content):
-        sections = parser.css("main") or parser.css("article")
+    # `targets`, `deferred` and `external` need `render_js`, so `compared` stands for them.
+    sections = (parser.css("main") or parser.css("article")) if shown and (roots or compared or require_content) else []
     primary = sections[0] if len(sections) == 1 else None
     primary_text = " ".join(primary.text(separator=" ").split()) if primary is not None else text
     if primary is not None:
@@ -1280,9 +1276,10 @@ def _decide_page(html: str, url: str, headers: tuple[tuple[str, str], ...], *, b
         # Additional startup hints must never exempt a page from challenge checks.
         shell = own_scripts and (notice or empty_root) and not (box and before is not None and visible < _SHELL_TEXT_LIMIT)
         checking = any(words in notices for words in _CHECKING)
-        question = checking or any(words in notices for words in _ASKING) or _ROBOT_QUESTION.search(notices) is not None
+        asking = checking or any(words in notices for words in _ASKING)
+        question = asking or _ROBOT_QUESTION.search(notices) is not None
         mark = next((name for code_mark, name in _CHECK_CODE.items() if code_mark in code), None)
-        generic = "generic" if checking or any(words in notices for words in _ASKING) else None
+        generic = "generic" if asking else None
         alone = bool(blocked or question or visible < _SHELL_TEXT_LIMIT)  # Hardly anything beside a check.
         solving = solving or not sections and (checking or alone and mark is not None and not linked)
         # Beside the page's own scripts a mark or library says nothing until they ran.
@@ -1307,7 +1304,6 @@ def _decide_page(html: str, url: str, headers: tuple[tuple[str, str], ...], *, b
         return decided(None)
     if len(primary_text) >= _SHELL_TEXT_LIMIT:
         targets = []
-        loading = False
     if notice and compared:
         original = before.shell_text if before is not None else None
         shell_text = _notice_state(parser, title, text, notice, filled=original is not None)
@@ -1322,7 +1318,7 @@ def _decide_page(html: str, url: str, headers: tuple[tuple[str, str], ...], *, b
     if auto and visible < _SHELL_TEXT_LIMIT and (
             writes or external and "javascript must be enabled" in fallback.lower()):
         return decided("shell")
-    if loading and primary is not None and _loading_section(primary, primary_text):
+    if external and primary is not None and len(primary_text) < _SHELL_TEXT_LIMIT and _loading_section(primary, primary_text):
         return decided("shell")
     if auto and own_scripts and not visible and _lacks_text(
                 _snapshot(html, url, sheets=sheets and sheets.copy())[0]):
