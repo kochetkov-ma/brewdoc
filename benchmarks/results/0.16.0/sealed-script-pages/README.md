@@ -132,8 +132,10 @@ others none. Rule 8 had left out pages with five or more shared files before. Th
   `b17e341de431dc0146374d866027619401d6d125e9a17b4ddd8ed4ee1cb935f0`, not the one published before.
 - **Only two pages have such long texts, 23 and 46, and both are better.** Chromium's answer decides only whether a page counts. All their
   Chromium loads ran after the change.
-- **The computer was also used for other work.** No new load started while its load was too high: from 10:49 to 10:53 UTC,
-  and after the error until 11:03 UTC. Three loads ran while it rose to 42.7, on pages 04, 29 and 41. Two of them reached a time limit: 29 with 0.16.0 and 41 with
+- **The computer was also used for other work.** A small program around the opening stopped new loads when
+  the load of the computer (average of one minute) reached 14, and let them go on below 10. It looked only every 5 seconds, after the error
+  every 2, so single loads started at up to 14.9. It paused once, from 10:49 to 10:53 UTC. After the error the run waited for a load
+  below 10 until 11:03 UTC. Three loads ran while it rose to 42.7, on pages 04, 29 and 41. Two of them reached a time limit: 29 with 0.16.0 and 41 with
   0.15.1. Both pages are equal, with all facts in both versions.
 - **The candidate had changed after the sealing**, before the opening: commit `7842c21` instead of `6270200`. In the package only help text and README
   differ. We had seen no result of the set.
@@ -155,10 +157,13 @@ file that counts. Reserve 68 was not used, so these facts count once. Page 43 is
 
 - **A fact** is a line of 5 to 30 words that the browser showed when the pages were chosen and that is not in the HTML as
   loaded. A program picked five for each page. The reviewer could strike one of them. A page that lost two was left out.
-- **0.16.0 gives text on 4 pages that 0.15.1 refused in both loads:** 03, 20, 23 and 25. On 03 and 25 this text holds no fact. It refuses no page in both
-  loads that 0.15.1 did not.
+- **0.16.0 gives text on 4 pages that 0.15.1 refused in both loads:** 03 and 23 in both loads, 20 and 25 in one. On 03 and 25 this
+  text holds no fact. It refuses no page in both loads that 0.15.1 did not, but it refused page 22 once: the page did not load within
+  30 seconds. 0.15.1 read it twice, 0.16.0 once, each time with all facts.
+- **Page 22 again, not part of the result:** loaded again after the opening, five times per version, 0.16.0 read it five times and 0.15.1
+  four times. This time 0.15.1 once got no answer within 30 seconds, at the same step. So the site sometimes does not answer.
 - **0.16.0 refuses 9 of the 20 pages without a fact and names the reason:** 07, 09, 10, 13, 15, 19, 32, 37 and 38. It marks 9 as `partial`:
-  03, 24, 25, 35, 40, 44, 52, 55 and 59. The other two, 01 and 39, have no mark.
+  03, 24, 25, 35, 40, 44, 52, 55 and 59. 25 was refused in its first load. The other two, 01 and 39, have no mark.
 - **Some of this text is worthless.** 25 and 40 show only an error message of the site, 59 unfilled templates, 55 the word "TEST" and 39 a warning about
   the browser version.
 - **Bot checks** in both loads: page 09, with both versions. It counts as no fact found.
