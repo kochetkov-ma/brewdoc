@@ -17,6 +17,7 @@
     MessageEvent: ['', { data: null, origin: '', lastEventId: '', source: null, ports: [] }],
     ProgressEvent: ['', { lengthComputable: false, loaded: 0, total: 0 }], CloseEvent: ['', { wasClean: false, code: 0, reason: '' }],
     PopStateEvent: ['', { state: null }], HashChangeEvent: ['', { oldURL: '', newURL: '' }], PageTransitionEvent: ['', { persisted: false }],
+    MediaQueryListEvent: ['', { media: '', matches: false }],
     StorageEvent: ['', { key: null, oldValue: null, newValue: null, url: '', storageArea: null }], SubmitEvent: ['', { submitter: null }],
     PromiseRejectionEvent: ['', { promise: undefined, reason: undefined }], ClipboardEvent: ['', { clipboardData: null }],
     AnimationEvent: ['', { animationName: '', elapsedTime: 0, pseudoElement: '' }],

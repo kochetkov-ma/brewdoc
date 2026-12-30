@@ -524,6 +524,11 @@ DOM_REPAIRS = {
     "kinds": ("const p=document.querySelector('p');out([document,p.firstChild,document.createDocumentFragment(),window,new Event('x'),p.childNodes,"
         "new URL('a:b'),history,Object.create({}),[],new Date].map(x=>Object.prototype.toString.call(x).slice(8,-1)))",
         ["HTMLDocument", "Text", "DocumentFragment", "Window", "Event", "NodeList", "URL", "History", "Object", "Array", "Date"]),
+    # Ember takes a page whose window is no `Window` for a server.
+    "kind-of-the-window": ("Window.prototype.extra=1;const e=new MediaQueryListEvent('change',{media:'print',matches:true});"
+        "out([self.constructor===Window,window instanceof Window,Object.getPrototypeOf(window)===Window.prototype,window.constructor.name,String(window),"
+        "extra,({}).extra,Object.keys(window).includes('extra'),e instanceof Event,e.type,e.media,e.matches,new MediaQueryListEvent('x').matches])",
+        [True, True, True, "Window", "[object Window]", 1, None, False, True, "change", "print", True, False]),
     "attributes-of-htmx": ("const d=document.createElement('div');d.innerHTML='<p hx-on:click=1><b data-hx-on-x=1></b><i hx-get=1></i></p>';d.setAttribute('hx-on:a','');"
         "const e=new XPathEvaluator().createExpression('.//*[@*[ starts-with(name(), \"hx-on:\") or starts-with(name(), \"data-hx-on-\") ]]').evaluate(d);"
         "out([e.iterateNext().tagName,e.iterateNext().tagName,e.iterateNext()])", ["P", "B", None]),

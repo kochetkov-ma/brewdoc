@@ -361,7 +361,8 @@
     installNames(view);
     globalThis.navigator = new Navigator();
     // A page that writes to the prototype of one of these must not change every object.
-    for (const object of [hostGlobal, console, screen, performance, crypto]) setPrototype(object, {});
+    for (const object of [console, screen, performance, crypto]) setPrototype(object, {});
+    setPrototype(hostGlobal, hostGlobal.Window.prototype);  // Ember takes a page without it for a server.
     tagKinds();
     nameFunctions();
     parseState = 'bound';
