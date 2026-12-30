@@ -35,6 +35,7 @@ FORMATS = {
     "zone-name": ("[{weekday:'long'},{month:'long',day:'numeric'},{hour:'numeric'}]"
         ".map(o=>new Intl.DateTimeFormat('en-US',{...o,timeZoneName:'short'}).format(Date.UTC(2026,11,2,0,5,9)))",
         ["Wednesday, UTC", "December 2 at UTC", "12 AM UTC"]),
+    "hour-with-a-zone": ("new Intl.DateTimeFormat('en-US',{hour:'numeric',hour12:false,timeZoneName:'short'}).format(0)", "00h UTC"),
     "weekday-and-time": ("[{hour:'numeric',minute:'2-digit'},{hour:'numeric'},{hour:'2-digit',minute:'2-digit',hour12:false},"
         "{hour:'numeric',hourCycle:'h23'},{hour:'numeric',minute:'numeric',timeZoneName:'short'},"
         "{month:'short',day:'numeric',hour:'numeric'}]"
@@ -139,7 +140,20 @@ FORMATS = {
         "o.day??null,o.timeStyle??null,o.type??null,o.maximumFractionDigits??null,o.usage??null])",
         [["en-US", "gregory", "UTC", None, None, None, None, None], ["en-US", "gregory", "UTC", None, "short", None, None, None],
          ["en-US", None, None, None, None, "cardinal", 3, None], ["en-US", None, None, None, None, None, None, "sort"]]),
-    "supported-languages": ("[Intl.NumberFormat.supportedLocalesOf(['en-US']),Intl.NumberFormat.supportedLocalesOf('en')]", [["en-US"], ["en"]]),
+    "supported-languages": ("[Intl.NumberFormat.supportedLocalesOf(['en-US']),Intl.NumberFormat.supportedLocalesOf('en'),...['NumberFormat','DateTimeFormat','PluralRules','ListFormat']"
+        ".map(kind=>Intl[kind].supportedLocalesOf(['en-NZ','en-AU','en-GB','en-CA','en-IE','en-IN','en-ZA','de','fr-CA']))]",
+        [["en-US"], ["en"], *[["en-NZ", "en-AU", "en-GB", "en-CA"]] * 3, []]),
+    # Chromium 161 and Node 24.15.0 agree on every row.
+    "dates-of-english-regions": ("['en-NZ','en-AU','en-GB','en-CA'].map(l=>[{},{dateStyle:'short'},{dateStyle:'full',timeStyle:'short'},{month:'numeric',day:'numeric'},"
+        "{weekday:'short',month:'short',day:'numeric'},{weekday:'long',year:'numeric',month:'long',day:'numeric'},{month:'2-digit',year:'numeric'},{hour:'numeric',minute:'2-digit'},"
+        "{hour:'numeric',minute:'2-digit',hour12:true}].map(o=>new Intl.DateTimeFormat(l,{timeZone:'UTC',...o}).format(Date.UTC(2026,8,5,0,5,9)))"
+        ".concat(new Date(Date.UTC(2026,5,1,15)).toLocaleString(l,{timeZone:'UTC',year:'numeric',month:'short',day:'2-digit',hour:'2-digit'})))",
+        [["5/09/2026", "05/09/2026", "Saturday, 5 September 2026 at 12:05 am", "5/9", "Sat, 5 Sept", "Saturday, 5 September 2026", "09/2026", "12:05 am", "12:05 am", "01 Jun 2026, 03 pm"],
+         ["05/09/2026", "5/9/26", "Saturday, 5 September 2026 at 12:05 am", "5/9", "Sat, 5 Sept", "Saturday 5 September 2026", "09/2026", "12:05 am", "12:05 am", "01 June 2026, 03 pm"],
+         ["05/09/2026", "05/09/2026", "Saturday, 5 September 2026 at 00:05", "05/09", "Sat 5 Sept", "Saturday, 5 September 2026", "09/2026", "0:05", "12:05 am", "01 Jun 2026, 15"],
+         ["2026-09-05", "2026-09-05", "Saturday, September 5, 2026 at 12:05 a.m.", "09-05", "Sat, Sep 5", "Saturday, September 5, 2026", "2026-09", "12:05 a.m.", "12:05 a.m.", "Jun 01, 2026, 03 p.m."]]),
+    "money-of-english-regions": ("[['en-NZ','NZD'],['en-AU','AUD'],['en-GB','GBP'],['en-CA','CAD']].map(([l,currency])=>"
+        "new Intl.NumberFormat(l,{style:'currency',currency}).format(-1234.5))", ["-$1,234.50", "-$1,234.50", "-\u00a31,234.50", "-$1,234.50"]),
 }
 
 
@@ -190,7 +204,7 @@ ON_A_DAY = "const t=Date.UTC(2026,11,27,14,5,9),d=new Date(t),date=(l,o)=>new In
 @pytest.mark.parametrize("kind, name, code, expected", [
     pytest.param("language", "Intl.DateTimeFormat", ON_A_DAY + "out([{},{dateStyle:'full',timeStyle:'short'},{dateStyle:'short'},{hour:'numeric'},"
         "{month:'long',year:'numeric'},{month:'long'},{weekday:'short'},{day:'numeric',month:'short',timeZoneName:'long'}].map(o=>date('de',o))"
-        ".concat(date('en-GB'),date(['pt','en']),d.toLocaleDateString('ja'),d.toLocaleTimeString('fr',{timeZone:'UTC'}),"
+        ".concat(date('en-IE'),date(['pt','en']),d.toLocaleDateString('ja'),d.toLocaleTimeString('fr',{timeZone:'UTC'}),"
         "d.toLocaleString('de',{timeZone:'UTC'})))",
         ["2026-12-27", "2026-12-27 14:05", "2026-12-27", "14:05", "2026-12", "December", "Sun", "12-27 UTC",
          "2026-12-27", "2026-12-27", "2026-12-27", "14:05:09", "2026-12-27 14:05:09"], id="date"),
@@ -198,6 +212,9 @@ ON_A_DAY = "const t=Date.UTC(2026,11,27,14,5,9),d=new Date(t),date=(l,o)=>new In
         "out([n(),n({style:'currency',currency:'eur'}),n({notation:'compact'}),n({style:'percent'},.256),(1234).toLocaleString('fa-IR'),"
         "new Intl.NumberFormat('ar').format(7)])", ["-1234567.5", "-1234567.50\u00a0EUR", "-1234567.5", "26%", "1234", "7"], id="number"),
     pytest.param("language", "Intl.NumberFormat", "out(new Intl.NumberFormat('de').formatRange(3,5))", "3\u20135", id="range"),
+    pytest.param("language", "Intl.DateTimeFormat", "out(['en-NZ','en-CA'].map(l=>new Intl.DateTimeFormat(l,{day:'numeric',month:'short'}).formatRange(0,2592e5))"
+        ".concat(new Intl.DateTimeFormat('en-GB',{day:'2-digit',month:'numeric'}).format(0)))",
+        ["1 Jan \u2013 4 Jan", "Jan 1 \u2013 Jan 4", "01-01"], id="region-range-and-mixed-width"),
     pytest.param("language", "Intl.NumberFormat", "out(new Intl.NumberFormat('ro',{style:'currency',currency:'RON',currencyDisplay:'narrowSymbol'}).format(5))",
         "5,00\u00a0RON", id="narrow-sign"),
     *(pytest.param("language", "Intl.NumberFormat", "out(new Intl.NumberFormat('%s').format(NaN))" % language, "NaN", id="no-number-" + language)

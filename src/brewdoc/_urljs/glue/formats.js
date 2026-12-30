@@ -10,7 +10,7 @@
   };
   // Pages make thousands of equal formats. Functions of their own, which refer to each other, would pile up as garbage
   // until the heap is full, so they are made once for each set of options.
-  const formatKind = (name, choices, usual, build) => {
+  const formatKind = (name, choices, usual, build, claimed = /^en(?:-US)?$/i) => {
     const built = create(null);
     const kind = function (locales, options) {
       if (!new.target) return new kind(locales, options);
@@ -41,9 +41,11 @@
       Object.assign(this, built[same]);
     };
     defineProperty(kind, 'name', { value: name });
-    kind.supportedLocalesOf = locales => localeList(locales).filter(locale => /^en(?:-US)?$/i.test(locale));
+    kind.supportedLocalesOf = locales => localeList(locales).filter(locale => matches(claimed, locale));
     return kind;
   };
+  // Regions whose numbers, dates, plurals and order are written here as in browsers. en-IE, en-IN and others differ too often.
+  const englishRegions = /^en(?:-(?:AU|CA|GB|NZ|US))?$/i;
   // The parts of a language name. They say nothing about a format, so every well-formed name is allowed.
   class Locale {
     #language; #script; #region; #rest;
@@ -252,7 +254,7 @@
       return rangeParts(from, matches(/^[\d.,]+$/, textOfParts(from)) && (unit || matches(/^[\d.,]+$/, last)) ? '\u2013' : ' \u2013 ', to);
     };
     own.formatRange = (start, end) => textOfListed(own.formatRangeToParts(start, end));
-  });
+  }, englishRegions);
   const monthNames = 'January February March April May June July August September October November December'.split(' ');
   const dayNames = 'Sunday Monday Tuesday Wednesday Thursday Friday Saturday'.split(' ');
   const width = ['numeric', '2-digit'];
@@ -262,7 +264,7 @@
     month: [...width, 'narrow', 'short', 'long'], minute: width, second: width, hour12: [true, false], hourCycle: ['h12', 'h23'], calendar: ['gregory'], numberingSystem: ['latn'],
     timeZone: name => matches(/^(?:[a-z][\w+-]*(?:\/[\w+-]+)*|[+-]\d{2}(?::?\d{2})?)$/i, asString(name)), timeZoneName: ownNamesOf(zoneNames),
     dateStyle: ['short', 'medium', 'long', 'full'], timeStyle: ['short', 'medium', 'long', 'full'],
-    dayPeriod: [], era: [], fractionalSecondDigits: [] }, { calendar: 'gregory', numberingSystem: 'latn', timeZone: 'UTC' }, (own, given, { foreign, mark: markOptions }) => {
+    dayPeriod: [], era: [], fractionalSecondDigits: [] }, { calendar: 'gregory', numberingSystem: 'latn', timeZone: 'UTC' }, (own, given, { language, foreign, limited, mark: markOptions }) => {
     const { dateStyle, timeStyle } = given;
     const parts = ['weekday', 'year', 'month', 'day', 'hour', 'minute', 'second'];
     if ((dateStyle || timeStyle) && parts.some(name => given[name])) throw new NativeTypeError('date style and fields contradict each other');
@@ -272,20 +274,37 @@
     if (timeStyle) Object.assign(fields, { hour: 'numeric', minute: 'numeric', second: timeStyle === 'short' ? undefined : 'numeric',
       timeZoneName: { long: 'short', full: 'long' }[timeStyle] });
     if (!parts.some(name => fields[name])) fields = { ...fields, year: 'numeric', month: 'numeric', day: 'numeric' };
-    const dated = fields.year || fields.month || fields.day;
+    const dated = fields.year || fields.month || fields.day, wordy = ['narrow', 'short', 'long'].includes(fields.month);
+    // Dates of an English region, as Chromium 161 writes them. A day and a month of different width stay neutral.
+    const region = !limited && (wordy || !fields.day || !fields.month || fields.day === fields.month) &&
+      !(language === 'en-AU' && fields.weekday === 'narrow') && executePattern(/^en-(AU|CA|GB|NZ)$/, language)?.[1];
+    const dayFirst = region && region !== 'CA', british = region === 'GB';
+    if (region) {
+      foreign = false;
+      if (dateStyle === 'short' && region !== 'AU') fields.year = 'numeric';
+      const { weekday, year, month, day } = fields;
+      const both = region === 'AU' ? year === 'numeric' || weekday && year : region !== 'NZ' || weekday || dateStyle;
+      if (month === 'numeric' && (day ? both || region === 'NZ' && year : year)) fields.month = '2-digit';
+      if (month === 'numeric' && day && both) fields.day = '2-digit';
+      if (british && fields.hour && fields.hour12 === undefined) fields.hourCycle ??= 'h23';
+    }
+    const shortMonths = !dayFirst ? {} : region === 'AU' && (fields.day || fields.year) ? { 5: 'June', 6: 'July', 8: 'Sept' } : { 8: 'Sept' };
+    const weekdayEnd = british && !fields.year || region === 'AU' && !dateStyle && (fields.month === 'long' || wordy && fields.weekday === 'long') ? ' ' : ', ';
     // Nobody writes these fields together, so their English order is not known here.
     const odd = (fields.weekday || fields.year) && fields.day && !fields.month || fields.weekday && dated && !fields.day ||
       fields.hour && fields.second && !fields.minute;
     const zone = fields.timeZone ?? 'UTC', elsewhere = !matches(/^(?:(?:Etc\/)?(?:GMT|UCT|UTC|Universal|Zulu))$/i, asString(zone));
     const zoneName = fields.timeZoneName ? zoneNames[(foreign || elsewhere) && !/Offset$/.test(fields.timeZoneName) ? 'short' : fields.timeZoneName]
       : elsewhere && 'UTC';
+    // British `0:05`, but `00:05` with other fields.
+    const shortHour = british && !timeStyle &&
+      (zoneName ? fields.second : (dated || !fields.weekday) && fields.minute === '2-digit' && fields.second !== 'numeric');
     const two = value => asString(value).padStart(2, '0');
     const sized = (name, value) => fields[name] && (fields[name] === '2-digit' ? two(value % 100) : asString(value));
     const cut = (name, text) => fields[name] === 'narrow' ? text[0] : fields[name] === 'short' ? text.slice(0, 3) : text;
     // Each field gets a mark in front of it and one behind, so that the finished text can be read as parts.
     const kinds = ['weekday', 'month', 'day', 'year', 'hour', 'minute', 'second', 'dayPeriod', 'timeZoneName'];
     const mark = (name, text) => text && String.fromCharCode(0xe000 + kinds.indexOf(name)) + text + '\ue0ff';
-    const wordy = ['narrow', 'short', 'long'].includes(fields.month);
     // ISO 8601: `2026-12-27 14:05`. A weekday or a month alone keeps its English name.
     const isoTexts = (date, weekday, month) => {
       const { year, day, hour, minute, second } = fields;
@@ -299,24 +318,27 @@
     const compose = (value = born + readClock()) => {
       const date = new asDate(value), hour = date.getUTCHours();
       if (Number.isNaN(hour)) throw new RangeError('invalid date');
-      markOptions();
+      if (!region) markOptions();
       if (elsewhere) markFormat('time_zone', 'DateTimeFormat');
       const year = mark('year', sized('year', date.getUTCFullYear())), day = mark('day', sized('day', date.getUTCDate()));
-      const month = mark('month', wordy ? cut('month', monthNames[date.getUTCMonth()]) : sized('month', date.getUTCMonth() + 1));
+      const month = mark('month', wordy ? fields.month === 'short' && shortMonths[date.getUTCMonth()] || cut('month', monthNames[date.getUTCMonth()])
+        : sized('month', date.getUTCMonth() + 1));
       const weekday = fields.weekday && mark('weekday', cut('weekday', dayNames[date.getUTCDay()]));
       if (odd && !foreign) markFormat('option', 'DateTimeFormat');
       if (foreign || odd) return isoTexts(date, weekday, month);
-      const calendar = wordy ? [[month, day].filter(Boolean).join(' '), year].filter(Boolean).join(day ? ', ' : ' ')
+      const calendar = dayFirst ? [day, month, year].filter(Boolean).join(wordy ? ' ' : '/') : region && !wordy ? [year, month, day].filter(Boolean).join('-')
+        : wordy ? [[month, day].filter(Boolean).join(' '), year].filter(Boolean).join(day ? ', ' : ' ')
         : [month, day, year].filter(Boolean).join('/');
       const half = fields.hour && !(fields.hour12 === false || fields.hour12 === undefined && fields.hourCycle === 'h23');
       const shown = half ? hour % 12 || 12 : hour;
       const last = (name, value, follows) => fields[name] && mark(name, follows ? two(value) : asString(value));
-      const clockTime = [fields.hour && mark('hour', fields.hour === '2-digit' || !half ? two(shown) : asString(shown)),
+      const clockTime = [fields.hour && mark('hour', fields.hour === '2-digit' || !half && !shortHour ? two(shown) : asString(shown)),
         last('minute', date.getUTCMinutes(), fields.hour || fields.second), last('second', date.getUTCSeconds(), fields.minute)].filter(Boolean).join(':') +
-        (half ? ' ' + mark('dayPeriod', hour < 12 ? 'AM' : 'PM') : '');
+        (zoneName && fields.hour && !fields.minute && !half ? 'h' : '') +
+        (half ? ' ' + mark('dayPeriod', region ? (hour < 12 ? 'a' : 'p') + (dayFirst ? 'm' : '.m.') : hour < 12 ? 'AM' : 'PM') : '');
       const time = [clockTime, zoneName && mark('timeZoneName', zoneName)].filter(Boolean).join(' ');
       const close = !calendar && !zoneName && (half || fields.hour && fields.minute);  // `Wed 12:05 AM`, but `Wed, 00`
-      return [[weekday, calendar].filter(Boolean).join(', '), time].filter(Boolean)
+      return [[weekday, calendar].filter(Boolean).join(weekdayEnd), time].filter(Boolean)
         .join(fields.month === 'long' ? ' at ' : close ? ' ' : ', ');
     };
     const partsOf = value => [...compose(value).matchAll(/([\ue000-\ue0fe])([^\ue0ff]*)\ue0ff|([^\ue000-\ue0ff]+)/g)]
@@ -327,10 +349,11 @@
     own.formatRangeToParts = (start, end) => {
       if (start === undefined || end === undefined) throw new NativeTypeError('range needs two dates');
       let from = partsOf(start), to = partsOf(end);
+      if (region) markOptions();  // Each region joins a range in its own way.
       const [first, last] = [start, end].map(time => new asDate(time)), oneYear = first.getUTCFullYear() === last.getUTCFullYear();
       if (!foreign && !odd && fields.day && fields.month && !fields.year && !oneYear)
-        return new DateTimeFormat('en', { ...given, year: 'numeric' }).formatRangeToParts(start, end);
-      if (!foreign && !odd && wordy && oneYear && !fields.hour && !zoneName && textOfParts(from) !== textOfParts(to)) {
+        return new DateTimeFormat(region ? language : 'en', { ...given, year: 'numeric' }).formatRangeToParts(start, end);
+      if (!foreign && !region && !odd && wordy && oneYear && !fields.hour && !zoneName && textOfParts(from) !== textOfParts(to)) {
         if (fields.year) from = from.slice(0, -2);
         if (fields.day && !fields.weekday && first.getUTCMonth() === last.getUTCMonth()) to = to.slice(2);
       }
@@ -339,7 +362,7 @@
       return textOfParts(from) === textOfParts(to) ? listed(to).map(part => ({ ...part, source: 'shared' })) : rangeParts(from, ' \u2013 ', to);
     };
     own.formatRange = (start, end) => textOfListed(own.formatRangeToParts(start, end));
-  });
+  }, englishRegions);
   const Collator = formatKind('Collator', { numeric: [true, false], sensitivity: ['base', 'variant'], usage: ['sort', 'search'],
     caseFirst: ['false'], collation: ['default'], ignorePunctuation: [false] },
     { usage: 'sort', sensitivity: 'variant', ignorePunctuation: false, collation: 'default', numeric: false, caseFirst: 'false' }, (own, given, { language, foreign, mark }) => {
@@ -367,7 +390,7 @@
         // Accents count before case, and small letters come first.
         return order(one.normalize('NFD').toLowerCase(), two.normalize('NFD').toLowerCase()) || order(two, one);
       };
-    });
+    }, englishRegions);
   // Which words of a language go with which numbers, only where that is simple.
   const inWords = names => new RegExp('^(?:' + names.replaceAll(' ', '|') + ')(?:-|$)');
   const pluralWhole = inWords('de en et fi it nl pt-PT sv'), pluralOne = inWords('bg el es hu nb nn no tr'), pluralBelowTwo = inWords('fr pt');
@@ -395,7 +418,7 @@
       if (!foreign || !known) mark();
       return choose(value);
     };
-  });
+  }, englishRegions);
   const shortUnits = { year: 'yr.', quarter: 'qtr.', month: 'mo.', week: 'wk.', day: 'day', hour: 'hr.', minute: 'min.', second: 'sec.' };
   const RelativeTimeFormat = formatKind('RelativeTimeFormat', { numeric: ['always', 'auto'], style: ['long', 'short'], numberingSystem: ['latn'] },
     { style: 'long', numeric: 'always', numberingSystem: 'latn' }, (own, given, { foreign, mark }) => {
