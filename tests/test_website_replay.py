@@ -91,7 +91,7 @@ def test_recording_answers_only_known_requests(tool, tmp_path, answers, requests
     assert actual == expected, "the answers, gaps or header differences are wrong"
 
 
-KEYS = {"authorization": "Bearer %s", "x-api-key": "%s", "apikey": "%s", "x-csrf-token": "%s", "x-amz-signature": "%s", "cookie": "a=%s"}
+KEYS = {"authorization": "Bearer %s", "x-api-key": "%s", "apikey": "%s", "x-csrf": "%s", "x-xsrf": "%s", "x-amz-signature": "%s", "cookie": "a=%s"}
 MASKED = PLAIN | dict.fromkeys(KEYS, "hidden") | {"rsc": "1"}
 
 
@@ -111,6 +111,19 @@ def test_keys_of_a_page_are_masked_and_still_match(tool, tmp_path, held):
     actual = [answer and answer["name"] for answer in given], recording.missing, recording.differences
     assert actual == (["keyed", "plain", None], [gap("GET", SITE + "/new", sent=MASKED)],
                       [{"request": f"GET {SITE}/api", "recorded": PLAIN, "sent": MASKED | {"x-page": "7"}}]), "a key was shown or changed the answer"
+
+
+def test_saved_page_holds_no_key_of_an_older_recording(tool, tmp_path):
+    # GIVEN a page whose answers and refusals hold keys in clear, and an answer without known headers
+    (tmp_path / "pages").mkdir()
+    page = {"url": SITE, "answers": [recorded("old", sent=keyed("secret-1")), recorded("unknown", sent=None)],
+            "refused": [gap("GET", SITE + "/new", sent=keyed("secret-1"))]}
+    # WHEN it is saved
+    tool.save_page(tmp_path, {"files": {}}, "shop", page)
+    # THEN the file differs only in the masked values
+    saved = json.loads((tmp_path / "pages/shop.json").read_text(encoding="utf-8"))
+    assert saved == {"url": SITE, "answers": [recorded("old", sent=MASKED), recorded("unknown", sent=None)],
+                     "refused": [gap("GET", SITE + "/new", sent=MASKED)]}, "a saved page must not keep a key"
 
 
 def loose(url, body, recorded_url, recorded_body):

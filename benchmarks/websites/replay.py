@@ -42,7 +42,7 @@ CLIENT = "Mozilla/5.0 (compatible; page-recorder/1)"
 SAFE = ("GET", "HEAD", "OPTIONS")
 PAUSE = 1.0  # Seconds between two requests to one host.
 LIMIT = 64 * 1048576
-SECRET = re.compile(r"cookie|auth|key|token|secret|session|passw|credential|jwt|signature")  # In names of headers.
+SECRET = re.compile(r"cookie|auth|key|token|secret|session|passw|pwd|credential|jwt|signature|csrf|xsrf|bearer|hmac|ticket")  # In names of headers.
 LIVE_WINDOWS = 600, 1200  # Seconds for scripts and for a whole page while the pauses above count too.
 
 
@@ -69,6 +69,11 @@ def hidden(sent: dict[str, str]) -> dict[str, str]:
     return {name: "hidden" if SECRET.search(name) else value for name, value in sent.items()}
 
 
+def masked(entry: dict) -> dict:
+    """Return a stored request with its headers masked, because older recordings hold keys in clear."""
+    return {**entry, "sent": entry["sent"] and hidden(entry["sent"])}
+
+
 class Recording:
     """Answer requests of one page from the store and note what was asked. Threads may share it."""
 
@@ -79,7 +84,7 @@ class Recording:
         self.delay, self.under_way, self.overlapped = delay, Counter(), []
         self.lock = threading.Lock()
         for answer in answers:
-            answer = {**answer, "sent": answer["sent"] and hidden(answer["sent"])}  # Older recordings hold keys in clear.
+            answer = masked(answer)
             name = key(answer["method"], answer["url"], b"")[:2] + (answer["request_body_sha256"],)
             self.answers.setdefault(name, []).append(answer)
 
@@ -505,7 +510,8 @@ def record_whole(store: Path, page_id: str, page: dict, versions: tuple[Path, ..
 
 
 def save_page(store: Path, manifest: dict, page_id: str, page: dict) -> None:
-    """Write one page file and the manifest with its new hash."""
+    """Write one page file without keys, and the manifest with its new hash."""
+    page = page | {part: [masked(item) for item in page[part]] for part in ("answers", "refused") if part in page}
     path = store / "pages" / f"{page_id}.json"
     path.write_text(json.dumps(page, indent=1), encoding="utf-8")
     manifest["files"][f"pages/{page_id}.json"] = digest(path.read_bytes())

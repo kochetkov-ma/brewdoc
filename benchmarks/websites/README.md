@@ -105,10 +105,11 @@ while python3 benchmarks/websites/replay.py run --store "$store" --source . --js
   failed connection.
 - A page uses cookies or keys if a recorded answer has `Set-Cookie` or a missed
   request carried a cookie, `Authorization` or a header named like a key or token.
-  Files show such values only as `hidden`. Its answers belong
-  to one visit, so `record` adds no single answer to it. `--env BEFORE AFTER` names the environments of two versions and
-  records such a page again as a whole. Each version runs in a new process and so
-  starts without cookies. The second one gets the answers of the first where it
+  New and saved files show such values only as `hidden`. Recorded answers that
+  differ only in such a value come in recorded order. The answers of such a page
+  belong to one visit, so `record` adds no single answer to it. `--env BEFORE AFTER`
+  names the environments of two versions and records such a page again as a whole.
+  Each version runs in a new process and so starts without cookies. The second one gets the answers of the first where it
   sends the same request, and the site answers the rest.
 - The new recording overwrites the old one in the store, so work on a copy. Only
   the old POST answers and the CORS questions before them stay, because both
