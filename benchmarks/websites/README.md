@@ -96,7 +96,8 @@ while python3 benchmarks/websites/replay.py run --store "$store" --source . --js
   between two requests to one host.
 - Each request carries the headers that BrewDoc wanted to send, except for a
   neutral `User-Agent`. A site that answers by client name can answer differently.
-- It never replaces a recorded answer. New answers carry their time and headers.
+- It never replaces a recorded answer, except when `--env` records a whole page
+  again (below). New answers carry their time and headers.
 - The output lists each page with missing requests. `REPLAY AGAIN` means that new
   answers were added. `INCOMPLETE` lists what cannot be recorded, with the reason:
   a request with a body or another method, a page that sets cookies, or a failed
@@ -107,8 +108,9 @@ while python3 benchmarks/websites/replay.py run --store "$store" --source . --js
   records such a page again as a whole. Each version runs in a new process and so
   starts without cookies. The second one gets the answers of the first where it
   sends the same request, and the site answers the rest.
-- The new recording replaces the old one, except for its POST answers and the
-  CORS questions before them, because both versions run without POST. Requests
+- The new recording overwrites the old one in the store, so work on a copy. Only
+  the old POST answers and the CORS questions before them stay, because both
+  versions run without POST. Requests
   that a page sends only after a POST are missing then. A page that misses
   nothing but POST answers is not recorded again, and a missing question before a
   POST is fetched alone.

@@ -12,13 +12,13 @@ TODO: live results of 0.15.1 and 0.16.0 on the same pages: facts, lost pages, ti
 
 - **Cookies** that a page, its files or its scripts set go back to its site during the same call, also with `--no-render-js`. So a site can recognise the requests of one call. They go only to the host of the page without `www.` and hosts below it, never reach the disk and end with the call. BrewDoc never reads the cookies of your browser. 0.15.1 sent only the one cookie of an [empty page that reloads](docs/web-script-reference.md#a-page-that-only-sets-a-cookie). [Details](docs/web-script-reference.md#cookies)
 - The receipt counts them in `cookies`. No value is ever shown, and a name only in `reload_cookie`. Known proofs of a passed bot check, such as `cf_clearance`, are not kept.
-- Script files and data load in parallel, POSTs too: at most 12 at once, 6 per host. Some leave before a script asks for them. `unused_requests` in the receipt counts those that none asked for. [Details](docs/web-javascript.md#files-loaded-ahead)
+- Script files and data load in parallel, POSTs too: at most 13 at once, 7 per scheme and host. Some leave before a script asks for them. `unused_requests` in the receipt counts those that none asked for. [Details](docs/web-javascript.md#files-loaded-ahead)
 - A page may send 300 requests, before 150. One more fails alone, in 0.15.1 it refused the page. POSTs keep their own 75 places, CORS questions included.
 - If a script sets a header that browsers drop, such as `Cookie` or `User-Agent`, the request goes out without it. In 0.15.1 the request was not sent.
 
 **These can change your results too**
 
-- Pages with little text now run their scripts, which can only add text there. If a server is silent, this takes up to 12 seconds. `--no-render-js` switches it off. [Which pages](docs/web-javascript.md#when-scripts-run)
+- Pages with little text now run their scripts, which can only add text there. If a server is silent, this takes up to 12 seconds, with POSTs up to 22. `--no-render-js` switches it off. [Which pages](docs/web-javascript.md#when-scripts-run)
 - Page scripts and `<style>` rules see a window 1,280 pixels wide, before 1,024.
 
 **Web pages: read now**
@@ -32,9 +32,10 @@ TODO: live results of 0.15.1 and 0.16.0 on the same pages: facts, lost pages, ti
 
 **Fixes, also for local files**
 
-- HTML, mail and EPUB: numbers and words stay apart where a visible sign, picture or form field is left out. `Week 2•10 hours` with a dot hidden from screen readers gave `Week 210 hours`, now `Week 2 10 hours`. [Rules](docs/formats/html.md#what-is-lost)
-- Word and OpenDocument text: so do those around a picture or other object in the line.
-- HTML: all slides of a `slick` slide show are printed, before only the current one. So is the page behind an open dialog that marked it with `data-aria-hidden`.
+- HTML, mail and EPUB: numbers and words stay apart where a visible sign or form field is left out, numbers also at a picture. `Week 2•10 hours` with a dot hidden from screen readers gave `Week 210 hours`, now `Week 2 10 hours`. [Rules](docs/formats/html.md#what-is-lost)
+- With `--url` text around a left-out ad or cookie banner no longer joins: `Price 12 34 EUR`, not `Price 1234 EUR`.
+- Word and OpenDocument text: numbers and words stay apart where a picture or other object stands in the line. Punctuation and raised or lowered text stay attached.
+- HTML: all slides of a `slick` slide show are printed, before only the current one. So is the page behind an open dialog that marked it with `data-aria-hidden`. The inspection report no longer calls them hidden.
 
 **Limits:** no PUT, PATCH and DELETE requests, no logins, no pages that need layout or a whole browser. Style sheets and most module imports still load one after another. A page that a script opens does not get the cookies that scripts wrote.
 
@@ -145,7 +146,7 @@ Web pages that need scripts: on 20 that we know BrewDoc finds 67 of 112 facts, b
 
 - The Markdown file ends with a short `## Source summary` if there is something to list. The data of the former sections `Links`, `Active content` and `Extracted content` is in a separate file: `--artifact inspection/report=report.json`.
 - `--body-only` writes no source data. Its headings start at `#`, and sheet names are always printed.
-- Workbook cells show units, dates and whole numbers as people do: `12.34%`, `2024-03-15`, `50` instead of `50.0`. The cell address no longer stands in the cell. Empty formatted cells are listed below the table.
+- Workbook cells show units, dates and whole numbers as people do: `12.34%`, `2024-03-15`, `50` instead of `50.0`.
 - A document or page without readable text is refused.
 - Some wrong commands exit with 2 instead of 1. `--out` and `--artifact` refuse names of other input formats, such as `a.docx`.
 - In Python `render_pdf()`, `render_doc()` and `render_presentation()` write `10^6` and `H_2O`. Before, `10⁶` became `106`.
@@ -164,8 +165,6 @@ Web pages that need scripts: on 20 that we know BrewDoc finds 67 of 112 facts, b
 
 - A saved web page takes about 30% less processor work than in 0.11.1. PDF files take from 60% less to 68% more. Longer scripts can take more, small files less.
 - A Python install needs about 36 instead of 57 MB on an Apple silicon Mac. Standalone downloads are about half as large.
-- Command line: `--version`, `-o`, `--output`, `python -m brewdoc` and hints.
-- npm works with Node.js 24.21 to 26, HTML and web pages with Python 3.15.
 
 [Full list of 0.12.0](https://github.com/kochetkov-ma/brewdoc/blob/v0.15.0/CHANGELOG.md#0120-2026-12-22)
 

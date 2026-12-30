@@ -96,8 +96,9 @@ The receipt of [calamine-inventory-table.xlsx](../tests/fixtures/xlsx/calamine-i
 | `pending` | Open requests, timers and promises |
 | `final_url`, `redirect_count`, `http_status` | Where the address led |
 | `post` | If a script tried a [POST](web-script-reference.md#post-requests) without `--no-allow-post`: `sent` and `not_sent` count different POSTs, `destinations` lists `host` and `path` (percent-encoded, cut at 200 characters). Never query or data |
-| `cookies` | `stored`: cookies of the page at the end, without what scripts wrote after the last request. `sent`: requests with any. No names or values. Missing if both are 0 |
+| `cookies` | `stored`: cookies of the page at the end, without what scripts wrote after the last request. `sent`: requests with any, without those in `unused_requests`, which can carry cookies too. No names or values. Missing if both are 0 |
 | `unused_requests` | Requests [sent ahead](web-javascript.md#files-loaded-ahead) that no script asked for, with redirects. Missing if 0 |
+| `counts` | `requests`: those that count, POSTs included. `promise_jobs`, `timer_callbacks`: what scripts ran, `null` if unknown |
 | `reload_cookie` | Name of a cookie that [loaded a page again](web-script-reference.md#a-page-that-only-sets-a-cookie) |
 | `render_js`, `mode` | Chosen script mode and what ran |
 | `charset`, `charset_source` | Character set and where it was named |

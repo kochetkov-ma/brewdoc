@@ -127,7 +127,7 @@ A POST above a limit fails alone, and so does request 301 of a script. A GET abo
 
 | Limit | Value |
 |---|---:|
-| Time for scripts, the smaller value. Waiting for POSTs does not count | 12 s, or half of `--timeout` |
+| Time for scripts from the start of the call, the smaller value. Waiting for POSTs does not count | 12 s, or half of `--timeout` |
 | Processor time of one step of page code, or of reading its result | 2 s |
 | Processor time of the engine process (scripts: 40 s) | 45 s |
 | Page after its scripts, and any text that they hand over at once | 8 MiB |

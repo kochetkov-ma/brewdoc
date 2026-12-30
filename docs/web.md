@@ -23,11 +23,11 @@ BrewDoc uses the network only for `--url`. Output: [web pages](formats/html.md),
 | `--no-render-js` | Never runs scripts |
 | `--no-allow-post` | Scripts send no POST. Content can be missing |
 
-**Scripts may send data by POST, as in a browser.** They can change something on a server, such as an order or a vote, and send data to any public site, trackers too, without your login or browser cookies. Two runs send twice. `--no-allow-post` stops this. [Details](web-script-reference.md#post-requests)
+**Scripts may send data by POST, as in a browser.** They can change something on a server, such as an order or a vote, and send data to any public site, trackers too, without your login or browser cookies. Two runs send twice. [Details](web-script-reference.md#post-requests)
 
 More: [how scripts run](web-javascript.md), [what they can use](web-script-reference.md).
 
-`--timeout SECONDS` limits the total wait, 30 by default. Scripts get 12 seconds of it, or half if that is less, plus up to a third for POSTs.
+`--timeout SECONDS` limits the total wait, 30 by default. Scripts get the first 12 seconds of it, or half if that is less, plus up to a third for POSTs. A slow page leaves them less.
 
 ## Did I get everything?
 
@@ -37,7 +37,7 @@ See line 1 of the output, the [receipt](receipt.md#web-addresses).
 |---|---|
 | `capture_status` is `static` | Converted as loaded. No script ran, or they added nothing. Text that loads later can be missing without a warning |
 | `capture_status` is `settled` | Scripts ran and came to rest |
-| `capture_status` is `partial` | Converted, but something may be missing. `reason` ends with `Partial page capture. Some content may be missing.` |
+| `capture_status` is `partial` | Something may be missing. `reason` ends with `Partial page capture. Some content may be missing.` |
 | `"file_ok": false` | Nothing was written. `reason` names the cause, `hint` the next step |
 
 `partial` is a warning, not proof of a loss: [all causes](web-javascript.md#why-a-capture-is-partial).
@@ -48,7 +48,7 @@ The address may point to any [supported format](formats/README.md). The type com
 
 ## Redirects
 
-BrewDoc follows up to 10 redirects by the server or by a page that only forwards within 5 seconds. It refuses:
+BrewDoc follows up to 10 redirects, script steps and reloads included: by the server or by a page that only forwards within 5 seconds. It refuses:
 
 - a step from `https` to `http`
 - a repeated address, unless the server has changed its cookies since the last visit and no page has forwarded in between
@@ -59,7 +59,7 @@ BrewDoc follows up to 10 redirects by the server or by a page that only forwards
 - under ten words and no number
 - links to its own site without numbers, such as languages, if the script opens one of them and adds only dialogs
 
-A page with little text needs the last one, except with `--render-js always`. The server may then lead on to any public site. `location.search` and `location.pathname` are not followed.
+A page with little text needs the last one, except with `--render-js always`. The server may then lead on to any public site. Setting `location.search` or `location.pathname` never opens the new address, but counts as a reload.
 
 **A script reloads its page.** Such a page may do so once, if the server has changed its cookies. Before that it may load only the classic scripts named in its HTML, and no request may carry a cookie set by a script. A page with more text can reload only by [one fixed script](web-script-reference.md#a-page-that-only-sets-a-cookie).
 
@@ -88,8 +88,7 @@ A page with little text needs the last one, except with `--render-js always`. Th
 | `URL page has no readable text without its scripts` | The scripts did not run | Try `--render-js always` |
 | `URL page has no readable text`, nothing after it | Only menus, forms and pictures, or its scripts do not work here | Open it in a browser |
 | `URL page has no readable text and its script` | It opens another site | Convert that site if you trust it |
-| `URL request count limit exceeded`, `URL aggregate byte limit exceeded` | The scripts load too much | Add `--render-js never` |
-| `JavaScript limit or safety rule stopped the page` | The scripts break a limit or a safety rule | Add `--render-js never` |
+| `URL request count limit exceeded`, `URL aggregate byte limit exceeded`, `JavaScript limit or safety rule stopped the page` | The scripts load too much, or break a limit or a safety rule | Add `--render-js never` |
 | `URL page shows only`, `URL page content was not produced by the bounded JavaScript engine` | The page needs a real browser, or shows [no content](web-javascript.md#pages-that-start-empty) | Save the page in your browser and convert it |
 
 BrewDoc never solves a captcha or logs in. It knows captchas only by fixed marks: an unknown kind can convert, like login pages with another title.
@@ -101,7 +100,7 @@ BrewDoc never solves a captcha or logs in. It knows captchas only by fixed marks
 - Cookies that a page sets go back only to its own site, also with `--no-render-js`. They never reach the disk and end with the call. [Details](web-script-reference.md#cookies)
 - Scripts can send data to any public site. `--no-allow-post` stops this.
 - Your system's trust store checks certificates. macOS and Windows may fetch a missing intermediate one outside BrewDoc's address checks.
-- A failed request is not repeated. Limits: 300 requests and 32 MiB, for POST 75 and 32 MiB more. [Files loaded ahead](web-javascript.md#files-loaded-ahead) that no script uses come on top. [All limits](limits.md#web-addresses)
+- A failed request is not repeated. Limits: 300 requests and 32 MiB, for POST 75 and 32 MiB more. Files loaded ahead that no script uses come on top. [All limits](limits.md#web-addresses)
 - Pictures, fonts and videos are not loaded. Style sheets only with `--fetch-css`, from the same site.
 - Scripts cannot reach your files or programs. The engine runs in its own process with time and memory limits, but is no full sandbox against a flaw in it.
 
