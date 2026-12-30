@@ -54,7 +54,7 @@ BrewDoc follows up to 10 redirects, script steps and reloads included: by the se
 - a step from `https` to `http`, except on the same host: there BrewDoc asks by `https`
 - a repeated address, unless the server changed its cookies since the last visit and no page forwarded in between
 
-**A script opens another address** (`location.href = …`). BrewDoc follows if scheme and host stay the same (`www.` aside) and the page shows only one of:
+**A script opens another address** (`location.href = …`). BrewDoc follows if the host stays the same (`www.` aside) and the scheme too, or by the `https` rule above, and the page shows only one of:
 
 - a loading text or a note that it leads on
 - under ten words, no number

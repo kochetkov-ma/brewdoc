@@ -928,6 +928,8 @@ def test_url_refusal_reports_its_real_stage_and_redacted_failing_url(htmlurl, mo
                         ("redirect", target, SECRET_SHOWN, 1, 302, 0)),
         "downgrade": ({SECRET_URL: moved("http://other.example/plain")},
                       ("redirect", "URL HTTPS downgrade refused", SECRET_SHOWN, 1, 302, 0)),
+        "one byte too long by https": ({SECRET_URL: moved("http://example.com/".ljust(8192, "a"))},
+                                       ("redirect", target, SECRET_SHOWN, 1, 302, 0)),
         "missing page behind a redirect": (
             {SECRET_URL: moved("/next"), site + "next": dict(ok((HTML_TYPE,), b""), status=404)},
             ("status", "URL HTTP status refused: 404", site + "next", 2, 404, 1)),

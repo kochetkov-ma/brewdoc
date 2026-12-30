@@ -900,6 +900,10 @@ def _next_hop(current: str, location: str, redirects: list[str], status: int, co
         target = urlunsplit(there._replace(scheme="https"))
         if there.netloc != here.netloc or _request_key(target) == _request_key(current):
             raise _error("URL HTTPS downgrade refused", "redirect", URLPolicyError)
+        try:
+            target = _validate_url(target)  # One byte longer now.
+        except BrewdocError as exc:
+            raise _error("URL redirect target refused", "redirect", URLPolicyError) from exc
     key = _request_key(target)
     if key in map(_request_key, (*redirects, current)):
         value = cookies.header(target, mode)
