@@ -270,9 +270,15 @@ def test_too_deep_state_of_a_page_before_its_last_one_is_only_left_out(monkeypat
     ended = htmlurl._run_url(START, render_js="auto", body_only=True)
     monkeypatch.setattr(htmljs, "render", raising(stopped))
     limited = htmlurl._run_url(START, render_js="auto", body_only=True)
-    # THEN the good page is converted, and the quota leaves only the empty page
-    assert [(code, receipt["reason"], markdown) for code, receipt, markdown in (ended, limited)] == [
-        (0, CONVERTED, TEXT), (1, JS_SHELL, "")], "a state that cannot be parsed must neither refuse the page nor replace it"
+    # or end with such a state, after another one or none
+    refused = []
+    for earlier in ({"fullest": deep}, {}):
+        played(monkeypatch, deep["html"], **earlier)
+        refused.append(htmlurl._run_url(START, render_js="auto", body_only=True))
+    # THEN the good page is converted, the quota leaves only the empty page, and without a usable state the limit is named
+    assert [(code, receipt["reason"], markdown) for code, receipt, markdown in (ended, limited, *refused)] == [
+        (0, CONVERTED, TEXT), (1, JS_SHELL, ""), *[(1, "HTML depth limit exceeded: 256", "")] * 2], \
+        "a state that cannot be parsed must neither refuse the page nor replace it"
 
 
 def test_only_tags_that_stay_open_count_as_nesting(monkeypatch):

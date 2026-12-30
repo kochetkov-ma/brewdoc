@@ -327,6 +327,7 @@ TRIPS = "<h1>Trips</h1><p>Port 7</p><p>Port 9</p>"
 EARLIER = (0, "partial", "javascript_dom", ["content_not_confirmed"], "# Trips\n\nPort 7\n\nPort 9\n")
 TRAM = "root.innerHTML='<h1>Tram 5</h1><p>Leaves at 9:15.</p>'"
 SETTLED = (0, "settled", "javascript_dom", [], "# Tram 5\n\nLeaves at 9:15.\n")
+NEST = ";let node=root;for(let i=0;i<700;i++)node=node.appendChild(document.createElement('div'))"
 CONSENT = '<div class="cookie-consent"><p>%s</p></div>' % ("We use cookies, you may accept or decline them. " * 20)
 
 
@@ -337,6 +338,9 @@ CONSENT = '<div class="cookie-consent"><p>%s</p></div>' % ("We use cookies, you 
     pytest.param(TRIPS, "root.innerHTML='<p>Error</p>'", EARLIER, id="error-later"),
     pytest.param(TRIPS + "<p>Port 11</p>", "root.innerHTML='<p>Loading</p>'",
                  (*EARLIER[:4], EARLIER[4] + "\nPort 11\n"), id="label-later"),
+    pytest.param(TRIPS, "root.innerHTML=''" + NEST, EARLIER, id="too-deep-later"),
+    pytest.param(CONSENT, "root.innerHTML=''" + NEST, (1, "refused", None, ["javascript_required"],
+                 "URL page content was not produced by the bounded JavaScript engine"), id="too-deep-after-a-cookie-notice"),
     pytest.param(TRIPS, "root.innerHTML+='<p>Port 11</p>'", (0, "settled", "javascript_dom", [], "# Trips\n\nPort 7\n\nPort 9\n\nPort 11\n"),
                  id="more-later"),
     pytest.param(CONSENT, TRAM, SETTLED, id="page-after-a-cookie-notice"),

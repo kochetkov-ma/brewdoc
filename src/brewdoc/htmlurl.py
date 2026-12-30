@@ -1764,7 +1764,14 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                             capture = htmljs.render(source, final_url, fetch, deadline, soft_window=soft_window, allow_post=allow_post,
                                                     post_seconds=lambda: budget["post_seconds"], cookies=jar, ahead=hint,
                                                     content_targets=check.targets, user_agent=connections.user_agent)
-                        _bounded(capture["html"])
+                        try:
+                            _bounded(capture["html"])
+                        except BrewdocError:  # An earlier state may stand for it.
+                            if not capture.get("fullest"):
+                                raise
+                            _bounded(capture["fullest"]["html"])
+                            capture = htmljs._initial_capture(source, soft_window, label="conversion") | {
+                                "fullest": capture["fullest"], "left": capture.get("left")}
                     except URLTimeoutError:
                         capture = htmljs._initial_capture(source, soft_window)
                     except (BrewdocError, OSError, ValueError) as exc:
