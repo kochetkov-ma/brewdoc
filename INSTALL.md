@@ -156,7 +156,7 @@ Go on only if the two long values are equal.
 
 ## Containers
 
-Every release from 0.13.0 on has the file `install.sh`. It downloads the standalone program for the system, checks its SHA-256, runs its self-check and installs it. Copy the line for your image. Replace `X.Y.Z`, for example by `0.17.0`:
+Every release has the file `install.sh`. It downloads the standalone program for the system, checks its SHA-256, runs its self-check and installs it. Copy the line for your image. Replace `X.Y.Z`, for example by `0.17.0`:
 
 ```dockerfile
 # Debian and Ubuntu

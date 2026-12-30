@@ -107,17 +107,5 @@
     "Nothing else changed: conversion, options, Markdown and receipts are those of 0.16.0. Only the text of `--help`, which now names the license, and the version are new, also in the [name that sites see](https://github.com/kochetkov-ma/brewdoc/blob/v0.17.0/docs/web.md#the-name-that-sites-see)."
   ],
   "release_fixes": [],
-  "release_examples": [],
-  "releases": {
-    "0.2.0": {
-      "source_sha": "dc1f0c7fdedeec024840127ed989e1f58416762a",
-      "channels": ["pypi", "github-python-archives"],
-      "features": ["Offline PDF, DOCX, PPTX, workbook and static HTML conversion"]
-    },
-    "0.3.0": {
-      "source_sha": "c04938027a92b907afb283e4b1ebd84b5bb21f28",
-      "channels": ["pypi", "github-python-archives"],
-      "features": ["EPUB 2/3 conversion with Unicode and publication navigation", "Explicit URL acquisition and optional isolated JavaScript capture"]
-    }
-  }
+  "release_examples": []
 }

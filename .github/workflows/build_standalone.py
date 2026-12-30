@@ -160,8 +160,8 @@ def extra_system_probe(binary: Path, work: Path, environment: dict) -> None:
             raise
 
 
-def zip_xml_refusal_case(work: Path, *, current: bool = True) -> tuple[Path, Path, dict]:
-    """Create a valid DOCX one member beyond the archive-entry bound; `current` is the receipt form since 0.12.0."""
+def zip_xml_refusal_case(work: Path) -> tuple[Path, Path, dict]:
+    """Create a valid DOCX one member beyond the archive-entry bound."""
     source, output = work / 'zip-member-limit.docx', work / 'zip-member-output.md'
     members = (
         ('_rels/.rels', '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
@@ -176,12 +176,6 @@ def zip_xml_refusal_case(work: Path, *, current: bool = True) -> tuple[Path, Pat
         for ordinal in range(4095):
             package.writestr(zipfile.ZipInfo(f'ignored/{ordinal:04d}', date_time=(1980, 1, 1, 0, 0, 0)), b'')
     output.write_bytes(b'preserve existing output\n')
-    not_carried = (['images, charts, diagrams and embedded objects - only names and alternative text',
-                    'deleted and moved-away text, comments, page headers and footers',
-                    'text styling other than bold, italic, strikethrough, superscript and subscript']
-                   if current else
-                   ['images, charts and the text drawn inside them',
-                    'tracked changes, comments, footnotes, headers and footers'])
     receipt = {
         'file_ok': False, 'route': 'doc', 'reason': 'OOXML members limit exceeded: 4096',
         'source': source.name, 'out': None, 'receipt_schema': 'brewdoc.receipt/1',
@@ -190,26 +184,18 @@ def zip_xml_refusal_case(work: Path, *, current: bool = True) -> tuple[Path, Pat
         'dropped': {'control_chars': 0, 'soft_hyphens': 0, 'nbsp': 0, 'pua_glyphs': 0,
                     'cid_survivors': 0, 'ligatures': 0, 'running_heads': 0, 'page_numbers': 0,
                     'non_ascii_replaced': 0},
-        'not_carried': [*not_carried, "a table's own formatting - only its cells, row by row"],
+        'not_carried': ['images, charts, diagrams and embedded objects - only names and alternative text',
+                        'deleted and moved-away text, comments, page headers and footers',
+                        'text styling other than bold, italic, strikethrough, superscript and subscript',
+                        "a table's own formatting - only its cells, row by row"],
+        'hint': 'The document is too large or too complex. Split it.',
     }
-    if current:
-        receipt['hint'] = 'The document is too large or too complex. Split it.'
     return source, output, receipt
 
 
-def zip_xml_refusal_probe(arguments: list[str], work: Path, environment: dict, *,
-                          inspection: bool = True, current: bool = True) -> dict:
+def zip_xml_refusal_probe(arguments: list[str], work: Path, environment: dict) -> dict:
     """Require the real CLI to refuse excess ZIP members without changing output."""
-    source, output, expected = zip_xml_refusal_case(work, current=current)
-    if not inspection:
-        # Releases before 0.8.0 have no inspection artifact: exact plain refusal receipt only
-        result = subprocess.run([*arguments, str(source), '--out', str(output)], cwd=work,
-                                env=environment, capture_output=True, timeout=10)
-        stdout = (json.dumps(expected, ensure_ascii=True, sort_keys=True) + os.linesep).encode('ascii')
-        if (result.returncode, result.stdout, result.stderr, output.read_bytes()) != (
-                1, stdout, b'', b'preserve existing output\n'):
-            raise ValueError('ZIP/XML member refusal changed its receipt or existing output')
-        return expected
+    source, output, expected = zip_xml_refusal_case(work)
     report_path = work / 'zip-member-inspection.json'
     result = subprocess.run([*arguments, str(source), '--out', str(output),
                              '--artifact', 'inspection/report=' + str(report_path)], cwd=work,
@@ -236,9 +222,8 @@ def zip_xml_refusal_probe(arguments: list[str], work: Path, environment: dict, *
                      'count': 1, 'location': 'source', 'media_type': 'application/json', 'byte_size': len(raw),
                      'sha256': hashlib.sha256(raw).hexdigest(), 'out': str(report_path)}
         references = [reference, *report['artifacts']]
-        expected = {**expected, 'inspection': summary, 'artifacts': references}
-        if current:  # the receipt lists the written report and counts the rest
-            expected.update(artifacts=[reference], artifacts_total=len(references))
+        # The receipt lists the written report and counts the rest.
+        expected = {**expected, 'inspection': summary, 'artifacts': [reference], 'artifacts_total': len(references)}
     except (OSError, ValueError, KeyError, TypeError) as exc:
         raise ValueError('ZIP/XML member refusal changed its receipt or existing output') from exc
     stdout = (json.dumps(expected, ensure_ascii=True, sort_keys=True) + os.linesep).encode('ascii')
@@ -364,9 +349,8 @@ def validate_manifest(manifest: dict) -> None:
     target, version = manifest.get('target'), manifest.get('version', '')
     if (manifest.get('schema') != 1 or target not in TARGETS
             or not re.fullmatch(r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)', version)
-            # Releases below 0.12.0 embed 3.12.14, and Homebrew verification reads the published 0.4.1.
-            or manifest.get('python') != '3.12.16' and (
-                manifest.get('python') != '3.12.14' or tuple(map(int, version.split('.'))) >= (0, 12))):
+            # Homebrew verification reads the published 0.17.0, so a newer Python must keep 3.12.16 for it.
+            or manifest.get('python') != '3.12.16'):
         raise ValueError('Invalid standalone manifest identity')
     for key in ('source_sha', 'wheel_sha256', 'lock_sha256'):
         length = 40 if key == 'source_sha' else 64
@@ -403,11 +387,10 @@ def validate_manifest(manifest: dict) -> None:
             raise ValueError('Standalone archive lacks the notice of ' + hook['name'])
     scope = verification_scope(manifest)
     rows = manifest['oracle']
-    current_formats = tuple(map(int, version.split('.'))) >= (0, 5, 0)
-    count = 0 if scope == 'smoke' else (16 if current_formats else 11)
+    count = 0 if scope == 'smoke' else 16
     if len(rows) != count or len({row['path'] for row in rows}) != count:
         raise ValueError('Standalone oracle differs from its verification scope')
-    if current_formats and scope == 'full':
+    if scope == 'full':
         suffixes = [PurePosixPath(row['path']).suffix.lower() for row in rows]
         if set(suffixes) != verifier().SUFFIXES or suffixes.count('.epub') != 2:
             raise ValueError('Standalone oracle differs from its format coverage')
@@ -446,11 +429,10 @@ def validate_manifest(manifest: dict) -> None:
                 raise ValueError('Invalid generated standalone probe path')
         elif not path.is_relative_to('tests/fixtures') or '..' in path.parts or '\\' in row['path']:
             raise ValueError('Invalid standalone supplementary source path')
-    unicode_routes = verifier().UNICODE_ROUTES if current_formats else {'html', 'epub'}
     for row in rows + probes:
         if 'markdown_encoding' in row:
             inspected = row['receipt'].get('inspection', {}).get('schema') == 'brewdoc.inspection/1'
-            expected = 'utf-8' if inspected or row['receipt']['route'] in unicode_routes else 'ascii'
+            expected = 'utf-8' if inspected or row['receipt']['route'] in verifier().UNICODE_ROUTES else 'ascii'
             if row['markdown_encoding'] != expected:
                 raise ValueError('Standalone Markdown encoding differs from its route')
     verifier().admit_inspection(manifest, version=version, source_sha=manifest['source_sha'])

@@ -88,8 +88,8 @@ jobs:
       - uses: pypa/gh-action-pypi-publish@v1.14.3
 
   npm-publish:
-    # 0.10.1 changes Python installation only. All other publication jobs depend on npm.
-    if: "!cancelled() && github.event_name == 'push' && github.ref_name != 'v0.10.1' && needs.distribution-admit.result == 'success' && needs.pypi-consumer.result == 'success'"
+    # All other publication jobs depend on npm.
+    if: "!cancelled() && github.event_name == 'push' && needs.distribution-admit.result == 'success' && needs.pypi-consumer.result == 'success'"
     needs: [distribution-admit, pypi-consumer]
     runs-on: ubuntu-26.04
     # Limits reach 270min before setup: twelve 20min waits, six 3min uploads, 9min first reads, 3min npm check.

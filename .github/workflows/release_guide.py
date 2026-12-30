@@ -241,8 +241,6 @@ def render_homebrew(facts: dict) -> str:
     floor = re.search(r"glibc (\d+)\.(\d+)$", facts["targets"]["linux-x64"]["minimum_tested"])
     if floor is None:
         raise ValueError("Homebrew native archive names no glibc")
-    # Published formulas are compared with this text, and versions before 0.17.0 have the MIT license.
-    license_value = ":cannot_represent" if tuple(map(int, version.split("."))) >= (0, 17, 0) else '"MIT"'
     return rf'''# Source: {source}
 require "json"
 
@@ -257,7 +255,7 @@ class Brewdoc < Formula
     sha256 "{hashes['linux-x64']}"
   end
   version "{version}"
-  license {license_value}
+  license :cannot_represent
 
   on_macos do
     depends_on arch: :arm64

@@ -23,6 +23,8 @@ guide = assets.helper("release_guide")
 TAP = "kochetkov-ma/brew"
 TAP_REPOSITORY = "kochetkov-ma/homebrew-brew"
 FORMULA = TAP + "/brewdoc"
+# The upgrade starts from this release; later releases can have more self-checks.
+BASELINE, BASELINE_CHECKS = "0.17.0", 39
 
 
 def verify_inventory(libexec: Path, manifest: dict, output: Path) -> dict:
@@ -70,7 +72,7 @@ def public_native(tag: str, output: Path) -> tuple[dict, dict]:
     # A published release keeps the targets that it had when it was built.
     if not {"linux-x64", "macos-arm64"} <= set(binaries["targets"]) <= set(assets.TARGETS):
         raise ValueError("Homebrew public native targets differ")
-    # Every release has these files; install.sh and more npm packages came later.
+    # Every release has these files; install.sh and further npm packages are optional.
     version = seal["version"]
     archives = {record["archive"]["filename"] for record in binaries["targets"].values()}
     packages = {f"{name}-{version}.tgz" for name in (*assets.POLICY["npm"]["packages"].values(), "brewdoc")}
@@ -111,18 +113,7 @@ def published_formula(sha: str, binaries: dict) -> dict:
             "source_sha": binaries["source_sha"]}
 
 
-def refusal_form(version: str) -> dict:
-    """Refusal receipts gained inspection artifacts in 0.8.0, then hints, artifact totals and new DOCX text in 0.12.0."""
-    release = tuple(int(part) for part in version.split("."))
-    return {"inspection": release >= (0, 8, 0), "current": release >= (0, 12, 0)}
-
-
-def self_check_count(version: str) -> int:
-    """The self-check gained the page with a delayed script after 0.12.1."""
-    return native.verifier().SELF_CHECKS if tuple(int(part) for part in version.split(".")) > (0, 12, 1) else 38
-
-
-def installed_probe(binary: Path, manifest: dict, work: Path, *, checks: int, refusal: dict) -> dict:
+def installed_probe(binary: Path, manifest: dict, work: Path, *, checks: int) -> dict:
     """Exercise existing sealed probes and process boundaries through the installed executable."""
     work.mkdir()
     environment = native.consumer_environment(work)
@@ -153,7 +144,7 @@ def installed_probe(binary: Path, manifest: dict, work: Path, *, checks: int, re
                 key: row["artifact"][key] for key in ("bytes", "sha256")}:
             raise ValueError("Installed Homebrew workbook artifact differs")
         probes.append(row["probe"])
-    refused = native.zip_xml_refusal_probe([str(binary)], work, environment, **refusal)
+    refused = native.zip_xml_refusal_probe([str(binary)], work, environment)
     children = native.child_checks(binary, work, environment, True)
     return {"self_check": checks, "probes": probes, "zip_xml_refusal": refused, "children": children}
 
@@ -163,7 +154,7 @@ def verify(args: argparse.Namespace) -> None:
     version = guide.project_version(args.checkout)
     if (not re.fullmatch(r"[0-9a-f]{40}", args.source_sha)
             or not all(re.fullmatch(r"[0-9a-f]{40}", sha) for sha in (args.bootstrap_tap_sha, args.tap_sha))
-            or args.bootstrap_tap_sha == args.tap_sha or args.tag != "v" + version or version == "0.4.1"):
+            or args.bootstrap_tap_sha == args.tap_sha or args.tag != "v" + version or version == BASELINE):
         raise ValueError("Homebrew dispatch identities differ")
     if assets.command(["git", "-C", str(args.checkout), "rev-parse", "HEAD"]).decode().strip() != args.source_sha:
         raise ValueError("Homebrew checkout source differs")
@@ -174,7 +165,7 @@ def verify(args: argparse.Namespace) -> None:
     if not args.brew.is_absolute() or not args.brew.is_file():
         raise ValueError("Homebrew executable must be an existing absolute path")
     args.output.mkdir(parents=True, exist_ok=False)
-    baseline, old_binaries = public_native("v0.4.1", args.output / "bootstrap")
+    baseline, old_binaries = public_native("v" + BASELINE, args.output / "bootstrap")
     seal, binaries = public_native(args.tag, args.output / "current")
     if seal["source_sha"] != args.source_sha or baseline["source_sha"] == args.source_sha:
         raise ValueError("Homebrew current/bootstrap source identity differs")
@@ -241,8 +232,7 @@ def verify(args: argparse.Namespace) -> None:
             reports[phase] = {"identity": expected, "keg": str(keg),
                               "consumer": installed_probe(
                                   linked, manifest, work / phase,
-                                  checks=self_check_count(aggregate["version"]),
-                                  refusal=refusal_form(aggregate["version"]))}
+                                  checks=BASELINE_CHECKS if phase == "bootstrap" else native.verifier().SELF_CHECKS)}
             assets.write_json(args.output / (phase + "-consumer.json"), reports[phase])
         brew("unlink", FORMULA)
         if linked.exists() or linked.is_symlink():
