@@ -11,7 +11,6 @@ from test_html_url import BUNKERWEB, CLOUDFLARE, HTML_TYPE, PAGE, SMARTCAPTCHA, 
 from test_html_url_page import ANUBIS
 
 ONLY = "URL page has no readable text, only a captcha or bot check: %s"
-BLOCKED = "URL captcha or bot challenge refused: cloudflare (HTTP 403)"
 BOXES = {"recaptcha": ("g-recaptcha", "www.google.com/recaptcha/api.js"), "hcaptcha": ("h-captcha", "js.hcaptcha.com/1/api.js"),
          "cloudflare": ("cf-turnstile", "challenges.cloudflare.com/turnstile/v0/api.js")}
 BOX = {name: '<div class="%s" data-sitekey="k"></div><script src="https://%s"></script>' % parts for name, parts in BOXES.items()}
@@ -82,8 +81,8 @@ def test_page_with_a_check_is_printed_as_far_as_a_reader_sees_it(monkeypatch):
             "устройства похожи на автоматические.\n\nЯ не робот\n\nYandex SmartCaptcha", False)),
         "proof of work": ((BUNKERWEB,), {}, shown(
             "bunkerweb", "# COMPUTING PROOF OF WORK\n\nYour browser is solving a small puzzle. No action needed, you will be redirected.", False)),
-        "blocked by its status": ((human,), {"status": 403, "headers": (("cf-mitigated", "challenge"),)}, (
-            1, "refused", "cloudflare", None, BLOCKED, False)),
+        "blocked by its status": ((human,), {"status": 403, "headers": (("cf-mitigated", "challenge"),)}, shown(
+            "cloudflare", "Please verify you are human", False)),
         "empty bot check": ((CLOUDFLARE,), {}, shown("cloudflare", "Enable JavaScript and cookies to continue", False)),
         "scripts off": ((CONTACT % BOX["cloudflare"],), never, shown("cloudflare", TEXT, False)),
         "scripts off, only a box": ((BOX["cloudflare"],), never, nothing("cloudflare", False)),

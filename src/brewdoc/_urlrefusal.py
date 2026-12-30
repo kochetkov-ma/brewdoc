@@ -83,7 +83,6 @@ REASONS = {
     "URL HTTPS downgrade refused": "The secure page forwards to an insecure one. Check the http:// address yourself.",
     _STATUS: "The server refuses this request. Check the address.",
     "URL login page refused": "The page needs a login. " + _SAVE,
-    "URL captcha or bot challenge refused: %s (HTTP %d)": "The site blocks automated readers. " + _SAVE,
     "URL page has no readable text, only a captcha or bot check: %s": "BrewDoc answers no such check. " + _SAVE,
     "URL page needs JavaScript; retry with --render-js auto": "Leave out --no-render-js and --render-js never.",
     "URL page content was not produced by the bounded JavaScript engine": _SAVE,
@@ -110,7 +109,6 @@ REASONS = {
 _KEPT = {
     "URL login page refused": "login_page",
     "URL page shows only %s after its scripts": "notice_only",
-    "URL captcha or bot challenge refused: %s (HTTP %d)": "captcha",
     "URL page has no readable text, only a captcha or bot check: %s": "captcha",
     "URL page needs JavaScript and the engine is unavailable": "javascript_unavailable",
     "URL redirect target refused": "redirect_stopped",

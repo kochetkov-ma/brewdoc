@@ -66,7 +66,7 @@ A page with little text needs the last, or the second and an inline script openi
 
 | Then | You get |
 |---|---|
-| The new page fails | The first page if it has text, `partial` |
+| The new page fails or has an error status | The first page if it has text, `partial` |
 | After the fixed script the new page has less than half the text. Or the first page has words of its own, and the new one shows only a login, error or notice, or under 300 characters without these words | The first page, `partial` |
 | The new page replaces words of the first one, but not by the fixed script | The new page, `partial` |
 | The script is not followed | The first page, `partial`, or `static` if it has little text and got nothing new |
@@ -74,7 +74,7 @@ A page with little text needs the last, or the second and an inline script openi
 
 ## When a page is refused
 
-BrewDoc prints every page that shows something. A login, notice or stopped script gives exit code 0, `partial` and the cause in `errors`.
+BrewDoc prints every page that shows something. A login, error status, notice or stopped script gives exit code 0, `partial` and the cause in `errors`.
 
 | `reason` starts with | Cause | What to do |
 |---|---|---|
@@ -83,9 +83,8 @@ BrewDoc prints every page that shows something. A login, notice or stopped scrip
 | `URL private or special-use destination refused` | Inside your network | Save it as `.html` and convert it |
 | `URL deadline exceeded` | Too slow | Raise `--timeout` |
 | `URL TLS certificate refused` | Expired or unknown | Check the address |
-| `URL HTTP status refused: 404` | No such page | Check the address |
-| `URL captcha or bot challenge refused` | An error status blocks programs | Save it in your browser and convert it |
-| `URL page has no readable text, only a captcha` | As it says | Same |
+| `URL HTTP status refused: 404` | An error status without any text | Check the address |
+| `URL page has no readable text, only a captcha` | As it says | Save it in your browser and convert it |
 | `URL page content was not produced by the bounded JavaScript engine` | The page needs a real browser | Same |
 | `URL document does not match its media type` | Wrong label | Download the file and correct its ending |
 | `URL page has no readable text without its scripts` | The scripts did not run | Try `--render-js always` |

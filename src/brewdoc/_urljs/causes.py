@@ -113,7 +113,7 @@ METHODS = frozenset(("CONNECT", "DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "PO
 LIMITS = frozenset(("bytes", "cpu_step", "dom", "heap", "jobs", "repeated_post", "requests", "script_size", "storage", "time",
                     "timers"))
 CAPTCHAS = frozenset(("akamai", "anubis", "arkose", "aws-waf", "bunkerweb", "cloudflare", "datadome", "ddos-guard", "fastly", "friendlycaptcha",
-                      "generic", "hcaptcha", "human", "recaptcha", "yandex-smartcaptcha"))
+                      "generic", "hcaptcha", "human", "qrator", "recaptcha", "yandex-smartcaptcha"))
 NAMES = {"browser_function": FUNCTIONS | MEMBERS, "request_header": HEADERS, "request_method": METHODS, "limit": LIMITS,
          "captcha": CAPTCHAS}
 _BUDGETS = {"URL aggregate byte limit exceeded: %d": "bytes", "URL response byte limit exceeded: %d": "bytes",

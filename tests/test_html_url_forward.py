@@ -102,7 +102,7 @@ def test_client_redirect_passes_every_check_of_an_http_redirect(monkeypatch):
         "script": ({START: stub("0; url=javascript:alert(1)")}, (stopped, 0, [START])),
         "unparseable": ({START: stub("0; url=http://[")}, (stopped, 0, [START])),
         "back to the start": ({START: moved("next"), NEXT: stub("0; url=/docs/")}, (stopped, 1, both)),
-        "missing target": ({START: forward, NEXT: dict(page_hop("<p>Gone</p>"), status=404)}, (stopped, 0, both)),
+        "missing target": ({START: forward, NEXT: dict(page_hop(""), status=404)}, (stopped, 0, both)),
         "challenge behind": ({START: forward, NEXT: page_hop(box)}, (["captcha"], 0, both)),
         "picture behind": ({START: forward, NEXT: ok((("Content-Type", "image/png"),), b"\x89PNG")},
                            (stopped, 0, both))}
@@ -501,7 +501,7 @@ def test_script_that_leaves_a_nearly_empty_page_is_followed_inside_its_site(monk
         "eleven stubs": (stubs | {START: leaving("location='/0'")}, (
             0, None, CONVERTED + PARTIAL, 10, [START, APP, *(url for stub in stubs for url in (stub, APP))])),
         "to a missing page": ({START: leaving("go()"), NEXT: gone},
-                              (1, "status", "URL HTTP status refused: 404", 1, [START, APP, NEXT])),
+                              (0, None, CONVERTED + ". HTTP status 404" + PARTIAL, 1, [START, APP, NEXT])),
         "to a missing page from a note": ({START: leaving("go()", note), NEXT: gone}, (
             0, None, CONVERTED + PARTIAL, 0, [START, APP, NEXT])),
         "from a page with text": ({START: leaving("go()", long), NEXT: story}, (

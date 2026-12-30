@@ -459,7 +459,7 @@ def test_every_way_out_reports_what_was_sent(monkeypatch, tmp_path):
     none, one, always, plain = None, tally(1, 0, OWN_D), {"render_js": "always"}, {"render_js": "implicit"}
     ways = {  # name: (answers, options, (exit code, how the page was read, receipt entry))
         "document": ({A + "/": pdf}, always, (0, "not_applied", none)),
-        "missing-page": ({A + "/": answer(b"no", status="404 Not Found")}, always, (1, "refused", none)),
+        "missing-page": ({A + "/": answer(b"no", status="404 Not Found")}, always, (0, "partial", none)),
         "refused-address": ({}, always | {"url": "ftp://a.test/"}, (1, "refused", none)),
         "refused-output": ({A + "/": ready}, always | {"out": wrong}, (1, "refused", one)),
         "refused-request-after-sending": ({A + "/": page(post("/d", "a=1"), {"url": "https://10.0.0.1/"}, text=FARES)}, always, (0, "partial", one)),

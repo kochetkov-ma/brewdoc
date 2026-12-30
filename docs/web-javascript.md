@@ -109,6 +109,7 @@ After 12 seconds of real time from the start of the call, or half of `--timeout`
 - `javascript_unavailable`, `engine_stopped`: The engine is missing or failed
 - `login_page`, `notice_only`, `captcha`, `labels_only`: All that the page shows
 - `redirect_stopped`: The next page failed
+- `http_status_error`: The server sent the page with an error status. Its scripts run only at 404
 - `javascript_required`: Only the summary for search engines was found
 - `initial_html_…_fallback`: The original page was converted. [Names](#what-happens-when-something-fails) say why
 

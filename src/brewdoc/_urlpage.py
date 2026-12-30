@@ -198,7 +198,7 @@ class PageCheck:
     thin: bool = False  # A readable page with little text. Its scripts may only add to it, and leave no doubt.
     few: bool = False  # A few words beside an inline script that opens an address: even a thin page may lead there.
     note: tuple[str, ...] = ()  # The words of a page that says only that it leads on, in ten words or more.
-    captcha: str | None = None  # The captcha or bot check that the page shows. It refuses no page that was answered with 2xx.
+    captcha: str | None = None  # The captcha or bot check that the page shows. It refuses no page.
     solving: bool = False  # Whether the page is a check that answers itself, so that its scripts must not run.
     asks: bool = False  # Whether the page says that it checks its visitor. Such words never replace other text.
 
@@ -1182,7 +1182,7 @@ def _decide_page(html: str, url: str, headers: tuple[tuple[str, str], ...], *, b
                 render_js: str | None = None, before: PageCheck | None = None, sheets=None, parser=None,
                 scripting=False, route_url=None, require_content: bool = False, own: frozenset = frozenset()) -> PageCheck:
     """Decide one page. `before` is the check of the acquired source once JavaScript ran, `own` are the page's hosts.
-    `blocked` is a non-2xx status, where DataDome or QRATOR evidence is definitive."""
+    `blocked` is an error status other than 404, where DataDome or QRATOR evidence is definitive."""
     auto = render_js == "auto"
     compared = render_js is not None or before is not None
     if parser is None:
@@ -1194,7 +1194,7 @@ def _decide_page(html: str, url: str, headers: tuple[tuple[str, str], ...], *, b
     captcha = _whole_check(parser, title, code, lowered, fields, urlsplit(route_url or url).path, blocked)
     solving = asks = captcha is not None
     if solving and blocked:
-        return PageCheck(captcha=captcha)
+        return PageCheck(captcha=captcha, solving=True, asks=True)
     if parser.css('form input[type="password"]') and title.strip() in ("login", "log in", "sign in"):
         return PageCheck("login")
     # Collect shell evidence before stripping; Lexbor parses body noscript content into elements.
@@ -1472,12 +1472,18 @@ def _captcha_refusal(name: str) -> BrewdocError:
     return error
 
 
-def _page_refusal(check: str, status: int, *, rendered: bool = False) -> BrewdocError:
+def _status_refusal(status: int, challenge: str | None = None) -> BrewdocError:
+    """Refuse an error status whose answer shows nothing to print. `challenge` names its bot check."""
+    error = _error("URL HTTP status refused: %d", "status", BrewdocError, status)
+    error.http_status, error.challenge = status, challenge
+    return error
+
+
+def _page_refusal(check: str, *, rendered: bool = False) -> BrewdocError:
     """Refuse one page-check result with a plain reason at challenge or javascript_required."""
     if check == "shell":
         return _error("URL page content was not produced by the bounded JavaScript engine" if rendered
                       else "URL page needs JavaScript; retry with --render-js auto", "javascript_required")
-    error = (_error("URL login page refused", "challenge") if check == "login" else
-             _error("URL captcha or bot challenge refused: %s (HTTP %d)", "challenge", BrewdocError, check, status))
+    error = _error("URL login page refused", "challenge")
     error.challenge = check
     return error

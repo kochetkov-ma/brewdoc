@@ -933,7 +933,7 @@ def test_url_refusal_reports_its_real_stage_and_redacted_failing_url(htmlurl, mo
         "missing page behind a redirect": (
             {SECRET_URL: moved("/next"), site + "next": dict(ok((HTML_TYPE,), b""), status=404)},
             ("status", "URL HTTP status refused: 404", site + "next", 2, 404, 1)),
-        "forbidden": ({SECRET_URL: dict(ok((HTML_TYPE,), b"<p>blocked</p>"), status=403)},
+        "forbidden": ({SECRET_URL: dict(ok((HTML_TYPE,), b""), status=403)},
                       ("status", "URL HTTP status refused: 403", SECRET_SHOWN, 1, 403, 0)),
         "two file names": ({SECRET_URL: ok((OCTET, ("Content-Disposition", 'attachment; filename="a.pdf"'),
                                             ("Content-Disposition", 'attachment; filename="b.pdf"')), b"%PDF-")},
@@ -1266,7 +1266,6 @@ def test_url_receipt_names_the_decoding_charset_and_its_source(htmlurl, monkeypa
 
 # Issue #66 page check and --render-js auto. Pages reduce D0 live captures of 2026-10-19 to their
 # markers; synthetic project-authored markup, source site named beside each constant.
-CAPTCHA = "URL captcha or bot challenge refused: %s (HTTP %d)"
 ONLY_CAPTCHA = "URL page has no readable text, only a captcha or bot check: %s"
 LOGIN = "URL login page refused"
 STATIC_SHELL = "URL page needs JavaScript; retry with --render-js auto"
@@ -1446,28 +1445,66 @@ def test_static_page_check_refuses_an_empty_captcha_page_with_a_plain_reason(
         "a mere captcha must refuse with its name instead of converting as content"
 
 
-def test_non_success_html_names_a_recognized_challenge_and_otherwise_keeps_the_status_refusal(htmlurl, monkeypatch):
-    # GIVEN failed answers with a challenge, a page shell or an undecodable challenge
-    marked = ("cf-mitigated", "challenge")
+def test_error_status_prints_its_page_and_only_an_answer_without_text_is_refused(htmlurl, monkeypatch):
+    # GIVEN error statuses with a page, a shell, a check or nothing to print, and scripts that would fill any page
+    marked, guard, plain = ("cf-mitigated", "challenge"), ("Server", "ddos-guard"), ("Content-Type", "text/plain")
+    on = '<meta http-equiv="refresh" content="0;url=/next"><p>Moved</p>'
+    login = '<title>Login</title><form><label>Password</label><input type="password"></form>'
+
+    def shown(text, *before, challenge=None, asked=(PAGE,), ran=False):
+        """Return the outcome of a page that is printed."""
+        return 0, "partial", challenge, [*before, "http_status_error"], text, [*asked], ran
+
+    def nothing(status, challenge=None, ran=False):
+        """Return the outcome of an answer without text."""
+        return 1, "refused", challenge, ["status"], "URL HTTP status refused: %d" % status, [PAGE], ran
+
     table = {
-        "cloudflare header": (403, (HTML_TYPE, marked), "<p>blocked</p>", ("challenge", "cloudflare", CAPTCHA % ("cloudflare", 403))),
-        "bunkerweb": (403, (HTML_TYPE,), BUNKERWEB, ("challenge", "bunkerweb", CAPTCHA % ("bunkerweb", 403))),
-        "qrator status": (439, (HTML_TYPE,), "<p>blocked</p>", ("challenge", "qrator", CAPTCHA % ("qrator", 439))),
-        "shell": (404, (HTML_TYPE,), HN_SHELL, ("status", None, "URL HTTP status refused: 404")),
-        "undecodable": (403, (("Content-Type", "text/html; charset=iso-2022-kr"), marked), CLOUDFLARE,
-                        ("status", None, "URL HTTP status refused: 403"))}
+        "text": (404, HTML_TYPE, "<h1>Gone</h1><p>No such kettle</p>", shown("# Gone\n\nNo such kettle")),
+        "plain text": (500, plain, "database down", shown("database down")),
+        "labels": (404, HTML_TYPE, "<button>Back to the shop</button>", shown(
+            "Back to the shop", "content_not_confirmed", "labels_only")),
+        "login": (401, HTML_TYPE, login, shown("Password", "login_page", challenge="login")),
+        "empty": (404, HTML_TYPE, " ", nothing(404)),
+        "no text": (503, HTML_TYPE, "<div></div>", nothing(503)),
+        "type refused with 200 too": (500, ("Content-Type", "application/json"), '{"a":1}', nothing(500)),
+        "undecodable": (403, ("Content-Type", "text/html; charset=iso-2022-kr"), CLOUDFLARE, nothing(403)),
+        "app shell": (404, HTML_TYPE, HN_SHELL, shown("Rust results", ran=True)),
+        "app shell that may be a check": (403, HTML_TYPE, HN_SHELL, shown(
+            "This page will only work with JavaScript enabled", "content_not_confirmed")),
+        "cloudflare header": (403, (HTML_TYPE, marked), "<p>blocked</p>", shown("blocked", challenge="cloudflare")),
+        "bunkerweb": (403, HTML_TYPE, BUNKERWEB, shown(
+            "# COMPUTING PROOF OF WORK\n\nYour browser is solving a small puzzle. No action needed, you will be redirected.",
+            challenge="bunkerweb")),
+        "qrator status": (439, HTML_TYPE, "<p>blocked</p>", shown("blocked", challenge="qrator")),
+        "only a check": (403, (HTML_TYPE, marked), "<div></div>", nothing(403, "cloudflare")),
+        "empty check": (403, (HTML_TYPE, marked), "", nothing(403, "cloudflare")),
+        "missing page behind a guard": (404, (HTML_TYPE, guard), "<p>No such kettle</p>", shown("No such kettle")),
+        "page that leads on": (404, HTML_TYPE, on, (0, "static", None, [], "Kettles", [PAGE, PAGE.replace("page", "next")], False)),
+        "check that leads on": (403, (HTML_TYPE, marked), on, shown("Moved", challenge="cloudflare"))}
 
-    def answered(status, headers, html):
-        """Return the whole result of one failed answer."""
-        serve(htmlurl, monkeypatch, {PAGE: dict(ok(headers, html.encode()), status=status)})
-        return htmlurl._run_url(PAGE)
+    def answered(status, headers, body):
+        """Return exit code, capture status, check, categories, text or reason, requests and whether scripts ran."""
+        ran = []
+        headers = headers if isinstance(headers[0], tuple) else (headers,)
+        calls = serve(htmlurl, monkeypatch, {PAGE: dict(ok(headers, body.encode()), status=status),
+                                             PAGE.replace("page", "next"): page_hop("<p>Kettles</p>")})
+        played(monkeypatch, RENDERED_HN)
+        from brewdoc import htmljs
+        render = htmljs.render
+        monkeypatch.setattr(htmljs, "render", lambda *args, **known: (ran.append(1), render(*args, **known))[1])
+        code, receipt, markdown = htmlurl._run_url(PAGE, render_js="implicit", body_only=True)
+        found = receipt["acquisition"]
+        note = ". HTTP status %d. Partial page capture. Some content may be missing." % status
+        assert (found["http_status"], receipt["reason"].endswith(note)) == ((status, True) if found["capture_status"] == "partial" else (
+            found["http_status"], False)), "the receipt must name the status of a printed page"
+        return (code, found["capture_status"], found["challenge"], [error["category"] for error in found["errors"]],
+                readable_markdown(markdown).strip() or receipt["reason"], calls, bool(ran))
 
-    # WHEN static URL acquisition receives each
-    found, facts = outcomes(table, answered)
-    # THEN a recognized challenge is named and anything else keeps its status
-    assert found == {name: (1, dict(refused(ROUTES[".html"], PAGE, PAGE, stage, PAGE, http_status=table[name][0],
-                                            challenge=challenge), **because(reason)), "")
-                     for name, (stage, challenge, reason) in facts.items()}, "a failed page must never count as a shell"
+    # WHEN plain URL conversion receives each
+    found, expected = outcomes(table, answered)
+    # THEN a reader gets what the server sent, with its status, and no script runs where it might answer a check
+    assert found == expected, "an error status must cost neither the text nor the warning"
 
 
 def test_non_success_html_on_an_unsupported_html_runtime_keeps_the_status_refusal(htmlurl, monkeypatch):
@@ -1477,8 +1514,8 @@ def test_non_success_html_on_an_unsupported_html_runtime_keeps_the_status_refusa
     calls = serve(htmlurl, monkeypatch, {PAGE: dict(ok((HTML_TYPE, ("cf-mitigated", "challenge")),
                                                        CLOUDFLARE.encode()), status=403)})
     monkeypatch.setattr(htmltext, "_SUPPORTED_RUNTIME", False)
-    expected = dict(refused(ROUTES[".html"], PAGE, PAGE, "status", PAGE, http_status=403),
-                    **because("URL HTTP status refused: 403"))
+    expected = page_refused(PAGE, CLOUDFLARE.encode(), "status", "URL HTTP status refused: 403", http_status=403,
+                            charset=None, charset_source=None)
     assert (calls, htmltext.LexborHTMLParser is None) == ([], False), \
         "the parser stays importable; only runtime support is off"
     # WHEN static URL acquisition receives it
