@@ -966,7 +966,7 @@ def _kept_part(body: bytes, headers: tuple[tuple[str, str], ...], url: str, cut:
         text = text[:_certain_end(text)]
     elif suffix in _TEXT:
         line = text.rfind("\n") + 1
-        text = text[:line + _open_number(text[line:])[1]]
+        text = text[:line + _open_number(text[line:])]
     if suffix not in _TEXT or not text.strip("\ufeff \t\r\n"):
         raise cut
     return text.encode(coding, "surrogatepass")

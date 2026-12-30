@@ -319,7 +319,7 @@ def test_page_nested_too_deeply_keeps_values_and_hidden_parts(monkeypatch):
     # GIVEN markup that bare text would turn into other values, behind 300 plain containers, and the same behind 300 lists
     texts = {"10<sup>6</sup> units": "10⁶ units", "12<input>30": "12 30", "<del>25</del>19": "~~25~~19",
              "<div>12</div><div>30</div>": "12\n\n30", "<table><tr><th>Tea<th>Fee<tr><td>12<td>300</table>":
-             "| Tea | Fee |\n| --- | --- |\n| 12 | 300 |", "<span hidden><p>A</span>SECRET": "", "<p><button>Buy</button>": "Buy",
+             "| Tea | Fee |\n| --- | --- |\n| 12 | 300 |", "<p><button>Buy</button>": "Buy",
              "<script><!--<script></script>SECRET--></script>ok": "ok"}
     found, bare = {}, {}
     # WHEN URL acquisition converts them
@@ -331,7 +331,43 @@ def test_page_nested_too_deeply_keeps_values_and_hidden_parts(monkeypatch):
     # THEN the first print as usual, and bare text joins no numbers and shows nothing hidden
     assert found == {text: (["content_not_confirmed"], markdown) for text, markdown in texts.items()}, "depth changes no value"
     assert bare == {text: (["plain_text_only"], plain) for text, plain in zip(texts, (
-        "10 6 units", "12 30", "25 19", "12\n30", "Tea\nFee\n12\n300", "", "", "ok"))}, "bare text must not lie"
+        "10 6 units", "12 30", "25 19", "12\n30", "Tea\nFee\n12\n300", "", "ok"))}, "bare text must not lie"
+
+
+def test_page_nested_too_deeply_shows_what_the_same_page_shows_without_the_nesting(monkeypatch):
+    # GIVEN hidden parts whose end tags also close, skip or miss inner elements, and what a class hides
+    table = {
+        "<div aria-hidden=true><ul><li><div>x</li></ul>icon</div><p>Price 25 EUR</p>": ("Price 25 EUR", "plain_text_only"),
+        "<div hidden><section><div>a</section>SECRET</div>Price": ("Price", "plain_text_only"),
+        "<div><div hidden>a<object></div></object></div>Price": ("Price", "content_not_confirmed"),
+        "<div hidden><div><template><div hidden></template></div>SECRET</div>ok": ("ok", "plain_text_only"),
+        "<template><p>T</p></template>Price": ("Price", "content_not_confirmed"),
+        "<span hidden><p>A</span>SECRET": ("", "plain_text_only"),
+        "<style>.x{display:none}</style><div class=x>SECRET</div>ok": ("ok", "content_not_confirmed")}
+
+    def shown(opened, text):
+        """Return what is printed behind these open elements, and the marks of the receipt."""
+        wire(monkeypatch, {START: page_hop("<p>Go</p>" + opened + text)})
+        _code, receipt, markdown = htmlurl._run_url(START, render_js=None, body_only=True)
+        return markdown.removeprefix("Go").strip(), [error["category"] for error in receipt["acquisition"]["errors"]]
+
+    # WHEN URL acquisition converts them behind one container and behind 300, and all but the last behind 300 lists
+    found = {text: (shown("<div>", text), shown("<div>" * 300, text)) for text in table}
+    bare = {text: shown("<ul><li>" * 300, text) for text in [*table][:-1]}
+    # THEN depth neither loses text nor shows a hidden part
+    assert found == {text: ((plain, []), (plain, [mark])) for text, (plain, mark) in table.items()}, "an end tag in doubt must not decide"
+    assert bare == {text: (table[text][0], ["plain_text_only"]) for text in bare}, "bare text must follow the same end tags"
+
+
+def test_page_that_broke_off_loses_only_the_number_that_may_go_on():
+    # GIVEN the ends of pages that broke off, with a mark before what may still change
+    rows = ("<pre>2024-01-01 0.5 1.0\n2024-01-02 0.5 |1.0", "<pre>12 300\n", "<a>1</a> <a>2</a> <a>|3</a>", "<a>1</a><a>|2</a>",
+            "<p>Fee |2 5", "<p>Fee |12 345 6", "<p>In 2024 |12", "<p>Sum |1&numsp;<b>2", "<p>Sum |1&comma;<b>2", "<p>Sum |1&rsquo;<b>2",
+            "<p>10 and |10<sup>6", "<p>|12\n345", "<p>Tea 12</p><p>x")
+    # WHEN each is cut where it stops being certain
+    found = [(page := row.replace("|", ""))[:(end := _htmldepth._certain_end(page))] + "|" * (end < len(page)) + page[end:] for row in rows]
+    # THEN the numbers before the last one stay
+    assert found == [*rows], "a run of numbers is not one number"
 
 
 def test_bare_text_of_hostile_markup_takes_linear_time():
@@ -366,7 +402,7 @@ def test_pages_of_endless_nesting_give_bare_text_at_once_instead_of_ending_the_p
     # GIVEN pages of 100,000 open elements: some made the native parser take minutes, templates broke its stack
     units = ["<template>", "<div>", "<span>", "<b>", "<table><tr><td>", "<svg><g>", "<noscript>", "<ul><li>", "<dl><dd>",
              "<div><blockquote><ol><li><details>", "<svg><title><template>", "<!--><template>",
-             "<template><col><noframes>"]
+             "<template><col><noframes>", "<script><!--<script></script><textarea></script><template>"]
     # WHEN one process of its own converts each as online page and as local file
     done = subprocess.run([sys.executable, "-c", DEEP_PAGES, str(tmp_path), *units], capture_output=True, text=True,
                           timeout=60)

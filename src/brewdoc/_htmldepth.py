@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import re
+from collections import deque
 from html import unescape
 from types import SimpleNamespace
 
@@ -123,7 +124,10 @@ def _check_depth(html: str) -> None:
         deepest = max(deepest, len(stack))
         if name in _RAW and not blind:
             end = re.compile("</%s(?=[ \t\n\f\r/>])" % name, re.I).search(html, position)
-            if not doubted and _FOREIGN.isdisjoint(stack):
+            note = html.find("<!--", position, end.start()) if end and name == "script" else -1
+            if note >= 0 and "<script" in html[note:end.start()].lower():
+                blind = True                           # this may not be the end tag of the script
+            elif not doubted and _FOREIGN.isdisjoint(stack):
                 if end is None:
                     break
                 position = end.start()
@@ -143,30 +147,74 @@ def _check_depth(html: str) -> None:
 _SILENT = _EXCLUDED - {"head"} | _RAW - {"title", "xmp"} | {"select", "datalist", "button", "input", "canvas", "svg", "math"}
 _LINE_ENDS = _BLOCKS | _TEXT_BLOCKS | _ROWS | {"tr", "table", "caption", "br", "hr", "title", "option", "body", *(
     "h%d" % level for level in range(1, 7))}
-_SCOPES = _CELLS - {"tr"} - _ROWS | {"table", "template", "caption"}  # An end tag inside closes nothing outside.
+_SCOPES = _CELLS - {"tr"} - _ROWS | frozenset("table template caption object marquee applet".split())
+# An end tag inside one of these closes nothing outside, those of table parts and lists have sets of their own.
+_WALLS = {**{name: _SCOPES - {name} for name in _SCOPES}, **dict.fromkeys(_CELLS | {"table"}, frozenset({"table", "template"})),
+          "table": frozenset({"template"}), "template": frozenset(), "li": _SCOPES | {"ul", "ol"}}
 _MAY_HIDE = re.compile(r"hidden|style", re.I)
 _ATTRIBUTE = re.compile(r"""([^ \t\n\f\r/>=][^ \t\n\f\r/>=]*+)(?:[ \t\n\f\r]*+=[ \t\n\f\r]*+
     (?:"([^"]*+)"|'([^']*+)'|([^ \t\n\f\r>"'][^ \t\n\f\r>]*+)))?+""", re.X)
 _SPACES = str.maketrans("\t\n\f\r", "    ")
-# Read from its end: digits with the blanks and signs that may stand in or before a number.
-_NUMBER_END = re.compile(r"(?:[\d\s.,:/'\u2019\u00b7\u00d7\u2212\u2013+-]|;(?:%s|[0-9a-fxA-FX]{1,6}#)&)*+" % "|".join(
-    name[::-1] for name in "nbsp thinsp ensp emsp minus ndash middot times".split()))
-_NO_DIGIT = re.compile(r"(?:&#?\w+;|\D)*+")
+# Read from its end: a number with separators, and before blanks the groups of up to three digits that may belong to it.
+_LAST_NUMBER = re.compile(r"""[^\S\n]*+[\s\0.,:/'\u2019\u00b7\u00d7\u2212\u2013\xad\u2060+-]*+[\d\0.,:/'\u2019\u00b7\u00d7\u2212\u2013\xad\u2060+-]*+
+    (?:(?<!\d{4})(?:[\s\0]++\d{3}(?![\d.,:/-])){0,4}+(?:[\s\0]++\d{1,3}(?![\d.,:/-]))?+)?+""", re.X)
+_ENTITY = re.compile(r"&#?\w+;")
+_DIGIT = re.compile(r"\d")
 _KEPT_DEPTH = 100  # From so many open elements on only those with a meaning stay.
 _PLAIN = frozenset("div span font b i u em strong small big center section blockquote form nobr".split())
-_CLOSED_BY_OTHERS = _CELLS | {"p", "li", "dd", "dt", "option", "optgroup", "body", "html", "head"}
+_UNTRACKED = _VOID | frozenset("body html head colgroup option optgroup rb rp rt rtc".split())  # Closed by what follows.
+_HEADINGS = frozenset("h%d" % level for level in range(1, 7))
+_ONCE = frozenset("a button form nobr select".split())  # A second one inside closes the first or is ignored.
+_LISTS = frozenset("ul ol dl menu".split())
+# These end a drawing unless they stand in one of its text elements.
+_BREAKS = _HEADINGS | frozenset("""b big blockquote br center code dd div dl dt em embed hr i img li menu nobr ol p pre ruby s
+    small span strong strike sub sup table tt u ul var""".split())
+_INSETS = frozenset("foreignobject desc title mi mo mn ms mtext annotation-xml".split())
+_RULE = re.compile(r"([^{}]*+)\{([^{}]*+)\}")
+_NAMES = re.compile(r"[\w-]++")
 _MEANING = re.compile("hidden|display|visib|role|&", re.I)
 
 
+class _Open:
+    """The open elements in order, and the places of each name, so that no tag searches them all."""
+
+    def __init__(self) -> None:
+        self.names, self.places = [], {}
+
+    def add(self, name: str) -> None:
+        """Open an element."""
+        self.places.setdefault(name, []).append(len(self.names))
+        self.names.append(name)
+
+    def close(self, index: int) -> None:
+        """Close the element at this place and all inside it."""
+        while len(self.names) > index:
+            self.places[self.names.pop()].pop()
+
+    def last(self, names) -> int:
+        """Return the place of the innermost open element with one of these names, or -1."""
+        return max((self.places[name][-1] for name in names if self.places.get(name)), default=-1)
+
+
+_SCRIPT_MARK = re.compile(r"<!--(-*>)?|(-->)|<(/?)script(?=[ \t\n\f\r/>])", re.I)
+
+
 def _raw_end(name: str, html: str, position: int) -> re.Match | None:
-    """Find the end tag of an element whose content is no markup. In a script, `<!--<script>` hides the first one."""
-    ends = re.compile("</%s(?=[ \t\n\f\r/>])" % name, re.I)
-    end = ends.search(html, position)
-    if name == "script" and end and (note := html.rfind("<!--", position, end.start())) >= 0:
-        inner = html[note:end.start()].lower()
-        if "<script" in inner and "-->" not in inner:
-            return ends.search(html, end.end())
-    return end
+    """Find the end tag of an element whose content is no markup. In a script, `<!--<script>` hides the next one."""
+    if name != "script":
+        return re.compile("</%s(?=[ \t\n\f\r/>])" % name, re.I).search(html, position)
+    noted = inner = False
+    for mark in _SCRIPT_MARK.finditer(html, position):
+        if mark[3] is None:
+            noted = not (mark[1] or mark[2])
+            inner = inner and noted
+        elif not mark[3]:
+            inner = noted
+        elif inner:
+            inner = False
+        else:
+            return mark
+    return None
 
 
 def _markup_end(html: str, mark: re.Match) -> re.Match | None:
@@ -174,43 +222,62 @@ def _markup_end(html: str, mark: re.Match) -> re.Match | None:
     return (_ATTRIBUTES.match if mark[3] else (_COMMENT_END if mark[1] else _TAG_END).search)(html, mark.end())
 
 
-def _open_number(text: str) -> tuple[int, int]:
-    """Return where the digits, blanks and separators begin with which a text ends, and the first digit among them."""
-    begin = len(text) - _NUMBER_END.match(text[::-1]).end()
-    return begin, _NO_DIGIT.match(text, begin).end()
+def _open_number(text: str) -> int:
+    """Return where the number begins with which a text ends, with its groups of thousands, or the end of the text."""
+    plain = _ENTITY.sub(lambda mark: unescape(mark[0])[:1].rjust(len(mark[0]), "\0"), text)
+    digit = _DIGIT.search(plain, len(plain) - _LAST_NUMBER.match(plain[::-1]).end())
+    return digit.start() if digit else len(text)
 
 
 def _certain_end(html: str) -> int:
     """Return where a page that broke off stops being certain: before a script, tag or number that may go on."""
-    position, number = 0, None
+    position, closed, lines = 0, False, False
+    run = deque(maxlen=8)  # The last texts with their places, as far as one number may reach over them.
     while True:
         mark = _MARK.search(html, position)
         text = html[position:mark.start() if mark else len(html)]
-        begin, digit = _open_number(text)
-        if begin:
-            number = None
-        if number is None and digit < len(text):
-            number = position + digit
+        if lines and (line := text.rfind("\n") + 1):
+            run.clear()
+            position, text = position + line, text[line:]
+        run.append((position, text))
         end = mark and _markup_end(html, mark)
         if end:
             position, name = end.end(), (mark[3] or "").lower()
-            if name in _LINE_ENDS or name in _CELLS:
-                number = None
-            if name not in _RAW or mark[2]:
+            # Links and elements with a blank between them hold numbers of their own.
+            if name in _LINE_ENDS or name in _CELLS or name and not mark[2] and (
+                    name == "a" or closed and text and not unescape(text).strip()):
+                run.clear()
+            closed = bool(mark[2])
+            if name == "pre":
+                lines = not closed
+            if name not in _RAW or closed:
                 continue
             if end := _raw_end(name, html, position):
                 position = end.start()
                 continue
         # In a style or field that is still open nothing can run.
         cut = mark.start() if mark and (position <= mark.start() or name == "script") else len(html)
-        return cut if number is None else number
+        index = _open_number("".join(text for _, text in run))
+        for place, text in run:
+            if index < len(text):
+                return min(cut, place + index)
+            index -= len(text)
+        return cut
 
 
 def _shallow(html: str) -> str:
     """Leave out plain containers inside many open elements, so that the parser can read a page that is nested too deeply.
-    An empty `<div>` keeps the texts apart that a left out block parted."""
+    An empty `<div>` keeps their texts apart. A page whose end tags leave a doubt which element they close stays as it is."""
     parts, position, parted = [], 0, False
-    kept, depth, outside = {}, 0, []  # `kept`: for each open element of a name whether it stays. Tables have their own.
+    opened, kept, depth, hiding = _Open(), [], 0, set()  # `kept`: for each open element whether it stays.
+
+    def close(index: int) -> None:
+        """Close the element at this place and all inside it."""
+        nonlocal depth
+        depth -= sum(kept[index:])
+        del kept[index:]
+        opened.close(index)
+
     while mark := _MARK.search(html, position):
         text = html[position:mark.start()]
         if parted and text.strip():
@@ -220,21 +287,44 @@ def _shallow(html: str) -> str:
         if (end := _markup_end(html, mark)) is None:
             return "".join(parts)
         position, name = end.end(), (mark[3] or "").lower()
-        tag, stays = html[mark.start():position], True
-        if name == "table":
-            if not mark[2]:
-                outside.append((kept, depth))
-                kept, depth = {}, depth + 4  # With its body, row and cell.
-            elif outside:
-                kept, depth = outside.pop()
-        elif name and name not in _VOID and name not in _CLOSED_BY_OTHERS:
-            if not mark[2]:
-                stays = depth < _KEPT_DEPTH or name not in _PLAIN and "-" not in name or _MEANING.search(tag) is not None
-                kept.setdefault(name, []).append(stays)
+        tag, stays, drawing = html[mark.start():position], True, opened.last(("svg", "math"))
+        if name == "plaintext":
+            return html
+        if mark[2]:
+            index = opened.last((name,))
+            if name in _HEADINGS and opened.last(_HEADINGS) > index:
+                return html
+            if index > opened.last(_WALLS.get(name, _SCOPES)):
+                inner = opened.names[index + 1:]
+                stays = kept[index]
+                if not (_PASSED.get(name, frozenset()) if stays else frozenset({"p"} if name in _BLOCKS else ())).issuperset(inner):
+                    return html
+                close(index)
+        elif name:
+            broken = False
+            while drawing > opened.last(_INSETS) and name in _BREAKS:
+                close(drawing)
+                broken, drawing = True, opened.last(("svg", "math"))
+            if foreign := drawing > opened.last(_INSETS) or name in ("svg", "math"):
+                tracked = not tag.endswith("/>")
+            else:
+                tracked = name not in _UNTRACKED and (name not in _CELLS or opened.last(("table", "template")) >= 0)
+                if tracked and name in _CLOSES:
+                    targets, passed = _CLOSES[name]
+                    index = opened.last(targets)
+                    if index > max(opened.last(_WALLS.get(name, _SCOPES)), opened.last(_LISTS if name in ("li", "dd", "dt") else ())):
+                        if not passed.issuperset(opened.names[index + 1:]):
+                            return html
+                        close(index)
+                elif name in _ONCE and opened.last((name,)) >= 0 or (
+                        name in _HEADINGS and opened.names and opened.names[-1] in _HEADINGS):
+                    return html
+                stays = not tracked or broken or depth < _KEPT_DEPTH or name not in _PLAIN and "-" not in name or (
+                    _MEANING.search(tag) is not None or not hiding.isdisjoint(_NAMES.findall(tag)))
+            if tracked:
+                opened.add(name)
+                kept.append(stays)
                 depth += stays
-            elif kept.get(name):
-                stays = kept[name].pop()
-                depth -= stays
         if not stays:
             parted = parted or name in _LINE_ENDS
         elif parted and name:
@@ -242,10 +332,14 @@ def _shallow(html: str) -> str:
             parted = False
         else:
             parts.append(tag)
-        if name in _RAW and not mark[2]:
+        if name in _RAW and not mark[2] and not foreign:
             end = _raw_end(name, html, position)
-            parts.append(html[position:end.start() if end else len(html)])
-            position = end.start() if end else len(html)
+            text = html[position:end.start() if end else len(html)]
+            if name == "style":  # A container that a rule may hide has a meaning.
+                hiding.update(word for names, rule in _RULE.findall(text) if "none" in rule or "hidden" in rule
+                              for word in _NAMES.findall(names))
+            parts.append(text)
+            position += len(text)
     return "".join((*parts, "<div></div>" if parted else "", html[position:]))
 
 
@@ -263,22 +357,13 @@ def _hides(name: str, tag: str) -> bool:
 
 def _flat_text(html: str, scripting: bool = False) -> str:
     """Return the text of a page that is too deep to parse, a line for each block, without scripts, hidden parts and fields.
-    One pass without a tree: `open_at` holds the places of each open element, so no tag searches the whole stack."""
-    parts, stack, open_at, position, hidden = [], [], {}, 0, _NOWHERE  # `hidden`: place of the outermost hidden element
-
-    def close(index: int) -> None:
-        """Close the element at this place and all inside it."""
-        while len(stack) > index:
-            open_at[stack.pop()].pop()
-
-    def last(names) -> int:
-        """Return the place of the innermost open element with one of these names, or -1."""
-        return max((open_at[name][-1] for name in names if open_at.get(name)), default=-1)
-
+    One pass without a tree."""
+    parts, position, hidden, opened = [], 0, _NOWHERE, _Open()  # `hidden`: place of the outermost hidden element
+    stack, last, close = opened.names, opened.last, opened.close
     while mark := _MARK.search(html, position):
         if hidden == _NOWHERE:
             text = html[position:mark.start()]
-            parts.append(text if open_at.get("pre") else text.translate(_SPACES))
+            parts.append(text if last(("pre",)) >= 0 else text.translate(_SPACES))
         if (end := _markup_end(html, mark)) is None:
             break
         position, name = end.end(), (mark[3] or "").lower()
@@ -286,7 +371,7 @@ def _flat_text(html: str, scripting: bool = False) -> str:
             continue
         if mark[2]:
             index = last((name,))
-            if index >= 0 and (name in _CELLS or name == "table" or index > last(_SCOPES)) and (
+            if index > last(_WALLS.get(name, _SCOPES)) and (
                     index > hidden or hidden == _NOWHERE or
                     index == hidden and (name != "span" or last(_LINE_ENDS) < index) or name in _BLOCKS or name in _CELLS or name == "table"):
                 close(index)
@@ -303,8 +388,7 @@ def _flat_text(html: str, scripting: bool = False) -> str:
             if name not in _VOID and not (drawing and tag.endswith("/>")):
                 if hidden == _NOWHERE and (_hides(name, tag) or scripting and name == "noscript"):
                     hidden = len(stack)
-                open_at.setdefault(name, []).append(len(stack))
-                stack.append(name)
+                opened.add(name)
             if name in _RAW and not drawing:
                 end = _raw_end(name, html, position)
                 if hidden == _NOWHERE:
