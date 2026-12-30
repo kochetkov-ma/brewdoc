@@ -25,7 +25,7 @@
     return previous.nodeType === -1 ? previous[START] : previous;
   };
   class ChildList {
-    constructor(parent, elements) { this.parent = parent; this.elements = elements; this.byItem = !!elements; this.unsure = false; this.forget(); }
+    constructor(parent, elements) { this.parent = parent; this.elements = elements; this.byItem = !!elements; this.unsure = false; this.names = null; this.forget(); }
     forget() { this.size = this.at = -1; this.node = null; }
     fresh() {
       if (this.unsure || building) { this.forget(); this.unsure = building > 0; }
@@ -82,13 +82,22 @@
       const index = placeOf(key);
       return index >= 0 ? this.fresh().read(index) : key === 'namedItem' && this.byItem ? name => this.search(asString(name)) ?? null : target[key];
     }
-    // Finds an element of the list by its id or name.
+    // Finds an element of the list by its id or name. Names once read are kept until the tree or an attribute changes.
     search(name) {
       if (!name) return undefined;
+      asked.id = asked.name = true;
       this.fresh();
-      for (let index = 0, node; node = this.read(index); index++)
-        if (rawAttribute(node, 'id') === name || rawAttribute(node, 'name') === name) return node;
-      return undefined;
+      const now = building ? -1 : treeChanges + attributeChanges;
+      if (now < 0 || this.names?.version !== now) this.names = { __proto__: null, version: now, nodes: hostMap(), read: 0, all: false };
+      const names = this.names, { nodes } = names;
+      while (!names.all && !nodes.has(name)) {
+        const node = this.read(names.read++);
+        if (!node) { names.all = true; break; }
+        const id = rawAttribute(node, 'id'), other = rawAttribute(node, 'name');
+        if (id && !nodes.has(id)) nodes.set(id, node);
+        if (other && !nodes.has(other)) nodes.set(other, node);
+      }
+      return nodes.get(name);
     }
     has(target, key) {
       const index = placeOf(key);
@@ -113,7 +122,7 @@
     const index = asNumber(key);
     return index >= 0 && asString(index) === key && truncate(index) === index ? index : -1;
   };
-  const listStates = new WeakMap();
+  const listStates = new WeakMap(), memberNames = { length: 0, item: 0, namedItem: 0 };
   // LinkeDOM itself calls array methods on these lists. Unlike an array, the list grows and shrinks during `forEach`.
   class LiveNodes extends NodeList {
     item(index) { return this[index >>> 0] ?? null; }
@@ -247,7 +256,7 @@
     return node;
   };
   class FoundList extends ChildList {
-    constructor(parent, name, fits) { super(parent, true); this.name = name; this.byItem = !matches(/^(?:tag|name) /, name); this.fits = fits; this.known = false; this.used = 0; this.seen = -1; }
+    constructor(parent, name, fits) { super(parent, true); this.name = name; this.byItem = !startsWith(name, 'name '); this.fits = fits; this.known = false; this.used = 0; this.seen = -1; }
     forget() { this.size = -1; this.at = 0; this.node = this.parent; }
     fresh() {
       if (writing) dropWriting();
@@ -309,10 +318,12 @@
       else if (this.node !== before && getEnd(this.node) !== before && this.node !== this.parent) { this.at = 0; this.node = this.parent; }
     }
     // The forms of a page and the fields of a form also answer by their names. Other lists would walk the page for each unknown name.
-    named(target, key) { return this.byName && typeof key === 'string' && !(key in target) ? this.search(key) : undefined; }
-    get(target, key) {
-      return super.get(target, key) ?? this.named(target, key);
+    // As in browsers, a name hides the array methods that only LinkeDOM's lists have, but no member of a real collection.
+    named(target, key) {
+      const free = this.byName && typeof key === 'string' && placeOf(key) < 0 && !(key in memberNames) && !hasOwn(target, key);
+      return free ? this.search(key) : undefined;
     }
+    get(target, key) { return this.named(target, key) ?? super.get(target, key); }
     has(target, key) { return super.has(target, key) || !!this.named(target, key); }
   }
   // Lists in an order of their own, such as the rows of a table, are built again after a change of the tree.

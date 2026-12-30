@@ -720,11 +720,21 @@ DOM_REPAIRS = {
         [["near"] * 3 + [None] * 3 + ["near"] * 3, 0]),
     "collections-by-name": ("const d=document.createElement('div');d.innerHTML='<form id=f name=g class=c><input name=q></form><img name=i><a href=/x id=l>1</a><table><tr id=r><td id=k></table>';document.body.append(d);"
         "const [f,i,a,t]=d.children,r=t.rows[0],lists=[[document.forms,'g',f],[document.images,'i',i],[document.links,'l',a],[d.children,'f',f],[t.rows,'r',r],[r.cells,'k',r.cells[0]],"
-        "[d.getElementsByClassName('c'),'g',f]],seen=lists.map(([l,name,node])=>[l.namedItem(name)===node,l.namedItem('zz'),l.namedItem(''),'namedItem' in l].join());"
-        "seen.push([d.childNodes,d.querySelectorAll('form'),d.getElementsByTagName('form'),document.getElementsByName('g')].map(l=>'namedItem' in l||typeof l.namedItem).join());"
+        "[d.getElementsByClassName('c'),'g',f],[d.getElementsByTagName('form'),'f',f]],seen=lists.map(([l,name,node])=>[l.namedItem(name)===node,l.namedItem('zz'),l.namedItem(''),'namedItem' in l].join());"
+        "seen.push([d.childNodes,d.querySelectorAll('form'),document.getElementsByName('g')].map(l=>'namedItem' in l||typeof l.namedItem).join());"
         "const named=[document.forms.g===f,document.forms.f===f,document.forms.zz,document.images.i,document.forms.length,document.forms.item(0)===f];f.setAttribute('name','h');named.push(document.forms.g,document.forms.h===f);"
         "d.remove();out([seen,named.map(String),document.forms.namedItem('h')])",
-        [["true,,,true"] * 7 + [",".join(["undefined"] * 4)], ["true", "true", "undefined", "undefined", "1", "true", "undefined", "true"], None]),
+        [["true,,,true"] * 8 + [",".join(["undefined"] * 3)], ["true", "true", "undefined", "undefined", "1", "true", "undefined", "true"], None]),
+    "options-by-name": ("const s=document.createElement('select');s.innerHTML='<option id=o>1<optgroup><option name=q>2</optgroup>';const l=s.options;"
+        "out([l.namedItem('o')===l[0],l.namedItem('q')===l[1],l.namedItem('zz'),l.namedItem(''),Object.keys(l).includes('namedItem')])", [True, True, None, None, False]),
+    # Arrays have more members than the collections of a browser, and only those of a collection hide a name.
+    "names-that-arrays-use-too": ("const d=document.createElement('div');d.innerHTML='<form name=filter></form><form name=join><input name=values><input name=find><input name=item><input name=length><input name=toString><input name=7></form>';"
+        "document.body.append(d);const [f,j]=d.children,l=j.elements,F=document.forms;out([F.filter===f,F.join===j,l.values===l[0],l.find===l[1],typeof l.item,l.length,typeof l.toString,l[7],l.namedItem('item')===l[2],"
+        "l.namedItem('7')===l[5]]);d.remove()", [True, True, True, True, "function", 6, "function", None, True, True]),
+    "names-that-change-after-a-lookup": ("const d=document.createElement('div');d.innerHTML='<form id=a></form><form id=b></form>';document.body.append(d);const [a,b]=d.children,F=document.forms,"
+        "see=()=>['a','b','c'].map(k=>F[k]===a?'A':F[k]===b?'B':F[k]===undefined?'-':'?').join(''),seen=[see()];for(const step of [()=>b.id='c',()=>a.setAttribute('name','b'),()=>a.getAttributeNode('id').value='c',"
+        "()=>a.removeAttribute('id'),()=>a.before(b),()=>b.remove(),()=>d.innerHTML='<form id=a></form>']){step();seen.push(see())}d.remove();out([...seen,see()])",
+        ["AB-", "A-B", "AAB", "-AA", "-AB", "-AB", "-A-", "?--", "---"]),
     "fields-of-a-disabled-fieldset": ("const d=document.createElement('div'),x=n=>'<input required name='+n+'>';d.innerHTML='<form><fieldset disabled>'+x('a')+'<p>'+x('b')+'</p><legend>'+x('c')+'<fieldset>'+x('d')+'</fieldset></legend>'"
         "+'<legend>'+x('e')+'</legend><fieldset><legend>'+x('f')+'</legend></fieldset></fieldset><fieldset>'+x('g')+'</fieldset></form>';const f=d.firstChild,s=f.firstChild,"
         "sent=()=>[...new FormData(f).keys()].join(''),missing=()=>[...f.querySelectorAll('input')].filter(i=>!i.checkValidity()).map(i=>i.name).join(''),"
@@ -1013,6 +1023,8 @@ LOOPS = {
     # Loaders look through all scripts before they add one. Many looks at few scripts keep the row fast and a walk per look slow.
     "scripts-compared-under-a-base": ("const b=document.createElement('base');b.href='/x/';document.head.append(b);" + ADD_SCRIPTS, 10),
     "scripts-compared-under-two-bases": ("for(const k of 'xy'){const b=document.createElement('base');b.href=`/${k}/`;document.head.append(b)}" + ADD_SCRIPTS, 10),
+    "names-looked-up-on-a-long-page": ("const f=document.createElement('form'),g=document.createElement('form');g.id='last';d.append(...Array.from({length:10000},make));document.body.append(f,d,g);"
+        "for(let i=0;i<1000;i++)n+=(document.forms.zz===undefined)+(document.forms.last===g)+(document.forms.namedItem('last')===g);f.remove();g.remove();d.remove()", 3000),
     "links-and-places": ("const s=make();s.innerHTML='<a href=/x>1</a>'.repeat(3000);document.body.append(s);for(let i=0;i<document.links.length;i++){"
         "document.links[i].textContent='z';n++}n+=s.querySelectorAll('a:nth-child(2n)').length;s.remove()", 4500),
     "types-after-an-element": ("n=new DOMParser().parseFromString('<!--a-->'.repeat(10000)+'<p></p>'+'<!DOCTYPE a>'.repeat(10000),'text/html').querySelectorAll('p').length", 1),

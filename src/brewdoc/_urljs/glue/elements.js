@@ -240,6 +240,16 @@
   reader(HTMLInputElement, 'files', function () { return lowerCase(this.type ?? '') === 'file' ? noFiles : null; });
   reader(HTMLSelectElement, 'selectedOptions', function () { return NodeList.from(optionsOf(this)).filter(option => option.selected); });
   reader(HTMLSelectElement, 'length', function () { return optionsOf(this).length; });
+  const { get: optionList } = ownDescriptor(HTMLSelectElement.prototype, 'options');
+  reader(HTMLSelectElement, 'options', function () {
+    const list = applyFunction(optionList, this, []);
+    return defineProperty(list, 'namedItem', { configurable: true, writable: true, value(name) {
+      const wanted = asString(name);
+      for (let index = 0; wanted && index < list.length; index++)
+        if (rawAttribute(list[index], 'id') === wanted || rawAttribute(list[index], 'name') === wanted) return list[index];
+      return null;
+    } });
+  });
   reader(HTMLSelectElement, 'type', function () { return this.multiple ? 'select-multiple' : 'select-one'; });
   setMethod(HTMLSelectElement.prototype, 'add', function (option, before = null) {
     this.insertBefore(option, typeof before === 'number' ? optionsOf(this)[before] ?? null : before);
