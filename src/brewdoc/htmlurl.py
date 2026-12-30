@@ -38,7 +38,7 @@ from brewdoc._inspection_common import InspectionContext
 from brewdoc._ole import embedded_document_name
 from brewdoc._urlcookie import MODES, Cookie, CookieJar
 from brewdoc._urlcss import MAX_CSS, stylesheet_hrefs
-from brewdoc._urlpage import (_RECEIPT_ERROR_LIMIT, _TRACKERS, PageCheck, _acquisition, _client_redirect,
+from brewdoc._urlpage import (_RECEIPT_ERROR_LIMIT, _TRACKERS, PageCheck, _acquisition, _chosen_link, _client_redirect,
                               _failed_startup, _html_syntax, _lacks_text,
                               _no_text_refusal, _own_host, _page_base, _page_check, _page_refusal,
                               _primary_collapsed, _quiet, _record_partial, _reload_cookie, _runnable_scripts,
@@ -1741,10 +1741,12 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                         target = _next_hop(final_url, left, [*redirects], acquisition["http_status"],
                                            budget["cookies"], "include", budget["visits"])
                         follow, words = _script_redirect(states, final_url, target)
+                        if check.thin or not follow:
+                            # A page with little text is what the reader asked for, unless it only offers what the script takes.
+                            follow, words = _chosen_link(static, final_url, target)
                         visits, here, there = budget["visits"], _request_key(final_url), _request_key(target)
                         # Scripts open only new addresses or reload their own page once, as cookies may change with every answer.
-                        # A page with little text is what the reader asked for, so they lead nobody away from it.
-                        if follow and not check.thin and (
+                        if follow and (
                                 there not in visits or there == here and here not in budget["reloaded"]
                                 and not asked and not jar.told_by_scripts()):
                             if there == here:

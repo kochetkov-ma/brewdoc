@@ -443,6 +443,14 @@ def test_script_never_trades_the_words_of_a_page_for_a_login_or_an_old_browser_p
     kept, both = ("partial", 0, "Museum closed until spring"), [START, APP, NEXT]
     long, signs = ("The ferry leaves at 9 from the old pier. " * 9).strip(), "\u6e21\u8239\u4e5d\u70b9\u51fa\u53d1\u3002" * 26
     market, stays = "<h1>Pear market</h1><div id=root></div>", ("partial", 0, "# Pear market")
+    shown = "Deutsch Dansk Eesti Italiano Magyar Norsk Polski Suomi Svenska".split()
+    tongues = "".join("<p><a href=/docs/%d>%s</a></p>" % row for row in enumerate(shown)) + "<p><a href=../docs/./next#top>English</a></p>"
+    choice, garden = "<main><h1>Choose your language</h1>%s</main>" % tongues, "<p>Pears, plums and figs from our garden</p>"
+
+    def stays_on(seen, *last):
+        """Return the state of the list that its script cannot leave, with these last lines, and what was requested."""
+        return ("partial", 0, "\n\n".join(("# Choose your language", *shown, *last))), seen
+
     splash = ("<div id=splash>Pear market</div><div id=root></div><script>document.getElementById('splash').remove();"
               "document.getElementById('root').textContent='Fresh pears and plums'</script>")
     table = {
@@ -462,6 +470,19 @@ def test_script_never_trades_the_words_of_a_page_for_a_login_or_an_old_browser_p
         "empty root, notice without scripts": (market + "<noscript><p>Please enable JavaScript.</p></noscript>", SIGN_IN,
                                                ("partial", 0, "# Pear market\n\nPlease enable JavaScript."), both),
         "empty root, only a notice": ("<p>Please enable JavaScript</p><div id=root></div>", SIGN_IN, ("refused", 1, ""), both),
+        "list of links": (choice, "<p>%s</p>" % long, ("partial", 1, long), both),
+        "list of links, ten other words": (choice.replace("</main>", garden + "</main>"), "<p>%s</p>" % long,
+                                           *stays_on([START, APP], "English", "Pears, plums and figs from our garden")),
+        "list of links, price": (choice.replace("</main>", "<p>12 EUR</p></main>"), "<p>%s</p>" % long, *stays_on([START, APP], "English", "12 EUR")),
+        "list of links, price in a link": (choice.replace("English", "English 12"), "<p>%s</p>" % long, *stays_on([START, APP], "English 12")),
+        "list of links, target not among them": (choice.replace("./next", "./text"), "<p>%s</p>" % long, *stays_on([START, APP], "English")),
+        "list of links, one to another site": (choice.replace("</main>", "<p><a href=https://other.test/>Shop</a></p></main>"),
+                                               "<p>%s</p>" % long, *stays_on([START, APP], "English", "Shop")),
+        "list of links, one to a mailbox": (choice.replace("</main>", "<p><a href=mailto:a@site.test>Mail</a></p></main>"),
+                                            "<p>%s</p>" % long, *stays_on([START, APP], "English", "Mail")),
+        "list of links, table": (choice.replace("</main>", "<table><tr><td>Lunes</td><td>Martes</td></tr></table></main>"),
+                                 "<p>%s</p>" % long, *stays_on([START, APP], "English", "| Lunes | Martes |\n| --- | --- |")),
+        "list of links, login": (choice, SIGN_IN, *stays_on(both, "English")),
         "note with a link": ("<main><p>If you are not redirected, <a href=/docs/next>click here</a></p></main>", STORY, ("static", 1, TEXT.strip()), both),
         "only forwards": (wait, STORY, ("static", 1, TEXT.strip()), both)}
 
@@ -469,7 +490,7 @@ def test_script_never_trades_the_words_of_a_page_for_a_login_or_an_old_browser_p
         """Return state, hops and text of one start page, and what was requested."""
         with monkeypatch.context() as patch:
             seen = wire(patch, NAMELESS | {START: leaving("go()", body.replace("</main>", "<div id=more></div></main>")), NEXT: page_hop(target)})
-            _code, receipt, markdown = htmlurl._run_url(START, render_js="implicit", body_only=True)
+            _code, receipt, markdown = htmlurl._run_url(START, render_js="implicit", body_only=True, links=False)
         acquisition = receipt["acquisition"]
         doubts = [error["category"] for error in acquisition["errors"]].count("content_not_confirmed")
         return (acquisition["capture_status"], acquisition["redirect_count"], readable_markdown(markdown).strip()), doubts, seen
@@ -710,6 +731,10 @@ def test_script_that_reloads_its_page_is_followed_only_after_a_new_cookie_of_the
         "server, another cookie each time": (
             {(START, "gate=%d" % number if number else None): markup(page % "", "Set-Cookie: gate=%d; Path=/" % (number + 1)) for number in range(5)},
             unread(first, (APP, "gate=1"), (START, "gate=1"), (APP, "gate=2"), cookie=ABSENT, stored=1, reason=EMPTY, hops=1)),
+        "server, a list of links with its own among them": (
+            {START: markup("<main><h1>Languages</h1><p><a href=/docs/>English</a></p></main><script src=/app.js></script>", SETS), APP: reloads,
+             again: story}, read(first, code, cookie=ABSENT, stored=1, hops=0, reason=CONVERTED.replace("1 text", "2 text"),
+                                 text="### Languages\n\n[English](https://site.test/docs/)\n")),
         "script alone": ({START: markup(page % writes), again: story}, unread(first, (APP, None), cookie=ABSENT, reason=EMPTY, hops=0)),
         "nobody": ({START: markup(page % "")}, unread(first, (APP, None), cookie=ABSENT, reason=EMPTY, hops=0))}
     # WHEN plain URL conversion runs their scripts

@@ -415,6 +415,26 @@ def _script_redirect(pages: list[str], url: str, target: str) -> tuple[bool, fro
     return True, frozenset(words)
 
 
+def _chosen_link(html: str, url: str, target: str) -> tuple[bool, frozenset[str]]:
+    """Tell whether to follow scripts from a page of links to its own site to one of them, and which words that leaves behind.
+    Beside its links it shows only a few words, and no number or table cell anywhere: a list of languages, not of prices."""
+    parser = htmltext.LexborHTMLParser(_fallback_in_body(html))
+    base, links, labels, said = _page_base(parser, url), set(), [], []
+    for node in _page_nodes(parser.body):
+        text = node.text() if node.tag == "-text" else node.attributes.get("alt") or "" if node.tag == "img" else ""
+        link = text.strip() and next((up for up in htmltext._ancestors(node) if up.tag == "a" and up.attributes.get("href")), None)
+        if link:
+            links.add(_sheet_url(base, link.attributes["href"]))
+            labels += _WORDS.findall(text)
+        else:
+            said += ["<cell>"] if node.tag in ("td", "th") else _WORDS.findall(text)
+    here, there = _request_key(url), _request_key(target)
+    if (there == here or there not in links or None in links or {_site_key(origin) for origin, _path in links} != {_site_key(url)}
+            or not _says_little(said) or any(map(str.isdigit, "".join(labels)))):
+        return False, frozenset()
+    return True, frozenset((*labels, *said))
+
+
 def _client_redirect(html: str, url: str, headers: tuple[tuple[str, str], ...]) -> str | None:
     """Return where a page that only forwards sends its reader; reloads and challenge pages stay as they are."""
     if not re.search("refresh", html, re.I):
