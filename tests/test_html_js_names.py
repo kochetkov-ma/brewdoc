@@ -741,6 +741,13 @@ DOM_REPAIRS = {
         "able=()=>[...f.querySelectorAll('input')].filter(i=>i.willValidate).map(i=>i.name).join(''),seen=[s.disabled,sent(),missing(),able()];"
         "s.disabled=false;seen.push(s.hasAttribute('disabled'),sent(),missing(),able());s.disabled=true;out([...seen,s.getAttribute('disabled'),sent(),s.elements[0].disabled])",
         [True, "cdg", "cdg", "cdg", False, "abcdefg", "abcdefg", "abcdefg", "", "cdg", False]),
+    # The values are those of Chromium.
+    "selectors-and-clicks-of-disabled-fields": ("const d=document.createElement('div');d.innerHTML='<fieldset disabled id=A><legend><button id=b></button><fieldset id=B><input id=c></fieldset></legend><legend><input id=d></legend>"
+        "<button id=e></button><select id=f><option id=g></select><fieldset id=C><legend><textarea id=h></textarea></legend></fieldset><output id=i></output></fieldset><fieldset id=D><button id=j disabled></button><select id=k>"
+        "<optgroup id=l disabled><option id=m></optgroup><option id=n></select></fieldset>';document.body.append(d);const all=[...d.querySelectorAll('[id]')],ids=q=>[...d.querySelectorAll(q)].map(e=>e.id).join(''),"
+        "seen=[ids(':disabled'),ids(':enabled'),all.filter(e=>e.matches(':disabled')).map(e=>e.id).join('')];let hits='';d.addEventListener('click',e=>hits+=e.target.id);for(const e of all)if(e.localName==='button'||e.localName==='input')e.click();"
+        "seen.push(hits);d.firstChild.disabled=false;seen.push(ids(':disabled'));hits='';all.find(e=>e.id==='e').click();d.remove();out([...seen,hits])",
+        ["AdefgChjlm", "bBcDkn", "AdefgChjlm", "bc", "jlm", "e"]),
     "submit-with-a-button": ("const f=document.createElement('form'),seen=[];f.innerHTML='<button name=b>go</button>';f.onsubmit=e=>seen.push(e.submitter&&e.submitter.name);"
         "f.requestSubmit(f.firstChild);f.requestSubmit();f.requestSubmit(null);out(seen)", ["b", None, None]),
     # Next.js keeps its tree of routes here: deep, with the same part in several places. Old scripts replace built-ins.
@@ -1025,6 +1032,8 @@ LOOPS = {
     "scripts-compared-under-two-bases": ("for(const k of 'xy'){const b=document.createElement('base');b.href=`/${k}/`;document.head.append(b)}" + ADD_SCRIPTS, 10),
     "names-looked-up-on-a-long-page": ("const f=document.createElement('form'),g=document.createElement('form');g.id='last';d.append(...Array.from({length:10000},make));document.body.append(f,d,g);"
         "for(let i=0;i<1000;i++)n+=(document.forms.zz===undefined)+(document.forms.last===g)+(document.forms.namedItem('last')===g);f.remove();g.remove();d.remove()", 3000),
+    "fields-inside-a-disabled-fieldset": ("let s=make();document.body.append(s);for(let i=0;i<200;i++){const f=document.createElement('fieldset');s.append(f);s=f}s.append(...Array.from({length:3000},()=>document.createElement('input')));"
+        "for(let i=0;i<5;i++)n+=document.querySelectorAll('input:enabled').length;document.body.lastChild.remove()", 15000),
     "links-and-places": ("const s=make();s.innerHTML='<a href=/x>1</a>'.repeat(3000);document.body.append(s);for(let i=0;i<document.links.length;i++){"
         "document.links[i].textContent='z';n++}n+=s.querySelectorAll('a:nth-child(2n)').length;s.remove()", 4500),
     "types-after-an-element": ("n=new DOMParser().parseFromString('<!--a-->'.repeat(10000)+'<p></p>'+'<!DOCTYPE a>'.repeat(10000),'text/html').querySelectorAll('p').length", 1),

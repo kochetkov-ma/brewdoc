@@ -207,16 +207,37 @@
   };
   reader(HTMLFormElement, 'elements', function () { return fieldsOf(this); });
   reflect(HTMLFieldSetElement, { disabled: 'disabled' }, true);
-  // A disabled fieldset disables the fields inside it, except those in its first legend.
-  const isDisabled = field => {
-    if (field.disabled) return true;
-    for (let node = field, above; above = node.parentNode; node = above) {
-      if (above.localName !== 'fieldset' || rawAttribute(above, 'disabled') === null) continue;
-      if (node.localName !== 'legend') return true;
-      for (let before = childBefore(node); before; before = childBefore(before)) if (before.localName === 'legend') return true;
-    }
+  // A disabled fieldset, select or optgroup disables what stands inside, except in the first legend of a fieldset.
+  const shuts = (parent, node) => {
+    if (!matches(/^(?:fieldset|select|optgroup)$/, parent.localName) || rawAttribute(parent, 'disabled') === null) return false;
+    if (parent.localName !== 'fieldset' || node.localName !== 'legend') return true;
+    for (let before = childBefore(node); before; before = childBefore(before)) if (before.localName === 'legend') return true;
     return false;
   };
+  // The answer for each parent is kept until the page changes, so a search does not walk up from every field.
+  let shutParents, shutVersion = -1;
+  const isShut = node => {
+    const now = pageVersion(), way = hostList();
+    if (building || shutVersion !== now) { shutParents = new WeakMap(); shutVersion = building ? -1 : now; }
+    let shut = false;
+    for (let parent = node.parentNode; parent; node = parent, parent = node.parentNode) {
+      const known = weakGet(shutParents, parent);
+      way.push(node);
+      if (known !== undefined) { shut = known; break; }
+    }
+    for (let index = way.length - 1; index >= 0; index--) {
+      shut ||= shuts(way[index].parentNode, way[index]);
+      if (index) weakSet(shutParents, way[index], shut);
+    }
+    return shut;
+  };
+  const isDisabled = field => !!field.disabled || isShut(field);
+  delete aliases.disabled;  // The selector library asks only for the attribute of the element itself.
+  delete aliases.enabled;
+  const canDisable = node => matches(/^(?:button|fieldset|input|optgroup|option|select|textarea)$/, node.localName);
+  const isOff = node => rawAttribute(node, 'disabled') !== null || isShut(node);
+  pseudos.disabled = node => canDisable(node) && isOff(node);
+  pseudos.enabled = node => canDisable(node) && !isOff(node);
   // No `name` or `type` here: with them `FormData` would send a fieldset.
   for (const kind of [HTMLFieldSetElement, HTMLOutputElement, HTMLObjectElement]) reader(kind, 'form', function () { return formOf(this); });
   reader(HTMLFieldSetElement, 'elements', function () { return findBelow(this, 'fields', isField, true); });

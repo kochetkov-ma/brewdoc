@@ -125,6 +125,7 @@
     for (const owner of [hostGlobal, pageDocument]) defineProperty(owner, 'location', { get: () => location, set: location.assign });
     // A click by script opens a link as a reader's click does, unless the page handles it or the link opens elsewhere.
     HTMLElement.prototype.click = function () {
+      if (matches(/^(?:button|input|select|textarea)$/, this.localName) && isDisabled(this)) return;
       const event = new pageEvent('click', { bubbles: true, cancelable: true });
       event.button = 0;
       const link = this.closest('a[href]');
