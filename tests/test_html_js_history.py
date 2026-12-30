@@ -109,23 +109,27 @@ def test_inserted_base_binds_both_fetch_and_snapshot_links_across_push(monkeypat
     ), "The inserted base must govern both the acquired price and the published link."
 
 
-def test_unread_relative_base_changed_after_push_cannot_publish_stale_links(monkeypatch, tmp_path):
+@pytest.mark.parametrize("before,change", [
+    ('<base href="assets/">', 'document.querySelector("base").href="other/"'),
+    ("", 'document.head.innerHTML="<base href=other/>";document.querySelector("main").textContent="Article"'),
+    ("", 'document.head.innerHTML="<base href=other/>";history.pushState(null,"","/doc/later/")'),
+], ids=["changed", "inserted", "inserted-before-another-address"])
+def test_unread_relative_base_changed_after_push_belongs_to_the_new_address(monkeypatch, tmp_path, before, change):
     # GIVEN a script that changes the document base after routing and never reads it back
-    body = (b'<html><head><base href="assets/"></head><body><main>Article</main><a href="info">Guide</a>'
-            b'<script>history.pushState(null,"","/doc/rel/");document.querySelector("base").href="other/";'
-            b'</script></body></html>')
+    body = (b'<html><head>%s</head><body><main>Article</main><a href="info">Guide</a>'
+            b'<script>history.pushState(null,"","/doc/rel/");%s</script></body></html>' % (before.encode(), change.encode()))
     calls = serve(htmlurl, monkeypatch, {PAGE: ok((HTML_TYPE,), body)})
     output = tmp_path / "guide.md"
     output.write_bytes(b"previous")
     assert output.read_bytes() == b"previous", "The destination must start with an independent document."
     # WHEN rendering ends without another request to trigger base validation
     code, receipt, text = htmlurl._run_url(PAGE, out=output, render_js="always")
-    # THEN the page as loaded is published, whose link never saw the unsupported base change
+    # THEN the link follows the base from the address at which the page set it, as in browsers
     capture = receipt["acquisition"]
     assert (code, capture["capture_status"], capture["snapshot"]["kind"], [error["category"] for error in capture["errors"]],
-            "/assets/info)" in text, "/doc/rel/" in text, output.read_text(encoding="utf-8") == text, calls) == (
-        0, "partial", "initial_html_content_fallback", ["engine_stopped"], True, False, True, [PAGE],
-    ), "An ambiguous post-route base must not publish a misresolved link."
+            "(https://fixture.test/doc/rel/other/info)" in text, output.read_text(encoding="utf-8") == text, calls) == (
+        0, "settled", "javascript_dom", [], True, True, [PAGE],
+    ), "a base set after a new address must neither lose the page nor misresolve its link"
 
 
 def test_fetch_and_xhr_freeze_the_base_before_a_later_history_change(monkeypatch):
@@ -163,7 +167,7 @@ def test_inline_module_inserted_after_push_uses_the_base_of_the_document(base, d
 def test_request_to_a_refused_address_fails_alone_without_reaching_the_transport():
     # GIVEN a page whose script file and whose own requests name addresses that the rules refuse
     refused = ["https://fixture.test:25/item", "https://fixture.test:0993/item",
-               "https://0x7f000001/item", "https://fixture.test/a/%2e%2e/../:8080/%2e/" + "a" * 8192, "ftp://fixture.test/item"]
+               "https://0xfffffffff/item", "https://fixture.test/a/%2e%2e/../:8080/%2e/" + "a" * 8192, "ftp://fixture.test/item"]
     source = _page('history.pushState(null,"","next/");(async()=>{const seen=[];for(const url of ' + json.dumps(refused)
                    + ')await fetch(url).catch(error=>seen.push(error.name));document.querySelector("p").textContent=seen.join()})()'
                    ).replace("</script>", '</script><script src="https://user:pw@fixture.test/a.js"></script>', 1)

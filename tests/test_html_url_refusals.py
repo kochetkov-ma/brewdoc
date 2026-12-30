@@ -24,7 +24,7 @@ PAGE = "https://example.com/page"
 SECRET = "/private/secret-7f3a"
 OFFICE = "application/vnd.openxmlformats-officedocument."
 STORY = "<main><p>The ferry leaves at 9.</p></main>"
-BLAMED = "A script of the page caused this. Use --render-js never to read the page without its scripts."
+BLAMED = "A script of the page caused this. Open the page in a browser, save it as .html and convert that file."
 FERRY, KETTLE = "The ferry leaves at 9.", "A steel kettle for two litres of water."
 SHELL = '<div id="root"></div><script src="/app.js"></script>'
 FED_SHELL = ('<html><head><title>Kettle</title><script type="application/ld+json">{"@type":"Product","description":"%s"}'

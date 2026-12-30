@@ -1097,7 +1097,7 @@ def test_page_that_scripts_open_after_they_spent_a_limit_is_refused_with_their_c
     # GIVEN a shell whose script loads something and then opens a page, and small limits
     shell = "<div id=root></div><script>Promise.allSettled([%s].map(u=>fetch(u))).then(()=>{location='/docs/next'})</script>"
     large = markup("<p>The ferry leaves at 9.</p>" + " " * 3000)
-    scripts = "A script of the page caused this. Use --render-js never to read the page without its scripts."
+    scripts = "A script of the page caused this. Open the page in a browser, save it as .html and convert that file."
 
     def limited(name, limit, loads):
         """Return reason, hint and first cause under one small limit."""

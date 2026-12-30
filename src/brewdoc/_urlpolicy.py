@@ -8,7 +8,7 @@ import encodings.idna
 import ipaddress
 import re
 import time
-from urllib.parse import quote, urlsplit, urlunsplit
+from urllib.parse import quote, unquote, urlsplit, urlunsplit
 
 from brewdoc import __version__
 from brewdoc.common import BrewdocError
@@ -22,7 +22,7 @@ _BLOCKED_PORTS = frozenset(map(int, (
     "139 143 161 179 389 427 465 512 513 514 515 526 530 531 532 540 548 554 556 563 587 601 636 989 990 993 995 1719 1720 "
     "1723 2049 3659 4045 4190 5060 5061 6000 6566 6665 6666 6667 6668 6669 6679 6697 10080").split()))
 _DOTS = re.compile("[.\u3002\uff0e\uff61]")
-_KEPT_LETTERS = re.compile("([\u00df\u03c2\u200c\u200d])")  # Browsers keep these, the `idna` codec replaces or drops them.
+_KEPT_LETTERS = re.compile("([\u00df\u03c2\u200c\u200d])")  # The `idna` codec replaces or drops them. Browsers keep them, joiners only in some scripts.
 _HEADER_LIMIT = 16 * 1024
 # The only script stops that keep the acquired HTML, with the snapshot kind and error category of each.
 QUOTA_LABELS = {"storage": "initial_html_storage_fallback", "jobs": "initial_html_job_fallback",
@@ -161,6 +161,19 @@ def _host_label(label: str) -> str:
     return "xn--" + label.encode("punycode").decode("ascii")
 
 
+def _number_host(host: str) -> str:
+    """Write an IPv4 address in any spelling that browsers read, such as `127.1` or `0x7f.1`, with four decimal numbers."""
+    parts = host.split(".")
+    if not re.fullmatch(r"[0-9]+|0x[0-9a-f]*", parts[-1]):
+        return host
+    if len(parts) > 4 or not all(re.fullmatch(r"0[0-7]*|[1-9][0-9]*|0x[0-9a-f]*", part) for part in parts):
+        raise ValueError("host is no IPv4 address")
+    *first, last = (int(part[2:] or "0", 16) if part.startswith("0x") else int(part, 8 if part[0] == "0" else 10) for part in parts)
+    if max(first, default=0) > 255 or last >= 256 ** (4 - len(first)):
+        raise ValueError("host is no IPv4 address")
+    return str(ipaddress.IPv4Address(last + sum(number << 24 - 8 * index for index, number in enumerate(first))))
+
+
 def _validate_url(url: str) -> str:
     """Canonicalize one unambiguous HTTP(S) URL without changing its query values."""
     if (not isinstance(url, str) or not url or len(url.encode("utf-8", "surrogatepass")) > 8192
@@ -174,21 +187,23 @@ def _validate_url(url: str) -> str:
             raise URLPolicyError("URL scheme refused")
         if "@" in parts.netloc:
             raise URLPolicyError("URL credentials refused")
-        host = parts.hostname
+        # `hostname` would make a last `\u03a3` the letter `\u03c2`, which is another site.
+        host = urlsplit("//" + parts.netloc.replace("\u03a3", "\u03c3")).hostname or ""
         port = parts.port
+        if ":" not in host:
+            host = unquote(host, errors="strict").replace("\u03a3", "\u03c3").lower()
         if not host or "%" in host or host.endswith(".."):
             raise URLPolicyError("URL host refused")
         if port in _BLOCKED_PORTS:
             raise URLPolicyError("URL port refused")
-        if ":" in host:
+        if "]" in parts.netloc:
             host = "[%s]" % ipaddress.IPv6Address(host).compressed
         else:
             host = ".".join(map(_host_label, _DOTS.split(host.rstrip(".")))).lower()
             if not host or len(host) > 253 or any(not re.fullmatch(
                     r"[a-z0-9_-]{1,63}", label) for label in host.split(".")):
                 raise URLPolicyError("URL host refused")
-            if re.fullmatch(r"[0-9.]+", host) or host.startswith("0x"):
-                host = str(ipaddress.IPv4Address(host))
+            host = _number_host(host)
         if port not in (None, _port(parts.scheme)):
             host += ":%d" % port
         return urlunsplit((parts.scheme, host, _plain_path(parts.path), parts.query, parts.fragment))

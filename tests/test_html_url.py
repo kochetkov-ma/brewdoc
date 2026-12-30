@@ -299,6 +299,10 @@ def test_valid_url_keeps_its_resource_and_normalizes_only_host_and_default_port(
             "http://example.com:80": "http://example.com/", "https://example.com/a%2Fb?q=a%26b": "https://example.com/a%2Fb?q=a%26b",
             "https://fa\u00df.de/": "https://xn--fa-hia.de/", "https://\u03b2\u03cc\u03bb\u03bf\u03c2.com/": "https://xn--nxasmm1c.com/",
             "https://a\u200cb\u3002de/": "https://xn--ab-j1t.de/", "https://a\u200db.de/": "https://xn--ab-m1t.de/",
+            **dict.fromkeys(("https://\u0392\u038c\u039b\u039f\u03a3/", "https://%CE%92%CE%8C%CE%9B%CE%9F%CE%A3/"), "https://xn--nxasmq6b/"),
+            "https://\u0395\u039b\u039b\u0386\u03a3-\u039d\u0388\u0391.gr/": "https://xn----olbeqq0bas6c.gr/", "https://exam%70le.com/": "https://example.com/",
+            **dict.fromkeys(("http://127.1/", "http://2130706433/", "http://0177.0.0.1/", "http://0x7f.1/", "http://127.0x1/", "http://0x7f000001/",
+                             "http://%31%32%37.1/", "http://127.0.0.1./"), "http://127.0.0.1/"),
             "https://b\u00fccher.example/\u6771\u4eac": "https://xn--bcher-kva.example/\u6771\u4eac",
             "https://[2606:4700:4700::1111]:443/": "https://[2606:4700:4700::1111]/",
             "https://example.com/" + "a" * 8172: "https://example.com/" + "a" * 8172,
@@ -309,7 +313,7 @@ def test_valid_url_keeps_its_resource_and_normalizes_only_host_and_default_port(
             "https://example.com" + "/a" * 1500 + "/.." * 1499: "https://example.com/a/"}
     # WHEN each is validated
     found = {url: htmlurl._validate_url(url) for url in urls}
-    # THEN only dot segments go, as in browsers, and all else stays exact, up to 8,192 bytes
+    # THEN only the host and dot segments change, as in browsers, which refuse a joiner between Latin letters, up to 8,192 bytes
     assert found == urls, "normalization must not reinterpret what the reader asked for"
 
 
@@ -321,10 +325,10 @@ def test_unsafe_or_ambiguous_url_is_refused(htmlurl):
     urls = {"file:///etc/passwd": SCHEME, "ftp://example.com/a": SCHEME, "//example.com/a": SCHEME, "https:///a": HOST_REFUSED,
             "https://user:password@example.com/": "URL credentials refused", "https://example.com:25/": "URL port refused",
             "http://example.com:6667/": "URL port refused", "https://example.com:65536/": HOST_REFUSED,
-            "https://example.com:invalid/": HOST_REFUSED, "https://exam%70le.com/": HOST_REFUSED, "https://a..b/": HOST_REFUSED,
+            "https://example.com:invalid/": HOST_REFUSED, "https://a%3a25/": HOST_REFUSED, "https://a%2fb/": HOST_REFUSED, "https://%ff.de/": HOST_REFUSED, "https://a..b/": HOST_REFUSED,
             "https://example.com/\nsecret": SYNTAX, "https://example.com/\x00secret": SYNTAX,
-            "https://example.com\\@evil.example/": SYNTAX, "https://127.1/": HOST_REFUSED, "https://2130706433/": HOST_REFUSED,
-            "https://0177.0.0.1/": HOST_REFUSED, "https://xn--\u00df.de/": HOST_REFUSED, "https://%s\u00df.de/" % ("a" * 60): HOST_REFUSED, "https://0x7f000001/": HOST_REFUSED, "https://[fe80::1%25en0]/": HOST_REFUSED,
+            "https://example.com\\@evil.example/": SYNTAX, "https://1.2.3.256/": HOST_REFUSED, "https://4294967296/": HOST_REFUSED,
+            "https://08.1/": HOST_REFUSED, "https://1_0.0.0.1/": HOST_REFUSED, "https://1.2.3.4.5/": HOST_REFUSED, "https://xn--\u00df.de/": HOST_REFUSED, "https://%s\u00df.de/" % ("a" * 60): HOST_REFUSED, "https://[fe80::1%25en0]/": HOST_REFUSED,
             "https://example.com:25/a/../b": "URL port refused", "https://u:p@example.com/%2e%2e/": "URL credentials refused",
             "https://example.com/" + "a" * 8173: SYNTAX, "https://example.com/" + "\u00e9" * 4087: SYNTAX}
     found = {}

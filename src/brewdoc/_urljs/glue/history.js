@@ -5,15 +5,16 @@
   // Loaders read many addresses between two changes. Of a single base ever made only its place counts, more need a walk.
   const firstBase = oncePerChange(() => elementsNamed(/^base$/i, isBase)[0]);
   const baseWithAddress = () => bases !== 1 ? firstBase() : isBase(onlyBase) ? onlyBase : undefined;
+  const writeAttribute = saved(Element$1.prototype.setAttribute);
   function readBase() {
     if (!bases) return '';
     const node = baseWithAddress();
-    const raw = node && rawAttribute(node, 'href') || '';
+    let raw = node && rawAttribute(node, 'href') || '';
     if (node !== baseElement || raw !== baseValue) {
-      // The snapshot resolves a nonempty href against the HTTP URL. Never guess a later relative base.
+      // The host resolves the href against the HTTP URL, so a relative base set after a new address is written in full.
       if (raw && route.href !== originalURL && !matches(/^(?:\/|https?:\/\/)/i, raw)) {
-        violation = true;
-        throw new NativeTypeError('ambiguous relative document base');
+        raw = anchorURL(raw, route.href).href;
+        writeAttribute(node, 'href', raw);
       }
       baseURL = raw ? anchorURL(raw, originalURL).href : '';
       baseElement = node;
@@ -59,6 +60,7 @@
       setTimer(() => {
         if (!steps[at + by]) return;
         const old = route;
+        readBase();  // It belongs to the address at which the page set it.
         entry = steps[at += by];
         route = entry.route;
         stateChanged();

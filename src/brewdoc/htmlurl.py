@@ -251,8 +251,6 @@ def _dns_lookup(host: str, port: int, deadline: float,
                 process.kill()  # Does nothing to a child that has ended.
     except subprocess.TimeoutExpired as exc:
         raise _error("URL DNS deadline exceeded", "dns", URLTimeoutError) from exc
-    except ValueError as exc:  # The child takes no host with a leading `-`.
-        raise _error("URL DNS resolution failed", "dns") from exc
     except OSError as exc:
         kind = _NoRoom if isinstance(exc, BlockingIOError) else BrewdocError
         raise _error("URL DNS worker failed", "dns", kind) from exc
@@ -280,7 +278,8 @@ def _resolve(host: str, port: int, deadline: float,
     own = connections and connections.private_host == host and tuple(value for value in addresses if _private_address(value, host))
     if not own and (not addresses or any(not isinstance(value, str) or not _public_address(value) for value in addresses)):
         error = _error("URL private or special-use destination refused", "dns", URLPolicyError)
-        error.unspecified = host in ("0.0.0.0", "::")
+        error.unspecified = not {"0.0.0.0", "::"}.isdisjoint(addresses)
+        error.closed = not any(_private_address(value, value) for value in addresses)
         raise error
     return tuple(dict.fromkeys(str(ipaddress.ip_address(value)) for value in own or addresses))
 
@@ -1096,8 +1095,7 @@ def _leads_nowhere(current: str, location: str) -> bool:
 
 def _next_hop(current: str, location: str, redirects: list[str], status: int, cookies: CookieJar, mode: str,
               visits: dict[tuple, set[str]], page: bool = True) -> str:
-    """Validate one HTTP or client redirect: shared hop limit, HTTPS kept on the same host, no address twice with the same cookies.
-    Only a `page` may go on by HTTP, as in browsers, and its refusal names the target.
+    """Validate one HTTP or client redirect. Only a `page` may go on by HTTP, as in browsers, and its refusal names the target.
     A page that leads on clears `visits`, so nothing leads back to it or to one before it: checks for bots do that."""
     address = None
 

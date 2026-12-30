@@ -213,10 +213,9 @@
     // Loaders find their folder by the address of their own script. The attribute stays as written.
     const scriptPrototype = view.HTMLScriptElement.prototype;
     defineProperty(scriptPrototype, 'src', { configurable: true, enumerable: true, get() {
-      const written = rawAttribute(this, 'src'), refused = violation;
+      const written = rawAttribute(this, 'src');
       if (written === null) return '';
-      // An unclear base refuses the page when something needs it, not for this look.
-      try { return anchorURL(written).href; } catch { violation = refused; return written; }
+      try { return anchorURL(written).href; } catch { return written; }
     }, set: ownDescriptor(scriptPrototype, 'src').set });
     globalThis.getComputedStyle = element => {
       if (!element || element.nodeType !== 1) throw new TypeError('inline style requires an element');

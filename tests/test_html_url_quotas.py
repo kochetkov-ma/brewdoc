@@ -23,8 +23,8 @@ SHELL = ('<html><head><title>Kettle</title><script type="application/ld+json">{"
 SOURCE = '<script src="/a.js"></script>'
 LIMITS = {"storage": "try{localStorage.setItem('k','x'.repeat(1100000))}catch(e){}",
           "jobs": "let p=Promise.resolve();for(let i=0;i<50001;i++)p=p.then(()=>{});"}
-# A relative base after a changed address: a hard violation that a module can commit too.
-HARD = "history.pushState(null,'','/a/b');document.head.innerHTML='<base href=c/>';try{document.baseURI}catch(e){}"
+# Writing more than the page may hold: a hard violation that only a classic script can commit.
+HARD = "try{document.write('x'.repeat(8*1048576+1))}catch(e){}"
 HEAP = "try{new Uint8Array(%d)}catch(e){}" % htmljs.HEAP_LIMIT
 TIME_OVER = {"loading_deadline": 0.0}
 MODULE_LATE = {"host_error": URLTimeoutError("JS loading deadline exceeded")}
@@ -167,8 +167,8 @@ def test_saved_state_without_its_embedded_files_says_so_after_a_stop(monkeypatch
 
 @pytest.mark.skipif(not AVAILABLE, reason="Optional public native API is unavailable.")
 @pytest.mark.parametrize("tag,code", [
-    ("script", LIMITS["storage"] + HARD), ("script type=module", HARD + LIMITS["jobs"]), ("script type=module", HARD + HEAP),
-], ids=["storage-then-hard", "module-hard-then-jobs", "module-hard-then-heap"])
+    ("script", LIMITS["storage"] + HARD), ("script", HARD + LIMITS["jobs"]), ("script", HARD + HEAP),
+], ids=["storage-then-hard", "hard-then-jobs", "hard-then-heap"])
 def test_page_limit_never_hides_a_hard_violation_of_the_same_script(monkeypatch, tag, code):
     # GIVEN a readable page whose script commits a hard violation right before or after it reaches a page limit
     source = "<%s>%s</script>" % (tag, code)
@@ -215,25 +215,21 @@ def test_one_script_may_be_three_times_as_large_as_a_page(monkeypatch):
 
 
 @pytest.mark.skipif(not AVAILABLE, reason="Optional public native API is unavailable.")
-@pytest.mark.parametrize("violation,expected", [
-    (HARD, (0, None, "initial_html_content_fallback", [{"category": "engine_stopped", "resource_url": None}])),
-    ("", (0, None, "initial_html_script_size_fallback",
-          [{"category": "initial_html_script_size_fallback", "resource_url": SCRIPT}])),
-], ids=["hard-first", "size-only"])
 @pytest.mark.parametrize("source", ["<script type=module>%s</script>", "<script>Promise.resolve().then(()=>{%s})</script>"],
                          ids=["module", "job"])
-def test_oversized_import_never_hides_a_hard_violation(monkeypatch, source, violation, expected):
+def test_oversized_import_is_named_as_the_cause(monkeypatch, source):
     # GIVEN a readable page whose script then imports a module above the size of one response
-    source %= violation + "import('/a.js').catch(()=>{})"
+    source %= "import('/a.js').catch(()=>{})"
     calls = wire(monkeypatch, {PAGE: page_hop(ARTICLE % source), SCRIPT: script(b"//" + b"x" * SCRIPT_LIMIT)})
     assert calls == [], "acquisition starts without a request"
     # WHEN the real engine runs it
     code, receipt, _markdown = htmlurl._run_url(PAGE, render_js="always")
     acquisition = receipt["acquisition"]
-    # THEN the violation is named as such, and the size alone names the script
+    # THEN the page as loaded is kept, and the receipt names the script and its size as the cause
     assert (code, acquisition["refusal_stage"], (acquisition["snapshot"] or {}).get("kind"),
-            acquisition["errors"], calls) == (*expected, [PAGE, SCRIPT]), \
-        "the size of a later script must not hide what the page did before"
+            acquisition["errors"], calls) == (
+        0, None, "initial_html_script_size_fallback",
+        [{"category": "initial_html_script_size_fallback", "resource_url": SCRIPT}], [PAGE, SCRIPT]), "the size alone names the script"
 
 
 def capture_directly(monkeypatch, code, *, memory=False, unread=False, then=None, starved=None):

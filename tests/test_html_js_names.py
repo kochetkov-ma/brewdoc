@@ -70,14 +70,14 @@ NAMES = {
     "addresses": ("const base='https://a.test/b/c?d#e';out([['https://user:se cret@example.test/'],['http://b\u00fccher.example:80'],['https://\uff11\uff12\uff17.1'],"
         "['http://0x7f.1/'],['https://EX%61MPLE.test'],['https://fa\u00df.de/\u00fc?\u00fc#\u00fc'],['https://[1:0:0:2::3]:443'],[' https:\\\\\\\\x.test\\\\a b\\\\..\\\\c '],"
         "['/%2e%2E/x|y',base],['?q=\\'<',base],['',base],['https:z',base],['//x.test',base],['#f','mailto:a@b.test'],['blob:https://a.test/1'],"
-        "['x'],['https://a b'],['https://[1::2::3]'],['https://a.test:65536'],['https://\u200d.test'],['http://1.2.3.256'],['y','mailto:a@b.test']]"
+        "['x'],['https://a b'],['https://[1::2::3]'],['https://a.test:65536'],['https://\u200d.test'],['http://1.2.3.256'],['y','mailto:a@b.test'],['https://\u0646\u0627\u0645\u0647\u200c\u0627\u06cc.com'],['https://\u0915\u094d\u200d\u0937.com']]"
         ".map(given=>{try{const u=new URL(...given);return u.href+' '+u.origin}catch(e){return e.name}}))",
         ["https://user:se%20cret@example.test/ https://example.test", "http://xn--bcher-kva.example/ http://xn--bcher-kva.example",
          "https://127.0.0.1/ https://127.0.0.1", "http://127.0.0.1/ http://127.0.0.1", "https://example.test/ https://example.test",
          "https://xn--fa-hia.de/%C3%BC?%C3%BC#%C3%BC https://xn--fa-hia.de", "https://[1:0:0:2::3]/ https://[1:0:0:2::3]",
          "https://x.test/c https://x.test", "https://a.test/x|y https://a.test", "https://a.test/b/c?q=%27%3C https://a.test",
          "https://a.test/b/c?d https://a.test", "https://a.test/b/z https://a.test", "https://x.test/ https://x.test", "mailto:a@b.test#f null",
-         "blob:https://a.test/1 https://a.test", *["TypeError"] * 7]),
+         "blob:https://a.test/1 https://a.test", *["TypeError"] * 7, *(address + " " + address.rstrip("/") for address in ("https://xn--mgba3gch31f060k.com/", "https://xn--11b2ezcw70k.com/"))]),
     "address-writes": ("const change=(from,name,value)=>{const u=new URL(from);u[name]=value;return u.href};out([['protocol','http'],['protocol','foo'],"
         "['host','x.test:90/z'],['hostname','y.test:90'],['port','443'],['port','8a'],['port','a'],['username','a:b'],['pathname','\\\\p?#'],['search',''],"
         "['hash','\u00e9']].map(([name,value])=>change('https://h.test:81/a?b#c',name,value)).concat(change('mailto:x','pathname','y')))",
@@ -440,7 +440,7 @@ DOM_REPAIRS = {
         "()=>box.innerHTML='<base href=/e/>',()=>box.replaceWith(box.firstChild.cloneNode()),()=>h.firstChild.href='',()=>h.firstChild.remove(),()=>a.replaceWith('x')]){step();see()}"
         "s.src='';l.href='';see();history.pushState(0,'','/p/q');h.append(b);b.href='f/';s.src='a.js';seen.push(s.src);b.remove();see();history.replaceState(0,'','/');out(seen)",
         ["/a.js", "/a.js", "/a/a.js", "/c/a.js", "/a.js", "/n/a.js", "/a.js", "/n/a.js", "/n/a.js", "/b/a.js", "/n/a.js", "/d/a.js", "/n/a.js", "/d/a.js", "/e/a.js", "/e/a.js", "/a.js", "/n/a.js",
-         "/a.js", "/", "a.js", ["https://site.test/p/a.js", "https://site.test/p/q"]]),
+         "/a.js", "/", "https://site.test/p/f/a.js", ["https://site.test/p/a.js", "https://site.test/p/q"]]),
     "base-in-a-template": ("const h=document.head,l=document.createElement('a'),d=document.createElement('div'),seen=[],see=()=>seen.push(l.href.slice(17));l.setAttribute('href','x');d.innerHTML='<template><p><base href=/t/></p></template>';"
         "h.append(d);see();const b=document.createElement('base');b.href='/r/';h.append(b);see();b.remove();see();const kept=d.firstChild.content.querySelector('base');h.append(kept);see();kept.remove();d.remove();out(seen)",
         ["/x", "/r/x", "/x", "/t/x"]),

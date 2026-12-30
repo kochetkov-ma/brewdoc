@@ -15,7 +15,7 @@ TEXT = "The ferry leaves at 9.\n"
 PRIVATE = "URL private or special-use destination refused"
 PUBLIC = "93.184.216.34"
 HOSTS = {"nas.local": ("2606:4700:4700::1111", "fe80::1%en0", "127.0.0.1"), "router.local": ("127.0.0.1",), "public.test": (PUBLIC,),
-         "mixed.test": (PUBLIC, "127.0.0.1"), "cloud.test": ("169.254.169.254",), "mapped.test": ("::ffff:127.0.0.1",)}
+         "mixed.test": (PUBLIC, "127.0.0.1"), "cloud.test": ("169.254.169.254",), "mapped.test": ("::ffff:127.0.0.1",), "nobody.test": ("0.0.0.0",), "xn--nxasmq6b": (PUBLIC,)}
 APP = '<main><p>Loading...</p></main><script src="/app.js"></script>'
 ASK = "fetch('%s').then(answer=>answer.text()).then(text=>{document.querySelector('p').textContent=text},()=>{document.querySelector('p').textContent='refused'})"
 
@@ -49,7 +49,8 @@ def web(monkeypatch):
         "/app.js": ("javascript", ASK % ("http://nas.local:%d/data" % second)),
         "/reach": ("html", APP.replace("app.js", "reach.js")), "/reach.js": ("javascript", ASK % ("http://router.local:%d/data" % first)),
         "/number": ("html", APP.replace("app.js", "number.js")), "/number.js": ("javascript", ASK % ("http://127.0.0.1:%d/data" % first)),
-        "/bounce": ("html", APP.replace("app.js", "bounce.js")), "/bounce.js": ("javascript", ASK % ("http://public.test:%d/in" % first)),
+        "/sigma": ("to", "http://\u0392\u038c\u039b\u039f\u03a3:%d/" % first), "/short": ("to", "http://0x7f.1:%d/" % first), "/dec": ("html", APP.replace("app.js", "dec.js")),
+        "/dec.js": ("javascript", ASK % ("http://2130706433:%d/data" % first)), "/bounce": ("html", APP.replace("app.js", "bounce.js")), "/bounce.js": ("javascript", ASK % ("http://public.test:%d/in" % first)),
         "/base": ("html", '<base href="http://public.test:25/"><p></p><script src="http://public.test:%d/base.js"></script>' % first),
         "/ported": ("html", '<base href="http://public.test:%d/"><p></p><script src="base.js"></script>' % second),
         "/base.js": ("javascript", "document.querySelector('p').textContent='The ferry leaves at 9.'"),
@@ -93,8 +94,14 @@ def test_only_the_typed_host_may_be_private_and_only_with_the_switch(web):
     rows = {
         ("127.0.0.1", "/", False): (1, PRIVATE, "not named", []),
         ("127.0.0.1", "/", True): (0, TEXT, True, [("127.0.0.1", "/")]),
+        **{(host, "/", True): (0, TEXT, True, [("127.0.0.1", "/")]) for host in ("127.1", "2130706433", "0177.0.0.1", "0x7f.1", "127.0x1")},
+        **{(host, "/", False): (1, PRIVATE, "not named", []) for host in ("127.1", "2130706433", "0177.0.0.1", "0x7f.1", "127.0x1")},
+        ("public.test", "/short", True): (1, PRIVATE, True, [("public.test", "/short")]),
+        ("public.test", "/short", False): (1, PRIVATE, "not named", [("public.test", "/short")]),
+        ("127.1", "/short", True): (0, TEXT, True, [("127.0.0.1", "/short"), ("127.0.0.1", "/")]),
         ("nas.local", "/", True): (0, TEXT, True, [("nas.local", "/")]),
         ("public.test", "/", False): (0, TEXT, "not named", [("public.test", "/")]),
+        ("\u0392\u038c\u039b\u039f\u03a3", "/sigma", False): (0, TEXT, "not named", [("xn--nxasmq6b", "/sigma"), ("xn--nxasmq6b", "/")]),
         ("mixed.test", "/", False): (1, PRIVATE, "not named", []),
         ("cloud.test", "/", True): (1, PRIVATE, True, []),
         ("mapped.test", "/", True): (1, PRIVATE, True, []),
@@ -124,7 +131,10 @@ def test_refusal_says_how_a_private_address_can_be_read(web):
     opened = "--allow-private opens only the address you type, and no name may lead to the keys of a cloud."
     rows = {("127.0.0.1", "/", False): typed, ("public.test", "/in", False): typed, ("nas.local", "/other", True): opened,
             ("cloud.test", "/", True): opened, ("0.0.0.0", "/", True): "Use 127.0.0.1.",
-            ("0.0.0.0", "/", False): "Use 127.0.0.1 and add --allow-private."}
+            ("0.0.0.0", "/", False): "Use 127.0.0.1 and add --allow-private.", ("0", "/", False): "Use 127.0.0.1 and add --allow-private.",
+            ("nobody.test", "/", True): "Use 127.0.0.1.", ("127.1", "/", False): typed,
+            **{(host, "/", allowed): "This address cannot be opened." for allowed in (False, True) for host in (
+                "224.0.0.1", "240.0.0.1", "192.0.2.1", "0.0.0.1", "[ff02::1]", "[::ffff:127.0.0.1]", "mapped.test")}}
     # WHEN each is read
     found = {row: htmlurl._run_url("http://%s:%d%s" % (row[0], web[0], row[1]), allow_private=row[2], timeout=20)[1]["hint"] for row in rows}
     # THEN no hint names a switch that is on already
@@ -139,6 +149,8 @@ def test_scripts_reach_the_typed_host_on_all_its_ports_but_no_other_private_one(
         ("nas.local", "/app"): (0, TEXT, [("nas.local", "/app"), ("nas.local", "/app.js"), ("nas.local", "second port/data")]),
         ("nas.local", "/reach"): (0, "refused\n", [("nas.local", "/reach"), ("nas.local", "/reach.js")]),
         ("nas.local", "/number"): (0, "refused\n", [("nas.local", "/number"), ("nas.local", "/number.js")]),
+        ("nas.local", "/dec"): (0, "refused\n", [("nas.local", "/dec"), ("nas.local", "/dec.js")]),
+        ("127.1", "/dec"): (0, TEXT, [("127.0.0.1", "/dec"), ("127.0.0.1", "/dec.js"), ("127.0.0.1", "/data")]),
         ("nas.local", "/bounce"): (0, "refused\n", [("nas.local", "/bounce"), ("nas.local", "/bounce.js"), ("public.test", "/in")]),
         ("public.test", "/base"): (0, TEXT, [("public.test", "/base"), ("public.test", "/base.js")]),
         ("public.test", "/ported"): (0, TEXT, [("public.test", "/ported"), ("public.test", "second port/base.js")]),

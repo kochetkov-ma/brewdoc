@@ -313,7 +313,7 @@ def test_worker_tells_which_requests_come_next():
                                       '(l,at)=>{l.href=["m.js","n.js"][at]}),20);setTimeout(()=>import("./m.js"),300)</script>', [['m:m.js', 'm:n.js']]),
         'base-of-its-time': ('<base href="/x/"><link rel=modulepreload href=m.js>' + script % 'a.js' + script % 'b.js',
                              [['s:a.js', 's:b.js', 'm:m.js'], 's:b.js']),
-        # Reading such a base refuses the page, so the look at links must leave it to a script that needs it.
+        # Reading such a base writes it in full, so the look at links must leave it to a script that needs it.
         'changed-base-after-a-new-address': ('<base href="/x/"><script>history.pushState(0,"","/y/z");document.querySelector("base").setAttribute("href","w/");'
                                              'const l=document.createElement("link");l.rel="modulepreload";l.href="m.js";document.head.append(l)</script>', []),
         'changed-array-methods': ('<script>Array.prototype.push=Array.prototype.toJSON=String.prototype.toLowerCase=RegExp.prototype.exec='
