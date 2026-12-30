@@ -42,7 +42,7 @@ def test_child_command_selects_the_bundle_or_the_isolated_interpreter(tmp_path, 
 
 
 def test_dns_lookup_bounds_its_child_and_names_every_refusal(tmp_path, monkeypatch):
-    # GIVEN a child that answers or outlives its limit, and Windows runtimes without a usable base interpreter
+    # GIVEN a child that answers, outlives its limit or cannot start, and Windows runtimes without a usable base interpreter
     calls = []
 
     class Child:
@@ -50,6 +50,8 @@ def test_dns_lookup_bounds_its_child_and_names_every_refusal(tmp_path, monkeypat
         returncode = 0
 
         def __init__(self, arguments, **options):
+            if isinstance(self.answer, OSError):
+                raise self.answer
             calls.append(options)
 
         def __enter__(self):
@@ -86,12 +88,13 @@ def test_dns_lookup_bounds_its_child_and_names_every_refusal(tmp_path, monkeypat
     # WHEN each runtime resolves a name
     actual = {"answer": lookup("linux", None, b'["127.0.0.1"]\n'), "limit": lookup("linux", None, None),
               "failure": lookup("linux", None, b"", 1), "no thread": lookup("linux", None, b"", 75),
+              "no process": lookup("linux", None, BlockingIOError("no more processes")),
               **{name: lookup("win32", base, b'["127.0.0.1"]\n') for name, base in bases.items()}}
     # THEN the limit reaches the child, and a missing interpreter never falls back to another one
     failed = ("BrewdocError", "URL DNS worker failed", "dns")
     assert actual == {"answer": ("127.0.0.1",), "limit": ("URLTimeoutError", "URL DNS deadline exceeded", "dns"),
                       "failure": ("BrewdocError", "URL DNS resolution failed", "dns"), "no thread": ("_NoRoom", "URL DNS worker failed", "dns"),
-                      **dict.fromkeys(bases, failed)}, "every failure keeps its public name and stage"
+                      "no process": ("_NoRoom", "URL DNS worker failed", "dns"), **dict.fromkeys(bases, failed)}, "every failure keeps its public name and stage"
     assert calls == [{"stdout": subprocess.PIPE, "stderr": subprocess.PIPE}, 0.5, "kill", "wait"] * 4, "an invalid runtime starts no process"
 
 

@@ -15,7 +15,7 @@ from inspection_contract import readable_markdown
 from table_contract import outcomes, refusal
 from test_html_js_content import native_supported
 from test_html_url import JS_SHELL, moved, ok, page_hop, pdf_bytes, played, scripted
-from test_html_url_connections import Server, answer, together
+from test_html_url_connections import Server, answer
 
 SITE = "https://site.test"
 START, NEXT = SITE + "/docs/", SITE + "/docs/next"
@@ -776,17 +776,20 @@ def test_script_that_reloads_its_page_is_followed_only_after_a_new_cookie_of_the
 
 
 @native_supported
-def test_script_that_names_an_answer_in_a_link_does_not_get_its_page_again(monkeypatch, capsys):
-    # GIVEN a page that adds a link to an address of its own making before its file loads it again
-    page = ("<html><head><link rel=preload as=script href=/app.js><script src=/lib.js></script></head><body><script>const l=document.createElement('link');l.rel='preload';l.as='script';l.href='/solved?proof='+(3+4);"
-            "document.head.append(l);const s=document.createElement('script');s.src='/app.js';document.head.append(s)</script></body></html>")
-    code, ready = (answer(text).replace(b"text/plain", b"text/javascript") for text in (b"location.reload()", b"window.ready=1"))
-    solved, library = SITE + "/solved?proof=7", SITE + "/lib.js"
-    # WHEN plain URL conversion loads what the link names beside the file
-    found = printed(monkeypatch, capsys, START, {START: markup(page, SETS), library: ready, APP: code, (START, COOKIE): markup(STORY)},
-                    gates=together(APP, solved))
-    # THEN the server got the answer, so the page stays as it is
-    assert (*found[:3], sorted(url for _, url, _ in found[7])) == (1, EMPTY, "", [APP, START, library, solved]), \
+@pytest.mark.parametrize("link,expected", [
+    ("const l=document.createElement('link');l.rel='preload';l.as='script';l.href='/solved?proof='+(3+4);document.head.append(l);",
+     (1, EMPTY, "", [START, APP])),
+    ("", (0, CONVERTED, TEXT, [START, APP, START])),
+], ids=["answer-in-a-link", "no-link"])
+def test_script_that_names_an_answer_in_a_link_does_not_get_its_page_again(monkeypatch, capsys, link, expected):
+    # GIVEN a page whose file loads it again, and whose script may add a link to an address of its own making
+    page = ("<html><body><script>%sconst s=document.createElement('script');s.src='/app.js';document.head.append(s)</script>"
+            "<script src=/app.js></script></body></html>") % link
+    code = answer(b"location.reload()").replace(b"text/plain", b"text/javascript")
+    # WHEN plain URL conversion runs its scripts
+    found = printed(monkeypatch, capsys, START, {START: markup(page, SETS), APP: code, (START, COOKIE): markup(STORY)})
+    # THEN only the link keeps the page as it is, even if the end of the page cuts the load of its address
+    assert (*found[:3], [url for _, url, _ in found[7] if "/solved" not in url]) == expected, \
         "an answer in an address must not open the page behind a check"
 
 

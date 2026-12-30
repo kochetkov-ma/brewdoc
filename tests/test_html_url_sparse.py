@@ -201,6 +201,9 @@ def test_page_with_little_text_never_gets_worse(monkeypatch):
             *kept[:2], ARTICLE_TEXT + "\n\nWithout JavaScript call 555 0100")),
         "link of a noscript gone": (ARTICLE + "<noscript><a href=/may>May</a></noscript>", added(PRICE), (
             *kept[:2], ARTICLE_TEXT + "\n\n[May](https://site.test/may)")),
+        "table of a noscript gone": (
+            ARTICLE + "<noscript><table><tr><td>Ana</td><td>555</td></tr><tr><td>Rui</td><td>777</td></tr></table></noscript>",
+            added("<p>Rui 555 Ana 777 Kettle</p>"), (*kept[:2], ARTICLE_TEXT + "\n\n| Ana | 555 |\n| --- | --- |\n| Rui | 777 |")),
         "noscript that asks for scripts": (ARTICLE + "<noscript>Please turn on JavaScript.</noscript>", added("<p>Kettle 25 EUR</p>"), (
             "settled", "javascript_dom", ARTICLE_TEXT + PRICE)),
         "noscript that asks for scripts in marked words": (
@@ -236,6 +239,9 @@ def test_page_with_little_text_never_gets_worse(monkeypatch):
             "settled", "javascript_dom", ARTICLE_TEXT + "\n\n| Name | Phone |\n| --- | --- |\n| Ana | 555 |\n| Rui | 777 |\n\nKettle")),
         "one of two equal numbers changed": (added("<p>Price 25 EUR, 25 days</p>"), added("<p>Price 27 EUR, 25 days</p><p>Kettle</p>"), (
             *kept[:2], ARTICLE_TEXT + "\n\nPrice 25 EUR, 25 days")),
+        "number of a picture changed": (
+            added("<img src=/a.jpg alt='Harbour 555'>"), added("<img src=/a.jpg alt='Harbour 556'><p>Kettle</p>"), (
+                *kept[:2], ARTICLE_TEXT + "\n\n![Harbour 555](https://site.test/a.jpg)")),
         "value that a script failed to fill in": (ARTICLE, added("<p>Old price NaN EUR</p>"), kept),
         "cookie banner": (ARTICLE, added("<div class=cookie-banner><p>We use cookies to improve this site.</p>"
                                          "<button>Accept</button></div>"), kept),
@@ -314,18 +320,20 @@ def test_page_with_little_text_needs_no_engine(monkeypatch):
 
 
 @native_supported
-@pytest.mark.parametrize("script", [
-    "document.querySelector('p').remove();for(;;);", "let a=[];for(;;)a.push('x'.repeat(1e6)+a.length)",
-    "document.querySelector('main').innerHTML='';(function f(){Promise.resolve().then(f)})()",
-    "document.body.innerHTML='<div>'.repeat(400)", "document.querySelector('main').remove();throw new Error('stop')",
+@pytest.mark.parametrize("script,category", [
+    ("document.querySelector('p').remove();for(;;);", "capture_timeout"),
+    ("let a=[];for(;;)a.push('x'.repeat(1e6)+a.length)", "initial_html_heap_fallback"),
+    ("document.querySelector('main').innerHTML='';(function f(){Promise.resolve().then(f)})()", "initial_html_job_fallback"),
+    ("document.querySelector('p').remove();for(const key of Object.getOwnPropertySymbols(document.body))"
+     "if(key.description==='next')document.body[key]=new Proxy({},{})", "initial_html_dom_fallback"),
+    ("document.querySelector('main').remove();throw new Error('stop')", "script_execution_failed"),
 ], ids=["time", "heap", "jobs", "dom", "error"])
-def test_real_limit_keeps_the_text_of_a_short_page(monkeypatch, script):
+def test_real_limit_keeps_the_text_of_a_short_page(monkeypatch, script, category):
     # GIVEN a complete short page whose script takes text away and runs into a limit
     # WHEN Auto runs it in the real engine
     result = read(monkeypatch, ARTICLE + SCRIPT, {PAGE + "app.js": ok(JS, script.encode())})
-    # THEN the page as loaded stands
-    assert (result[0][:3], result[0][-1], result[1]) == (
-        (0, "static", "static_html"), ARTICLE_TEXT, [PAGE + "app.js"]), "no limit may cost a readable page its text"
+    # THEN the receipt names that limit and the page as loaded stands
+    assert result == ((0, "static", "static_html", [category], ARTICLE_TEXT), [PAGE + "app.js"]), "no limit may cost a readable page its text"
 
 
 VH = "position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)"

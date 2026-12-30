@@ -217,8 +217,11 @@ def test_a_file_never_gets_the_bytes_of_an_earlier_answer(monkeypatch, first, la
 
 
 def test_kept_connection_gets_the_time_limit_of_each_request(monkeypatch):
-    # GIVEN a connection that a request with one second left has opened
+    # GIVEN a connection that a file loaded ahead with 30 seconds has opened
     server, connections, limits = Server(monkeypatch, {}), htmlurl._Connections(), []
+    with ahead_of(htmlurl._new_budget(connections), 30) as ahead:
+        ahead.hint(A + "/ahead", CookieJar(A + "/"), kind="api")
+        idle(ahead)
     monkeypatch.setattr(htmlurl.time, "monotonic", lambda: 100.0)
     # WHEN requests with more and with less time use it
     for index, seconds in enumerate((1.0, 30.0, 4.0)):
@@ -226,8 +229,24 @@ def test_kept_connection_gets_the_time_limit_of_each_request(monkeypatch):
         limits.append(connections.idle["https", "a.test"][-1].sock.gettimeout())
     connections.close()
     # THEN each has its own limit
-    assert (limits, [number for number, *_ in server.seen], server.finished()) == ([1.0, 30.0, 4.0], [1, 1, 1], True), \
+    assert (limits, [number for number, *_ in server.seen], server.finished()) == ([1.0, 30.0, 4.0], [1] * 4, True), \
         "a style sheet's short limit must not end the wait for a script"
+
+
+def test_pieces_of_a_large_body_share_the_time_of_one_request(monkeypatch):
+    # GIVEN a stream that needs a second for each piece
+    now, steps = [100.0], []
+
+    def sendall(piece):
+        """Take a piece, and let the time pass."""
+        steps.append(len(piece))
+        now[0] += 1
+
+    monkeypatch.setattr(htmlurl.time, "monotonic", lambda: now[0])
+    # WHEN a load with ten seconds sends 40,000 bytes
+    htmlurl._send(types.SimpleNamespace(settimeout=steps.append, sendall=sendall), 110.0, bytes(40000))
+    # THEN each piece gets only the time that is left
+    assert steps == [10.0, 16384, 9.0, 16384, 8.0, 7232], "a slow server must not get the whole time again for each piece"
 
 
 @pytest.mark.parametrize("answers,expected", [
@@ -928,6 +947,24 @@ def test_files_that_no_page_asks_for_count_on_the_pages_that_follow(monkeypatch,
         "a chain of pages must not get the limit again and again"
 
 
+def test_bytes_that_no_page_asks_for_count_on_the_pages_that_follow(monkeypatch):
+    # GIVEN three pages of one call that may hold 1,000 bytes, and one file of that size for each
+    monkeypatch.setattr(htmlurl, "_AGGREGATE_LIMIT", 1000)
+    files, budget, found = [A + "/%d" % page for page in range(3)], htmlurl._new_budget(htmlurl._Connections()), []
+    server = Server(monkeypatch, dict.fromkeys(files, answer(b"x" * 1000)))
+    # WHEN each page is told of its file and does not ask for it
+    for url, seconds in zip(files, (10, 0.3, 0.3), strict=True):  # Without the limit the bytes come at once.
+        with ahead_of(budget) as ahead:
+            ahead.hint(url, CookieJar(A + "/"), kind="api")
+            arrivals(server, 1)
+            came = reached(ahead, lambda: sum(load.received for load in ahead.loads.values()) == 1000, seconds)
+        found.append((came, budget["unused_bytes"]))
+    budget["connections"].close()
+    # THEN only the first file is read
+    assert (found, server.finished()) == ([(True, 1000), (False, 1000), (False, 1000)], True), \
+        "a chain of pages must not get the limit again and again"
+
+
 def test_redirects_of_files_that_nobody_asks_for_stop_at_the_request_limit(monkeypatch):
     # GIVEN a page that may send 40 requests, and 32 files that redirect three times
     monkeypatch.setattr(htmlurl, "_REQUEST_LIMIT", 40)
@@ -1101,9 +1138,10 @@ def test_page_gets_its_files_however_few_threads_the_system_gives(monkeypatch, l
         before = len(server.seen)
         bodies = [ahead.fetch(url, jar, deadline=soon(), kind="api")["body"] for url in reversed(urls)]
     budget["connections"].close()
-    # THEN the calling thread waits for a thread and loads what no load has begun, each file once
+    # THEN the calling thread waits for a thread and loads what no load has begun, each file once, and nothing is loaded ahead any more
     assert (before, bodies, sorted(url for _, _, url, *_ in server.seen), budget["accepted_requests"], budget["unused_requests"],
-            server.finished()) == (early, [b"ok"] * 4, urls, 4, 0, True), "a page must not lose a file for want of a thread"
+            budget["connections"].scarce, server.finished()) == (early, [b"ok"] * 4, urls, 4, 0, True, True), \
+        "a page must not lose a file for want of a thread"
 
 
 def test_cookie_of_one_load_reaches_no_other(monkeypatch):

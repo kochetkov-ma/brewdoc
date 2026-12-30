@@ -162,6 +162,9 @@ SENT = {  # name: (requests of the page, answers, (text shown, what left, receip
         [post(B + "/d", "{}", JSON, **INCLUDE), post(B + "/d", "{}", JSON), post(B + "/d", "{}", JSON, **INCLUDE)],
         {("OPTIONS", B + "/d"): allow("Content-Type"), B + "/d": OPEN},
         ("failed;ok;failed;", [asked(B + "/d"), asked(B + "/d"), sent(B + "/d", b"{}", JSON)], tally(1, 0, OTHER_D))),
+    "own-headers-beside-a-cookie": (
+        [], {A + "/": page(post("/d", "{}", JSON, headers={"Content-Type": JSON, "X-Client": "web"})).replace(b"\r\n", b"\r\nSet-Cookie: gate=1; Path=/\r\n", 1)},
+        ("ok;", [sent(A + "/d", b"{}", JSON, **{"x-client": "web", "cookie": "gate=1"})], tally(1, 0, OWN_D))),
     "marked-as-xhr": ([post("/d", "a=1", headers=MARK), post("/d", "a=1")], {},
                       ("ok;ok;", [sent(A + "/d", b"a=1", **MARK), sent(A + "/d", b"a=1")], tally(2, 0, OWN_D))),
     "error-status": ([post("/d", "a=1")], {A + "/d": answer(b"no", status="422 Unprocessable Content")},
