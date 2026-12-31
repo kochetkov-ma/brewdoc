@@ -121,7 +121,9 @@ class Call:
     receipt: dict  # With these fields the receipt of each page begins.
     stage: str = "timeout"  # What runs now, for the receipt of a refusal.
     started: float = 0.0
+    timeout: float = 0.0
     deadline: float = 0.0
+    soft_window: float = 0.0  # For the scripts of a page, from the start of the call.
 
 
 @dataclass(frozen=True)
@@ -192,10 +194,10 @@ class Followed:
     stepped: bool = False  # Whether the words of the page itself stay as well.
 
 
-def _script_fields(timeout: float) -> dict:
+def _script_fields(soft_window: float) -> dict:
     """Return the receipt fields of a page whose scripts run."""
     return {key: value for key, value in _acquisition(True).items() if key in ("mode", "engine", "unsupported_resources")} | {
-        "soft_window_seconds": min(_SOFT_WINDOW, timeout / 2), "soft_window_origin": "request"}
+        "soft_window_seconds": soft_window, "soft_window_origin": "request"}
 
 
 def _inert_fields() -> dict:
@@ -206,11 +208,12 @@ def _inert_fields() -> dict:
 def _check_call(call: Call, *, known: bool, timeout: int | float, insecure: bool, user_agent: str | None, local_only: bool) -> None:
     """Check what the caller asked for, before anything leaves, and note it in the receipt."""
     options, receipt = call.options, call.receipt
-    receipt["timeout_seconds"] = _timeout_seconds(timeout)
+    call.timeout = receipt["timeout_seconds"] = _timeout_seconds(timeout)
+    call.soft_window = min(_SOFT_WINDOW, call.timeout / 2)
     if options.render_js == "always":
-        receipt.update(_script_fields(receipt["timeout_seconds"]))
+        receipt.update(_script_fields(call.soft_window))
     call.started = time.monotonic()
-    call.deadline = call.started + receipt["timeout_seconds"]
+    call.deadline = call.started + call.timeout
     call.stage = "options"
     if not known:
         raise BrewdocError('render_js must be None, False, True, "auto" or "always"')
@@ -534,7 +537,7 @@ def _run_scripts(call: Call, arrival: Arrival, loaded: Loaded, record: PageRecor
                 record.captcha = check.captcha
             return replace(idle, check=check, stopped=stopped)
     call.stage = "javascript"
-    acquisition.update(_script_fields(acquisition["timeout_seconds"]), first_cause=None)
+    acquisition.update(_script_fields(call.soft_window), first_cause=None)
     parser = htmltext.LexborHTMLParser(source)
     base = _page_base(parser, final_url)
     # Only files that load whatever the scripts do. Scripts choose the order of modules, and which other addresses they load.
@@ -543,8 +546,8 @@ def _run_scripts(call: Call, arrival: Arrival, loaded: Loaded, record: PageRecor
     del parser
     spared = check.sparse or check.thin or check.empty
     requests = PageRequests(
-        final_url, call.usage, call.connections, jar, loaded.redirects, soft_end=call.started + acquisition["soft_window_seconds"],
-        deadline=call.deadline, timeout=acquisition["timeout_seconds"], allow_post=call.options.allow_post, kept=kept, named=named,
+        final_url, call.usage, call.connections, jar, loaded.redirects, soft_end=call.started + call.soft_window,
+        deadline=call.deadline, timeout=call.timeout, allow_post=call.options.allow_post, kept=kept, named=named,
         is_tracker=lambda host: spared and not _own_host(host, own) and _TRACKERS.search(host) is not None)
     if capture is None:
         capture, stopped = _render(call, loaded, record, requests)
