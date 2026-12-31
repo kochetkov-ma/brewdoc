@@ -189,13 +189,13 @@ With `always` and a main section of 300 characters or more the scripted page win
 - a translation with the same numbers
 - up to 8 words without a number or table cell, if the page grew by ten times as much
 
-Else the loaded page wins, `partial`, also if a tab, filter or page number brought text. Shorter ones win too, unless only a known error or loading text or a bare login of up to 6 words is left. Default: [other rules](#when-scripts-run).
+Else the loaded page wins, `partial`, also if a tab, filter or page number added text. Shorter ones win too, unless only a label like `Something went wrong` or `Loading…` or a bare login is left. Default: [other rules](#when-scripts-run).
 
 ### Pages that start empty
 
 Such a page may hold a **summary for search engines**: title, description, and at least 200 characters of JSON-LD and `<noscript>` text. Hidden text sent by React replaces it.
 
-With neither you get what the scripts show. Otherwise:
+With neither you get what scripts show. Otherwise:
 
 - Half of the words of the summary, or twice as many: the scripted page wins.
 - Less than a tenth of a summary with more than 100 words: the summary wins.

@@ -2343,19 +2343,21 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                     return holds_content(_snapshot(html, final_url, sheets=styles and styles.copy(), scripting=True,
                                                    route_url=route)[0], route)
 
-                plain, login = before.kind is None and not (before.sparse or before.thin), check.kind not in (None, "shell")
-                always = render_js == "always"  # Only there a mere label gives way.
+                def gives_way(earlier: str) -> bool:
+                    """Tell whether only a mere label is left of this earlier state. Only with "always" that one is printed."""
+                    return render_js == "always" and only_label(earlier, source, final_url, route_url, styles, rendered_styles,
+                                                                login=check.kind == "login")
+
                 if fullest and (before.kind == "shell" and (
                         check.kind == "shell" or check.captcha or check.kind is None and not shows_content(source, route_url))
-                        or always and (plain or before.kind == "shell") and only_label(
-                            fullest["html"], source, final_url, route_url, styles, rendered_styles, login=login)):
+                        or not (before.sparse or before.thin) and gives_way(fullest["html"])):
                     # An earlier state with content stands for a last one without.
                     earlier_route = fullest.get("route_url", final_url)
                     earlier_styles = styles.copy() if styles else styles
                     earlier = _page_check(fullest["html"], final_url, (), before=before, sheets=earlier_styles, scripting=True,
                                           route_url=earlier_route)
                     if earlier.kind is None and shows_content(fullest["html"], earlier_route):
-                        acquisition["challenge"] = "login" if login else None
+                        acquisition["challenge"] = "login" if check.kind == "login" else None
                         source, route_url, rendered_styles, settled = fullest["html"], earlier_route, earlier_styles, False
                         check = replace(earlier, captcha=earlier.captcha or check.captcha)  # The check still stands on the last one.
                         if snapshot_kind != "javascript_dom":  # The note that the original page is used is no longer true.
@@ -2394,7 +2396,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                 if unseen and check.kind not in (None, "shell"):
                     acquisition["challenge"], check = check.kind, before
                 if check.kind not in (None, "shell"):
-                    if always and plain and only_label(static, source, final_url, route_url, styles, rendered_styles, login=True):
+                    if before.kind is None and gives_way(static):
                         del page["states"][1:]  # Else the login is printed as the newest state.
                     raise _page_refusal(check.kind, rendered=True)
                 elif snapshot_kind == "javascript_dom" and (
@@ -2402,10 +2404,10 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                         and (before.kind is None and check.old_browser and not before.old_browser
                              or _primary_collapsed(before, check, static, source)
                              or check.kind is None and _failed_startup(acquisition, before, check))
-                        or plain
+                        or before.kind is None and not (before.sparse or before.thin)
                         and (revealed and not enriched(static, source, final_url, route_url, styles, rendered_styles)
                              or _scripts_lost_text(static, source, final_url, route_url, styles, rendered_styles)
-                             or always and only_label(static, source, final_url, route_url, styles, rendered_styles))):
+                             or gives_way(static))):
                     acquisition["challenge"] = check.captcha
                     source, check, snapshot_kind = static, replace(before, kind=None), "initial_html_content_fallback"
                     _record_partial(acquisition, snapshot_kind)

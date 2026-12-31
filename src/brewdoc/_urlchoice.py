@@ -17,10 +17,10 @@ from itertools import pairwise
 from brewdoc import htmltext
 from brewdoc._htmltree import _BREAKS
 from brewdoc._urlnotice import (_AGREE, _AMOUNT, _CONSENT_NAMES, _COOKIES, _DIALOGS, _NOTICE_WORDS, _WORD, _far_from_cookies,
-                                 _is_label, _read_notice, _says_failure, _text_of, holds_content)
+                                 _read_notice, _text_of, holds_content)
 from brewdoc._urlpage import (_EMBEDDED_TEXT_LIMIT, _OLD_BROWSER, _SPARSE_TEXT_LIMIT, _embedded_snapshot,
                               _fallback_in_body, _inherited, _labels_snapshot, _lacks_text, _main_area, _page_body, _page_check, _page_nodes, _page_parts, _page_units,
-                              _says_little, _snapshot, _UNFILLED, _unscripted, _WAITING, _WORDS)
+                              _says_little, _snapshot, _UNFILLED, _unscripted, _WORDS)
 from brewdoc.common import BrewdocError, new_tally
 
 _MARK = re.compile(r"<\w+>")
@@ -43,6 +43,10 @@ _WHOLE = 100
 _OUTGROWN, _BARRIER = 20, 400
 # Labels beside unfilled templates count as at least so many words, else one new word would replace them.
 _LABELS = 5
+# The whole text of a page that failed or still loads, also as a heading. Any other word may be content.
+_LABEL = re.compile(r"(?:#+ )?(?:something went wrong|an error occurred|application error: a client-side exception has occurred"
+                    r"(?: \(see the browser console for more information\))?"
+                    r"|loading|please wait) ?(?:\.{1,3}|\u2026)?", re.I)
 _CODE = frozenset({"code", "pre"})
 # Beside an error message, a title or a part of the program is no content.
 _ASIDE = _CODE | {"h1", "h2", "h3", "h4", "h5", "h6"}
@@ -459,23 +463,23 @@ def _stands_for(scripted: bytes, url: str, content: str, settled: bool) -> bool:
         for word in _PARTS.findall(_text_of(node))))
 
 
-def only_label(static: str, scripted: str, final_url: str, route_url: str, before_styles, styles, *, login: bool = False) -> bool:
-    """Tell whether all that a page with content prints after its scripts is a fixed error or loading text, or the labels of a `login`."""
+def only_label(static: str, scripted: str, final_url: str, route_url: str, before_styles, styles, *, login: bool) -> bool:
+    """Tell whether a page with content prints only a fixed label after its scripts, or a `login` only the labels and buttons of its form."""
     try:
         page = _snapshot(scripted, final_url, sheets=styles and styles.copy(), scripting=True, route_url=route_url, uncover=True)[0]
-        if len(readable_words(page)) > _BARRIER:  # Spares long pages the conversion.
+        if _lacks_text(page) or len(readable_words(page)) > _BARRIER:  # Spares long pages the conversion.
             return False
-        blocks = htmltext._html_content(page.decode("utf-8"), new_tally())[1]
-        old = _snapshot(static, final_url, sheets=before_styles and before_styles.copy(), scripting=True)[0]
+        if login:
+            parser = htmltext.LexborHTMLParser(page)
+            for node in reversed(parser.css('form:has(input[type="password" i]) :is(label, button)')):
+                node.decompose()
+            fixed = _lacks_text(parser.html.encode("utf-8"))
+        else:
+            blocks = htmltext._html_content(page.decode("utf-8"), new_tally())[1]
+            fixed = _LABEL.fullmatch(" ".join(str(line) for _kind, lines, _prefix in blocks for line in lines or ()))
+        return bool(fixed) and holds_content(_snapshot(static, final_url, sheets=before_styles and before_styles.copy(), scripting=True)[0], final_url)
     except BrewdocError:
         return False  # Printing meets the same limit and names it.
-    lines = [str(line) for _kind, block, _prefix in blocks for line in block or ()]
-    if login:
-        fixed = not any(line.startswith("#") for line in lines) and _is_label(" ".join(lines))
-    else:
-        lines = [re.sub(r"^#+ |\*\*", "", line).strip() for line in lines]
-        fixed = all(_says_failure(line) or _WAITING.fullmatch(line) for line in lines if line)
-    return any(map(str.isalnum, "".join(lines))) and fixed and holds_content(old, final_url)
 
 
 def _inside(node, tags: frozenset) -> bool:
