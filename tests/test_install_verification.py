@@ -30,7 +30,7 @@ import pytest
 
 from brewdoc._urljs import GLUE_FILES
 
-from table_contract import outcomes
+from table_contract import outcomes, refusal as raised
 
 CHECKOUT = Path(__file__).resolve().parents[1]
 HELPER = CHECKOUT / ".github/workflows/verify_install.py"
@@ -850,6 +850,94 @@ def test_copied_package_is_refused_after_any_change_and_written_back_from_its_so
     actual, wanted = outcomes(table, checked)
     # THEN each change is refused and named, writing repairs what the recipe decides, and nothing is written through a link
     assert (actual, (tmp_path / "outside.py").read_bytes()) == (wanted, b"import new\n"), "only the pinned source with its counted edits may ship"
+
+
+def test_upgrade_of_a_copy_writes_everything_or_names_what_needs_a_person(tmp_path, monkeypatch):
+    # GIVEN version 1 of a small pdfminer.six with its pins and notice, and what PyPI serves
+    reader, vendor, served = pack_script("build_pdf_reader"), tmp_path / "_vendor", {}
+    core = "from pdfminer import part\n\ndef read():\n    return old\n"
+    first = {"LICENSE": "MIT", "pdfminer/__init__.py": "number = version()\n", "pdfminer/core.py": core,
+             "pdfminer/part.py": '"""\nfrom pdfminer import part\n"""\n# Copyright A\n',
+             "pdfminer/cmap/README.txt": "Adobe", "pdfminer/cmap/H.json.gz": "{}"}
+
+    def publish(version, changes, needed="==2", kind="sdist", yanked=False):
+        """Serve one version, not as the newest, and a pdfplumber that needs the given one; return address and hash of the source."""
+        stream, address = io.BytesIO(), f"https://example.invalid/pdfminer_six-{version}.tar.gz"
+        with tarfile.open(fileobj=stream, mode="w:gz") as packed:
+            for name, text in ((name, text) for name, text in (first | changes).items() if text is not None):
+                data = gzip.compress(text.encode()) if name.endswith(".gz") else text.encode()
+                member = tarfile.TarInfo(f"pdfminer_six-{version}/{name}")
+                member.size = len(data)
+                packed.addfile(member, io.BytesIO(data))
+        served[address], sha256 = stream.getvalue(), hashlib.sha256(stream.getvalue()).hexdigest()
+        files = [{"packagetype": "bdist_wheel"}, {"packagetype": kind, "url": address, "digests": {"sha256": sha256}}]
+        for project, facts in ((f"pdfminer.six/{version}", {"info": {"version": version, "yanked": yanked}, "urls": files}),
+                               ("pdfplumber", {"info": {"version": "9", "requires_dist": ["Pillow>=1", f"pdfminer.six{needed}"]}})):
+            served[f"https://pypi.org/pypi/{project}/json"] = json.dumps(facts).encode()
+        return address, sha256
+
+    def pinned(version, *pins):
+        """Return the texts that hold the pins of one version."""
+        return {"script.py": "\n".join(pins).encode(), "_vendor/THIRD_PARTY_NOTICES.txt": (
+            f"pdfminer.six {version}, copy\nSource: {pins[0]}\nArchive SHA256: {pins[1]}\n").encode()}
+
+    def state():
+        """Return every file that an upgrade may write."""
+        return {path.relative_to(tmp_path).as_posix(): path.read_bytes() for path in tmp_path.rglob("*") if path.is_file()}
+
+    source = publish("1", {})
+    edits = (reader.Edit("__init__.py", "version()", '"{version}"'), reader.Edit("core.py", "return old", "return new"))
+    package = reader.Package(*source, ["__init__", "core", "part"], "LICENSE", edits, "none")
+    monkeypatch.setattr(reader, "VENDOR", vendor)
+    monkeypatch.setattr(reader, "__file__", str(tmp_path / "script.py"))
+    monkeypatch.setattr(reader.subprocess, "check_output", lambda command: served[command[-1]])
+    refusal(reader.check, "pdfminer", package, True)
+    package = package._replace(copy_sha256=reader.identity(reader.copied("pdfminer")))
+    monkeypatch.setattr(reader, "PACKAGES", {"pdfminer": package})
+    for name, data in pinned("1", *source, package.copy_sha256).items():
+        (tmp_path / name).write_bytes(data)
+    before = state()
+    withdrawn = ["pdfminer.six 2: nothing written, it is withdrawn or has no single source archive"]
+    # Changed files of version 2, other facts of PyPI, then what a person must decide.
+    table = {
+        "edits without a place and with two": (
+            {"pdfminer/__init__.py": "", "pdfminer/core.py": core + "    return old\n"}, {},
+            ["pdfminer/__init__.py holds 0 times instead of 1: version()", "pdfminer/core.py holds 2 times instead of 1: return old"]),
+        "other license, copyright and map": (
+            {"LICENSE": "GPL", "pdfminer/part.py": "# Copyright B\n", "pdfminer/cmap/H.json.gz": "{ }"}, {},
+            ["pdfminer has another license, copyright or character map: LICENSE, cmap/index.json, cmap/japanese-regional.xz, part.py"]),
+        "other modules": ({"pdfminer/core.py": "import codec, json\n" + core.replace("import part", "import fresh")}, {},
+                          ["pdfminer imports other modules: brewdoc._vendor.pdfminer fresh, brewdoc._vendor.pdfminer part, codec"]),
+        "pdfplumber that needs another version": ({}, {"needed": "==1"}, ["pdfplumber 9 needs pdfminer.six 1, not 2"]),
+        "pdfplumber that needs no exact version": ({}, {"needed": "<3,>=1"}, ["pdfplumber 9 needs pdfminer.six in no exact version, not 2"]),
+        "files that are gone": (
+            dict.fromkeys(("LICENSE", "pdfminer/cmap/README.txt", "pdfminer/part.py")), {},
+            ["LICENSE is not in the source", "pdfminer/part.py is not in the source", "pdfminer/cmap/README.txt is not in the source",
+             "pdfminer has another license, copyright or character map: LICENSE, cmap/README.txt, part.py"]),
+        "no source archive": ({}, {"kind": "bdist_wheel"}, withdrawn),
+        "withdrawn version": ({}, {"yanked": True}, withdrawn)}
+
+    def refused(changes, facts):
+        """Try version 2 and return the points that it names after address and hash."""
+        address, sha256 = publish("2", changes, **facts)
+        return raised(reader.upgrade, "pdfminer.six", "2", error=SystemExit).removeprefix(f"pdfminer.six 1 -> 2: nothing written\n{address}\n{sha256}\n- ").split("\n- ")
+
+    # WHEN version 2 is asked for and does not fit
+    actual, wanted = outcomes(table, refused)
+    # THEN every point is named and nothing was written
+    assert (actual, state()) == (wanted, before), "an upgrade may not be written in part or without a word"
+    # AND without a version the one that pdfplumber needs brings its copy, notice and at last its pins, so that a rerun repairs a stop
+    source = publish("2", {"pdfminer/core.py": "import json\n" + core})
+    monkeypatch.setattr(reader, "__file__", str(tmp_path / "gone.py"))
+    with pytest.raises(FileNotFoundError):
+        reader.upgrade("pdfminer.six")
+    stopped = state()
+    monkeypatch.setattr(reader, "__file__", str(tmp_path / "script.py"))
+    reader.upgrade("pdfminer.six")
+    after = before | {"_vendor/pdfminer/__init__.py": b'number = "2"\n', "_vendor/pdfminer/core.py": (
+        b"import json\nfrom brewdoc._vendor.pdfminer import part\n\ndef read():\n    return new\n")}
+    after |= pinned("2", *source, reader.identity(reader.copied("pdfminer")))
+    assert (stopped, state()) == (after | {"script.py": before["script.py"]}, after), "no other file may change, and the pins only at the end"
 
 
 def test_whole_installation_has_a_limit_on_macos_arm64_only(monkeypatch):
