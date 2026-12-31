@@ -7,8 +7,10 @@ import codecs
 import hashlib
 import html
 import io
+import itertools
 import json
 import socket
+import time
 import zipfile
 
 import pytest
@@ -17,6 +19,7 @@ from brewdoc import _inspection_html
 from brewdoc._inspection_common import InspectionContext
 from brewdoc._inspection_html import _markdown, _SourceParser, inspect_html, inspect_plain_targets, inspect_text
 from test_biff import found
+from test_merge_index import loop_steps
 
 PDF = b"%PDF-1.4\nsynthetic fixture for callback admission\n"
 
@@ -317,6 +320,31 @@ def test_markdown_scan_reads_a_long_text_in_linear_steps():
     # THEN the work grows with the text, not with its square
     assert counted == {"brackets": (True, 0, 0, []), "addresses": (True, 0, 128, [])}, (
         "a long text must not be read again for every bracket or address")
+
+
+# What stands first and what follows, both repeated: nothing here ever closes.
+LOOPED = {"stray end tags": ("<b>", "</i>"), "style addresses": ("<style>", "url(")}
+SCANNED = ("<a ", "</a ", "<script ", '<a b="', "<a =' ", '<a ">"', "<pre <a \"'", "a\n<a ", "<!-- <a ", "<a@b.")
+
+
+def test_unclosed_markup_in_text_is_read_in_linear_time():
+    # GIVEN text whose tags, quotes, addresses or elements never close
+    def read(text, reader=inspect_text):
+        return lambda: inspected(text.encode(), reader)
+
+    for first, rest in LOOPED.values():                    # compiling the patterns costs steps once: not in the count
+        read(first + rest)()
+    # WHEN it is inspected in two lengths with counted loop steps, and at 48 KB, because no counter sees the steps of a pattern
+    growth = {name: loop_steps(read(first * 200 + rest * 200)) / loop_steps(read(first * 100 + rest * 100))
+              for name, (first, rest) in LOOPED.items()}
+    seconds = {}
+    for unit, reader in itertools.product(SCANNED, (inspect_text, inspect_plain_targets)):
+        begun = time.thread_time()
+        read(unit * (48_000 // len(unit)), reader)()
+        seconds[unit, reader.__name__] = time.thread_time() - begun
+    # THEN twice the text takes twice the steps, and no shape takes the seconds of a new scan per tag
+    assert (growth, {row: used for row, used in seconds.items() if used >= 2}) == (
+        dict.fromkeys(LOOPED, pytest.approx(2, abs=0.2)), {}), "each tag may be read once"
 
 
 def recording(calls):

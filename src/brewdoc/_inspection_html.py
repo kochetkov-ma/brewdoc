@@ -36,6 +36,8 @@ _URL_ATTRIBUTES = frozenset(("href", "src", "action", "formaction", "poster", "d
                              "classid", "icon", "lowsrc", "dynsrc", "xlink:href", "code", "object"))
 _CONTROLS = frozenset("form input button select option textarea output fieldset optgroup".split())
 _RAW = frozenset("script style textarea title xmp iframe noembed noframes".split())
+_MARKUP = re.compile(r"<!--|<(?:script|pre|style|textarea)\b|</?[A-Za-z][A-Za-z0-9-]*(?=[\s/>])", re.I)
+_RAW_MARKUP = re.compile(r"<(?P<raw>script|pre|style|textarea)\b[^>]*>[\s\S]*?(?:</(?P=raw)\s*>|$)", re.I)
 _REFERENCE = re.compile(r"(?m)^[ \t]{0,3}\[([^]\r\n]+)\]:[ \t]*(?:<([^>\r\n]*)>|([^\s]+))")
 _ATTRIBUTE = re.compile(r'''([^\s/>=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]*)))?''')
 _EMAIL_AUTOLINK = re.compile(r"<([A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
@@ -170,6 +172,7 @@ class _SourceParser(HTMLParser):
         self.data_sources = {}
         self.source_elements = []
         self.stack = []
+        self.open = Counter()                          # names in the stack
         self.roots = {}
         self.lines = [0]
         self.lines.extend(match.end() for match in re.finditer("\n", source))
@@ -400,6 +403,7 @@ class _SourceParser(HTMLParser):
             if budget is not None:
                 budget.check("depth", len(self.stack) + 1, self.name)
             self.stack.append([tag, xpath, {}, hidden, start + len(raw), location])
+            self.open[tag] += 1
 
     def handle_startendtag(self, tag, attrs):
         self.handle_starttag(tag, attrs)
@@ -407,7 +411,10 @@ class _SourceParser(HTMLParser):
             self.handle_endtag(tag)
 
     def handle_endtag(self, tag):
+        if not self.open[tag]:                         # else every stray end tag searches the whole stack
+            return
         for index in range(len(self.stack) - 1, -1, -1):
+            self.open[self.stack[index][0]] -= 1
             if self.stack[index][0] == tag:
                 self._finish_raw(self.stack[index], self.position())
                 del self.stack[index:]
@@ -628,6 +635,7 @@ def _css_targets(value, context, location):
     for token in _css_tokens(value):
         context.charge("records", 1, location)
         tokens.append(token)
+    last = max((index for index, token in enumerate(tokens) if token[0] == ")"), default=-1)
     for index, token in enumerate(tokens):
         kind, decoded, start, end = token
         cursor = index + 1
@@ -641,8 +649,8 @@ def _css_targets(value, context, location):
                 selected = tokens[cursor]
                 yield selected[1], value[selected[2]:selected[3]], selected[2], selected[3]
         elif kind == "identifier" and decoded.lower() == "url":
-            if cursor >= len(tokens) or tokens[cursor][0] != "(" or tokens[cursor][2] != end:
-                continue
+            if cursor >= last or tokens[cursor][0] != "(" or tokens[cursor][2] != end:
+                continue                               # also if no `)` follows: such addresses never end
             cursor += 1
             while cursor < len(tokens) and tokens[cursor][0] == "space":
                 cursor += 1
@@ -745,6 +753,36 @@ def _dom(parser):
             pending[-len(children):] = reversed(pending[-len(children):])
 
 
+def _raw_markup(source):
+    """Yield the spans of comments, raw elements and tags. Each quote is paired once, not again for every open tag."""
+    if _MARKUP.search(source) is None:
+        return
+    marks = array("I", (match.start() for match in re.finditer("[\"'>]", source)))
+    ends = array("I", bytes(marks.itemsize * (len(marks) + 1)))  # where a tag ends that reaches this mark, 0: nowhere
+    partners = {}
+    for index in range(len(marks) - 1, -1, -1):
+        character = source[marks[index]]
+        ends[index] = marks[index] + 1 if character == ">" else ends[partners.get(character, len(marks) - 1) + 1]
+        partners[character] = index
+    last, index, position = source.rfind(">"), 0, 0
+    while match := _MARKUP.search(source, position):
+        start, position = match.span()
+        if match.group() == "<!--":
+            end = source.find("-->", position) + 3
+            end = end if end > 2 else len(source)
+        elif start > last:
+            end = 0
+        elif raw := _RAW_MARKUP.match(source, start):
+            end = raw.end()
+        else:
+            while index < len(marks) and marks[index] < position:
+                index += 1
+            end = ends[index]
+        if end:
+            yield start, end
+        position = end or start + 1
+
+
 def _markdown_inert(source, parser):
     """Mark code, escapes and raw HTML before recognizing Markdown destinations."""
     location = {"kind": "text", "part": parser.name}
@@ -786,10 +824,8 @@ def _markdown_inert(source, parser):
         elif text.startswith(("    ", "\t")):
             mark(*line.span())
         previous_blank = not text.strip()
-    for match in re.finditer(r"<!--(?:[\s\S]*?-->|[\s\S]*$)|<(?P<raw>script|pre|style|textarea)\b[^>]*>"
-                             r"[\s\S]*?(?:</(?P=raw)\s*>|$)|</?[A-Za-z][A-Za-z0-9-]*(?=[\s/>])"
-                             r'''(?:[^>"']|"[^"]*"|'[^']*')*>''', source, re.I):
-        mark(*match.span())
+    for span in _raw_markup(source):
+        mark(*span)
     runs, following = [], {}
     for match in re.finditer(r"`+", source):
         if not mask[match.start()]:
