@@ -99,6 +99,30 @@ of `REVIEWED` that OSV no longer returns. Read a new report and try it with a pa
 patch release, otherwise add its ID with the reason. To ask at any time:
 `gh workflow run upstream.yml -R kochetkov-ma/brewdoc`.
 
+## Upgrading copied code
+
+The same workflow asks for newer stable versions. If there is one, it tries those of pdfminer.six and pdfplumber in its own
+checkout, runs the PDF tests and fails with a summary. It changes nothing in the repository. To make the upgrade, run
+
+    uv run --no-project --python 3.12.16 python .github/workflows/build_pdf_reader.py --upgrade pdfminer.six
+
+or the same with `pdfplumber`, and with a version behind the name if it should not be the newest. The command takes address and
+hash of the source from PyPI, writes the copy, its pins in `build_pdf_reader.json` and its entry in `THIRD_PARTY_NOTICES.txt`,
+and prints what the package needs (pdfplumber names the pdfminer.six version that it was made for) and other lines with the old
+version. Then run the tests and
+compare converted PDFs with the released version. Without `--upgrade` the script compares both copies with their pins.
+
+The command writes nothing, ends with 1 and names every point that needs a hand:
+
+- An edit has no place any more, or two: change it in `build_pdf_reader.py` with the help of the lines shown.
+- A copied module is gone, nothing imports it any more, or an import leads to something that the copies lack: change the list
+  of modules there, remove the import with an edit, or change the module of BrewDoc that needs it.
+- The license, a line on copyright or the character maps are other ones: read them, change `THIRD_PARTY_NOTICES.txt`, put the
+  pins shown into `build_pdf_reader.json` and run the script with `--write`. It writes the copy and ends with 1,
+  because its hash is new. Review the diff, then run `--upgrade` with that version again to pin it.
+
+LinkeDOM and QuickJS-ng have no such command. For LinkeDOM follow `build_linkedom.py`, for QuickJS-ng `build_quickjs.py`.
+
 ## Channels and publisher setup
 
 | Channel | Targets | Required public proof |

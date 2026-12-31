@@ -474,7 +474,7 @@ def test_every_script_call_in_the_workflows_fits_the_parser_of_its_script(monkey
         accepted.setdefault(name, []).append(place)
     # THEN a renamed option or operation cannot reach a release run
     assert {name: len(places) for name, places in accepted.items()} == {
-        "build_npm": 8, "build_standalone": 4, "check_advisories": 1, "program_image": 2, "pypi_consumer": 1, "release_assets": 9, "release_guide": 3, "verify_homebrew": 1,
+        "build_npm": 8, "build_standalone": 4, "check_advisories": 1, "check_upgrades": 1, "program_image": 2, "pypi_consumer": 1, "release_assets": 9, "release_guide": 3, "verify_homebrew": 1,
         "verify_install": 5}, "each call must be found and accepted, a new one needs a new count"
 
 
@@ -549,6 +549,55 @@ def test_weekly_check_asks_for_every_copied_version_and_names_each_new_report(tm
     assert actual == {**{name: wanted for name, (_changed, wanted) in rows.items()},
                       "lost answer": ("zip() argument 2 is shorter than argument 1", ""),
                       "other address": ("A bundled package in the notices has no version, or its address names another one", "")}, "a report must not pass unseen"
+
+
+def test_weekly_run_tries_newer_copies_and_ends_red_with_one_summary(monkeypatch, capsys):
+    # GIVEN pinned copies, the newest versions by row, and a command that takes or refuses them
+    upgrades, runs = pack_script("check_upgrades"), []
+    pinned = {"reader": "2.9", "core.six": "2026", "linkedom": "1.0", "quickjs-ng": "0.18.0.2"}
+    packages = {name: SimpleNamespace(project=name, version=pinned[name]) for name in ("reader", "core.six")}
+    red, untried = "Newer versions of copied code, see RELEASING.md\n\n", ": not tried, there is no command for it"
+    fits, refused = "core.six 2027: ok", "reader 2.10: line 7 needs a hand"
+    # Newest versions, exit codes of the upgrades and of the tests, then the summary, None for green, and the commands.
+    rows = {"nothing newer": ({}, [], None, []),
+            "older after a withdrawal": ({"reader": "2.8", "linkedom": "0.9"}, [], None, []),
+            "one that fits": ({"core.six": "2027"}, [0, 0], f"{red}{fits}\n\nThe PDF tests passed with it", ["core.six 2027", "tests"]),
+            "one that breaks a test": ({"core.six": "2027"}, [0, 1], f"{red}{fits}\n\nThe PDF tests failed with it, see above", ["core.six 2027", "tests"]),
+            "one that needs a hand": ({"reader": "2.10"}, [1], red + refused, ["reader 2.10"]),
+            "both": ({"core.six": "2027", "reader": "2.10"}, [0, 1, 0], f"{red}{fits}\n\n{refused}\n\nThe PDF tests passed with it",
+                     ["core.six 2027", "reader 2.10", "tests"]),
+            "without a command": ({"linkedom": "1.1", "quickjs-ng": "0.18.0.3"}, [],
+                                  f"{red}linkedom 1.0 -> 1.1{untried}\n\nquickjs-ng 0.18.0.2 -> 0.18.0.3{untried}", [])}
+
+    def outcome(newer, codes):
+        """Return the summary and the commands of one weekly run."""
+        newest, codes = pinned | newer, iter(codes)
+        runs.clear()
+
+        def run(command, **_options):
+            """Keep one command and answer with the next exit code."""
+            asked = " ".join(command[-2:]) if "--upgrade" in command else "tests"
+            runs.append(asked)
+            text = {"core.six 2027": fits, "reader 2.10": refused}.get(asked, "")
+            return subprocess.CompletedProcess(command, next(codes), text + "\n", "")
+
+        reader = {"PACKAGES": packages, "release": lambda name: (newest[name], "", "", ""),
+                  "download": lambda _address: json.dumps({"version": newest["linkedom"]})}
+        engine = {"LINKEDOM_VERSION": pinned["linkedom"], "QUICKJS_PACKAGE": pinned["quickjs-ng"]}
+        monkeypatch.setattr(upgrades.runpy, "run_path", lambda path: reader if path.endswith("build_pdf_reader.py") else engine)
+        monkeypatch.setattr(upgrades.subprocess, "run", run)
+        try:
+            reason = upgrades.main()
+        except SystemExit as error:
+            reason = str(error)
+        return reason, [*runs]
+
+    monkeypatch.setattr("sys.argv", ["check_upgrades"])
+    # WHEN the weekly run asks
+    actual = {name: outcome(newer, codes) for name, (newer, codes, *_wanted) in rows.items()}
+    # THEN only a run without any newer version is green
+    assert actual == {name: (reason, commands) for name, (_newer, _codes, reason, commands) in rows.items()}, "a newer version must not pass unseen"
+    assert capsys.readouterr().out == "No copied package has a newer stable version\n" * 2, "a green run must say what it found"
 
 
 def test_producer_must_be_the_finished_successful_main_run_of_the_commit():
