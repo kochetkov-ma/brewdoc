@@ -155,9 +155,13 @@ _MAY_HIDE = re.compile(r"hidden|style", re.I)
 _ATTRIBUTE = re.compile(r"""([^ \t\n\f\r/>=][^ \t\n\f\r/>=]*+)(?:[ \t\n\f\r]*+=[ \t\n\f\r]*+
     (?:"([^"]*+)"|'([^']*+)'|([^ \t\n\f\r>"'][^ \t\n\f\r>]*+)))?+""", re.X)
 _SPACES = str.maketrans("\t\n\f\r", "    ")
-# Read from its end: a number with separators, and before blanks the groups of up to three digits that may belong to it.
-_LAST_NUMBER = re.compile(r"""[^\S\n]*+[\s\0.,:/'\u2019\u00b7\u00d7\u2212\u2013\xad\u2060+-]*+[\d\0.,:/'\u2019\u00b7\u00d7\u2212\u2013\xad\u2060+-]*+
-    (?:(?<!\d{4})(?:[\s\0]++\d{3}(?![\d.,:/-])){0,4}+(?:[\s\0]++\d{1,3}(?![\d.,:/-]))?+)?+""", re.X)
+# Read from its end: signs, a number with one decimal sign or groups of three digits, up to three parts of a date, time or
+# range before it, and before blanks the groups that may belong to it. A list goes on at its commas, so its older items stay.
+_LAST_NUMBER = re.compile(r"""[\s_]*+(?:[.,:/'\u2019\u00b7\u00d7\u2212\u2013+-][\s_]*+){0,8}+\d{1,40}+
+    (?:_*+[.,'\u2019]_*+(?:(?:\d{3}_*+[.,'\u2019]_*+){1,4}\d{1,3}|\d{1,20})(?!\d))?+(?:_*+\._*+\d{1,4}(?!\d)){0,2}+
+    (?:_*+[:/\u00b7\u00d7\u2212\u2013+-]_*+(?:\d{1,3}_*+[.,]_*+){0,2}\d{1,10}(?!\d)){0,3}+
+    (?:(?<!\d{4})(?:[\s\0]++\d{3}(?![\d.,:/-])){0,4}+(?:[\s\0]++\d{1,3}(?![\d.,:/-]))?+)?+""".replace(
+        r"[\s_]", r"[\s\0\xad\u2060]").replace("_*+", r"[\0\xad\u2060]*+"), re.X)
 _ENTITY = re.compile(r"&#?\w+;")
 _DIGIT = re.compile(r"\d")
 _KEPT_DEPTH = 100  # From so many open elements on only those with a meaning stay.
@@ -225,8 +229,8 @@ def _markup_end(html: str, mark: re.Match) -> re.Match | None:
 def _open_number(text: str) -> int:
     """Return where the number begins with which a text ends, with its groups of thousands, or the end of the text."""
     plain = _ENTITY.sub(lambda mark: unescape(mark[0])[:1].rjust(len(mark[0]), "\0"), text)
-    digit = _DIGIT.search(plain, len(plain) - _LAST_NUMBER.match(plain[::-1]).end())
-    return digit.start() if digit else len(text)
+    number = _LAST_NUMBER.match(plain[::-1])
+    return _DIGIT.search(plain, len(plain) - number.end()).start() if number else len(text)
 
 
 def _certain_end(html: str) -> int:

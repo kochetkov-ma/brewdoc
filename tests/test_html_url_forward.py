@@ -438,7 +438,10 @@ def test_page_that_broke_off_loses_only_the_number_that_may_go_on():
     # GIVEN the ends of pages that broke off, with a mark before what may still change
     rows = ("<pre>2024-01-01 0.5 1.0\n2024-01-02 0.5 |1.0", "<pre>12 300\n", "<a>1</a> <a>2</a> <a>|3</a>", "<a>1</a><a>|2</a>",
             "<p>Fee |2 5", "<p>Fee |12 345 6", "<p>In 2024 |12", "<p>Sum |1&numsp;<b>2", "<p>Sum |1&comma;<b>2", "<p>Sum |1&rsquo;<b>2",
-            "<p>10 and |10<sup>6", "<p>|12\n345", "<p>Tea 12</p><p>x")
+            "<p>10 and |10<sup>6", "<p>|12\n345", "<p>Tea 12</p><p>x",
+            "[10,20,|30,40,", "[1.25,-3.5,|1.2", "<p>Years: 1900,1901,|1902,19", "[" + "100," * 90 + "|" + "100," * 6, "<p>Fee |1,234,5",
+            "<p>Fee |1.234.567,8", "<p>Fee |12&#44;5", "<p>In |31.12.202", "<p>At 09:15, |12:30:4", "<p>From |1,234.5-1,300.2",
+            "2024-01-02,|2024-01-0", "1/2/3/4/5/|6/7/8/9", "<p>Host |192.168.1.1", "7;8;|9")
     # WHEN each is cut where it stops being certain
     found = [(page := row.replace("|", ""))[:(end := _htmldepth._certain_end(page))] + "|" * (end < len(page)) + page[end:] for row in rows]
     # THEN the numbers before the last one stay
