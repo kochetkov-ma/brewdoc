@@ -5,6 +5,7 @@
 import base64
 import json
 import re
+import time
 import zipfile
 
 import pytest
@@ -570,10 +571,19 @@ def test_an_address_counts_as_shown_only_when_the_text_has_all_of_it():
         "relative to an ODF package": ("../d.odt", "[shown](d.odt)", False),
         "relative to the base of a page": ("d.html", "[shown](https://base.org/e/d.html)", False),
         "relative like a word": ("about", "a word about it", True),
+        "behind 100,000 letters": ("https://a.org/x", "a" * 100_000 + " 3https://a.org/x", False),
     }
+    slow = []
+
+    def missing_in(address, text):
+        started = time.thread_time()
+        missing = _source_summary._missing_addresses([address], text, "https://base.org/e/f.html")
+        slow.extend([text[:20]] * (time.thread_time() - started > 0.5))
+        return missing
+
     # WHEN the summary looks for the address
-    actual, expected = outcomes(table, lambda address, text: _source_summary._missing_addresses(
-        [address], text, "https://base.org/e/f.html"))
-    # THEN only an address that a reader cannot find is written out
+    actual, expected = outcomes(table, missing_in)
+    # THEN only an address that a reader cannot find is written out, and no word takes seconds
     assert actual == {name: [table[name][0]] * missing for name, missing in expected.items()}, (
         "a wrong answer hides an address or repeats it")
+    assert slow == [], "a long word must not hold up the conversion, which --timeout does not stop"

@@ -7,6 +7,7 @@ import errno
 import json
 import os
 import tempfile
+import time
 import zipfile
 from pathlib import Path
 
@@ -211,6 +212,8 @@ READERS = {
                     "--sheet" % SECRET, "sheet cannot be rendered completely", "The sheet is too large"),
     "sheet-name-imitates": ("sheet 'no pages: %s' limit exceeded: 9' cannot be rendered completely: no slides: x" % SECRET,
                             "sheet cannot be rendered completely", "The sheet is damaged"),
+    "sheet-name-repeats": ("sheet '%s' cannot be rendered completely: 9" % ("' cannot be rendered completely: " * 30_000),
+                           "sheet cannot be rendered completely", "The sheet is damaged"),
     "foreign-sheet-text": ("EPUB member is missing: sheet '%s' cannot be rendered completely: 9" % SECRET,
                            "URL snapshot conversion or output refused", "convert it from disk"),
     "foreign-text": ("EPUB member is missing: %s limit exceeded: 9" % SECRET, "URL snapshot conversion or output refused",
@@ -220,14 +223,17 @@ READERS = {
 
 def test_reader_refusal_is_named_without_text_of_the_document():
     # GIVEN refusal texts of the readers
-    results = {}
+    results, slow = {}, []
     # WHEN each becomes a URL refusal
     for name, (text, _reason, step) in READERS.items():
+        started = time.thread_time()
         refusal = _urlrefusal.conversion_refusal(text)
+        slow += [name] * (time.thread_time() - started > 0.5)
         results[name] = (str(refusal), step in refusal.hint, SECRET in refusal.hint)
-    # THEN the listed cause and a way out stay, the rest goes
+    # THEN the listed cause and a way out stay, the rest goes, and no name takes seconds
     assert results == {name: (reason, True, False) for name, (_text, reason, _step) in READERS.items()}, \
         "a protected, empty or large document must not read as damaged"
+    assert slow == [], "a sheet name must not hold up the refusal"
 
 
 def package(build, folder, *arguments, **options):
