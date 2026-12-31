@@ -165,8 +165,10 @@ def test_page_shows_what_its_scripts_left(monkeypatch):
         "error of many more words": (
             CATALOG, offer % "<p>Something went wrong. Please try again later. Unable to load the prices. Please refresh the page.</p>", {}, (
                 0, "partial", FALLBACK, [FALLBACK], "Pear 8 EUR\n")),
-        "login after more text": (CATALOG, login, earlier, stood), "login after the text of a shell": (shell, login, plain, stood),
-        "error with a way to help after the text of a shell": (shell, support, plain, stood),
+        "login after more text": (CATALOG, login, earlier, stood), "login after the text of a shell, forced": (shell, login, earlier, stood),
+        "login after the text of a shell": (shell, login, plain, (0, "partial", "javascript_dom", ["login_page"], "Members only\n")),
+        "error with a way to help after the text of a shell": (shell, support, plain, (
+            0, "settled", "javascript_dom", [], "Something went wrong\n\nContact our support team if the problem persists.\n")),
         "news after more text": (CATALOG, offer % "<p>Sold out</p>", earlier, (0, "settled", "javascript_dom", [], "Sold out\n")),
         "news after the text of a shell": (shell, offer % "<p>Sold out</p>", plain, (0, "settled", "javascript_dom", [], "Sold out\n")),
         "news that ends like an error": (CATALOG, news[0], {}, news[1]),
@@ -177,6 +179,8 @@ def test_page_shows_what_its_scripts_left(monkeypatch):
             0, "settled", "javascript_dom", [], "Something went wrong\n\n# Fig 5 EUR\n")),
         "help that starts like a login": (CATALOG, offer % "<p>Log in to the library with your card number, the old PIN ends on 3 May.</p>", {}, (
             0, "settled", "javascript_dom", [], "Log in to the library with your card number, the old PIN ends on 3 May.\n")),
+        "news that starts like a loading label": (CATALOG, offer % "<p>Loading dock 7 is open…</p>", {}, (
+            0, "partial", "javascript_dom", [], "Loading dock 7 is open…\n")),
         "loading in a paragraph": (CATALOG, offer % "<p>Loading…</p>", {}, (0, "partial", FALLBACK, [FALLBACK], "Pear 8 EUR\n")),
         "error over a loading label": (offer % "Loading…", offer % "<p>Something went wrong</p>", {}, (
             0, "settled", "javascript_dom", [], "Something went wrong\n")),
@@ -279,6 +283,10 @@ def test_login_or_unusable_base_after_the_scripts_costs_no_text(monkeypatch):
         "login with a text": ("<title>Sign in</title><p>Members only</p>" + form, before),
         "help beside a login": ("<title>Login</title><h1>How to log in</h1><p>The card number stands on the back of the card.</p>" + form, (
             0, "partial", "javascript_dom", ["login_page"], "# How to log in\n\nThe card number stands on the back of the card.\n")),
+        "table beside a login": ("<title>Login</title><table><tr><th>Porto</th><td>closed</td></tr><tr><th>Faro</th><td>open</td></tr></table>" + form, (
+            0, "partial", "javascript_dom", ["login_page"], "| Porto | closed |\n| --- | --- |\n| Faro | open |\n")),
+        "list beside a login": ("<title>Login</title><ul><li>Porto closed</li><li>Faro open</li></ul>" + form, (
+            0, "partial", "javascript_dom", ["login_page"], "- Porto closed\n- Faro open\n")),
         "login in a document": ("<html><head><title>Sign in</title></head><body>%s</body></html>" % form, before),
         "base": (base % "Pear 9 EUR", (0, "settled", "javascript_dom", [], "Pear 9 EUR\n")),
         "base of an emptied page": (base % "", (0, "partial", "static_html", ["content_not_confirmed"], "Pear 8 EUR\n"))}
