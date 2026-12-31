@@ -148,7 +148,8 @@ def test_page_shows_what_its_scripts_left(monkeypatch):
     outdated, advice = "<h1>Your browser is unsupported, sorry.</h1>", offer % "<p>Update your browser: how to do it.</p><p>%s</p>"
     shell, earlier = '<div id="app"></div><script src="/boot.js"></script>', {"fullest": {"html": offer % "<p>Pear 8 EUR</p><p>Fig 5 EUR</p>"}}
     plain, stood = {"mode": "implicit"} | earlier, (0, "partial", "javascript_dom", ["content_not_confirmed"], "Pear 8 EUR\n\nFig 5 EUR\n")
-    login = "<title>Login</title><p>Members only</p><form><input type=password></form>"
+    login = "<title>Login</title>%s<form><label>Password</label><input type=password></form>"
+    members = login % "<p>Members only</p>", (0, "partial", "javascript_dom", ["login_page"], "Members only\n\nPassword\n")
     support = offer % "<p>Something went wrong</p><p>Contact our support team if the problem persists.</p>"
     news = offer % "<h1>Ferry to Porto cancelled</h1><p>Please try again later.</p>", (
         0, "settled", "javascript_dom", [], "# Ferry to Porto cancelled\n\nPlease try again later.\n")
@@ -164,9 +165,14 @@ def test_page_shows_what_its_scripts_left(monkeypatch):
         "error": (CATALOG, offer % "<p>Something went wrong</p>", {}, (0, "partial", FALLBACK, [FALLBACK], "Pear 8 EUR\n")),
         "error of many more words": (
             CATALOG, offer % "<p>Something went wrong. Please try again later. Unable to load the prices. Please refresh the page.</p>", {}, (
-                0, "partial", FALLBACK, [FALLBACK], "Pear 8 EUR\n")),
-        "login after more text": (CATALOG, login, earlier, stood), "login after the text of a shell, forced": (shell, login, earlier, stood),
-        "login after the text of a shell": (shell, login, plain, (0, "partial", "javascript_dom", ["login_page"], "Members only\n")),
+                0, "settled", "javascript_dom", [],
+                "Something went wrong. Please try again later. Unable to load the prices. Please refresh the page.\n")),
+        "error after more text": (CATALOG, offer % "<p>Something went wrong</p>", earlier, stood),
+        "login after more text": (CATALOG, members[0], earlier, members[1]),
+        "login after the text of a shell, forced": (shell, members[0], earlier, members[1]),
+        "login after the text of a shell": (shell, members[0], plain, members[1]),
+        "bare login after more text": (CATALOG, login % "", earlier, stood),
+        "bare login after the text of a shell, forced": (shell, login % "", earlier, stood),
         "error with a way to help after the text of a shell": (shell, support, plain, (
             0, "settled", "javascript_dom", [], "Something went wrong\n\nContact our support team if the problem persists.\n")),
         "news after more text": (CATALOG, offer % "<p>Sold out</p>", earlier, (0, "settled", "javascript_dom", [], "Sold out\n")),
@@ -280,7 +286,8 @@ def test_login_or_unusable_base_after_the_scripts_costs_no_text(monkeypatch):
     table = {
         "login": ("<title>Sign in</title>" + form, before),
         "login with a label": ("<title>Sign in</title>" + form.replace("<input", "<label>Password</label><input"), before),
-        "login with a text": ("<title>Sign in</title><p>Members only</p>" + form, before),
+        "login with a text": ("<title>Sign in</title><p>Members only</p>" + form, (
+            0, "partial", "javascript_dom", ["login_page"], "Members only\n")),
         "help beside a login": ("<title>Login</title><h1>How to log in</h1><p>The card number stands on the back of the card.</p>" + form, (
             0, "partial", "javascript_dom", ["login_page"], "# How to log in\n\nThe card number stands on the back of the card.\n")),
         "table beside a login": ("<title>Login</title><table><tr><th>Porto</th><td>closed</td></tr><tr><th>Faro</th><td>open</td></tr></table>" + form, (
@@ -293,7 +300,7 @@ def test_login_or_unusable_base_after_the_scripts_costs_no_text(monkeypatch):
 
     # WHEN each is converted
     found, expected = outcomes(table, lambda after: shown(monkeypatch, CATALOG, after))
-    # THEN the catalog stands for every mere login, and the receipt names it
+    # THEN the catalog stands only for a bare login form, and the receipt names it
     assert found == expected, "a page behind a login must not hide the catalog"
 
 
