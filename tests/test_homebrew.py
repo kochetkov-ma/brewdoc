@@ -295,14 +295,14 @@ def test_failed_install_stops_upgrade_retains_command_evidence_and_cleans_tempor
     checkout, native, _npm, _availability = release
     assert (arguments.source_sha, arguments.tool_source_sha) == ("a" * 40, "f" * 40), (
         "the valid lifecycle fixture must exercise different immutable release and executing-tool identities")
-    old = {**native, "version": "0.17.0", "source_sha": "d" * 40,
-           "targets": {target: {**record, "version": "0.17.0", "source_sha": "d" * 40,
-                                "archive": {**record["archive"], "filename": record["archive"]["filename"].replace("1.2.3", "0.17.0")}}
+    old = {**native, "version": "0.18.0", "source_sha": "d" * 40,
+           "targets": {target: {**record, "version": "0.18.0", "source_sha": "d" * 40,
+                                "archive": {**record["archive"], "filename": record["archive"]["filename"].replace("1.2.3", "0.18.0")}}
                        for target, record in native["targets"].items()}}
     repository, tap = checkout / "brew-repository", checkout / "tap"
     repository.mkdir()
     (tap / "Formula").mkdir(parents=True)
-    preflight = {"v0.17.0": ({"source_sha": "d" * 40}, old), "v1.2.3": ({"source_sha": "a" * 40}, native)}
+    preflight = {"v0.18.0": ({"source_sha": "d" * 40}, old), "v1.2.3": ({"source_sha": "a" * 40}, native)}
     monkeypatch.setattr(homebrew, "public_native", lambda tag, output: preflight[tag])
     monkeypatch.setattr(homebrew, "published_formula", lambda sha, binaries: {"tap_sha": sha})
     monkeypatch.setattr(homebrew.native, "facts", lambda *args: {})

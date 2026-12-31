@@ -175,6 +175,8 @@ Public, and reruns the failed job. This works only on the website, and a public 
 Use built-in failed-job reruns only when their dependent jobs and public-state
 admission are safe. Recheck run/artifact identity; do not retry generic registry
 refusals blindly. No source/version changes are implied by an operational retry.
+If `npm-publish` fails with `cause=unclassified` and names absent packages, confirm on npm that their versions are
+absent, then rerun the failed jobs: they send only what is missing.
 
 ## Validation
 
@@ -255,25 +257,25 @@ uv run --no-project --python 3.12.16 python .github/workflows/release_guide.py h
 
 Commit the result to the tap as `Formula/brewdoc.rb`.
 
-The upgrade starts from the public 0.17.0, whose release, tag and formula commit must stay. Publish the
+The upgrade starts from the public 0.18.0, whose release, tag and formula commit must stay. Publish the
 formula of the current release after its native release passes admission. A fabricated old formula or
 relabelled archive is not an upgrade baseline. A new Python version, self-check or refusal receipt must
-keep 0.17.0 accepted in `verify_homebrew.py` and `build_standalone.py`.
+keep 0.18.0 accepted in `verify_homebrew.py` and `build_standalone.py`.
 
 After the formula commit is public, dispatch the two-host Homebrew consumer workflow
-on Ubuntu 26.04 x64 and macOS 15 ARM64 with exact tag/source/tap identities. Install 0.17.0,
+on Ubuntu 26.04 x64 and macOS 15 ARM64 with exact tag/source/tap identities. Install 0.18.0,
 perform a real upgrade to the current release, and compare installed file hashes, sizes, modes
 and internal links against admitted bundle inventories. Verify conversion, self-check, refusal preserving
 output, supported JS/child cleanup, unlink/relink and removal with an external user-file sentinel.
 Cleaning/rpath precautions alone do not prove byte parity. Mismatches stop acceptance.
 
 Dispatch the consumer workflow while the formula commit is still the head of the tap. The
-bootstrap commit installs 0.17.0:
+bootstrap commit installs 0.18.0:
 
 ```sh
 gh workflow run homebrew.yml -R kochetkov-ma/brewdoc --ref vX.Y.Z -f tag=vX.Y.Z \
   -f source_sha=<commit of the tag> -f tap_sha=<formula commit> \
-  -f bootstrap_tap_sha=fdf6136019733e30f9f291ca76a2f22398867e9d
+  -f bootstrap_tap_sha=04a1a1138ab13b384a85f0004f801f75f595e9d0
 ```
 
 Run the reviewed consumer tools from the dispatch commit. Check out the immutable release
