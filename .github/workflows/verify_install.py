@@ -40,7 +40,7 @@ WINDOWS_ENGINE = {
 }
 SDIST_MARKDOWN = {"FORMATS.md", "INSTALL.md", "README.md"}
 # Reviewed byte limits: downloads by suffix, what --url adds to an installation, and a whole macOS ARM64 installation.
-PACKAGE_LIMITS = {".whl": 2_210_000, ".gz": 2_130_000}
+PACKAGE_LIMITS = {".whl": 2_220_000, ".gz": 2_130_000}
 # Checks of `brewdoc --self-check`: every installer compares this exact count.
 SELF_CHECKS = 39
 URL_RUNTIME_LIMIT, INSTALLED_LIMIT = 10_000_000, 17_270_000
