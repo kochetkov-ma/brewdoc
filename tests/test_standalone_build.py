@@ -266,55 +266,58 @@ def hook_sources(tmp_path, monkeypatch):
 
 
 def test_bundle_keeps_the_complete_source_of_every_included_hook(tmp_path, monkeypatch):
-    # GIVEN the hooks of both pinned tools
-    environment, scripts, versions, _packages = hook_sources(tmp_path, monkeypatch)
+    # GIVEN two hooks of PyInstaller
+    environment, scripts, versions, packages = hook_sources(tmp_path, monkeypatch)
+    second = Path(scripts[0][1]).with_name("pyi_rth_pkgutil.py")
+    second.write_bytes(b"second hook")
+    packages["pyinstaller"].files.append(second.relative_to(environment).as_posix())
     # WHEN the build captures them before the freeze and keeps them afterwards
-    captured = BUILDER.capture_native_sources([], scripts, environment, versions)
+    captured = BUILDER.capture_native_sources([], [scripts[0], ("", str(second), "")], environment, versions)
     hooks = BUILDER.collect_runtime_hook_notices(tmp_path / "brewdoc", captured["hooks"])
     # THEN each hook names its tool and its heading in LICENSES.txt, without a path of the build machine
     expected = []
-    for name, component, version in [("pyi_rth_cryptography_openssl.py", "pyinstaller-hooks-contrib", "2026.11"),
-                                     ("pyi_rth_inspect.py", "pyinstaller", "6.22.3")]:
-        payload = b"hook, copyright 2024: " + component.encode()
+    for name, payload in [("pyi_rth_inspect.py", b"hook, copyright 2024: pyinstaller"), ("pyi_rth_pkgutil.py", b"second hook")]:
         identity = {"bytes": len(payload), "sha256": hashlib.sha256(payload).hexdigest()}
         notice = {"path": "licenses/LICENSES.txt", "heading": "licenses/installed/runtime-hooks/" + name}
         assert (tmp_path / "brewdoc" / notice["heading"]).read_bytes() == payload, "the license asks for the original text"
-        expected.append({"name": name, "component": component, "version": version, **identity, "notice": notice})
+        expected.append({"name": name, "component": "pyinstaller", "version": "6.22.3", **identity, "notice": notice})
     assert hooks == expected, "each notice is bound to its tool"
 
 
 def test_foreign_libraries_and_unknown_hooks_never_enter_the_bundle(tmp_path, monkeypatch):
-    # GIVEN reported files with one foreign library or one hook that no pinned tool owns
+    # GIVEN reported files with one foreign library or one hook that PyInstaller does not own
     environment, scripts, versions, packages = hook_sources(tmp_path, monkeypatch)
-    contributed, wrong_folder = scripts[1], environment / "lib/site-packages/pyi_rth_inspect.py"
+    (own_hook, contributed), wrong_folder = scripts, environment / "lib/site-packages/pyi_rth_inspect.py"
     outside = tmp_path / "pyi_rth_inspect.py"
     for path in (outside, wrong_folder):
         path.write_bytes(b"hook")
     packages["pyinstaller"].files.append("lib/site-packages/pyi_rth_inspect.py")
     own = [("engine.so", str(environment / "engine.so"), "EXTENSION"), ("libpython.so", str(Path(sys.base_prefix) / "lib/libpython.so"), "BINARY")]
     source = "Runtime hook Analysis source is missing, duplicated or outside its environment"
+    foreign_hook = "Runtime hook does not belong to PyInstaller"
     rows = {
-        "pinned files": (own, scripts, versions, "accepted"),
+        "pinned files": (own, [own_hook], versions, "accepted"),
+        "contributed hook": (own, scripts, versions, foreign_hook),
         "system library": ([*own, ("libz.so.1", str(tmp_path / "usr/lib/libz.so.1"), "BINARY")], scripts, versions,
                            "Libraries of the build machine entered the standalone bundle: libz.so.1"),
         "tool version": ([], scripts, {**versions, "pyinstaller": "6.22.2"}, "Runtime hook build-tool versions differ from the pinned source"),
-        "outside": ([], [("", str(outside), ""), contributed], versions, source), "doubled": ([], [contributed, contributed], versions, source),
+        "outside": ([], [("", str(outside), ""), own_hook], versions, source), "doubled": ([], [own_hook, own_hook], versions, source),
         "wrong folder": ([], [("", str(wrong_folder), "")], versions, "Runtime hook source is outside the installed runtime-hook directory"),
         "none": ([], [], versions, "Runtime hook Analysis evidence is empty")}
     # WHEN the build captures each report
     actual = {name: refusal(BUILDER.capture_native_sources, libraries, hooks, environment, pinned)
               for name, (libraries, hooks, pinned, _message) in rows.items()}
     packages["pyinstaller"].files.clear()
-    actual["no owner"] = refusal(BUILDER.capture_native_sources, [], scripts, environment, versions)
+    actual["no owner"] = refusal(BUILDER.capture_native_sources, [], [own_hook], environment, versions)
     # THEN only files of the pinned build environment and its interpreter pass
-    assert actual == {**{name: row[-1] for name, row in rows.items()}, "no owner": "Runtime hook has no unique installed build-tool owner"}, (
+    assert actual == {**{name: row[-1] for name, row in rows.items()}, "no owner": foreign_hook}, (
         "a file without a reviewed notice must not be distributed")
 
 
 def test_changed_hook_evidence_writes_no_notice(tmp_path, monkeypatch):
     # GIVEN captured hooks that change before the notices are written
     environment, scripts, versions, _packages = hook_sources(tmp_path, monkeypatch)
-    hooks = BUILDER.capture_native_sources([], scripts, environment, versions)["hooks"]
+    hooks = BUILDER.capture_native_sources([], scripts[:1], environment, versions)["hooks"]
     changed = "Runtime hook source changed after Analysis or has an unsafe name"
     rows = {"doubled": ([*hooks, hooks[0]], changed), "unsafe name": ([{**hooks[0], "name": "../pyi_rth_bad.py"}], changed),
             "other bytes": ([{**hooks[0], "sha256": SHA["a"]}], changed), "none": ([], "Runtime hook source evidence is empty")}
