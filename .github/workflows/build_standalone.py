@@ -59,8 +59,8 @@ def foreign_modules(system: str) -> dict[str, list[str]]:
     return {name: importers for name, (owner, importers) in rows.items() if owner != system}
 
 
-# Third-party modules, then standard modules for servers, tests, archives, debugging, or with a working replacement.
-UNUSED_MODULES = ('selectolax.parser', 'cffi', 'pycparser', 'asyncio', 'unittest', 'xmlrpc', 'tarfile', 'xml.sax', 'pprint', 'py_compile',
+# One third-party module, then standard modules for servers, tests, archives, debugging, or with a working replacement.
+UNUSED_MODULES = ('selectolax.parser', 'asyncio', 'unittest', 'xmlrpc', 'tarfile', 'xml.sax', 'pprint', 'py_compile',
                   'tracemalloc', '_pickle', '_uuid', '_pydatetime', '_pydecimal', 'importlib._bootstrap', 'importlib._bootstrap_external',
                   *UNUSED_PROCESS_MODULES, *foreign_modules(platform.system()))
 # Reviewed imports of those modules: no conversion runs them, or Python itself already provides the module (importlib).
@@ -74,7 +74,7 @@ UNUSED_IMPORTERS = {**foreign_modules(platform.system()), **dict.fromkeys(UNUSED
                     'pprint': ['pickle', 'sysconfig'], 'py_compile': ['zipfile'], 'tracemalloc': ['warnings'],
                     '_pickle': ['pickle'], '_uuid': ['uuid'], '_pydatetime': ['datetime'], '_pydecimal': ['decimal']}
 # Paths inside _internal; Windows 10 brings the C runtime, every glibc system libgcc, and quickjs-ng reads its version.
-UNUSED_FILES = re.compile(r'ucrtbase|api-ms-win-|libgcc_s\.so|pycparser|cffi|selectolax/(?!lexbor\.[^/]*(so|pyd)$)'
+UNUSED_FILES = re.compile(r'ucrtbase|api-ms-win-|libgcc_s\.so|selectolax/(?!lexbor\.[^/]*(so|pyd)$)'
                           r'|(?!quickjs_ng)[^/]*\.dist-info', re.IGNORECASE)
 PUBLIC_PAGE = 'https://example.org/'
 
@@ -987,7 +987,6 @@ def build(checkout: Path, bundle: Path, output: Path, target: str, *, smoke: boo
     command(['uv', 'pip', 'install', '--python', str(python), '--no-deps', str(wheel)])
     names = json.loads(command([str(python), '-I', '-c',
         'import importlib.metadata,json;print(json.dumps([d.metadata["Name"] for d in importlib.metadata.distributions()]))']).stdout)
-    names.remove('pycparser')  # cffi requires it, but no conversion imports it.
     tools = output / 'standalone-requirements.txt'
     command(['uv', 'export', '--locked', '--only-group', 'standalone', '--no-emit-project',
              '--output-file', str(tools)], cwd=checkout)

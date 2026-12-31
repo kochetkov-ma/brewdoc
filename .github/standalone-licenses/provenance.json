@@ -2715,24 +2715,6 @@
           "normalization": "Extract bytes from Copyright heading through the blank line before <!-- Links; preserve section bytes unchanged"
         }
       ]
-    },
-    {
-      "component": "openssl-4.1.1",
-      "version": "4.1.1",
-      "url": "https://raw.githubusercontent.com/openssl/openssl/e6d19b7ea82019f3b12f1dc6c291e4d7bda36e39/README.md",
-      "sha256": "d83a5c8eecdec0523bdb598e16c94620a959e84bbf88a5e31e570793f403f9c1",
-      "expected_sha256": "d83a5c8eecdec0523bdb598e16c94620a959e84bbf88a5e31e570793f403f9c1",
-      "gaps": [],
-      "files": [
-        {
-          "member": "README.md",
-          "path": "openssl/4.1.1/README-copyright.txt",
-          "input_sha256": "7dbbda3b3b7594825162aff406751dea98fa379301d16fd3a03ee4a5f342003f",
-          "sha256": "7dbbda3b3b7594825162aff406751dea98fa379301d16fd3a03ee4a5f342003f",
-          "bytes": 150,
-          "normalization": "Extract bytes from Copyright heading through the blank line before <!-- Links; preserve section bytes unchanged"
-        }
-      ]
     }
   ]
 }

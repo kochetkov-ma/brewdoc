@@ -116,12 +116,12 @@ def test_east_asian_probe_reads_every_script_and_names_a_lost_one(tmp_path, monk
 
 def test_bundle_drops_unused_files_and_keeps_engines_metadata_and_licenses():
     # GIVEN paths that conversions need and paths that only add download size
-    unused = ["pycparser-3.12.dist-info/RECORD", "cffi/__init__.py", "selectolax/lexbor.c", "selectolax/lexbor.pyi",
-              "selectolax/parser.cpython-312-darwin.so", "cryptography-51.0.1.dist-info/METADATA", "ucrtbase", "ucrtbase.dll",
+    unused = ["selectolax/lexbor.c", "selectolax/lexbor.pyi",
+              "selectolax/parser.cpython-312-darwin.so", "truststore-0.10.5.dist-info/METADATA", "ucrtbase", "ucrtbase.dll",
               "api-ms-win-crt-heap-l1-1-0.dll", "libgcc_s.so.1"]
-    needed = ["VCRUNTIME140.dll", "python312.dll", "_cffi_backend.cpython-312-darwin.so", "brewdoc/_vendor/pdfminer/cmap/japanese-regional.xz",
+    needed = ["VCRUNTIME140.dll", "python312.dll", "brewdoc/_vendor/pdfminer/cmap/japanese-regional.xz",
               "selectolax/lexbor.cpython-312-darwin.so", "selectolax/lexbor.cp312-win_amd64.pyd",
-              "quickjs_ng-0.18.0.2.dist-info/METADATA", "cryptography/hazmat/bindings/_rust.abi3.so", "brewdoc/licenses/installed/cffi/LICENSE"]
+              "quickjs_ng-0.18.0.2.dist-info/METADATA", "brewdoc/licenses/installed/truststore/truststore-0.10.5.dist-info/licenses/LICENSE"]
     # WHEN the shared rule of the freeze and the inventory reads them
     actual = [name for name in unused + needed if BUILDER.UNUSED_FILES.match(name)]
     # THEN it drops exactly the unused ones
