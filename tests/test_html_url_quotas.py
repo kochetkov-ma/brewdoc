@@ -7,7 +7,7 @@ import tracemalloc
 
 import pytest
 
-from brewdoc import _urljs, _urlpolicy, htmljs, htmlurl
+from brewdoc import _urljs, _urlnet, _urlpolicy, htmljs, htmlurl
 from brewdoc._urljs import SCRIPT_LIMIT
 from brewdoc._urlpolicy import QUOTA_LABELS, URLQuotaError, URLTimeoutError
 from brewdoc.common import BrewdocError
@@ -159,7 +159,7 @@ def test_text_of_scripts_stays_when_all_answers_together_are_too_large(monkeypat
         with monkeypatch.context() as patch:
             answers = {"%s?%d" % (SCRIPT, number): script(b"x" * 9000) for number in range(9)}
             calls = wire(patch, {PAGE: page_hop(html)} | answers)
-            patch.setattr(htmlurl, "_AGGREGATE_LIMIT", 25000)
+            patch.setattr(_urlnet, "_AGGREGATE_LIMIT", 25000)
             code, receipt, markdown = htmlurl._run_url(PAGE, render_js="implicit", body_only=True)
         acquisition = receipt["acquisition"]
         results[name] = (code, readable_markdown(markdown).count(TEXT), acquisition["capture_status"],

@@ -18,7 +18,7 @@ import zipfile
 import pytest
 import truststore
 
-from brewdoc import _urlpolicy, run, selfcheck, service
+from brewdoc import _urlnet, _urlpolicy, run, selfcheck, service
 from inspection_contract import readable_markdown, rendering_result
 from brewdoc._urlrefusal import _STATUSES, REASONS
 from brewdoc.common import BrewdocError
@@ -181,7 +181,7 @@ def test_duplicate_cors_headers_reach_the_js_policy_owner_unchanged(htmlurl, mon
     # GIVEN an API response with ambiguous CORS grants.
     headers = (("Access-Control-Allow-Origin", "*"), ("Access-Control-Allow-Origin", "https://other.test"))
     response = {"status": 200, "headers": headers, "entity": b"data", "body": b"data"}
-    monkeypatch.setattr(htmlurl, "_request", lambda *args, **options: dict(response))
+    monkeypatch.setattr(_urlnet, "_request", lambda *args, **options: dict(response))
     assert len(headers) == 2, "The ambiguity must contain two original header fields."
     # WHEN guarded acquisition completes its transport and byte policy.
     captured = htmlurl._fetch("https://example.com/data", kind="api", origin="https://other.test")
@@ -241,7 +241,7 @@ def test_response_entity_is_read_up_to_its_limit_and_refuses_beyond_it(htmlurl, 
     def read(entity, headers):
         """Return both byte strings of one response, or its refusal."""
         try:
-            return htmlurl._read_response(Response(entity, headers), time.monotonic() + 30)
+            return _urlnet._read_response(Response(entity, headers), time.monotonic() + 30)
         except BrewdocError as refusal:
             return str(refusal)
 
@@ -257,7 +257,7 @@ def test_expired_body_deadline_refuses_before_another_read(htmlurl):
     assert response.read_sizes == [], "deadline test must start with no response read"
     # WHEN attempting to read after the total deadline
     with pytest.raises(htmlurl.URLTimeoutError):
-        htmlurl._read_response(response, time.monotonic() - 1)
+        _urlnet._read_response(response, time.monotonic() - 1)
     # THEN no late blocking body operation starts
     assert response.read_sizes == [], "an expired total budget must refuse before socket reads"
 
@@ -269,7 +269,7 @@ def test_non_success_and_unapproved_redirect_statuses_refuse_without_retry(htmlu
     def refusal(status):
         """Return the reason and the requests of one answer."""
         hop = {"status": status, "headers": (HTML_TYPE, ("Location", "/other")), "entity": b"", "body": b""}
-        monkeypatch.setattr(htmlurl, "_request", lambda url, *args, **options: (calls.append((status, url)), hop)[1])
+        monkeypatch.setattr(_urlnet, "_request", lambda url, *args, **options: (calls.append((status, url)), hop)[1])
         with pytest.raises(BrewdocError) as refused_status:
             htmlurl._fetch(PAGE)
         return str(refused_status.value)
@@ -292,7 +292,7 @@ def test_pinned_https_connection_verifies_hostname_and_keeps_tls_required(htmlur
     monkeypatch.setattr(htmlurl.time, "monotonic", lambda: 100.0)
     assert stream.connections == [], "pinning test must start without a socket connection"
     # WHEN the transport opens the approved numeric endpoint
-    connection = htmlurl._connect("https://example.com/a", "93.184.216.34", 130.0)
+    connection = _urlnet._connect("https://example.com/a", "93.184.216.34", 130.0)
     connection.close()
     # THEN the peer is pinned while original-host SNI and certificate verification remain enabled
     assert (stream.connections, stream.timeouts, tls, stream.closed) == (
@@ -375,7 +375,7 @@ def test_address_policy_admits_only_reviewed_public_ranges(htmlurl):
                "::ffff:8.8.8.8", "2002:7f00:1::", "2001:0000:4136:e378:8000:63bf:3fff:fdd2", "64:ff9b::7f00:1",
                "2606:4700:4700::1111%en0", "not-an-address")
     # WHEN the fixed policy classifies each
-    found = {address: htmlurl._public_address(address) for address in public + refused}
+    found = {address: _urlnet._public_address(address) for address in public + refused}
     # THEN no Python version can move an address to the other side
     assert found == dict.fromkeys(public, True) | dict.fromkeys(refused, False), "only public destinations may be reached"
 
@@ -385,14 +385,14 @@ def test_resolution_refuses_a_whole_answer_with_one_private_address(htmlurl, mon
     answers = {"last.test": ("93.184.216.34", "127.0.0.1"), "first.test": ("::1", "2606:4700:4700::1111"),
                "mapped.test": ("93.184.216.34", "::ffff:169.254.169.254"), "none.test": ()}
     asked, refused = [], {}
-    monkeypatch.setattr(htmlurl, "_dns_lookup", lambda host, *args: (
+    monkeypatch.setattr(_urlnet, "_dns_lookup", lambda host, *args: (
         asked.append(host), (answers | {"public.test": ("2606:4700:4700:0:0:0:0:1111", "93.184.216.34")})[host])[1])
     # WHEN each host is resolved
     for host in answers:
         with pytest.raises(htmlurl.URLPolicyError) as refusal:
-            htmlurl._resolve(host, 443, time.monotonic() + 30)
+            _urlnet._resolve(host, 443, time.monotonic() + 30)
         refused[host] = str(refusal.value)
-    public = htmlurl._resolve("public.test", 443, time.monotonic() + 30)
+    public = _urlnet._resolve("public.test", 443, time.monotonic() + 30)
     # THEN one lookup decides, and only a wholly public answer gives candidates
     assert (refused, public, asked) == (
         dict.fromkeys(answers, "URL private or special-use destination refused"), ("2606:4700:4700::1111", "93.184.216.34"),
@@ -417,7 +417,7 @@ def test_closed_connection_refuses_a_second_request_instead_of_reconnecting_by_n
     stream, reconnects = Socket(), []
     monkeypatch.setattr(htmlurl.socket, "socket", lambda *args: stream)
     monkeypatch.setattr(http.client.HTTPConnection, "connect", lambda self: reconnects.append(self.host))
-    connection = htmlurl._connect("http://example.com/a", "93.184.216.34", time.monotonic() + 30)
+    connection = _urlnet._connect("http://example.com/a", "93.184.216.34", time.monotonic() + 30)
     connection.close()
     assert connection.sock is None, "the pinned socket must be gone"
     # WHEN another request uses it
@@ -441,7 +441,7 @@ def test_https_connection_offers_exactly_http11_alpn_on_the_context_it_wraps_wit
     monkeypatch.setattr(htmlurl.time, "monotonic", lambda: 100.0)
     assert (offers, wrapped) == ([], []), "ALPN test must start before any TLS context exists"
     # WHEN the transport opens the approved HTTPS endpoint
-    connection = htmlurl._connect("https://example.com/", "93.184.216.34", 130.0)
+    connection = _urlnet._connect("https://example.com/", "93.184.216.34", 130.0)
     connection.close()
     # THEN the one wrapping context offers only http/1.1, the protocol http.client speaks
     assert [(context is wrapped[0], protocols) for context, protocols in offers] == [(True, ["http/1.1"])], \
@@ -458,7 +458,7 @@ def test_actual_peer_must_match_the_approved_numeric_destination(htmlurl, monkey
         stream = Socket(peer)
         monkeypatch.setattr(htmlurl.socket, "socket", lambda *args: stream)
         with pytest.raises(htmlurl.URLPolicyError) as refusal:
-            htmlurl._connect("https://example.com/", "93.184.216.34", time.monotonic() + 30)
+            _urlnet._connect("https://example.com/", "93.184.216.34", time.monotonic() + 30)
         return str(refusal.value), stream.connections, stream.closed
 
     # WHEN the transport verifies each endpoint
@@ -480,7 +480,7 @@ def test_certificate_failure_closes_the_pinned_socket_without_plaintext_retry(ht
     assert stream.connections == [], "TLS refusal must start before connecting"
     # WHEN the pinned HTTPS connection validates its certificate
     with pytest.raises(ssl.SSLCertVerificationError):
-        htmlurl._connect("https://example.com/", "93.184.216.34", time.monotonic() + 30)
+        _urlnet._connect("https://example.com/", "93.184.216.34", time.monotonic() + 30)
     # THEN no retry or plaintext fallback occurs and the failed socket is closed
     assert (stream.connections, stream.closed) == (
         [("93.184.216.34", 443)], True
@@ -495,13 +495,13 @@ def test_get_uses_one_dns_result_original_host_and_no_fragment_or_ambient_creden
     resolutions, connects = [], []
     monkeypatch.setenv("HTTPS_PROXY", "http://user:secret@127.0.0.1:3128")
     monkeypatch.setenv("HTTP_PROXY", "http://user:secret@127.0.0.1:3128")
-    monkeypatch.setattr(htmlurl, "_dns_lookup", lambda *args:
+    monkeypatch.setattr(_urlnet, "_dns_lookup", lambda *args:
                         (resolutions.append(args[:2]), ("93.184.216.34", "8.8.8.8"))[1])
-    monkeypatch.setattr(htmlurl, "_connect", lambda url, address, deadline, connect_deadline=None:
+    monkeypatch.setattr(_urlnet, "_connect", lambda url, address, deadline, connect_deadline=None:
                         (connects.append((url, address)), connection)[1])
     assert connection.requests == [], "no request may precede destination validation"
     # WHEN the true single-hop transport constructs and executes its GET
-    captured = htmlurl._request("https://example.com/a?token=secret#local", time.monotonic() + 30, "text/html")
+    captured = _urlnet._request("https://example.com/a?token=secret#local", time.monotonic() + 30, "text/html")
     # THEN numeric pinning and request identity exclude the fragment, proxies, cookies and authorization
     assert (resolutions, connects, connection.requests, captured, connection.sock.closed) == (
         [("example.com", 443)], [("https://example.com/a?token=secret#local", "93.184.216.34")],
@@ -518,7 +518,7 @@ def test_private_dns_hard_failure_preserves_existing_output_and_exact_safe_recei
     out.write_bytes(b"previous output\n")
     requested = "https://example.com/page?token=secret"
     shown = "https://example.com/page?token=[redacted]"
-    monkeypatch.setattr(htmlurl, "_dns_lookup", lambda *args: ("127.0.0.1",))
+    monkeypatch.setattr(_urlnet, "_dns_lookup", lambda *args: ("127.0.0.1",))
     assert out.read_bytes() == b"previous output\n", "hard refusal must begin with retained prior output"
     # WHEN the URL orchestration applies its real DNS containment policy
     result = htmlurl._run_url(requested, out)
@@ -566,7 +566,7 @@ def test_tls_handshake_receives_only_the_deadline_remaining_after_connect(htmlur
                         (tls_options.append(options), sock)[1])
     assert clock["now"] == 100.0, "deadline regression must start with the complete five-second budget"
     # WHEN connect succeeds and production transport starts the TLS handshake
-    connection = htmlurl._connect("https://example.com/", "93.184.216.34", 105.0)
+    connection = _urlnet._connect("https://example.com/", "93.184.216.34", 105.0)
     connection.close()
     # THEN explicit handshake receives only the remaining 100 ms and cannot reuse the connect timeout
     assert (tls_options, [round(value, 6) for value in stream.handshakes], stream.closed) == (
@@ -635,7 +635,7 @@ def moved(location):
 def serve(htmlurl, monkeypatch, hops):
     """Answer each guarded request from a URL -> response table and record request order."""
     calls = []
-    monkeypatch.setattr(htmlurl, "_request", lambda url, *args, **options: (calls.append(url), dict(hops[url]))[1])
+    monkeypatch.setattr(_urlnet, "_request", lambda url, *args, **options: (calls.append(url), dict(hops[url]))[1])
     return calls
 
 
@@ -832,7 +832,7 @@ def test_url_text_transcoded_past_the_document_cap_refuses_at_resource(htmlurl, 
     url = "https://example.com/notes"
     body = b"\xe9" * 50
     calls = serve(htmlurl, monkeypatch, {url: ok((("Content-Type", "text/plain; charset=windows-1252"),), body)})
-    monkeypatch.setattr(htmlurl, "_AGGREGATE_LIMIT", 64)
+    monkeypatch.setattr(_urlnet, "_AGGREGATE_LIMIT", 64)
     response = {"entity_bytes": len(body), "entity_sha256": sha256(body),
                 "body_bytes": len(body), "body_sha256": sha256(body)}
     assert len(body.decode("cp1252").encode("utf-8")) == 100, "the transcoded snapshot must exceed the cap"
@@ -850,12 +850,12 @@ def test_main_document_response_reads_up_to_the_document_cap_chosen_from_headers
     body = b"%PDF-" + b"a" * 95
     connection = served(body, (("Content-Type", "application/pdf"), ("Content-Length", "100")))
     monkeypatch.setattr(_urlpolicy, "_BODY_LIMIT", 64)
-    monkeypatch.setattr(htmlurl, "_AGGREGATE_LIMIT", 128)
-    monkeypatch.setattr(htmlurl, "_dns_lookup", lambda *args: ("93.184.216.34",))
-    monkeypatch.setattr(htmlurl, "_connect", lambda *args: connection)
+    monkeypatch.setattr(_urlnet, "_AGGREGATE_LIMIT", 128)
+    monkeypatch.setattr(_urlnet, "_dns_lookup", lambda *args: ("93.184.216.34",))
+    monkeypatch.setattr(_urlnet, "_connect", lambda *args: connection)
     assert len(body) == 100, "the body must sit between the two caps"
     # WHEN the main document request reads the response
-    captured = htmlurl._request("https://example.com/report", time.monotonic() + 30, htmlurl._ACCEPT["html"])
+    captured = _urlnet._request("https://example.com/report", time.monotonic() + 30, _urlnet._ACCEPT["html"])
     # THEN the document cap applies before the first read and the body is complete
     assert captured == {"status": 200, "headers": (("Content-Type", "application/pdf"), ("Content-Length", "100")),
                         "entity": body, "body": body}, "document media must read under the 32 MiB document cap"
@@ -865,7 +865,7 @@ def test_main_document_fetch_accepts_a_document_body_over_the_page_cap(htmlurl, 
     # GIVEN a 100-byte PDF response over the 64-byte page cap
     body = b"%PDF-" + b"a" * 95
     hop = ok((("Content-Type", "application/pdf"),), body)
-    monkeypatch.setattr(htmlurl, "_request", lambda *args, **options: dict(hop))
+    monkeypatch.setattr(_urlnet, "_request", lambda *args, **options: dict(hop))
     monkeypatch.setattr(_urlpolicy, "_BODY_LIMIT", 64)
     assert len(body) == 100, "the body must exceed the page cap"
     # WHEN the main document fetch validates the response size
@@ -959,7 +959,7 @@ def test_url_refusal_reports_its_real_stage_and_redacted_failing_url(htmlurl, mo
 
 def test_transport_refusal_reports_its_phase_and_redacted_failing_url(htmlurl, monkeypatch):
     # GIVEN one public address and transports that fail in one phase each
-    monkeypatch.setattr(htmlurl, "_dns_lookup", lambda *args: ("93.184.216.34",))
+    monkeypatch.setattr(_urlnet, "_dns_lookup", lambda *args: ("93.184.216.34",))
     table = {
         "tcp refused": (failing(lambda: ConnectionRefusedError("synthetic refusal")), ("connect", "URL transport failed")),
         "request not sent": (lambda *args: Unsent(None), ("connect", "URL transport failed")),
@@ -969,7 +969,7 @@ def test_transport_refusal_reports_its_phase_and_redacted_failing_url(htmlurl, m
 
     def run_transport(connect):
         """Return the whole result over one transport."""
-        monkeypatch.setattr(htmlurl, "_connect", connect)
+        monkeypatch.setattr(_urlnet, "_connect", connect)
         return htmlurl._run_url(SECRET_URL)
 
     # WHEN URL acquisition runs over each
@@ -986,7 +986,7 @@ def test_timeout_inside_fetch_names_the_redacted_url_being_fetched(htmlurl, monk
     calls = []
     hops = {SECRET_URL: lambda: moved(target),
             target: failing(lambda: htmlurl._error("URL deadline exceeded", "timeout", htmlurl.URLTimeoutError))}
-    monkeypatch.setattr(htmlurl, "_request", lambda url, *args, **options: (calls.append(url), hops[url]())[1])
+    monkeypatch.setattr(_urlnet, "_request", lambda url, *args, **options: (calls.append(url), hops[url]())[1])
     assert calls == [], "acquisition starts without a request"
     # WHEN URL acquisition runs
     result = htmlurl._run_url(SECRET_URL)
@@ -1027,11 +1027,11 @@ def test_connect_phase_failure_moves_to_the_next_address_with_a_sliced_deadline(
     attempts = []
     connection = served(b"<p>public</p>")
     monkeypatch.setattr(htmlurl.time, "monotonic", lambda: 100.0)
-    monkeypatch.setattr(htmlurl, "_dns_lookup", lambda *args: ("93.184.216.34", "8.8.8.8"))
-    monkeypatch.setattr(htmlurl, "_connect", dial(attempts, connect_failure(htmlurl), lambda: connection))
+    monkeypatch.setattr(_urlnet, "_dns_lookup", lambda *args: ("93.184.216.34", "8.8.8.8"))
+    monkeypatch.setattr(_urlnet, "_connect", dial(attempts, connect_failure(htmlurl), lambda: connection))
     assert attempts == [], "no connect precedes the request"
     # WHEN one request runs with 30 seconds left
-    captured = htmlurl._request("https://example.com/a", 130.0, "text/html")
+    captured = _urlnet._request("https://example.com/a", 130.0, "text/html")
     # THEN the first attempt gets a 3 s slice and the last gets the rest of the 10 s for connecting
     assert (attempts, [method for method, *_ in connection.requests], captured) == (
         [("93.184.216.34", 103.0), ("8.8.8.8", 110.0)], ["GET"],
@@ -1055,10 +1055,10 @@ def test_tcp_connect_timeout_on_the_first_address_falls_back_to_the_second_withi
     monkeypatch.setattr(htmlurl.http.client, "HTTPConnection", lambda *args, **options: connection)
     monkeypatch.setattr(truststore.SSLContext, "wrap_socket", lambda context, sock, **options: sock)
     monkeypatch.setattr(htmlurl.time, "monotonic", lambda: 100.0)
-    monkeypatch.setattr(htmlurl, "_dns_lookup", lambda *args: ("93.184.216.34", "8.8.8.8"))
+    monkeypatch.setattr(_urlnet, "_dns_lookup", lambda *args: ("93.184.216.34", "8.8.8.8"))
     assert (dead.connections, alive.connections) == ([], []), "no connect precedes the request"
     # WHEN one request runs with 30 seconds left
-    captured = htmlurl._request("https://example.com/a", 130.0, "text/html")
+    captured = _urlnet._request("https://example.com/a", 130.0, "text/html")
     # THEN the dead address uses its 3 s slice, the second gets the 10 s connect cap and serves the GET once
     assert (dead.connections, dead.timeouts, dead.closed, alive.connections, alive.timeouts, alive.closed,
             [method for method, *_ in connection.requests], captured) == (
@@ -1072,13 +1072,13 @@ def test_address_fallback_interleaves_families_and_stops_after_three_attempts(ht
     attempts = []
     refuse = connect_failure(htmlurl)
     monkeypatch.setattr(htmlurl.time, "monotonic", lambda: 100.0)
-    monkeypatch.setattr(htmlurl, "_dns_lookup", lambda *args: (
+    monkeypatch.setattr(_urlnet, "_dns_lookup", lambda *args: (
         "2606:4700:4700::1111", "2001:4860:4860::8888", "2606:4700:4700::1001", "93.184.216.34"))
-    monkeypatch.setattr(htmlurl, "_connect", dial(attempts, refuse, refuse, refuse, refuse))
+    monkeypatch.setattr(_urlnet, "_connect", dial(attempts, refuse, refuse, refuse, refuse))
     assert attempts == [], "no connect precedes the request"
     # WHEN one request runs with 30 seconds left
     with pytest.raises(BrewdocError) as refusal:
-        htmlurl._request("https://example.com/a", 130.0, "text/html")
+        _urlnet._request("https://example.com/a", 130.0, "text/html")
     # THEN families interleave from the first answer, three attempts run and the stage stays connect
     assert (attempts, getattr(refusal.value, "acquisition_stage", None)) == (
         [("2606:4700:4700::1111", 103.0), ("93.184.216.34", 103.0), ("2001:4860:4860::8888", 110.0)], "connect",
@@ -1088,7 +1088,7 @@ def test_address_fallback_interleaves_families_and_stops_after_three_attempts(ht
 def test_failure_after_the_connect_phase_never_tries_another_address(htmlurl, monkeypatch):
     # GIVEN two public addresses whose first fails after TCP connect or by policy
     monkeypatch.setattr(htmlurl.time, "monotonic", lambda: 100.0)
-    monkeypatch.setattr(htmlurl, "_dns_lookup", lambda *args: ("93.184.216.34", "8.8.8.8"))
+    monkeypatch.setattr(_urlnet, "_dns_lookup", lambda *args: ("93.184.216.34", "8.8.8.8"))
     table = {
         "tls": (lambda: ssl.SSLCertVerificationError("synthetic certificate mismatch"), "tls"),
         "peer": (lambda: htmlurl._error("URL connection peer refused", "connect", htmlurl.URLPolicyError), "connect"),
@@ -1097,9 +1097,9 @@ def test_failure_after_the_connect_phase_never_tries_another_address(htmlurl, mo
     def attempt(make):
         """Return the stage, the dialled addresses and the requests of the second address."""
         attempts, connection = [], served(b"<p>public</p>")
-        monkeypatch.setattr(htmlurl, "_connect", dial(attempts, failing(make), lambda: connection))
+        monkeypatch.setattr(_urlnet, "_connect", dial(attempts, failing(make), lambda: connection))
         with pytest.raises(BrewdocError) as refusal:
-            htmlurl._request("https://example.com/a", 130.0, "text/html")
+            _urlnet._request("https://example.com/a", 130.0, "text/html")
         return refusal.value.acquisition_stage, attempts, connection.requests
 
     # WHEN one request runs into each failure
@@ -1116,11 +1116,11 @@ def test_search_post_is_sent_once_after_a_connect_phase_fallback(htmlurl, monkey
     response.status = 200
     connection = Upload(response)
     monkeypatch.setattr(htmlurl.time, "monotonic", lambda: 100.0)
-    monkeypatch.setattr(htmlurl, "_dns_lookup", lambda *args: ("93.184.216.34", "8.8.8.8"))
-    monkeypatch.setattr(htmlurl, "_connect", dial(attempts, connect_failure(htmlurl), lambda: connection))
+    monkeypatch.setattr(_urlnet, "_dns_lookup", lambda *args: ("93.184.216.34", "8.8.8.8"))
+    monkeypatch.setattr(_urlnet, "_connect", dial(attempts, connect_failure(htmlurl), lambda: connection))
     assert connection.requests == [], "no POST precedes the request"
     # WHEN the guarded POST runs
-    captured = htmlurl._request("https://example.com/query", 130.0, "*/*", method="POST", body=b'{"query":""}')
+    captured = _urlnet._request("https://example.com/query", 130.0, "*/*", method="POST", body=b'{"query":""}')
     # THEN the fallback happens before the POST, which is sent exactly once
     assert (attempts, connection.requests, captured["body"]) == (
         [("93.184.216.34", 103.0), ("8.8.8.8", 110.0)], [("POST", "/query", b'{"query":""}')], b'{"hits":[]}',
@@ -1141,7 +1141,7 @@ def test_tcp_connect_failure_is_a_connect_stage_error_bounded_by_the_connect_sli
     assert stream.connections == [], "connect starts without a socket connection"
     # WHEN the transport opens the numeric endpoint
     with pytest.raises(BrewdocError) as refusal:
-        htmlurl._connect("https://example.com/", "93.184.216.34", 130.0, 103.0)
+        _urlnet._connect("https://example.com/", "93.184.216.34", 130.0, 103.0)
     # THEN the failure is a plain connect-stage error and the socket timeout is the slice
     assert (type(refusal.value), getattr(refusal.value, "acquisition_stage", None),
             stream.connections, stream.timeouts, stream.closed) == (
@@ -1173,7 +1173,7 @@ def test_exhausted_connect_budget_refuses_before_the_socket_gets_a_timeout(htmlu
         monkeypatch.setattr(htmlurl.time, "monotonic", lambda: clock[0])
         monkeypatch.setattr(htmlurl.socket, "socket", lambda *args: (clock.__setitem__(0, now), stream)[1])
         with pytest.raises(BrewdocError) as refusal:
-            htmlurl._connect("http://example.com/", "93.184.216.34", 130.0, 103.0)
+            _urlnet._connect("http://example.com/", "93.184.216.34", 130.0, 103.0)
         return type(refusal.value), refusal.value.acquisition_stage, stream.connections, stream.timeouts, stream.closed
 
     # WHEN the transport opens the endpoint
@@ -1190,7 +1190,7 @@ def test_connect_slice_bounds_only_tcp_connect_while_tls_keeps_the_remaining_dea
     monkeypatch.setattr(htmlurl.time, "monotonic", lambda: 100.0)
     assert stream.timeouts == [], "connect starts without a socket timeout"
     # WHEN the transport connects and starts TLS
-    connection = htmlurl._connect("https://example.com/", "93.184.216.34", 130.0, 103.0)
+    connection = _urlnet._connect("https://example.com/", "93.184.216.34", 130.0, 103.0)
     connection.close()
     # THEN only TCP connect uses the slice; TLS keeps the full remaining deadline
     assert (stream.timeouts, stream.handshakes, stream.closed) == ([3.0, 30.0, 30.0], [30.0], True), \
@@ -1208,8 +1208,8 @@ def test_request_offers_browser_accept_and_gzip_then_decodes_the_body(htmlurl, m
     # GIVEN a gzip-compressed response behind one public address
     entity = gzip.compress(body, mtime=0)
     connection = served(entity, (media, ("Content-Encoding", "gzip"), ("Content-Length", str(len(entity)))))
-    monkeypatch.setattr(htmlurl, "_dns_lookup", lambda *args: ("93.184.216.34",))
-    monkeypatch.setattr(htmlurl, "_connect", lambda *args: connection)
+    monkeypatch.setattr(_urlnet, "_dns_lookup", lambda *args: ("93.184.216.34",))
+    monkeypatch.setattr(_urlnet, "_connect", lambda *args: connection)
     assert len(entity) == 33, "the synthetic gzip entity must stay fixed"
     # WHEN acquisition fetches it as a page, script or module
     captured = htmlurl._fetch("https://example.com/page", kind=kind)
@@ -1380,7 +1380,7 @@ def scripted(htmlurl, monkeypatch, hops, html):
     from brewdoc import htmljs
 
     events = []
-    monkeypatch.setattr(htmlurl, "_request", lambda url, *args, **options: (events.append(url), dict(hops[url]))[1])
+    monkeypatch.setattr(_urlnet, "_request", lambda url, *args, **options: (events.append(url), dict(hops[url]))[1])
     monkeypatch.setattr(htmljs, "_check_runtime", lambda **options: events.append("runtime"))
     monkeypatch.setattr(htmljs, "render", lambda source, final_url, *args, **options: (
         events.append(("render", source, final_url)),

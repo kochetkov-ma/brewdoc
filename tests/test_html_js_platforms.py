@@ -21,7 +21,7 @@ from pathlib import Path
 
 import pytest
 
-from brewdoc import _standalone, cli, htmljs, htmlurl
+from brewdoc import _standalone, _urlnet, cli, htmljs, htmlurl
 from brewdoc._urlcookie import CookieJar
 from brewdoc._urljs import HEAP_LIMIT
 from brewdoc.inspection import readable_projection
@@ -61,7 +61,7 @@ htmljs.child_command = lambda operation, *operands: (
 CAPTURE = """
 body = b'<html><body><p id="offer">Loading...</p><script>document.getElementById("offer").textContent="30 EUR"</script></body></html>'
 page = {"status": 200, "headers": (("Content-Type", "text/html"),), "body": body, "entity": body}
-htmlurl._request = lambda *args, **options: page
+_urlnet._request = lambda *args, **options: page
 code, receipt, markdown = htmlurl._run_url("https://fixture.test/", render_js="always", body_only=True)
 print(json.dumps([code, receipt["acquisition"]["capture_status"], markdown]))
 """
@@ -159,7 +159,7 @@ def _serve(monkeypatch, script):
         media, payload = responses[url]
         return {"status": 200, "headers": (("Content-Type", media),), "body": payload, "entity": payload}
 
-    monkeypatch.setattr(htmlurl, "_request", request)
+    monkeypatch.setattr(_urlnet, "_request", request)
     return calls
 
 
@@ -208,8 +208,8 @@ def test_native_worker_sends_the_post_of_a_page_unless_forbidden(monkeypatch, ca
         streams.append(connection.sock)
         return connection
 
-    monkeypatch.setattr(htmlurl, "_dns_lookup", lambda *_: ("93.184.216.34",))
-    monkeypatch.setattr(htmlurl, "_connect", connect)
+    monkeypatch.setattr(_urlnet, "_dns_lookup", lambda *_: ("93.184.216.34",))
+    monkeypatch.setattr(_urlnet, "_connect", connect)
     assert streams == [], "The transport starts unused."
     # WHEN the CLI converts the page without a choice or with POST forbidden
     code = cli.main(["--url", PAGE, "--body-only", *flags])
@@ -300,8 +300,8 @@ def test_large_scripts_never_cost_the_page(monkeypatch, name):
         connection.sock = Stream(b"HTTP/1.1 200 OK\r\nContent-Type: %s\r\nConnection: close\r\n\r\n%s" % answers[url])
         return connection
 
-    monkeypatch.setattr(htmlurl, "_dns_lookup", lambda *_: ("93.184.216.34",))
-    monkeypatch.setattr(htmlurl, "_connect", connect)
+    monkeypatch.setattr(_urlnet, "_dns_lookup", lambda *_: ("93.184.216.34",))
+    monkeypatch.setattr(_urlnet, "_connect", connect)
     assert asked == [], "The transport starts unused."
     # WHEN the installed worker renders the page
     code, receipt, body = htmlurl._run_url(PAGE, render_js="always", body_only=True)
@@ -321,7 +321,7 @@ def test_large_scripts_never_cost_the_page(monkeypatch, name):
 ], ids=["caller-memory", "caller-stack", "worker-memory"])
 def test_limits_count_the_worker_and_not_what_its_caller_did(before, expected):
     # GIVEN a separate process where the caller held much memory or ended a thread with a larger stack, or a heavy worker
-    script = "import json, sys\nfrom brewdoc import htmljs, htmlurl\n" + before + CAPTURE
+    script = "import json, sys\nfrom brewdoc import _urlnet, htmljs, htmlurl\n" + before + CAPTURE
     # WHEN that process renders a small page
     child = subprocess.run([sys.executable, "-I", "-c", script], capture_output=True, text=True, timeout=60)
     code, status, markdown = json.loads(child.stdout)
@@ -420,7 +420,7 @@ def _hang(patch, *phases):
     patch.setattr(socket, "socket", Detour)
     patch.setattr(_standalone, "child_command", lambda operation, *operands: [
         *command(operation, *operands)[:-len(operands) - 3], "-c", SILENT_LOOKUP, str(servers["lookup"][0][1])])
-    ahead = htmlurl._Ahead(htmlurl._new_budget(htmlurl._Connections()), time.monotonic() + 20)
+    ahead = htmlurl._Ahead(htmlurl._new_budget(_urlnet._Connections()), time.monotonic() + 20)
     for phase in phases:
         ahead.hint(HANGING[phase], CookieJar(PAGE), kind="api")
         begun[phase]()

@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from brewdoc import htmljs, htmlurl
+from brewdoc import _urlnet, htmljs, htmlurl
 from brewdoc.common import BrewdocError
 from table_contract import outcomes
 
@@ -211,14 +211,14 @@ def test_controlled_xhr_marker_is_stripped_on_every_cross_origin_redirect(monkey
         requested.append((url, requested_with, origin, accept))
         return dict(responses[url])
 
-    monkeypatch.setattr(htmlurl, '_request', request)
+    monkeypatch.setattr(_urlnet, '_request', request)
     # WHEN the shared redirect loop processes the finite XHR marker.
     response = htmlurl._fetch('https://fixture.test/start', kind='api', origin='https://fixture.test', requested_with=True)
     # THEN the marker is absent on every cross-origin hop.
     assert requested == [
-        ('https://fixture.test/start', True, 'https://fixture.test', htmlurl._ACCEPT['api']),
-        ('https://elsewhere.test/data', False, 'https://fixture.test', htmlurl._ACCEPT['api']),
-        ('https://fixture.test/final', True, 'https://fixture.test', htmlurl._ACCEPT['api']),
+        ('https://fixture.test/start', True, 'https://fixture.test', _urlnet._ACCEPT['api']),
+        ('https://elsewhere.test/data', False, 'https://fixture.test', _urlnet._ACCEPT['api']),
+        ('https://fixture.test/final', True, 'https://fixture.test', _urlnet._ACCEPT['api']),
     ], 'Only actual same-origin hops may receive the controlled XHR marker.'
     assert response['final_url'] == 'https://fixture.test/final', 'The existing redirect acquisition contract must remain intact.'
 
@@ -231,10 +231,10 @@ def test_transport_emits_only_exact_host_controlled_xhr_marker(monkeypatch, orig
     response = Response(b'{}', (('Content-Type', 'application/json'),))
     response.status = 200
     connection = Connection(response)
-    monkeypatch.setattr(htmlurl, '_resolve', lambda *args: ['93.184.216.34'])
-    monkeypatch.setattr(htmlurl, '_connect', lambda *args: connection)
+    monkeypatch.setattr(_urlnet, '_resolve', lambda *args: ['93.184.216.34'])
+    monkeypatch.setattr(_urlnet, '_connect', lambda *args: connection)
     # WHEN the real request builder produces one guarded GET.
-    captured = htmlurl._request('https://fixture.test/data', time.monotonic() + 10, '*/*', origin, requested_with=True)
+    captured = _urlnet._request('https://fixture.test/data', time.monotonic() + 10, '*/*', origin, requested_with=True)
     # THEN the marker exists only for the actual matching origin.
     assert connection.requests == [('GET', '/data', {
         'Host': 'fixture.test', 'User-Agent': htmlurl._USER_AGENT, 'Accept': '*/*',
@@ -290,7 +290,7 @@ def test_script_fetch_accepts_the_types_that_a_browser_runs(monkeypatch):
 
     def fetch(kind, headers, body):
         """Return the accepted response, or the type, text, stage and address of the refusal."""
-        monkeypatch.setattr(htmlurl, '_request', lambda *args, **options: {
+        monkeypatch.setattr(_urlnet, '_request', lambda *args, **options: {
             'status': 200, 'headers': headers, 'entity': body, 'body': body})
         try:
             return htmlurl._fetch(SCRIPT_URL, kind=kind)

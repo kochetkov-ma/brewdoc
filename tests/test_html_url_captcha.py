@@ -4,7 +4,7 @@
 
 import json
 
-from brewdoc import htmljs, htmlurl
+from brewdoc import _urlnet, htmljs, htmlurl
 from inspection_contract import readable_markdown
 from table_contract import outcomes
 from test_html_url import BUNKERWEB, CLOUDFLARE, HTML_TYPE, PAGE, SMARTCAPTCHA, page_hop, played, serve
@@ -147,7 +147,7 @@ def run(monkeypatch, body, script, *, headers=(), shop=CATALOG, mode="implicit")
         return {"status": 200, "headers": (("Content-Type", "text/javascript"), ("Access-Control-Allow-Origin", "*")),
                 "entity": content, "body": content}
 
-    monkeypatch.setattr(htmlurl, "_request", request)
+    monkeypatch.setattr(_urlnet, "_request", request)
     code, receipt, markdown = htmlurl._run_url(PAGE, render_js=mode, body_only=True)
     found = receipt["acquisition"]
     shown = tuple(name for name in ("Kettles", "Kettle ", "25 EUR", "Porto", "verify you are human") if name in " ".join(markdown.split()) + " ")

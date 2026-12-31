@@ -7,7 +7,7 @@ import re
 
 import pytest
 
-from brewdoc import _urlcookie, htmlurl
+from brewdoc import _urlcookie, _urlnet, htmlurl
 from brewdoc.common import BrewdocError
 from table_contract import outcomes
 from test_html_js_content import native_supported
@@ -472,7 +472,7 @@ def test_answer_and_failure_list_each_request_and_leave_the_jar_of_the_page_alon
         OTHER + "/d": raw(b"x" * 700, NAMED[0], "Content-Length: 900", "Connection: close", length=False),
         OWN + "/e": typed(b"text/plain", "e=1", body=b"saved")}), _urlcookie.CookieJar(OWN + "/")
     jar.write("a=1")
-    budget = htmlurl._new_budget(htmlurl._Connections())
+    budget = htmlurl._new_budget(_urlnet._Connections())
 
     def ask(url, **options):
         """Request with a copy of the jar and return the reason of a failure and the list of requests."""

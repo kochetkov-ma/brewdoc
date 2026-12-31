@@ -21,7 +21,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from brewdoc import __version__, _standalone, _urlpolicy, htmljs, htmlurl
+from brewdoc import __version__, _standalone, _urlnet, _urlpolicy, htmljs, htmlurl
 from brewdoc._urlcookie import CookieJar
 from brewdoc._urlpolicy import _needs_permission
 from brewdoc.common import BrewdocError
@@ -66,8 +66,8 @@ class Server:
         self.gates, self.arrived = gates or {}, threading.Semaphore(0)
         self.lookups, self.seen, self.sent, self.bodies, self.threads = [], [], [], [], []
         self.unsettled, self.pieces = queue.Queue(), lambda raw: (raw,)
-        monkeypatch.setattr(htmlurl, "_dns_lookup", self.lookup)
-        monkeypatch.setattr(htmlurl, "_connect", self.connect)
+        monkeypatch.setattr(_urlnet, "_dns_lookup", self.lookup)
+        monkeypatch.setattr(_urlnet, "_connect", self.connect)
 
     def lookup(self, host, port, deadline, *_hold):
         """Give a host's addresses. A second question gets a private one, like a rebinding attack."""
@@ -137,7 +137,7 @@ def together(*urls):
 
 def asked(server, urls):
     """Fetch addresses one after the other as one capture, and return each body or reason."""
-    budget = htmlurl._new_budget(htmlurl._Connections())
+    budget = htmlurl._new_budget(_urlnet._Connections())
     results = []
     for line in urls:
         method, _, url = line.rpartition(" ")
@@ -211,7 +211,7 @@ def test_page_with_repeated_framing_headers_neither_waits_nor_shares_its_connect
     for name, (framing, body) in answers.items():
         raw = "\r\n".join(["HTTP/1.1 200 OK", "Content-Type: text/html", *framing, "", ""]).encode() + body
         server = Server(monkeypatch, {A + "/": raw})
-        budget, started = htmlurl._new_budget(htmlurl._Connections()), time.monotonic()
+        budget, started = htmlurl._new_budget(_urlnet._Connections()), time.monotonic()
         text = htmlurl._fetch(A + "/", deadline=started + 10, budget=budget)["body"]
         quick = time.monotonic() - started < 5
         htmlurl._fetch(A + "/1", deadline=started + 10, budget=budget, kind="api")
@@ -239,7 +239,7 @@ def test_page_that_is_still_loading_at_the_time_limit_prints_what_came(monkeypat
         over.clear()
         raw = "\r\n".join(["HTTP/1.1 200 OK", "Content-Type: text/html", *framing, "", ""]).encode() + body
         server = Server(monkeypatch, {A + "/": raw})
-        server.pieces, budget = halting, htmlurl._new_budget(htmlurl._Connections())
+        server.pieces, budget = halting, htmlurl._new_budget(_urlnet._Connections())
         try:
             results[name] = (htmlurl._fetch(A + "/", deadline=time.monotonic() + 0.5, budget=budget)["body"], *budget["notes"])
         except BrewdocError as exc:
@@ -262,8 +262,8 @@ def test_page_with_an_unknown_packing_is_awaited_to_its_end(monkeypatch):
         threading.Event().wait(0.3)
         yield page[12:]
 
-    server.pieces, budget = pausing, htmlurl._new_budget(htmlurl._Connections())
-    monkeypatch.setattr(htmlurl, "_QUIET_SECONDS", 0.01)
+    server.pieces, budget = pausing, htmlurl._new_budget(_urlnet._Connections())
+    monkeypatch.setattr(_urlnet, "_QUIET_SECONDS", 0.01)
     # WHEN URL acquisition reads it
     body = htmlurl._fetch(A + "/", budget=budget)["body"]
     budget["connections"].close()
@@ -338,14 +338,14 @@ def test_connection_is_free_after_an_answer_that_python_leaves_open(monkeypatch)
 
 def test_kept_connection_gets_the_time_limit_of_each_request(monkeypatch):
     # GIVEN a connection that a file loaded ahead with 30 seconds has opened
-    server, connections, limits = Server(monkeypatch, {}), htmlurl._Connections(), []
+    server, connections, limits = Server(monkeypatch, {}), _urlnet._Connections(), []
     with ahead_of(htmlurl._new_budget(connections), 30) as ahead:
         ahead.hint(A + "/ahead", CookieJar(A + "/"), kind="api")
         idle(ahead)
     monkeypatch.setattr(htmlurl.time, "monotonic", lambda: 100.0)
     # WHEN requests with more and with less time use it
     for index, seconds in enumerate((1.0, 30.0, 4.0)):
-        htmlurl._request("%s/%d" % (A, index), 100.0 + seconds, "*/*", connections=connections)
+        _urlnet._request("%s/%d" % (A, index), 100.0 + seconds, "*/*", connections=connections)
         limits.append(connections.idle["https", "a.test"][-1].sock.gettimeout())
     connections.close()
     # THEN each has its own limit
@@ -364,7 +364,7 @@ def test_pieces_of_a_large_body_share_the_time_of_one_request(monkeypatch):
 
     monkeypatch.setattr(htmlurl.time, "monotonic", lambda: now[0])
     # WHEN a load with ten seconds sends 40,000 bytes
-    htmlurl._send(types.SimpleNamespace(settimeout=steps.append, sendall=sendall), 110.0, bytes(40000))
+    _urlnet._send(types.SimpleNamespace(settimeout=steps.append, sendall=sendall), 110.0, bytes(40000))
     # THEN each piece gets only the time that is left
     assert steps == [10.0, 16384, 9.0, 16384, 8.0, 7232], "a slow server must not get the whole time again for each piece"
 
@@ -375,7 +375,7 @@ def test_pieces_of_a_large_body_share_the_time_of_one_request(monkeypatch):
 ], ids=["answered", "first-one-fails"])
 def test_threads_of_one_capture_share_one_lookup_of_a_host(monkeypatch, answers, expected):
     # GIVEN a resolver that would answer a further question privately, and that waits a moment for a second question at once
-    connections, asked_for, start, second = htmlurl._Connections(), [], threading.Barrier(8), threading.Barrier(2)
+    connections, asked_for, start, second = _urlnet._Connections(), [], threading.Barrier(8), threading.Barrier(2)
 
     def lookup(host, port, deadline):
         """Give the next answer, or fail with it."""
@@ -391,11 +391,11 @@ def test_threads_of_one_capture_share_one_lookup_of_a_host(monkeypatch, answers,
         """Return the addresses or the reason."""
         start.wait(10)
         try:
-            return htmlurl._resolve("a.test", 443, htmlurl.time.monotonic() + 10, connections)
+            return _urlnet._resolve("a.test", 443, htmlurl.time.monotonic() + 10, connections)
         except BrewdocError as exc:
             return str(exc)
 
-    monkeypatch.setattr(htmlurl, "_dns_lookup", lookup)
+    monkeypatch.setattr(_urlnet, "_dns_lookup", lookup)
     # WHEN eight threads need the host at once
     with ThreadPoolExecutor(8) as pool:
         found = sorted(pool.map(resolve, range(8)), key=str)
@@ -405,7 +405,7 @@ def test_threads_of_one_capture_share_one_lookup_of_a_host(monkeypatch, answers,
 
 def test_wait_for_the_lookup_of_another_thread_ends_with_the_time_and_holds_up_no_other_host(monkeypatch):
     # GIVEN a thread whose lookup of one host does not end
-    connections, begun, gates = htmlurl._Connections(), threading.Event(), {"a.test": threading.Event(), "b.test": threading.Event()}
+    connections, begun, gates = _urlnet._Connections(), threading.Event(), {"a.test": threading.Event(), "b.test": threading.Event()}
     gates["b.test"].set()
 
     def lookup(host, port, deadline):
@@ -414,14 +414,14 @@ def test_wait_for_the_lookup_of_another_thread_ends_with_the_time_and_holds_up_n
         assert gates[host].wait(10), "the slow lookup must be released"
         return (PUBLIC,)
 
-    monkeypatch.setattr(htmlurl, "_dns_lookup", lookup)
+    monkeypatch.setattr(_urlnet, "_dns_lookup", lookup)
     with ThreadPoolExecutor(1) as pool:
-        slow = pool.submit(htmlurl._resolve, "a.test", 443, htmlurl.time.monotonic() + 10, connections)
+        slow = pool.submit(_urlnet._resolve, "a.test", 443, htmlurl.time.monotonic() + 10, connections)
         assert begun.wait(10), "the slow lookup must run"
         # WHEN others need another host and the same one, the latter with little time left
-        other = htmlurl._resolve("b.test", 443, htmlurl.time.monotonic() + 10, connections)
+        other = _urlnet._resolve("b.test", 443, htmlurl.time.monotonic() + 10, connections)
         with pytest.raises(htmlurl.URLTimeoutError) as late:
-            htmlurl._resolve("a.test", 443, htmlurl.time.monotonic() + 0.05, connections)
+            _urlnet._resolve("a.test", 443, htmlurl.time.monotonic() + 0.05, connections)
         gates["a.test"].set()
         # THEN only the same host has to wait, and no longer than its time
         assert (other, str(late.value), slow.result(10)) == ((PUBLIC,), "URL deadline exceeded", (PUBLIC,)), \
@@ -430,7 +430,7 @@ def test_wait_for_the_lookup_of_another_thread_ends_with_the_time_and_holds_up_n
 
 def test_time_limit_of_a_request_is_over_before_its_connection_is_free(monkeypatch):
     # GIVEN a capture that shows which time limits still run when a connection becomes free
-    server, connections, running, limits = Server(monkeypatch, {}), htmlurl._Connections(), [], []
+    server, connections, running, limits = Server(monkeypatch, {}), _urlnet._Connections(), [], []
     timer, put = threading.Timer, connections.put
 
     def start(*args):
@@ -442,7 +442,7 @@ def test_time_limit_of_a_request_is_over_before_its_connection_is_free(monkeypat
     monkeypatch.setattr(connections, "put", lambda *args: (running.append([limit.is_alive() for limit in limits]), put(*args)))
     # WHEN two requests use the same connection
     for index in range(2):
-        htmlurl._request("%s/%d" % (A, index), htmlurl.time.monotonic() + 10, "*/*", connections=connections)
+        _urlnet._request("%s/%d" % (A, index), htmlurl.time.monotonic() + 10, "*/*", connections=connections)
     connections.close()
     # THEN no earlier limit can cut the request of the thread that takes it next
     assert (running, [number for number, *_ in server.seen], server.finished()) == ([[False], [False, False]], [1, 1], True), \
@@ -453,7 +453,7 @@ def test_time_limit_of_a_request_is_over_before_its_connection_is_free(monkeypat
 def test_an_answer_that_the_time_limit_cuts_is_late_and_not_damaged(monkeypatch, phase):
     # GIVEN a request whose stream the time limit ends, which looks as if the server had hung up
     server, clock = Server(monkeypatch, {A + "/1": sized("3")}), [100.0]
-    read, connect = htmlurl._Response.read1, htmlurl._connect
+    read, connect = _urlnet._Response.read1, _urlnet._connect
 
     def cut(response, size):
         """Return the next bytes. The time is over with the last ones."""
@@ -468,11 +468,11 @@ def test_an_answer_that_the_time_limit_cuts_is_late_and_not_damaged(monkeypatch,
         raise ssl.SSLEOFError("EOF occurred in violation of protocol")
 
     monkeypatch.setattr(htmlurl.time, "monotonic", lambda: clock[0])
-    monkeypatch.setattr(htmlurl._Response, "read1", cut)
-    monkeypatch.setattr(htmlurl, "_connect", {"answer": connect, "handshake": shake}[phase])
+    monkeypatch.setattr(_urlnet._Response, "read1", cut)
+    monkeypatch.setattr(_urlnet, "_connect", {"answer": connect, "handshake": shake}[phase])
     # WHEN it fails
     with pytest.raises(BrewdocError) as failure:
-        htmlurl._request(A + "/1", 110.0, "*/*")
+        _urlnet._request(A + "/1", 110.0, "*/*")
     # THEN the reason is the time
     assert (type(failure.value), str(failure.value), server.finished()) == (
         htmlurl.URLTimeoutError, "URL deadline exceeded", True), "a cut answer must not blame the server"
@@ -480,7 +480,7 @@ def test_an_answer_that_the_time_limit_cuts_is_late_and_not_damaged(monkeypatch,
 
 def test_idle_connections_of_a_host_are_used_newest_first_and_all_end_with_the_capture():
     # GIVEN eight connections to one host
-    connections, origin, ends = htmlurl._Connections(), ("https", "a.test"), []
+    connections, origin, ends = _urlnet._Connections(), ("https", "a.test"), []
     kept = [http.client.HTTPConnection("a.test") for _ in range(8)]
     for connection in kept:
         connection.sock, end = socket.socketpair()
@@ -529,7 +529,7 @@ MANY, LINES = "URL response byte limit exceeded: 1000", {  # name: (raw answer, 
 
 def test_bytes_that_are_no_body_have_a_limit_of_their_own(monkeypatch):
     # GIVEN answers that send much besides their body
-    monkeypatch.setattr(htmlurl, "_LINE_LIMIT", 1000)
+    monkeypatch.setattr(_urlnet, "_LINE_LIMIT", 1000)
     found = {}
     # WHEN each is read
     for name, (raw, _result) in LINES.items():
@@ -566,7 +566,7 @@ def test_answer_size_is_digits_only_and_its_framing_is_certain(monkeypatch):
 
 def test_chunk_size_check_is_not_the_only_limit(monkeypatch):
     # GIVEN a chunk size check that accepts a negative size, as http.client of Python 3.12 does, before a long body
-    monkeypatch.setattr(htmlurl._Response, "_read_next_chunk_size", lambda self: int(self.fp.readline(), 16))
+    monkeypatch.setattr(_urlnet._Response, "_read_next_chunk_size", lambda self: int(self.fp.readline(), 16))
     monkeypatch.setattr(_urlpolicy, "_BODY_LIMIT", 20000)
     server = Server(monkeypatch, {A + "/1": answer(b"-1\r\n" + b"x" * 90000, "Transfer-Encoding: chunked", length=False)})
     assert server.seen == [], "nothing is requested yet"
@@ -579,9 +579,9 @@ def test_chunk_size_check_is_not_the_only_limit(monkeypatch):
 def test_search_request_never_shares_a_connection(monkeypatch):
     # GIVEN a search service that already has an open connection
     server = Server(monkeypatch, {})
-    connections = htmlurl._Connections()
+    connections = _urlnet._Connections()
     deadline = htmlurl.time.monotonic() + 10
-    bodies = [htmlurl._request(A + "/1", deadline, "*/*", connections=connections, **options)["body"]
+    bodies = [_urlnet._request(A + "/1", deadline, "*/*", connections=connections, **options)["body"]
               for options in ({}, {"method": "POST", "body": b"{}"}, {})]
     assert bodies == [b"ok"] * 3, "all three requests must succeed"
     # WHEN the capture ends
@@ -616,7 +616,7 @@ def test_slow_plain_http_answer_may_use_the_whole_remaining_time(monkeypatch):
     monkeypatch.setattr(htmlurl.time, "monotonic", lambda: 100.0)
     assert stream.timeouts == [], "no limit is set before connecting"
     # WHEN the connection is open
-    connection = htmlurl._connect("http://a.test/1", PUBLIC, 130.0, 103.0)
+    connection = _urlnet._connect("http://a.test/1", PUBLIC, 130.0, 103.0)
     # THEN only the connect phase was limited to its share
     assert (connection.sock, stream.timeouts[0], stream.timeouts[-1]) == (stream, 3.0, 30.0), \
         "a server that thinks for some seconds must not fail"
@@ -627,7 +627,7 @@ def test_connection_sends_a_body_at_once(monkeypatch):
     stream = Socket(PUBLIC)
     monkeypatch.setattr(htmlurl.socket, "socket", lambda *args: stream)
     # WHEN the connection is open
-    htmlurl._connect("http://a.test/1", PUBLIC, soon())
+    _urlnet._connect("http://a.test/1", PUBLIC, soon())
     # THEN the system does not hold back a body until the server confirms the headers
     assert (stream.connections, stream.options) == ([(PUBLIC, 80)], [(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)]), \
         "headers and body are sent one after the other, and each POST would wait one more round trip"
@@ -864,10 +864,10 @@ def test_oversized_data_answer_fails_only_its_own_request(monkeypatch):
 def test_bytes_of_an_oversized_data_answer_count_against_the_total(monkeypatch, sizes, left, expected):
     # GIVEN answers without a stated length, two of them above the size limit
     monkeypatch.setattr(_urlpolicy, "_BODY_LIMIT", 1000)
-    monkeypatch.setattr(htmlurl, "_AGGREGATE_LIMIT", left)
+    monkeypatch.setattr(_urlnet, "_AGGREGATE_LIMIT", left)
     urls = ["%s/%d" % (A, index) for index in range(3)]
     Server(monkeypatch, {url: answer(b"x" * (size + 1), length=False) if size else answer() for url, size in zip(urls, sizes)})
-    budget, found = htmlurl._new_budget(htmlurl._Connections()), []
+    budget, found = htmlurl._new_budget(_urlnet._Connections()), []
     # WHEN they are requested in one capture
     for url in urls:
         try:
@@ -896,9 +896,9 @@ COUNTED = {  # name: (raw answer, result, bytes that count)
 @pytest.mark.parametrize("raw,result,size", [pytest.param(*row, id=name) for name, row in COUNTED.items()])
 def test_every_received_byte_counts_whatever_ends_the_answer(monkeypatch, raw, result, size):
     # GIVEN an answer that breaks off or unpacks to nothing, and room for one of its kind
-    monkeypatch.setattr(htmlurl, "_AGGREGATE_LIMIT", 2 * size - 1)
+    monkeypatch.setattr(_urlnet, "_AGGREGATE_LIMIT", 2 * size - 1)
     Server(monkeypatch, {"%s/%d" % (A, index): raw for index in range(2)})
-    budget, found = htmlurl._new_budget(htmlurl._Connections()), []
+    budget, found = htmlurl._new_budget(_urlnet._Connections()), []
     # WHEN it is requested twice
     for index in range(2):
         try:
@@ -915,7 +915,7 @@ def test_every_received_byte_counts_whatever_ends_the_answer(monkeypatch, raw, r
     (0, 999, ("URL aggregate byte limit exceeded: 1000", ["OPTIONS"], 1, 1001))], ids=["requests", "bytes"])
 def test_permission_question_obeys_the_limits_of_all_requests(monkeypatch, sent, received, expected):
     # GIVEN a page that has almost used up one limit, and another site that must be asked for permission
-    monkeypatch.setattr(htmlurl, "_AGGREGATE_LIMIT", 1000)
+    monkeypatch.setattr(_urlnet, "_AGGREGATE_LIMIT", 1000)
     server = Server(monkeypatch, {("OPTIONS", B + "/d"): PERMIT.replace(b"204 No Content", b"200 OK").replace(b"Content-Length: 0", b"Content-Length: 2") + b"no",
                                   B + "/d": OPEN})
     budget = htmlurl._new_budget() | {"accepted_requests": sent, "decoded_bytes": received}
@@ -1043,7 +1043,7 @@ def test_cut_of_a_tls_stream_leaves_its_tls_layer_alone():
     ours, theirs = socket.socketpair()
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     stream = context.wrap_socket(ours, server_hostname="a.test", do_handshake_on_connect=False)
-    htmlurl._interrupt_socket(stream)
+    _urlnet._interrupt_socket(stream)
     # WHEN the other thread goes on
     # THEN it gets a network failure, and neither a crash nor raw bytes
     with stream, theirs, pytest.raises(OSError):
@@ -1081,7 +1081,7 @@ def arrivals(server, count):
 
 def test_loads_keep_to_their_limits_and_ask_for_a_host_once(monkeypatch):
     # GIVEN a page that will need 40 files of three hosts, and servers that do not answer yet
-    gate, budget, jar = threading.Event(), htmlurl._new_budget(htmlurl._Connections()), CookieJar(A + "/")
+    gate, budget, jar = threading.Event(), htmlurl._new_budget(_urlnet._Connections()), CookieJar(A + "/")
     urls = ["https://%s.test/%d" % (host, index) for host, count in (("a", 12), ("b", 4), ("c", 24)) for index in range(count)]
     server = Server(monkeypatch, {}, gates=dict.fromkeys(urls, gate))
     with ahead_of(budget) as ahead:
@@ -1105,7 +1105,7 @@ def test_loads_keep_to_their_limits_and_ask_for_a_host_once(monkeypatch):
 @pytest.mark.parametrize("method,sent", [("GET", 300), ("POST", 75)])
 def test_files_that_no_page_asks_for_count_on_the_pages_that_follow(monkeypatch, method, sent):
     # GIVEN eleven pages of one call
-    server, budget = Server(monkeypatch, {}), htmlurl._new_budget(htmlurl._Connections())
+    server, budget = Server(monkeypatch, {}), htmlurl._new_budget(_urlnet._Connections())
     # WHEN each is told of 32 requests and asks for none
     for page in range(11):
         with ahead_of(budget) as ahead:
@@ -1120,8 +1120,8 @@ def test_files_that_no_page_asks_for_count_on_the_pages_that_follow(monkeypatch,
 
 def test_bytes_that_no_page_asks_for_count_on_the_pages_that_follow(monkeypatch):
     # GIVEN three pages of one call that may hold 1,000 bytes, and one file of that size for each
-    monkeypatch.setattr(htmlurl, "_AGGREGATE_LIMIT", 1000)
-    files, budget, found = [A + "/%d" % page for page in range(3)], htmlurl._new_budget(htmlurl._Connections()), []
+    monkeypatch.setattr(_urlnet, "_AGGREGATE_LIMIT", 1000)
+    files, budget, found = [A + "/%d" % page for page in range(3)], htmlurl._new_budget(_urlnet._Connections()), []
     server = Server(monkeypatch, dict.fromkeys(files, answer(b"x" * 1000)))
     # WHEN each page is told of its file and does not ask for it
     for url, seconds in zip(files, (10, 0.3, 0.3), strict=True):  # Without the limit the bytes come at once.
@@ -1139,7 +1139,7 @@ def test_bytes_that_no_page_asks_for_count_on_the_pages_that_follow(monkeypatch)
 def test_redirects_of_files_that_nobody_asks_for_stop_at_the_request_limit(monkeypatch):
     # GIVEN a page that may send 40 requests, and 32 files that redirect three times
     monkeypatch.setattr(htmlurl, "_REQUEST_LIMIT", 40)
-    urls, budget, jar = [A + "/%d" % index for index in range(32)], htmlurl._new_budget(htmlurl._Connections()), CookieJar(A + "/")
+    urls, budget, jar = [A + "/%d" % index for index in range(32)], htmlurl._new_budget(_urlnet._Connections()), CookieJar(A + "/")
     server = Server(monkeypatch, {url + step: answer(b"", "Location: %s" % (url + step + "x"), status="302 Found")
                                   for url in urls for step in ("", "x", "xx")})
     with ahead_of(budget) as ahead:
@@ -1171,8 +1171,8 @@ def paused(monkeypatch):
 
 def test_load_waits_while_the_page_holds_too_much_until_it_is_asked_for(monkeypatch):
     # GIVEN a page that may hold 100 bytes and has them in a file that no script has asked for
-    monkeypatch.setattr(htmlurl, "_AGGREGATE_LIMIT", 100)
-    budget, jar = htmlurl._new_budget(htmlurl._Connections()), CookieJar(A + "/")
+    monkeypatch.setattr(_urlnet, "_AGGREGATE_LIMIT", 100)
+    budget, jar = htmlurl._new_budget(_urlnet._Connections()), CookieJar(A + "/")
     server = Server(monkeypatch, {A + "/1": answer(b"x" * 100)})
     with ahead_of(budget) as ahead:
         ahead.hint(A + "/1", jar, kind="api")
@@ -1193,7 +1193,7 @@ def test_load_waits_while_the_page_holds_too_much_until_it_is_asked_for(monkeypa
 
 def test_packed_files_that_nobody_asks_for_stay_within_the_memory_bound(monkeypatch):
     # GIVEN 32 files that unpack to 8 MiB each, a quarter of what a page may hold
-    budget, jar = htmlurl._new_budget(htmlurl._Connections()), CookieJar(A + "/")
+    budget, jar = htmlurl._new_budget(_urlnet._Connections()), CookieJar(A + "/")
     packed = answer(gzip.compress(bytes(8 * 1048576)), "Content-Encoding: gzip")
     urls = [host + "/%d" % index for host in (A, B) for index in range(16)]
     server = Server(monkeypatch, dict.fromkeys(urls, packed))
@@ -1211,7 +1211,7 @@ def test_packed_files_that_nobody_asks_for_stay_within_the_memory_bound(monkeypa
 
 def test_asked_load_that_has_not_started_runs_at_once_with_the_cookies_of_its_hint(monkeypatch):
     # GIVEN six loads that take all places of a host, a seventh, and a jar that changes afterwards
-    gate, budget, jar = threading.Event(), htmlurl._new_budget(htmlurl._Connections()), CookieJar(A + "/")
+    gate, budget, jar = threading.Event(), htmlurl._new_budget(_urlnet._Connections()), CookieJar(A + "/")
     urls = [A + "/%d" % index for index in range(7)]
     server = Server(monkeypatch, {}, gates=dict.fromkeys(urls[:6], gate))
     jar.write("when=hint")
@@ -1247,7 +1247,7 @@ CUT = {  # name: (raw answer that stops, its received bytes)
 def test_asked_load_ends_with_the_time_of_its_question(monkeypatch, method, kind, counted, raw, size):
     # GIVEN a load whose answer stops
     server = Server(monkeypatch, {A + "/1": raw})
-    budget, jar, options = htmlurl._new_budget(htmlurl._Connections()), CookieJar(A + "/"), {"kind": "api", "origin": A, "method": method}
+    budget, jar, options = htmlurl._new_budget(_urlnet._Connections()), CookieJar(A + "/"), {"kind": "api", "origin": A, "method": method}
     _waiting, asked_for = paused(monkeypatch)
     with ahead_of(budget) as ahead:
         ahead.hint(A + "/1", jar, **options)
@@ -1294,12 +1294,12 @@ def test_page_gets_its_files_however_few_threads_the_system_gives(monkeypatch, l
     def ask(*args):
         """Refuse a load its process."""
         if threading.current_thread() is not caller and not process:
-            raise htmlurl._error("URL DNS worker failed", "dns", htmlurl._NoRoom)
+            raise htmlurl._error("URL DNS worker failed", "dns", _urlnet._NoRoom)
         return lookup(*args)
 
     monkeypatch.setattr(threading.Thread, "start", scarce)
-    monkeypatch.setattr(htmlurl, "_dns_lookup", ask)
-    budget, jar, urls = htmlurl._new_budget(htmlurl._Connections()), CookieJar(A + "/"), [A + "/%d" % index for index in range(4)]
+    monkeypatch.setattr(_urlnet, "_dns_lookup", ask)
+    budget, jar, urls = htmlurl._new_budget(_urlnet._Connections()), CookieJar(A + "/"), [A + "/%d" % index for index in range(4)]
     with ahead_of(budget) as ahead:
         # WHEN four files are hinted and asked for from the last to the first
         for url in urls:
@@ -1320,7 +1320,7 @@ def test_cookie_of_one_load_reaches_no_other(monkeypatch):
     gate = threading.Event()
     server = Server(monkeypatch, {A + "/1": answer(b"", "Location: /1b", "Set-Cookie: one=1", status="302 Found"),
                                   A + "/2": answer(b"", "Location: /2b", status="302 Found")}, gates={A + "/2": gate})
-    budget, jar = htmlurl._new_budget(htmlurl._Connections()), CookieJar(A + "/")
+    budget, jar = htmlurl._new_budget(_urlnet._Connections()), CookieJar(A + "/")
     jar.write("page=0")
     with ahead_of(budget) as ahead:
         # WHEN both are loaded ahead with the jar of the page, and the first one is asked for
@@ -1366,7 +1366,7 @@ def outcome(monkeypatch, row, ahead_of_the_question):
     """Return all that one request gives and changes, loaded ahead or when it is asked for."""
     answers, url, options, used = row
     server = Server(monkeypatch, {("OPTIONS", B + "/1"): ALLOWED} | answers, {"inside.test": ("192.168.0.7",)})
-    budget, jar, options = htmlurl._new_budget(htmlurl._Connections()) | used, CookieJar(A + "/"), {"kind": "api", "credentials": "include"} | options
+    budget, jar, options = htmlurl._new_budget(_urlnet._Connections()) | used, CookieJar(A + "/"), {"kind": "api", "credentials": "include"} | options
     kept, loads = [], []
     with ahead_of(budget) as ahead:
         for _ in range(ahead_of_the_question):
@@ -1393,7 +1393,7 @@ def outcome(monkeypatch, row, ahead_of_the_question):
 
 def test_load_gives_and_counts_the_same_as_a_request_at_the_question(monkeypatch):
     # GIVEN small limits
-    monkeypatch.setattr(htmlurl, "_AGGREGATE_LIMIT", 2000)
+    monkeypatch.setattr(_urlnet, "_AGGREGATE_LIMIT", 2000)
     monkeypatch.setattr(_urlpolicy, "_BODY_LIMIT", 1000)
     gc.disable()  # A load must go without it, because each may hold 8 MiB.
     try:
@@ -1447,17 +1447,17 @@ def held_up(monkeypatch, phase, begun):
     if phase in ("read", "read-tls"):
         monkeypatch.setattr(server.arrived, "release", begun.set)
     if phase in ("connect", "handshake"):
-        monkeypatch.setattr(htmlurl, "_connect", CONNECT)
+        monkeypatch.setattr(_urlnet, "_connect", CONNECT)
         monkeypatch.setattr(htmlurl.socket, "socket", Stream)
         monkeypatch.setattr(ssl.SSLSocket, "do_handshake", shake)
     if phase == "lookup":
-        monkeypatch.setattr(htmlurl, "_dns_lookup", DNS_LOOKUP)
+        monkeypatch.setattr(_urlnet, "_dns_lookup", DNS_LOOKUP)
         monkeypatch.setattr(_standalone, "child_command", lambda *_: [sys.executable, "-c", "import time; time.sleep(60)"])
         monkeypatch.setattr(htmlurl.subprocess, "Popen", Child)
     return server, pair, lambda: ([stream.fileno() for stream in streams], [child.poll() is None for child in children])
 
 
-DNS_LOOKUP, CONNECT = htmlurl._dns_lookup, htmlurl._connect
+DNS_LOOKUP, CONNECT = _urlnet._dns_lookup, _urlnet._connect
 
 
 def like_windows(monkeypatch):
@@ -1486,7 +1486,7 @@ def like_windows(monkeypatch):
     ("read", 1, ([], []), 1), ("read-tls", 1, ([], []), 0)], ids=["lookup", "connect", "handshake", "read", "read-tls"])
 def test_end_of_a_page_leaves_nothing_of_its_loads(monkeypatch, phase, sent, left, closed, reason, system):
     # GIVEN a load that hangs
-    begun, budget, jar = threading.Event(), htmlurl._new_budget(htmlurl._Connections()), CookieJar(A + "/")
+    begun, budget, jar = threading.Event(), htmlurl._new_budget(_urlnet._Connections()), CookieJar(A + "/")
     ended = system(monkeypatch)
     server, pair, rest = held_up(monkeypatch, phase, begun)
     with contextlib.suppress(KeyboardInterrupt), ahead_of(budget) as ahead:
@@ -1510,7 +1510,7 @@ def test_end_of_a_page_leaves_nothing_of_its_loads(monkeypatch, phase, sent, lef
 @pytest.mark.parametrize("begin", [threading.Thread.start, lambda _thread: None], ids=["started", "not-started"])
 def test_ctrl_c_while_a_load_starts_leaves_nothing_of_it(monkeypatch, begin):
     # GIVEN a load that would hang
-    budget, jar, made, start = htmlurl._new_budget(htmlurl._Connections()), CookieJar(A + "/"), [], threading.Thread.start
+    budget, jar, made, start = htmlurl._new_budget(_urlnet._Connections()), CookieJar(A + "/"), [], threading.Thread.start
     server, pair, _rest = held_up(monkeypatch, "read", threading.Event())
 
     def stopped(thread):
@@ -1538,7 +1538,7 @@ def test_ctrl_c_while_a_load_starts_leaves_nothing_of_it(monkeypatch, begin):
 @pytest.mark.parametrize("phase,closed", [("connect", 1), ("handshake", 0), ("read", 1), ("read-tls", 0)])
 def test_late_question_ends_its_load_where_only_a_closed_handle_wakes_a_thread(monkeypatch, phase, closed):
     # GIVEN a load that hangs on Windows
-    begun, budget, jar = threading.Event(), htmlurl._new_budget(htmlurl._Connections()), CookieJar(A + "/")
+    begun, budget, jar = threading.Event(), htmlurl._new_budget(_urlnet._Connections()), CookieJar(A + "/")
     ended = like_windows(monkeypatch)
     server, pair, _rest = held_up(monkeypatch, phase, begun)
     with ahead_of(budget) as ahead:
@@ -1560,8 +1560,8 @@ def test_late_question_ends_its_load_where_only_a_closed_handle_wakes_a_thread(m
 @pytest.mark.parametrize("site", ["http://a.test", A], ids=["plain", "tls"])
 def test_slow_answer_of_a_load_arrives_whole_and_leaves_its_connection_usable(monkeypatch, site):
     # GIVEN a server that begins TLS and sends every 16 bytes only after the load has waited in vain
-    monkeypatch.setattr(htmlurl, "_WAIT_SLICE", 0.02)
-    in_slices, request, waited, waits, limits = htmlurl._in_slices, http.client.HTTPConnection.request, threading.Event(), [], []
+    monkeypatch.setattr(_urlnet, "_WAIT_SLICE", 0.02)
+    in_slices, request, waited, waits, limits = _urlnet._in_slices, http.client.HTTPConnection.request, threading.Event(), [], []
 
     def watched(stream, deadline, load, step, *args):
         """Tell the server about each wait that ends without a byte."""
@@ -1591,15 +1591,15 @@ def test_slow_answer_of_a_load_arrives_whole_and_leaves_its_connection_usable(mo
         waits.append(waited.wait(5))
         server.serve(theirs, 1, site)
 
-    monkeypatch.setattr(htmlurl, "_in_slices", watched)
+    monkeypatch.setattr(_urlnet, "_in_slices", watched)
     monkeypatch.setattr(http.client.HTTPConnection, "request", send)
-    monkeypatch.setattr(htmlurl.truststore, "SSLContext", lambda _protocol: anonymous())
+    monkeypatch.setattr(_urlnet.truststore, "SSLContext", lambda _protocol: anonymous())
     server, (_ours, theirs), _rest = held_up(monkeypatch, "handshake", threading.Event())
     server.tls, server.gates, server.pieces = site == A, {}, pieces
     server.answers[site + "/1"] = answer(b"12\r\nSeat 30 EUR by the\r\n0\r\n\r\n", STAYS, "Transfer-Encoding: chunked", length=False)
     server.threads.append(threading.Thread(target=serve, daemon=True))
     server.threads[0].start()
-    budget, jar = htmlurl._new_budget(htmlurl._Connections()), CookieJar(site + "/")
+    budget, jar = htmlurl._new_budget(_urlnet._Connections()), CookieJar(site + "/")
     with ahead_of(budget) as ahead:
         # WHEN two files are loaded one after the other
         for path in "/1", "/2":
@@ -1617,7 +1617,7 @@ def test_load_that_outlives_its_page_sends_nothing(monkeypatch, phase):
     # GIVEN two loads for one host, held up where no cut reaches them
     monkeypatch.setattr(htmlurl, "_END_SECONDS", 0.05)
     server, begun, gate = Server(monkeypatch, {}), threading.Event(), threading.Event()
-    budget, go_on = htmlurl._new_budget(htmlurl._Connections()), getattr(htmlurl, phase)
+    budget, go_on = htmlurl._new_budget(_urlnet._Connections()), getattr(_urlnet, phase)
 
     def slow(*args):
         """Go on only once the page has ended. A lookup then fails, so the other load would ask again."""
@@ -1628,7 +1628,7 @@ def test_load_that_outlives_its_page_sends_nothing(monkeypatch, phase):
             raise htmlurl._error("URL DNS resolution failed", "dns")
         return found
 
-    monkeypatch.setattr(htmlurl, phase, slow)
+    monkeypatch.setattr(_urlnet, phase, slow)
     with ahead_of(budget) as ahead:
         for path in "/1", "/2":
             ahead.hint(A + path, CookieJar(A + "/"), kind="api", method="POST", origin=A)
@@ -1649,7 +1649,7 @@ def test_load_that_outlives_its_page_sends_nothing(monkeypatch, phase):
 def test_name_of_the_users_network_is_never_looked_up_for_a_script(monkeypatch, path, sent):
     # GIVEN a page with twelve links that lead to such names, and eight files
     links, files = [path % index for index in range(12)], [A + "/%d" % index for index in range(8)]
-    budget, jar = htmlurl._new_budget(htmlurl._Connections()), CookieJar(A + "/")
+    budget, jar = htmlurl._new_budget(_urlnet._Connections()), CookieJar(A + "/")
     server = Server(monkeypatch, {A + "/moved%d" % index: hop("https://printer%d.local/a.js" % index) for index in range(12)})
     with ahead_of(budget) as ahead:
         # WHEN all are loaded ahead, and scripts ask for the files and one link
@@ -1668,7 +1668,7 @@ def test_name_of_the_users_network_is_never_looked_up_for_a_script(monkeypatch, 
 
 def test_cut_of_a_load_spares_a_connection_that_it_gave_back():
     # GIVEN a load that has given its connection back
-    connections, (ours, theirs) = htmlurl._Connections(), socket.socketpair()
+    connections, (ours, theirs) = _urlnet._Connections(), socket.socketpair()
     load = htmlurl._Load(ahead_of(htmlurl._new_budget(connections)), A + "/1", CookieJar(A + "/"), {})
     connection = http.client.HTTPConnection("a.test")
     connection.sock = ours
@@ -1690,9 +1690,9 @@ HINTED = {  # name: (requests, more hints, answers, limits, what the page or its
     "in-order": (["/1", "/2", "/3"], [], {A + "/%d" % index: answer(b"%d" % index) for index in (1, 2, 3)}, {}, "1 2 3", {"/1", "/2", "/3"}),
     "private": (["/1", "https://inside.test/x"], [], {}, {}, "ok ancillary_transport_failed", {"/1"}),
     "sent-to-a-private-host": (["/1", "/2"], [], {A + "/2": hop("https://inside.test/x")}, {}, "ok ancillary_transport_failed", {"/1", "/2"}),
-    "count": (["/1", "/2", "/3"], [], {}, {"_REQUEST_LIMIT": 3}, "ok ok ancillary_transport_failed", {"/1", "/2", "/3"}),
-    "redirect-beyond-the-count": (["/1", "/2"], [], {A + "/2": hop("/2b")}, {"_REQUEST_LIMIT": 2}, "ok ancillary_transport_failed", {"/1", "/2"}),
-    "bytes": (["/1", "/2", "/3"], [], dict.fromkeys([A + "/1", A + "/2"], LARGE), {"_AGGREGATE_LIMIT": 2000},
+    "count": (["/1", "/2", "/3"], [], {}, {(htmlurl, "_REQUEST_LIMIT"): 3}, "ok ok ancillary_transport_failed", {"/1", "/2", "/3"}),
+    "redirect-beyond-the-count": (["/1", "/2"], [], {A + "/2": hop("/2b")}, {(htmlurl, "_REQUEST_LIMIT"): 2}, "ok ancillary_transport_failed", {"/1", "/2"}),
+    "bytes": (["/1", "/2", "/3"], [], dict.fromkeys([A + "/1", A + "/2"], LARGE), {(_urlnet, "_AGGREGATE_LIMIT"): 2000},
               "Rua Augusta 12, Lisbon.", {"/1", "/2", "/3"}),
     "tracker": (["/1", TRACKER], [{"url": TRACKER + "?2"}], {}, {}, "ok stopped", {"/1"}),
     "downgrade": (["/1", "http://a.test/2"], [{"url": "http://a.test/3"}], {}, {}, "ok ancillary_transport_failed", {"/1"}),
@@ -1721,8 +1721,8 @@ def test_hints_change_neither_the_page_nor_its_receipt(monkeypatch, row, mode):
     urls, more, answers, limits, expected, allowed = row
     records = [{"url": url, "kind": "api", "credentials": "same-origin"} for url in urls]
     hints = records[1:] + [{"kind": "api"} | hint for hint in more]
-    for name, value in limits.items():
-        monkeypatch.setattr(htmlurl, name, value)
+    for (module, name), value in limits.items():
+        monkeypatch.setattr(module, name, value)
     # WHEN it runs without hints, and with all of them in its first message
     _, *plain, _ = told_page(monkeypatch, [{"request": record} for record in records], answers, mode)
     server, *told, _ = told_page(monkeypatch, [{"request": records[0], "ahead": hints}, *({"request": record} for record in records[1:])], answers, mode)

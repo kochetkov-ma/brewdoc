@@ -18,7 +18,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from brewdoc import __version__, _standalone, htmljs, htmlurl
+from brewdoc import __version__, _standalone, _urlnet, htmljs, htmlurl
 from table_contract import refusal
 from test_html_js_content import native_supported
 
@@ -230,8 +230,8 @@ def ask(render_js, timeout, *requests):
     """Send requests through the replaced connection and return what they gave as the receipt."""
     texts = []
     for method, path, body, headers in requests:
-        address, = htmlurl._dns_lookup("shop.example", 443, 9.0, None)  # Loads ahead pass one more argument.
-        connection = htmlurl._connect(SITE + path, address, 9.0, 9.0, None)
+        address, = _urlnet._dns_lookup("shop.example", 443, 9.0, None)  # Loads ahead pass one more argument.
+        connection = _urlnet._connect(SITE + path, address, 9.0, 9.0, None)
         connection.request(method, path, body=body, headers=headers)
         texts.append(connection.getresponse().read().decode())
         connection.close()

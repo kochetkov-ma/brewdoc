@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from brewdoc import _urljs, htmljs, htmlurl
+from brewdoc import _urljs, _urlnet, htmljs, htmlurl
 from brewdoc._urljs import HEAP_LIMIT
 from inspection_contract import readable_markdown, rendering_result
 from brewdoc.htmljs import render
@@ -712,7 +712,7 @@ def _serve_through_policy(monkeypatch, body, lookup):
         return {'html': lambda: _html_response(body, **options), 'api': lambda: original(url, kind=kind, **options)}[kind]()
 
     monkeypatch.setattr(htmlurl, '_fetch', fetch)
-    monkeypatch.setattr(htmlurl, '_dns_lookup', lookup)
+    monkeypatch.setattr(_urlnet, '_dns_lookup', lookup)
 
 
 def test_failed_transport_of_page_requests_keeps_the_capture(monkeypatch, tmp_path):
@@ -739,7 +739,7 @@ def test_failed_transport_of_page_requests_keeps_the_capture(monkeypatch, tmp_pa
         raise next(connections)
 
     _serve_through_policy(monkeypatch, body, lookup)
-    monkeypatch.setattr(htmlurl, '_connect', connect)
+    monkeypatch.setattr(_urlnet, '_connect', connect)
     assert local_code == 0, 'the expected snapshot must convert as a local file'
     # WHEN the page is converted
     result = htmlurl._run_url(URL, render_js=True, timeout=10)
@@ -1026,7 +1026,7 @@ def test_request_301_fails_alone(monkeypatch, hints, more):
     # GIVEN a page that asks for 300 addresses, so with its own for one more than allowed
     script = 'for(let i=0;i<300;i++)fetch("/data/"+i).catch(()=>{})'
     source, calls = ok((HTML_TYPE,), ('<html><body>%s<script>%s</script></body></html>' % (SHOP + more, script)).encode()), []
-    monkeypatch.setattr(htmlurl, '_request', lambda url, *args, **options: (calls.append(url), dict(source))[1])
+    monkeypatch.setattr(_urlnet, '_request', lambda url, *args, **options: (calls.append(url), dict(source))[1])
     monkeypatch.setattr(_urljs, 'HINT_LIMIT', hints)
     found = []
     # WHEN its scripts run with room for all of them, and with the real limit

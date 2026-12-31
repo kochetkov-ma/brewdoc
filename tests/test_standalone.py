@@ -21,7 +21,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from brewdoc import _standalone, cli, htmljs, htmlurl
+from brewdoc import _standalone, _urlnet, cli, htmljs, htmlurl
 from table_contract import refusal
 from test_html_js_content import native_supported
 
@@ -97,7 +97,7 @@ def test_dns_lookup_bounds_its_child_and_names_every_refusal(tmp_path, monkeypat
         monkeypatch.setattr(Child, "returncode", code)
         monkeypatch.setattr(htmlurl.subprocess, "Popen", Child)
         try:
-            return htmlurl._dns_lookup("localhost", 443, 100.5)
+            return _urlnet._dns_lookup("localhost", 443, 100.5)
         except htmlurl.BrewdocError as error:
             return type(error).__name__, str(error), error.acquisition_stage
 
@@ -315,7 +315,7 @@ def test_dns_child_never_outlives_its_lookup(tmp_path, monkeypatch, seconds, act
         probe if part.endswith("_standalone.py") else part for part in command(*arguments)])
     # WHEN the time ends, the holder kills it or the holder does not want it any more
     with pytest.raises(htmlurl.BrewdocError) as raised:
-        htmlurl._dns_lookup("localhost", 443, htmlurl.time.monotonic() + seconds, lambda process: children.append(process) or act(process))
+        _urlnet._dns_lookup("localhost", 443, htmlurl.time.monotonic() + seconds, lambda process: children.append(process) or act(process))
     # THEN the lookup fails at once and its child has been killed and reaped
     assert (str(raised.value), [child.returncode for child in children]) == (refusal, [1 if sys.platform == "win32" else -9]), \
         "a blocked resolver must not keep a process alive"
@@ -399,7 +399,7 @@ def test_windows_direct_dns_timeout_reaps_the_same_runtime_worker(tmp_path, monk
     try:
         # WHEN the real parent-owned DNS subprocess reaches its deadline after readiness
         with pytest.raises(htmlurl.URLTimeoutError) as raised:
-            htmlurl._dns_lookup("localhost", 443, 100.25)
+            _urlnet._dns_lookup("localhost", 443, 100.25)
         # THEN the physical worker is the chosen base runtime and timeout killed/reaped it directly
         assert (str(raised.value), raised.value.acquisition_stage, processes[0].returncode,
                 identities, _winapi.WaitForSingleObject(handles[0], 0)) == (

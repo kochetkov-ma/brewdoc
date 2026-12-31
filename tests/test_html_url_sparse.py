@@ -4,7 +4,7 @@
 
 import pytest
 
-from brewdoc import _urlpage, htmljs, htmlurl
+from brewdoc import _urlnet, _urlpage, htmljs, htmlurl
 from brewdoc._urlpolicy import QUOTA_LABELS, URLPolicyError, URLQuotaError, URLResourceError, URLTimeoutError, _error
 from brewdoc.common import BrewdocError
 from inspection_contract import readable_markdown
@@ -436,7 +436,7 @@ def test_requests_of_a_short_page_decide_whether_its_text_is_certain(monkeypatch
         """Return what Auto publishes and the paths that it requested."""
         asked = []
         played(monkeypatch, document(after), *asks)
-        monkeypatch.setattr(htmlurl, "_request", lambda url, *args, **options: (asked.append(url), (
+        monkeypatch.setattr(_urlnet, "_request", lambda url, *args, **options: (asked.append(url), (
             slow() if url == PAGE + "slow.js" else dict((answers | {PAGE: page})[url])))[1])
         code, receipt, markdown = htmlurl._run_url(PAGE, render_js="implicit", body_only=True)
         acquisition = receipt["acquisition"]
@@ -594,8 +594,8 @@ def refused_target(monkeypatch, target, **answers):
     asked = []
     answers = {PAGE: ok((HTML_TYPE,), document(CONTACT + SCRIPT).encode())} | answers
     with monkeypatch.context() as patch:
-        request = htmlurl._request
-        patch.setattr(htmlurl, "_request", lambda url, *args, **options: (
+        request = _urlnet._request
+        patch.setattr(_urlnet, "_request", lambda url, *args, **options: (
             asked.append(url), dict(answers[url]) if url in answers else request(url, *args, **options))[1])
         code, receipt, markdown = htmlurl._run_url(PAGE, body_only=True, render_js="implicit")
     acquisition = receipt["acquisition"]

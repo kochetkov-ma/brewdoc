@@ -14,7 +14,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 
-from brewdoc import htmlurl
+from brewdoc import _urlnet, htmlurl
 from test_html_js_content import native_supported
 
 PAGE = "<main><p>The ferry leaves at 9.</p></main>"
@@ -120,7 +120,7 @@ def web(tmp_path, monkeypatch):
             """Return the public address."""
             return getattr(self, "public", None) or super().getpeername()
 
-    monkeypatch.setattr(htmlurl, "_dns_lookup", lambda host, *_rest: addresses[host])
+    monkeypatch.setattr(_urlnet, "_dns_lookup", lambda host, *_rest: addresses[host])
     monkeypatch.setattr(htmlurl.socket, "socket", Routed)
     yield seen
     for server in servers:

@@ -10,7 +10,7 @@ import time
 
 import pytest
 
-from brewdoc import _htmldepth, _urlchoice, _urlpage, cli, htmljs, htmltext, htmlurl
+from brewdoc import _htmldepth, _urlchoice, _urlnet, _urlpage, cli, htmljs, htmltext, htmlurl
 from brewdoc._html_runtime import LexborHTMLParser
 from brewdoc._urlpolicy import URLQuotaError
 from brewdoc.common import BrewdocError
@@ -41,16 +41,16 @@ def stub(content, body=FOLLOW, head=""):
 
 def wire(monkeypatch, pages):
     """Serve known pages and pass every other request to the real destination checks, without a network."""
-    calls, real = [], htmlurl._request
+    calls, real = [], _urlnet._request
 
     def request(url, *args, **options):
         """Record one attempted GET."""
         calls.append(url)
         return dict(pages[url]) if url in pages else real(url, *args, **options)
 
-    monkeypatch.setattr(htmlurl, "_request", request)
-    monkeypatch.setattr(htmlurl, "_dns_lookup", lambda host, *args: {"intranet.test": ("10.0.0.5",)}[host])
-    monkeypatch.setattr(htmlurl, "_connect", lambda *args: calls.append("connect"))
+    monkeypatch.setattr(_urlnet, "_request", request)
+    monkeypatch.setattr(_urlnet, "_dns_lookup", lambda host, *args: {"intranet.test": ("10.0.0.5",)}[host])
+    monkeypatch.setattr(_urlnet, "_connect", lambda *args: calls.append("connect"))
     return calls
 
 
@@ -497,7 +497,7 @@ from brewdoc import htmlurl, service
 out = pathlib.Path(tempfile.mkdtemp(dir=sys.argv[1])) / "page.html"
 for unit in sys.argv[2:]:
     page = "<!doctype html><p>Fares</p>" + unit * 100000
-    htmlurl._request = lambda url, *_args, **_options: {
+    _urlnet._request = lambda url, *_args, **_options: {
         "status": 200, "headers": (("Content-Type", "text/html"),), "body": page.encode(), "entity": page.encode()}
     out.write_text(page)
     print(unit, htmlurl._run_url("https://site.test/", render_js=None, body_only=True)[2].strip(),
@@ -1218,10 +1218,10 @@ def test_page_that_scripts_open_after_they_spent_a_limit_is_refused_with_their_c
     large = markup("<p>The ferry leaves at 9.</p>" + " " * 3000)
     scripts = "A script of the page caused this. Open the page in a browser, save it as .html and convert that file."
 
-    def limited(name, limit, loads):
+    def limited(module, name, limit, loads):
         """Return reason, hint and first cause under one small limit."""
         with monkeypatch.context() as patch:
-            patch.setattr(htmlurl, name, limit)
+            patch.setattr(module, name, limit)
             Server(patch, {START: markup(shell % loads), SITE + "/data": answer(b"x" * 2500), NEXT: large})
             _code, receipt, _markdown = htmlurl._run_url(START, render_js="implicit")
         return receipt["reason"], receipt["hint"], receipt["acquisition"]["first_cause"]
@@ -1231,8 +1231,8 @@ def test_page_that_scripts_open_after_they_spent_a_limit_is_refused_with_their_c
         return {"kind": "limit", "name": name, "script_host": None, "script_line": None}
 
     table = {
-        "requests": ("_REQUEST_LIMIT", 3, "'/1','/2','/3'", ("URL request count limit exceeded: 3", scripts, spent("requests"))),
-        "bytes": ("_AGGREGATE_LIMIT", 5000, "'/data'", ("URL aggregate byte limit exceeded: 5000", scripts, spent("bytes")))}
+        "requests": (htmlurl, "_REQUEST_LIMIT", 3, "'/1','/2','/3'", ("URL request count limit exceeded: 3", scripts, spent("requests"))),
+        "bytes": (_urlnet, "_AGGREGATE_LIMIT", 5000, "'/data'", ("URL aggregate byte limit exceeded: 5000", scripts, spent("bytes")))}
     # WHEN plain URL conversion follows each
     found, expected = outcomes(table, limited)
     # THEN a limit of the whole call names its scripts

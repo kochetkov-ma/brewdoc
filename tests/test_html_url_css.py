@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from brewdoc import cli, htmlurl
+from brewdoc import _urlnet, cli, htmlurl
 from inspection_contract import rendering_result, rendering_stdout
 from table_contract import outcomes
 from test_html_url import CLOUDFLARE, PAGE, Connection, Response, moved, ok, page_hop, scripted, serve
@@ -112,7 +112,7 @@ def test_stylesheet_redirect_bodies_share_budget_and_deadline(monkeypatch):
         calls.append((url, deadline, accept, kwargs.get("limit")))
         return responses[url].copy()
 
-    monkeypatch.setattr(htmlurl, "_request", request)
+    monkeypatch.setattr(_urlnet, "_request", request)
     monkeypatch.setattr(htmlurl.time, "monotonic", lambda: 10.0)
     assert calls == [], "the transport must start idle"
     # WHEN a short page budget reduces the ancillary deadline
@@ -120,7 +120,7 @@ def test_stylesheet_redirect_bodies_share_budget_and_deadline(monkeypatch):
     # THEN decoded bytes, wall time and request counts stay bounded through redirects
     assert (code, text, line["acquisition"]["counts"]["requests"], calls) == (
         0, "Table £22\n\nTable £22 mobile\n", 3, [
-            (PAGE, 12.0, htmlurl._ACCEPT["html"], None),
+            (PAGE, 12.0, _urlnet._ACCEPT["html"], None),
             (SHEET, 10.5, "text/css", 65536), ("https://example.com/assets.css", 10.5, "text/css", 1),
         ],
     ), "redirects cannot renew the time or byte allowance"
@@ -164,7 +164,7 @@ TARGETS = {
 def test_stylesheet_cache_matches_actual_request_targets(monkeypatch):
     # GIVEN the same wire resource in literal and percent-encoded forms
     found = {}
-    monkeypatch.setattr(htmlurl, "_resolve", lambda *args: ("93.184.216.34",))
+    monkeypatch.setattr(_urlnet, "_resolve", lambda *args: ("93.184.216.34",))
     # WHEN rendering each page and its same-origin stylesheets
     for name, (page, hrefs, _requests, _status) in TARGETS.items():
         html = "".join(f'<link rel="stylesheet" href="{href}">' for href in hrefs) + SHOP
@@ -177,7 +177,7 @@ def test_stylesheet_cache_matches_actual_request_targets(monkeypatch):
             connections.append(Connection(response))
             return connections[-1]
 
-        monkeypatch.setattr(htmlurl, "_connect", connect)
+        monkeypatch.setattr(_urlnet, "_connect", connect)
         code, line, _ = htmlurl._run_url(page, fetch_css=True, body_only=True)
         acquisition = line["acquisition"]
         found[name] = (code, [c.requests[0][:2] for c in connections], acquisition["counts"]["requests"],

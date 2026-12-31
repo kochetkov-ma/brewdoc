@@ -11,7 +11,7 @@ import time
 import zipfile
 from pathlib import Path
 
-from brewdoc import _urlrefusal, htmljs, htmlurl, output, selfcheck
+from brewdoc import _urlnet, _urlrefusal, htmljs, htmlurl, output, selfcheck
 from brewdoc.common import BrewdocError
 from brewdoc.service import LOCAL_ONLY
 from test_cli import encrypt
@@ -53,8 +53,8 @@ def test_refusal_before_any_connection_names_the_cause_and_a_next_step(monkeypat
     # GIVEN addresses and options that no server needs to judge, an existing output and an observable network
     out, contacts, results = tmp_path / "kept.md", [], {}
     out.write_bytes(b"previous output")
-    monkeypatch.setattr(htmlurl, "_dns_lookup", lambda *args: contacts.append(args))
-    monkeypatch.setattr(htmlurl, "_connect", lambda *args: contacts.append(args))
+    monkeypatch.setattr(_urlnet, "_dns_lookup", lambda *args: contacts.append(args))
+    monkeypatch.setattr(_urlnet, "_connect", lambda *args: contacts.append(args))
     # WHEN URL acquisition rejects each
     for name, (url, options, *_, step) in BEFORE_CONNECTING.items():
         code, receipt, markdown = htmlurl._run_url(url, out, **options)
@@ -113,7 +113,7 @@ def test_unreachable_server_is_named_after_ten_seconds_of_connecting(monkeypatch
             raise TimeoutError("synthetic silence")
 
     monkeypatch.setattr(htmlurl.time, "monotonic", lambda: clock[0])
-    monkeypatch.setattr(htmlurl, "_dns_lookup", lambda *args: ("93.184.216.34",))
+    monkeypatch.setattr(_urlnet, "_dns_lookup", lambda *args: ("93.184.216.34",))
     monkeypatch.setattr(htmlurl.socket, "socket", lambda *args: Silent())
     assert limits == [], "no attempt precedes the call"
     # WHEN the default 30 s acquisition connects

@@ -7,7 +7,7 @@ import json
 
 import pytest
 
-from brewdoc import cli, htmljs, htmlurl
+from brewdoc import _urlnet, cli, htmljs, htmlurl
 from brewdoc.service import ROUTES
 from inspection_contract import rendering_bytes, rendering_result, rendering_stdout
 from test_html import HTML_OMISSIONS, LINKS_OMISSION, disclosed_document, expected_receipt, supported_html
@@ -161,7 +161,7 @@ def test_url_cli_picture_prints_only_a_media_refusal(monkeypatch, capsys, flags,
     # GIVEN a picture without a type, whose Content-Disposition parameters are malformed too
     calls = []
     hop = ok((OCTET, ("Content-Disposition", MALFORMED_DISPOSITION)), b"\x89PNG")
-    monkeypatch.setattr(htmlurl, "_request", lambda url, *args, **options: (calls.append(url), hop)[1])
+    monkeypatch.setattr(_urlnet, "_request", lambda url, *args, **options: (calls.append(url), hop)[1])
     expected = dict(refused(ROUTES[".html"], SECRET_SHOWN, SECRET_URL, "media", SECRET_SHOWN, http_status=200,
                             render_js="auto"),
                     **because("URL document format not recognized"), not_carried=[*HTML_OMISSIONS, *omissions])

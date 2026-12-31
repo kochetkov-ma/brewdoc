@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from brewdoc import _urlmedia, htmlurl, service
+from brewdoc import _urlmedia, _urlnet, htmlurl, service
 from brewdoc.common import BrewdocError
 from inspection_contract import readable_markdown
 from table_contract import outcomes
@@ -60,8 +60,8 @@ def answer(monkeypatch, replies, statuses=None):
         response.status = (statuses or {}).get(url, 200)
         return Connection(response)
 
-    monkeypatch.setattr(htmlurl, "_dns_lookup", lambda *args: ("93.184.216.34",))
-    monkeypatch.setattr(htmlurl, "_connect", connect)
+    monkeypatch.setattr(_urlnet, "_dns_lookup", lambda *args: ("93.184.216.34",))
+    monkeypatch.setattr(_urlnet, "_connect", connect)
     return calls
 
 
@@ -560,7 +560,7 @@ def test_many_gzip_members_decode_in_order():
     entity = b"".join(gzip.compress(body[start:start + 2]) for start in range(0, len(body), 2))
     assert len(entity) > 65536, "members must cross a read window"
     # WHEN the bounded reader decodes it
-    decoded = htmlurl._read_response(Response(entity, encoded("gzip")), float("inf"))
+    decoded = _urlnet._read_response(Response(entity, encoded("gzip")), float("inf"))
     # THEN every member joins at its place
     assert decoded == (entity, body), "member boundaries must neither lose nor repeat bytes"
 
@@ -573,7 +573,7 @@ def test_packed_page_whose_transfer_took_all_the_time_is_still_unpacked(monkeypa
     monkeypatch.setattr(htmlurl.time, "monotonic", lambda: clock[0])
     monkeypatch.setattr(response, "read1", lambda size: (clock.__setitem__(0, 111.0), read(size))[1])
     # WHEN the bounded reader takes it with a deadline of 110
-    found = htmlurl._read_response(response, 110.0, flaws=flaws)
+    found = _urlnet._read_response(response, 110.0, flaws=flaws)
     # THEN no second read starts, but what arrived is unpacked and the time limit is named
     assert (found, len(response.read_sizes), {name: type(flaw) for name, flaw in flaws.items()}) == (
         (packed, HTML), 1, {"page_cut": htmlurl.URLTimeoutError}), "a slow page must not lose the part that arrived"

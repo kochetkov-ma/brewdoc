@@ -15,7 +15,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from brewdoc import cli, htmljs, htmlurl
+from brewdoc import _urlnet, cli, htmljs, htmlurl
 from brewdoc.common import BrewdocError
 from inspection_contract import readable_markdown
 
@@ -211,16 +211,16 @@ def test_answer_may_use_all_the_time_that_connecting_left(monkeypatch):
 
     stream = Stream(fileno=ours.detach())
     monkeypatch.setattr(htmlurl.time, "monotonic", lambda: clock[0])
-    monkeypatch.setattr(htmlurl, "_dns_lookup", lambda *args: ("93.184.216.34",))
+    monkeypatch.setattr(_urlnet, "_dns_lookup", lambda *args: ("93.184.216.34",))
     monkeypatch.setattr(htmlurl.socket, "socket", lambda *args: stream)
     theirs.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 19\r\n\r\n<p>Late article</p>")
     # WHEN the page is requested
     with theirs:
-        captured = htmlurl._request("http://fixture.test/article", 120.0, "text/html")
+        captured = _urlnet._request("http://fixture.test/article", 120.0, "text/html")
         asked = theirs.recv(24)
     # THEN only connecting has a limit of its own, and the socket is closed
     assert (captured["body"], asked, waits, stream.fileno()) == (
-        b"<p>Late article</p>", b"GET /article HTTP/1.1\r\n\x48", [htmlurl._CONNECT_LIMIT, 16.0], -1), \
+        b"<p>Late article</p>", b"GET /article HTTP/1.1\r\n\x48", [_urlnet._CONNECT_LIMIT, 16.0], -1), \
         "late headers must be waited for until the deadline of the request"
 
 

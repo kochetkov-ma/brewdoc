@@ -92,8 +92,8 @@ def _worker(live: bool) -> int:
         raise RuntimeError("isolated import differs from driver package")
     if not live:
         sys.addaudithook(_offline)
-    checker = _home("_page_check", "_urlpage")
-    send, classify, render = htmlurl._request, checker._page_check, htmljs.render
+    sender, checker = _home("_request", "_urlnet"), _home("_page_check", "_urlpage")
+    send, classify, render = sender._request, checker._page_check, htmljs.render
     requests, checks = [], []
     anchors = spec.get("anchors", [])
     metrics = {"executed_js": False, "js_seconds": 0.0}
@@ -128,7 +128,7 @@ def _worker(live: bool) -> int:
         finally:
             metrics["js_seconds"] = time.perf_counter() - start
 
-    htmlurl._request, checker._page_check, htmljs.render = request, check, observe
+    sender._request, checker._page_check, htmljs.render = request, check, observe
     start = time.perf_counter()
     code = cli.main(["--url", spec["url"], *flags])
     metrics["cli_seconds"] = time.perf_counter() - start
