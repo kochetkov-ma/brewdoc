@@ -94,8 +94,8 @@ _TEXT_FIELDS = ("headline", "name", "description", "articleBody", "text", "revie
 # Innermost text blocks only, so nested blocks never repeat their text.
 _NOSCRIPT_BLOCKS = ":is({0}):not(:has({0}))".format("h1, h2, h3, h4, p, li, dt, dd, blockquote")
 _NOSCRIPT_NOTES = (*_NO_JAVASCRIPT, "javascript is disabled")  # Noscript blocks holding these drop.
+# How a page says that it leads on: a word in one of its texts, or its whole text, the note of a copied template. Any other word is content.
 _LEADS_ON = re.compile(r"\b(?:redirect|weiterleit|weitergeleitet|redirig|redirecion|redireccion|перенаправ)", re.I)
-# The whole text of a page that only leads on. Any other word is content.
 _ONLY_LEADS_ON = re.compile(r"if you are not redirected(?: automatically)?,? (?:please )?(?:click|follow|use)(?: on)? "
                             r"(?:the|this) link(?: to example| below)? ?[.:!]?", re.I)
 # What may stand in a head. The first anything else starts the body, and so many parts are read at most.
