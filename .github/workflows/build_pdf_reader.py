@@ -59,6 +59,46 @@ MAP_LOADER = (
             data[key] = cls._convert_code2cid_keys(data[key])
         return type(str(name), (), data)
 '''))
+# BrewDoc decrypts with the standard library. The slow key of revision 6 is computed once per file, not once per opening. O and U
+# keep the 48 bytes of the standard: some programs write 127, which would give a wrong key or take minutes.
+OWN_CIPHER = (
+    Edit("pdfdocument.py", "from cryptography.hazmat.backends import default_backend\n"
+         "from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes\n\n",
+         "from brewdoc._pdf_cipher import Arcfour, Cipher, algorithms, default_backend, modes\n"),
+    Edit("pdfdocument.py", "from brewdoc._vendor.pdfminer.arcfour import Arcfour\n", ""),
+    # Only the last key counts: a trailer without Root, of which a small file can have hundreds, needs none.
+    Edit("pdfdocument.py", """                self._initialize_password(password)
+            if "Info" in trailer:
+                self.info.append(dict_value(trailer["Info"]))
+            if "Root" in trailer:
+""", """            if "Info" in trailer:
+                information.append(trailer["Info"])
+            if "Root" in trailer:
+                if self.encryption is not None:
+                    self._initialize_password(password)
+                self.info = [dict_value(item) for item in information]
+"""),
+    Edit("pdfdocument.py", "        for xref in self.xrefs:\n            trailer = xref.get_trailer()",
+         "        information: list[Any] = []\n        for xref in self.xrefs:\n            trailer = xref.get_trailer()"),
+    Edit("pdfdocument.py", "from hashlib import md5,", "from functools import lru_cache\nfrom hashlib import md5,"),
+    Edit("pdfdocument.py", "        self.o_hash = self.o[:32]\n",
+         "        self.o, self.u = self.o[:48], self.u[:48]\n        self.o_hash = self.o[:32]\n"),
+    # A small file can unpack to entries of many MiB: only so much is decrypted as can hold a password or shows a wrong key size.
+    Edit("pdfdocument.py", """        if self.r == 2:
+            user_password = Arcfour(key).decrypt(self.o)
+        else:
+            user_password = self.o
+""", """        user_password = self.o[:32]
+        if self.r == 2:
+            user_password = Arcfour(key).decrypt(user_password)
+        else:
+"""),
+    Edit("pdfdocument.py", 'str_value(self.param["OE"])', 'str_value(self.param["OE"])[:80]'),
+    Edit("pdfdocument.py", 'str_value(self.param["UE"])', 'str_value(self.param["UE"])[:80]'),
+    Edit("pdfdocument.py", "    def _r6_password(\n        self,", "    @classmethod\n    @lru_cache(maxsize=16)\n    def _r6_password(\n        cls,"),
+    Edit("pdfdocument.py", "e = self._aes_cbc_encrypt(", "e = cls._aes_cbc_encrypt("),
+    Edit("pdfdocument.py", "hashes[self._bytes_mod_3(", "hashes[cls._bytes_mod_3("),
+    Edit("pdfdocument.py", "    def _aes_cbc_encrypt(self, ", "    @staticmethod\n    def _aes_cbc_encrypt("))
 # Only HTMLConverter and TagExtractor of pdfminer guess the charset of bytes, and BrewDoc uses neither.
 NO_CHARSET_GUESS = (
     Edit("utils.py", "import charset_normalizer  # For str encoding detection\n\n", ""),
@@ -107,14 +147,14 @@ PACKAGES = {
     "pdfminer": Package(
         "https://files.pythonhosted.org/packages/34/a4/5cec1112009f0439a5ca6afa8ace321f0ab2f48da3255b7a1c8953014670/"
         "pdfminer_six-20260107.tar.gz", "96bfd431e3577a55a0efd25676968ca4ce8fd5b53f14565f85716ff363889602",
-        """__init__ _saslprep arcfour ascii85 casting ccitt cmapdb converter data_structures encodingdb fontmetrics glyphlist image
+        """__init__ _saslprep ascii85 casting ccitt cmapdb converter data_structures encodingdb fontmetrics glyphlist image
         jbig2 latin_enc layout lzw pdfcolor pdfdevice pdfdocument pdfexceptions pdffont pdfinterp pdfpage pdfparser pdftypes
         psexceptions psparser runlength settings utils""".split(), "LICENSE",
         (FIXED_VERSION, CHANGE_NOTE, *NO_CHARSET_GUESS, *imports({
             "_saslprep": 1, "casting": 1, "ccitt": 1, "cmapdb": 5, "converter": 11, "data_structures": 4, "encodingdb": 4, "image": 5,
             "jbig2": 1, "layout": 6, "lzw": 1, "pdfcolor": 1, "pdfdevice": 8, "pdfdocument": 11, "pdfexceptions": 1, "pdffont": 11,
-            "pdfinterp": 12, "pdfpage": 7, "pdfparser": 7, "pdftypes": 9, "psparser": 2, "utils": 2}), *MAP_LOADER),
-        "d1eaa5506c1a81654824f711cdc6f161d22135eff2c337e74a736e02998127ae"),
+            "pdfinterp": 12, "pdfpage": 7, "pdfparser": 7, "pdftypes": 9, "psparser": 2, "utils": 2}), *MAP_LOADER, *OWN_CIPHER),
+        "14bb9faf62db01c8abc75e6760f317671cbfc71cd51ff0884997485308f3a7a0"),
 }
 
 
@@ -193,15 +233,15 @@ def check(name: str, package: Package, write: bool) -> None:
         new = {file: lzma.compress(data) if file.endswith(".xz") else data for file, data in files.items()}
         if identity(new) != package.copy_sha256:        # then maps that hold the right content keep their bytes
             new |= {file: data for file, data in old.items() if file in files and unpacked(file, data) == files[file]}
-        for file in new.keys() - {file for file, data in old.items() if new.get(file) == data}:
+        for file, data in new.items():
             (folder / file).parent.mkdir(parents=True, exist_ok=True)
-            (folder / file).write_bytes(new[file])
+            (folder / file).write_bytes(data)
         for file in old.keys() - new.keys():
             (folder / file).unlink()
     copy = copied(name)
     content = {file: unpacked(file, data) for file, data in copy.items()}
-    if changed := sorted(file for file, _data in files.items() ^ content.items()):
-        raise ValueError(f"The copy of {name} differs from its source with the edits: " + ", ".join(dict.fromkeys(changed)))
+    if changed := {file for file, _data in files.items() ^ content.items()}:
+        raise ValueError(f"The copy of {name} differs from its source with the edits: " + ", ".join(sorted(changed)))
     if (actual := identity(copy)) != package.copy_sha256:
         raise ValueError(f"The copy of {name} has SHA-256 {actual}, expected {package.copy_sha256}")
 

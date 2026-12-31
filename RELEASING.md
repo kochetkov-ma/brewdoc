@@ -10,12 +10,15 @@ List a channel as available only after publication and consumer acceptance.
 
 The universal wheel carries the Windows x64 DLL (678,912 bytes) and license (7,417 bytes)
 so Windows can load the verified DLL directly from the installation. `verify_install.py` stops
-above these byte limits: wheel 2,210,000, sdist 2,130,000, JavaScript support (engine package,
-bundled scripts, DLL and license) 10,000,000, whole macOS ARM64 installation 31,000,000 without
-bytecode. The limits of wheel and sdist follow one rule: the measured file plus 5 percent, rounded up to 10,000 bytes.
+above these byte limits: wheel 2,220,000, sdist 2,130,000, JavaScript support (engine package,
+bundled scripts, DLL and license) 10,000,000, whole macOS ARM64 installation 17,260,000 without
+bytecode. The limits of wheel, sdist and whole installation follow one rule: the measured size plus 5 percent, rounded up
+to 10,000 bytes.
 `build_standalone.py` stops above `archive_limit` in
 `.github/distribution.json`: the measured archive plus 5 percent, rounded up to 100,000 bytes. Take the
-sizes from a run of `ci`, which builds every target. An npm package may be 1,100,000 bytes larger than its archive.
+sizes from a run of `ci`, which builds every target: `gh run download RUN -p 'ci-native-target-*' -D sizes`, then
+`jq -r '[.target, .archive.bytes] | @tsv' sizes/*/manifest.json`. A local archive can be larger, because uv keeps an
+older build of the same Python until `uv python install --reinstall 3.12.16`. An npm package may be 1,100,000 bytes larger than its archive.
 
 ## Release format
 
@@ -84,6 +87,17 @@ publication, review the body, versions, availability, commands and link targets.
 After publication, read back the exact public body and verify the rendered
 navigation, documentation links and downloads. Static checks alone do not prove
 rendered anchor behavior or consumer availability.
+
+## Security reports on copied code
+
+BrewDoc contains copies of pdfminer.six, pdfplumber, LinkeDOM with the npm packages in its bundle, and QuickJS-ng, so users
+get their security fixes only with a new BrewDoc version. Every Monday the workflow `upstream` asks [OSV](https://osv.dev/)
+for reports on the pinned versions, those of the bundled packages read from `THIRD_PARTY_NOTICES.txt`. It does not ask about
+the data copied from other projects, such as character maps. OSV can answer for an unknown version as for one without reports.
+The run fails for each report that is not in `REVIEWED` of `check_advisories.py`, for an incomplete answer, and for an entry
+of `REVIEWED` that OSV no longer returns. Read a new report and try it with a page or file. If BrewDoc can be harmed, make a
+patch release, otherwise add its ID with the reason. To ask at any time:
+`gh workflow run upstream.yml -R kochetkov-ma/brewdoc`.
 
 ## Channels and publisher setup
 

@@ -3,6 +3,7 @@ import logging
 import re
 import struct
 from collections.abc import Callable, Iterable, Iterator, KeysView, Sequence
+from functools import lru_cache
 from hashlib import md5, sha256, sha384, sha512
 from typing import (
     Any,
@@ -10,11 +11,8 @@ from typing import (
     cast,
 )
 
-from cryptography.hazmat.backends import default_backend
-from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
-
+from brewdoc._pdf_cipher import Arcfour, Cipher, algorithms, default_backend, modes
 from brewdoc._vendor.pdfminer import settings
-from brewdoc._vendor.pdfminer.arcfour import Arcfour
 from brewdoc._vendor.pdfminer.casting import safe_int
 from brewdoc._vendor.pdfminer.data_structures import NumberTree
 from brewdoc._vendor.pdfminer.pdfexceptions import (
@@ -446,10 +444,10 @@ class PDFStandardSecurityHandler:
         if self.r >= 3:
             n = self.length // 8
         key = hash.digest()[:n]
+        user_password = self.o[:32]
         if self.r == 2:
-            user_password = Arcfour(key).decrypt(self.o)
+            user_password = Arcfour(key).decrypt(user_password)
         else:
-            user_password = self.o
             for i in range(19, -1, -1):
                 k = b"".join(bytes((c ^ i,)) for c in iter(key))
                 user_password = Arcfour(k).decrypt(user_password)
@@ -551,8 +549,9 @@ class PDFStandardSecurityHandlerV5(PDFStandardSecurityHandlerV4):
     def init_params(self) -> None:
         super().init_params()
         self.length = 256
-        self.oe = str_value(self.param["OE"])
-        self.ue = str_value(self.param["UE"])
+        self.oe = str_value(self.param["OE"])[:80]
+        self.ue = str_value(self.param["UE"])[:80]
+        self.o, self.u = self.o[:48], self.u[:48]
         self.o_hash = self.o[:32]
         self.o_validation_salt = self.o[32:40]
         self.o_key_salt = self.o[40:]
@@ -622,8 +621,10 @@ class PDFStandardSecurityHandlerV5(PDFStandardSecurityHandlerV4):
             hash.update(vector)
         return hash.digest()
 
+    @classmethod
+    @lru_cache(maxsize=16)
     def _r6_password(
-        self,
+        cls,
         password: bytes,
         salt: bytes,
         vector: bytes | None = None,
@@ -638,10 +639,10 @@ class PDFStandardSecurityHandlerV5(PDFStandardSecurityHandlerV4):
         round_no = last_byte_val = 0
         while round_no < 64 or last_byte_val > round_no - 32:
             k1 = (password + k + (vector or b"")) * 64
-            e = self._aes_cbc_encrypt(key=k[:16], iv=k[16:32], data=k1)
+            e = cls._aes_cbc_encrypt(key=k[:16], iv=k[16:32], data=k1)
             # compute the first 16 bytes of e,
             # interpreted as an unsigned integer mod 3
-            next_hash = hashes[self._bytes_mod_3(e[:16])]
+            next_hash = hashes[cls._bytes_mod_3(e[:16])]
             k = next_hash(e).digest()
             last_byte_val = e[len(e) - 1]
             round_no += 1
@@ -652,7 +653,8 @@ class PDFStandardSecurityHandlerV5(PDFStandardSecurityHandlerV4):
         # 256 is 1 mod 3, so we can just sum 'em
         return sum(b % 3 for b in input_bytes) % 3
 
-    def _aes_cbc_encrypt(self, key: bytes, iv: bytes, data: bytes) -> bytes:
+    @staticmethod
+    def _aes_cbc_encrypt(key: bytes, iv: bytes, data: bytes) -> bytes:
         cipher = Cipher(algorithms.AES(key), modes.CBC(iv))
         encryptor = cipher.encryptor()  # type: ignore
         return encryptor.update(data) + encryptor.finalize()  # type: ignore
@@ -722,6 +724,7 @@ class PDFDocument:
                 newxref.load(parser)
                 self.xrefs.append(newxref)
 
+        information: list[Any] = []
         for xref in self.xrefs:
             trailer = xref.get_trailer()
             if not trailer:
@@ -733,10 +736,12 @@ class PDFDocument:
                 # https://github.com/pdfminer/pdfminer.six/issues/594
                 id_value = list_value(trailer["ID"]) if "ID" in trailer else (b"", b"")
                 self.encryption = (id_value, dict_value(trailer["Encrypt"]))
-                self._initialize_password(password)
             if "Info" in trailer:
-                self.info.append(dict_value(trailer["Info"]))
+                information.append(trailer["Info"])
             if "Root" in trailer:
+                if self.encryption is not None:
+                    self._initialize_password(password)
+                self.info = [dict_value(item) for item in information]
                 # Every PDF file must have exactly one /Root dictionary.
                 self.catalog = dict_value(trailer["Root"])
                 break

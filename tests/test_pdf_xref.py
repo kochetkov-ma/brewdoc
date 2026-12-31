@@ -3,15 +3,11 @@
 """Physical PDF source rows retain revision, generation and decoded-container identity."""
 
 import io
-import random
 import re
 from pathlib import Path
 
 import pytest
-from brewdoc._vendor.pdfminer import pdfdocument
-from brewdoc._vendor.pdfminer.arcfour import Arcfour
 
-from brewdoc import _pdf_xref
 from brewdoc._inspection_common import InspectionContext
 from brewdoc._inspection_pdf import _decode_stream
 from brewdoc.inspection import inspect_document
@@ -539,18 +535,3 @@ def test_an_object_number_is_matched_from_its_first_digit():
     actual = {offset: header_base(b"xx%%PDF-1.7\n12 0 obj\n<< >>\nendobj\nstartxref\n%d\n" % offset) for offset in bases}
     # THEN `2 0 obj`, two bytes behind the line break, is no section
     assert actual == bases, "half a number must not move every offset"
-
-
-@pytest.mark.parametrize("native", [True, False])
-def test_rc4_gives_the_bytes_of_pdfminer_for_every_key_length(monkeypatch, native):
-    # GIVEN keys of 1 to 32 bytes, and a system with or without native RC4
-    monkeypatch.setattr(_pdf_xref, "ARC4", _pdf_xref.ARC4 if native else None)
-    numbers = random.Random(4)
-    data, keys = numbers.randbytes(2500), [numbers.randbytes(size) for size in range(1, 33)]
-    # WHEN pdfminer's security handlers decrypt two parts one after the other
-    ciphers = [pdfdocument.Arcfour(key) for key in keys]
-    found = [cipher.decrypt(data[:7]) + cipher.decrypt(data[7:]) for cipher in ciphers]
-    # THEN the bytes are those of pdfminer, and the fast cipher did the work where it exists
-    assert (found, [len(key) for key, cipher in zip(keys, ciphers) if cipher.native]) == (
-        [Arcfour(key).process(data) for key in keys], [5, 7, 8, 10, 16, 20, 24, 32] if native else []), (
-        "a faster cipher must not change a byte")

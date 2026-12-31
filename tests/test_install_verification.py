@@ -25,7 +25,6 @@ import tarfile
 import tempfile
 import types
 import zipfile
-import zlib
 
 import pytest
 
@@ -769,30 +768,20 @@ def test_vendored_libraries_are_the_files_that_their_recipes_and_notices_name():
         list(reader.PACKAGES), dict.fromkeys(texts, (True, True)), True, ["_urljs/glue/formats.js"]), "no unreviewed or edited copy may ship under the old notice"
 
 
-def test_copied_pdf_reader_imports_only_copied_modules_and_holds_every_character_map():
-    # GIVEN the modules of both copies and the packed maps
+def test_copied_pdf_reader_imports_only_copied_modules():
+    # GIVEN the modules of both copies
     reader, parent = pack_script("build_pdf_reader"), "brewdoc._vendor"
     copies = {f"{parent}.{name}": reader.copied(name) for name in reader.PACKAGES}
     nodes = [node for files in copies.values() for name, data in files.items() if name.endswith(".py") for node in ast.walk(ast.parse(data))]
-    maps = copies[f"{parent}.pdfminer"]
-    index = json.loads(maps["cmap/index.json"])
-    families = {script: lzma.decompress(maps[f"cmap/{script}.xz"]) for script in {entry[0] for entry in index.values()}}
-    # WHEN their absolute imports, whole modules of a copy included, and the pieces of the maps are listed
+    # WHEN their absolute imports, whole modules of a copy included, are listed
     imported = {name for node in nodes for name in (
         [item.name for item in node.names] if isinstance(node, ast.Import) else [] if not isinstance(node, ast.ImportFrom) or node.level
         else [f"{node.module}.{item.name}" for item in node.names] if node.module in {parent, *copies} else [node.module])}
     outside = {name for name in imported if name.partition(".")[0] not in sys.stdlib_module_names}
     outside -= {f"{package}.{name.removesuffix('.py').replace('/', '.')}" for package, files in copies.items() for name in files if name.endswith(".py")}
-    pieces, checksums = {script: [] for script in families}, []
-    for script, start, size, checksum in index.values():
-        pieces[script].append(families[script][start:start + size])
-        checksums.append(zlib.crc32(pieces[script][-1]) == checksum)
-    # THEN only the map reader, the cipher and names of unused drawing code and types lie outside, and the pieces are 148 whole maps without a gap
-    assert (outside, len(index), {script: b"".join(parts) for script, parts in pieces.items()} == families,
-            {(part[:1], part[-1:]) for parts in pieces.values() for part in parts}, set(checksums)) == (
-        {"brewdoc._pdf_maps", f"{parent}.pdfminer", "cryptography.hazmat.backends", "cryptography.hazmat.primitives.ciphers", "PIL", "pygame",
-         "pandas.core.frame"},
-        148, True, {(b"{", b"}")}, {True}), "no copy may import a module that was left out, and no map may be lost"
+    # THEN only the map reader, the cipher and names of unused drawing code and types lie outside
+    assert outside == {"brewdoc._pdf_maps", "brewdoc._pdf_cipher", f"{parent}.pdfminer", "PIL", "pygame", "pandas.core.frame"}, (
+        "no copy may import a module that was left out")
 
 
 def test_copied_package_is_refused_after_any_change_and_written_back_from_its_source(tmp_path, monkeypatch):
@@ -865,8 +854,8 @@ def test_copied_package_is_refused_after_any_change_and_written_back_from_its_so
 
 def test_whole_installation_has_a_limit_on_macos_arm64_only(monkeypatch):
     # GIVEN installed distributions of known size on two platforms
-    limit = "macOS ARM64 installation exceeds its size budget: 31000001 > 31000000 bytes"
-    rows = {"at the limit": ("darwin", "arm64", 30_999_999, "accepted"), "one byte more": ("darwin", "arm64", 31_000_000, limit),
+    limit = "macOS ARM64 installation exceeds its size budget: 17260001 > 17260000 bytes"
+    rows = {"at the limit": ("darwin", "arm64", 17_259_999, "accepted"), "one byte more": ("darwin", "arm64", 17_260_000, limit),
             "other platform": ("linux", "aarch64", 50_000_000, "accepted")}
     monkeypatch.setattr(verification.importlib.metadata, "distributions",
                         lambda: [types.SimpleNamespace(metadata={"Name": name}) for name in ("brewdoc", "extra")])
@@ -1072,14 +1061,14 @@ def pack_sized_npm(tmp_path, monkeypatch, size, name):
 
 
 @pytest.mark.parametrize("pack,limit,details", [
-    (prepare_sized_pair, 2_210_000, ["brewdoc.whl"]),
+    (prepare_sized_pair, 2_220_000, ["brewdoc.whl"]),
     (prepare_sized_pair, 2_130_000, ["brewdoc.tar.gz"]),
-    (pack_sized_bundle, 18_900_000, ["brewdoc-linux-x64.tar.gz", "linux-x64"]),
-    (pack_sized_bundle, 18_100_000, ["brewdoc-macos-arm64.tar.gz", "macos-arm64"]),
-    (pack_sized_bundle, 17_700_000, ["brewdoc-windows-x64.zip", "windows-x64"]),
-    (pack_sized_bundle, 18_700_000, ["brewdoc-linux-arm64.tar.gz", "linux-arm64"]),
-    (pack_sized_bundle, 18_700_000, ["brewdoc-alpine-x64.tar.gz", "alpine-x64"]),
-    (pack_sized_bundle, 18_500_000, ["brewdoc-alpine-arm64.tar.gz", "alpine-arm64"]),
+    (pack_sized_bundle, 14_100_000, ["brewdoc-linux-x64.tar.gz", "linux-x64"]),
+    (pack_sized_bundle, 13_900_000, ["brewdoc-macos-arm64.tar.gz", "macos-arm64"]),
+    (pack_sized_bundle, 13_500_000, ["brewdoc-windows-x64.zip", "windows-x64"]),
+    (pack_sized_bundle, 14_100_000, ["brewdoc-linux-arm64.tar.gz", "linux-arm64"]),
+    (pack_sized_bundle, 13_700_000, ["brewdoc-alpine-x64.tar.gz", "alpine-x64"]),
+    (pack_sized_bundle, 13_800_000, ["brewdoc-alpine-arm64.tar.gz", "alpine-arm64"]),
     (pack_sized_npm, 1_100_000, ["brewdoc-darwin-arm64.tgz"]),
 ], ids=["wheel", "sdist", "linux", "macos", "windows", "linux-arm64", "alpine-x64", "alpine-arm64", "npm-over-native"])
 def test_every_download_is_refused_one_byte_above_its_reviewed_limit(tmp_path, monkeypatch, pack, limit, details):

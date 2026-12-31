@@ -443,7 +443,7 @@ def test_scope_compares_two_real_commits_and_runs_everything_without_them(tmp_pa
 
 
 def script_calls():
-    """List every call of a release script in the three workflows, with plain values for expressions and variables."""
+    """List every call of a release script in the workflows, with plain values for expressions and variables."""
     calls = {}
     for path in sorted(WORKFLOWS.glob("*.yml")):
         for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
@@ -474,14 +474,14 @@ def test_every_script_call_in_the_workflows_fits_the_parser_of_its_script(monkey
         accepted.setdefault(name, []).append(place)
     # THEN a renamed option or operation cannot reach a release run
     assert {name: len(places) for name, places in accepted.items()} == {
-        "build_npm": 8, "build_standalone": 4, "program_image": 2, "pypi_consumer": 1, "release_assets": 9, "release_guide": 3, "verify_homebrew": 1,
+        "build_npm": 8, "build_standalone": 4, "check_advisories": 1, "program_image": 2, "pypi_consumer": 1, "release_assets": 9, "release_guide": 3, "verify_homebrew": 1,
         "verify_install": 5}, "each call must be found and accepted, a new one needs a new count"
 
 
 def test_workflows_use_the_pinned_tools_and_admit_npm_reports_only_from_the_main_node():
     # GIVEN the pins of the release policy and the text of the workflows
-    ci, release, homebrew = ((WORKFLOWS / name).read_text(encoding="utf-8") for name in ("ci.yml", "release.yml", "homebrew.yml"))
-    node, everything = POLICY["npm"]["node"], ci + release + homebrew
+    ci = (WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
+    node, everything = POLICY["npm"]["node"], "".join(path.read_text(encoding="utf-8") for path in sorted(WORKFLOWS.glob("*.yml")))
     newest, pythons = "3.15.3", re.findall(r" --python ([\d.]+) ", everything)
     # WHEN the versions, the npm hosts and the condition of the report upload are read
     rows = re.findall(r'- target: (\S+)\n +os: \S+\n(?: +#.*\n)* +node: "([\d.]+)"', ci)
@@ -495,6 +495,60 @@ def test_workflows_use_the_pinned_tools_and_admit_npm_reports_only_from_the_main
                       ["Run the tests of web pages and books on the newest Python"], {POLICY["uv"]}, list(RELEASE.NPM_TARGETS), ["24.24.0"]), \
         "the workflows must build with the tools that the manifests name"
     assert upload[1] == f"always() && matrix.node == '{node}'", "only the main Node version may upload the admission report"
+
+
+def test_weekly_check_asks_for_every_copied_version_and_names_each_new_report(tmp_path, monkeypatch, capsys):
+    # GIVEN the versions that the notices state, one reviewed report, and answers of the database by package
+    advisories, asked = pack_script("check_advisories"), []
+    notices = (CHECKOUT / "src/brewdoc/_vendor/THIRD_PARTY_NOTICES.txt").read_text(encoding="utf-8")
+    plumber, miner, dom, engine = (re.search(pattern, notices, re.MULTILINE)[1] for pattern in (
+        r"^pdfplumber (\S+), copy", r"^pdfminer\.six (\S+), copy", r"^LinkeDOM (\S+) published", r"^QuickJS-ng .* upstream (\S+) header"))
+    bundled = [tuple(line.split(" ")) for line in re.findall(r"^(.+)\nhttps://registry\.npmjs\.org/", notices, re.MULTILINE)]
+    assert (len(bundled), dict(bundled)["css-what"]) == (19, "8.0.0"), "the notices must list every package of the LinkeDOM bundle"
+    engine_url = "https://github.com/quickjs-ng/quickjs"
+    packages = [("PyPI", "pdfplumber", plumber), ("PyPI", "pdfminer_six", miner), ("npm", "linkedom", dom),
+                *(("npm", name, version) for name, version in bundled), ("GIT", engine_url, "v" + engine)]
+    known, head = {"vulns": [{"id": "GHSA-known"}]}, "Security reports on copied code, see https://osv.dev/<id>\n"
+    clean = "OSV knows no new security report on " + ", ".join(f"{name} {version}" for _system, name, version in packages) + "\nGHSA-known: harmless\n"
+    incomplete = (f"{head}linkedom {dom}: incomplete answer", "")
+    rows = {"reviewed": ({}, (None, clean)),
+            "new reports": ({1: {"vulns": [{"id": "GHSA-1"}, {"id": "PYSEC-2"}]}, 5: {"vulns": [{"id": "GHSA-known"}, {"id": "GHSA-3"}]}},
+                            (f"{head}pdfminer_six {miner}: GHSA-1, PYSEC-2\ncss-what 8.0.0: GHSA-3", "")),
+            "gone": ({5: {}}, (f"{head}GHSA-known: reviewed, but not in this answer", "")),
+            **{f"answer {shape}": ({2: shape}, incomplete) for shape in (
+                None, "", 0, [], {"vulns": []}, {"vulns": None}, {"vulns": [{}]}, {"next_page_token": "more"},
+                {"vulns": [{"id": "GHSA-known"}], "next_page_token": "more"})}}
+
+    def answer(results, request, timeout):
+        """Keep the question and give the prepared answer."""
+        asked.append((request.full_url, json.loads(request.data)))
+        return io.BytesIO(json.dumps({"results": results}).encode())
+
+    def outcome(results):
+        """Return why the run ends red, None for green, and its output."""
+        monkeypatch.setattr(advisories.urllib.request, "urlopen", functools.partial(answer, results))
+        try:
+            reason = advisories.main()
+        except (SystemExit, ValueError) as error:
+            reason = str(error)
+        return reason, capsys.readouterr().out
+
+    monkeypatch.setattr("sys.argv", ["check_advisories"])
+    monkeypatch.setattr(advisories, "REVIEWED", {"GHSA-known": "harmless"}, raising=False)
+    # WHEN the weekly run reads each answer, a lost one, and notices whose address names another version
+    quiet = [known if number == 5 else {} for number in range(len(packages))]
+    actual = {name: outcome([changed.get(number, usual) for number, usual in enumerate(quiet)]) for name, (changed, _wanted) in rows.items()}
+    actual["lost answer"], questions = outcome(quiet[:-1]), len(rows) + 1
+    changed = tmp_path / "notices.txt"
+    changed.write_text(notices.replace("css-what 8.0.0\n", "css-what 8.1.0\n"), encoding="utf-8")
+    monkeypatch.setattr(advisories, "NOTICES", changed, raising=False)
+    actual["other address"] = outcome(quiet)
+    # THEN each run asks for the shipped versions, and only an answer without new reports is green
+    question = {"queries": [{"package": {"ecosystem": ecosystem, "name": name}, "version": version} for ecosystem, name, version in packages]}
+    assert asked == [("https://api.osv.dev/v1/querybatch", question)] * questions, "a repeated version would miss the next upgrade"
+    assert actual == {**{name: wanted for name, (_changed, wanted) in rows.items()},
+                      "lost answer": ("zip() argument 2 is shorter than argument 1", ""),
+                      "other address": ("A bundled package in the notices has no version, or its address names another one", "")}, "a report must not pass unseen"
 
 
 def test_producer_must_be_the_finished_successful_main_run_of_the_commit():
