@@ -17,7 +17,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from urllib.parse import urlsplit, urlunsplit
 
 from brewdoc import _urljs, _urlnet, _urlpolicy
@@ -125,7 +125,7 @@ def _wrote(jar: CookieJar, cookie: tuple[str, str], url: str) -> bool:
 
 @dataclass(slots=True)
 class _Hop:
-    """One request of `_fetch`: all that the budget and the jar of a page need to know of it."""
+    """One request of `_fetch`: all that the usage and the jar of a page need to know of it."""
     address: str
     post: bool  # Also for the question before a POST.
     carried: bool = False  # It named cookies.
@@ -133,28 +133,25 @@ class _Hop:
     cookies: tuple[Cookie, ...] = ()  # Set by its answer.
 
 
-def _new_budget(connections: _Connections | None = None, scripts: bool = False) -> dict:
-    """Return what all requests of one call share: counts, limits and what earlier pages leave behind."""
-    return {"connections": connections, "accepted_requests": 0, "decoded_bytes": 0,
-            # Of the chain of pages: its jar, the values of `Cookie` sent to each address, and the pages that scripts reloaded.
-            "cookies": CookieJar(), "visits": {}, "reloaded": set(), "cookie_requests": 0,
-            "scripts": scripts,  # Whether they may run, so that a page may lead on by a known form of one.
-            # Whether a page may still set a cookie and load again. Once one did, `reload_cookie` holds its name.
-            "reload": scripts,
-            "notes": set(),  # (category, whole address) of what was wrong with the labels of a page.
-            "pages": [],  # Of each web page of the chain: its states, why it was not enough, and its login or check.
-            "check": None,  # The check that the last page asked for would have answered by leading on.
-            "may_reload": True,  # Whether scripts may reload their page. Not after one with content did by its cookie.
-            # Stylesheets of the current page by address, None where a request would repeat one, and the bytes of all pages.
-            "css_cache": {}, "css_bytes": 0,
-            # Each POST by its key: "answer" (or failure) and "left_in" (page and round of its
-            # requests) once it left, before that the refusal of each credentials mode.
-            "posts": {}, "post_places": [], "post_requests": 0, "post_bytes": 0, "post_seconds": 0.0,
-            # Of the limit of POSTs: places that open loads may still need, and those that unused ones took.
-            "post_held": 0,
-            "requests_refused": False,  # Whether any other request was one too many.
-            # What `_Ahead` loaded for earlier pages, but no script asked for.
-            "unused_requests": 0, "unused_bytes": 0}
+@dataclass(slots=True)
+class Usage:
+    """What all requests of one call have used of its limits, and what its page scripts have sent."""
+    accepted_requests: int = 0
+    cookie_requests: int = 0
+    decoded_bytes: int = 0
+    css_bytes: int = 0  # Of the style sheets of all pages.
+    requests_refused: bool = False  # Whether any request but a POST was one too many.
+    # Each POST by its key: "answer" (or failure) and "left_in" (page and round of its
+    # requests) once it left, before that the refusal of each credentials mode.
+    posts: dict[bytes, dict] = field(default_factory=dict)
+    post_places: list[tuple[str, str]] = field(default_factory=list)
+    post_requests: int = 0
+    post_bytes: int = 0
+    post_seconds: float = 0.0
+    post_held: int = 0  # Of the limit of POSTs: places that open loads may still need, and those that unused ones took.
+    # What `_Ahead` loaded for earlier pages, but no script asked for.
+    unused_requests: int = 0
+    unused_bytes: int = 0
 
 
 def _succeeded(status: int) -> bool:
@@ -162,29 +159,29 @@ def _succeeded(status: int) -> bool:
     return 200 <= status < 300
 
 
-def _check_post_count(budget: dict) -> None:
+def _check_post_count(usage: Usage) -> None:
     """Refuse one POST, or the question before one, too many or after all bytes. It fails alone and leaves the page the rest."""
-    if budget["post_bytes"] >= _urlnet._AGGREGATE_LIMIT:
+    if usage.post_bytes >= _urlnet._AGGREGATE_LIMIT:
         raise _error("URL aggregate byte limit exceeded: %d", "resource", BrewdocError, _urlnet._AGGREGATE_LIMIT)
-    if budget["post_requests"] + budget["post_held"] >= POST_REQUEST_LIMIT:
+    if usage.post_requests + usage.post_held >= POST_REQUEST_LIMIT:
         raise _error("URL request count limit exceeded: %d", "resource", BrewdocError, POST_REQUEST_LIMIT)
 
 
-def _count_request(budget: dict, hop: _Hop) -> None:
+def _count_request(usage: Usage, hop: _Hop) -> None:
     """Count one request, or refuse it as one too many."""
     if hop.post:
-        _check_post_count(budget)
+        _check_post_count(usage)
     else:
-        _check_request_count(budget)
-    budget["accepted_requests"] += 1
-    budget["post_requests"] += hop.post
-    budget["cookie_requests"] += hop.carried
+        _check_request_count(usage)
+    usage.accepted_requests += 1
+    usage.post_requests += hop.post
+    usage.cookie_requests += hop.carried
 
 
-def _check_request_count(budget: dict) -> None:
+def _check_request_count(usage: Usage) -> None:
     """Refuse one request too many that belongs to no POST. That of a script fails alone, that of a page refuses the page."""
-    if budget["accepted_requests"] - budget["post_requests"] >= _REQUEST_LIMIT:
-        budget["requests_refused"] = True
+    if usage.accepted_requests - usage.post_requests >= _REQUEST_LIMIT:
+        usage.requests_refused = True
         raise _error("URL request count limit exceeded: %d", "resource", BrewdocError, _REQUEST_LIMIT)
 
 
@@ -193,11 +190,13 @@ def _answer_size(answer: dict) -> int:
     return max(len(answer["entity"]), len(answer["body"]))
 
 
-def _charge(budget: dict, size: int, post: bool = False) -> None:
+def _charge(usage: Usage, size: int, post: bool = False) -> None:
     """Count received bytes against the limit of all answers together; those to POST have an equal one of their own."""
-    kind = "post_bytes" if post else "decoded_bytes"
-    budget[kind] += size
-    if budget[kind] > _urlnet._AGGREGATE_LIMIT:
+    if post:
+        usage.post_bytes += size
+    else:
+        usage.decoded_bytes += size
+    if (usage.post_bytes if post else usage.decoded_bytes) > _urlnet._AGGREGATE_LIMIT:
         raise _error("URL aggregate byte limit exceeded: %d", "resource", functools.partial(URLQuotaError, quota="bytes"), _urlnet._AGGREGATE_LIMIT)
 
 
@@ -221,22 +220,6 @@ def _asked_for(url: str, origin: str | None, page_headers: dict[str, str] | None
     return [] if own_site else _needs_permission(page_headers or {})
 
 
-def _ask_permission(url: str, deadline: float, origin: str, method: str, names: list[str], budget: dict, hops: list[_Hop],
-                    credentials: bool = False) -> None:
-    """Ask another site by a CORS preflight whether a page may send it these headers."""
-    _remaining(deadline)
-    hop = _Hop(url, method == "POST")
-    _count_request(budget, hop)
-    hops.append(hop)
-    answer = _urlnet._request(url, deadline, _ACCEPT["api"], origin, False, budget["connections"], method="OPTIONS",
-                              page_headers={"Access-Control-Request-Method": method,
-                                            "Access-Control-Request-Headers": ",".join(names)})
-    hop.size = _answer_size(answer)
-    _charge(budget, hop.size, hop.post)
-    if not _permits(answer["status"], answer["headers"], origin, names, credentials):
-        raise _error("URL page request not permitted by its server", "javascript", URLPermissionError)
-
-
 @dataclass(slots=True)
 class _Trip:
     """One load on its way from address to address: what it asks with, where it is, and what its failure tells."""
@@ -250,7 +233,8 @@ class _Trip:
     own: dict  # What `_request` gets of a request of the page's own.
     credentials: str
     mode: str
-    budget: dict
+    usage: Usage
+    connections: _Connections | _Load | None
     deadline: float
     cookies: CookieJar
     visits: dict[tuple, set[str]]
@@ -260,11 +244,12 @@ class _Trip:
     site: str | None = None
 
 
-def _start_trip(url: str, kind: str, *, deadline: float | None = None, budget: dict | None = None, origin: str | None = None,
-                requested_with: bool = False, method: str = "GET", page_headers: dict[str, str] | None = None,
-                earlier: tuple[str, ...] = (), body: bytes | None = None, credentials: str = "omit",
-                cookies: CookieJar | None = None) -> _Trip:
-    """Check what a load asks for, before anything leaves."""
+def _start_trip(url: str, kind: str, *, deadline: float | None = None, usage: Usage | None = None,
+                connections: _Connections | _Load | None = None, origin: str | None = None, requested_with: bool = False,
+                method: str = "GET", page_headers: dict[str, str] | None = None, earlier: tuple[str, ...] = (),
+                body: bytes | None = None, credentials: str = "omit", cookies: CookieJar | None = None,
+                visits: dict[tuple, set[str]] | None = None) -> _Trip:
+    """Check what a load asks for, before anything leaves. Pages share a jar and `visits`, what was sent to each address."""
     current = _validate_url(url)
     if kind not in _ACCEPT:
         raise _error("URL request kind refused", "url", URLPolicyError)
@@ -280,19 +265,33 @@ def _start_trip(url: str, kind: str, *, deadline: float | None = None, budget: d
     if own and (kind != "api" or origin is None or method not in ("GET", "HEAD", "POST")
                 or _refused_header(page_headers or {}) is not None):
         raise _error("URL child request policy refused", "url", URLPolicyError)
-    budget = budget if budget is not None else _new_budget()
+    usage = usage if usage is not None else Usage()
     if method == "POST":
-        own |= {"body": body, "places": budget["post_places"]}
+        own |= {"body": body, "places": usage.post_places}
     deadline = deadline if deadline is not None else time.monotonic() + _DEFAULT_TIMEOUT
-    chain = budget if kind == "html" else {"cookies": CookieJar(), "visits": {}}  # Pages share a jar and what was sent to each address.
     return _Trip(kind, current, current, origin, requested_with, method, page_headers, own, credentials, MODES.get(kind, credentials),
-                 budget, deadline, cookies or chain["cookies"], chain["visits"], [*earlier], [])
+                 usage, connections, deadline, cookies or CookieJar(), {} if visits is None else visits, [*earlier], [])
+
+
+def _ask_permission(trip: _Trip, names: list[str]) -> None:
+    """Ask another site by a CORS preflight whether a page may send it these headers."""
+    _remaining(trip.deadline)
+    hop = _Hop(trip.current, trip.method == "POST")
+    _count_request(trip.usage, hop)
+    trip.hops.append(hop)
+    answer = _urlnet._request(trip.current, trip.deadline, _ACCEPT["api"], trip.origin, False, trip.connections, method="OPTIONS",
+                              page_headers={"Access-Control-Request-Method": trip.method,
+                                            "Access-Control-Request-Headers": ",".join(names)})
+    hop.size = _answer_size(answer)
+    _charge(trip.usage, hop.size, hop.post)
+    if not _permits(answer["status"], answer["headers"], trip.origin, names, trip.mode == "include"):
+        raise _error("URL page request not permitted by its server", "javascript", URLPermissionError)
 
 
 def _ask(trip: _Trip) -> str | None:
     """Ask the current address of a load for `trip.response`. Return where a redirect leads, None for any other answer."""
-    kind, current, origin, own, budget = trip.kind, trip.current, trip.origin, trip.own, trip.budget
-    connections, post = budget["connections"], trip.method == "POST"
+    kind, current, origin, own, usage = trip.kind, trip.current, trip.origin, trip.own, trip.usage
+    connections, post = trip.connections, trip.method == "POST"
     host = urlsplit(current).hostname
     if connections and connections.private_host not in (None, host) and kind == "html":
         connections.private_host = None  # For good: no page of another site may reach into the user's network.
@@ -305,25 +304,25 @@ def _ask(trip: _Trip) -> str | None:
     if trip.mode == "same-origin" and origin != trip.site:
         trip.mode = "omit"  # For good, as in browsers, also after a redirect back.
     if names := _asked_for(current, origin, trip.page_headers):
-        _ask_permission(current, trip.deadline, origin, trip.method, names, budget, trip.hops, trip.mode == "include")
+        _ask_permission(trip, names)
     carried = trip.cookies.header(current, trip.mode)
     hop = _Hop(current, post, bool(carried))
-    _count_request(budget, hop)
+    _count_request(usage, hop)
     trip.hops.append(hop)
     trip.visits.setdefault(_request_key(current), set()).add(carried)
     # Merged only here, because the checks above are about headers of the page's own scripts.
     options = own | {"page_headers": {**(trip.page_headers or {}), "Cookie": carried}} if carried else own
-    cap = (_urlnet._AGGREGATE_LIMIT if kind == "html" else MAX_CSS - budget["css_bytes"] if kind == "css" else
+    cap = (_urlnet._AGGREGATE_LIMIT if kind == "html" else MAX_CSS - usage.css_bytes if kind == "css" else
            _urljs.SCRIPT_LIMIT if kind in ("script", "module") else _urlpolicy._BODY_LIMIT)
     trip.response = response = _urlnet._request(current, trip.deadline, _ACCEPT[kind], origin, trip.requested_with and origin == trip.site,
                                                 connections, limit=None if kind == "html" else cap, **options)
     if kind == "css":
-        budget["css_bytes"] += len(response["body"])
+        usage.css_bytes += len(response["body"])
     hop.cookies = trip.cookies.receive(current, response["headers"], trip.mode)
     if len(response["entity"]) > cap or len(response["body"]) > cap:
         raise _too_large(cap)
     hop.size = _answer_size(response)
-    _charge(budget, hop.size, post)
+    _charge(usage, hop.size, post)
     return _location(_header(response["headers"], "location") or "") if response["status"] in _REDIRECTS else None
 
 
@@ -367,7 +366,7 @@ def _broken_off(trip: _Trip, exc: BrewdocError) -> BrewdocError:
     if trip.hops:
         trip.hops[-1].size += received  # Nothing, if its answer came whole.
     try:
-        _charge(trip.budget, received, post)
+        _charge(trip.usage, received, post)
     except URLResourceError as spent:
         exc = spent
     if post and isinstance(exc, (URLPolicyError, URLResourceError, URLTimeoutError)):
@@ -386,7 +385,7 @@ def _fetch(url: str, *, kind: str, **options) -> dict:
     trip = _start_trip(url, kind, **options)
     try:
         while True:
-            if refusal := _withheld(trip.current, kind, trip.budget["connections"]):
+            if refusal := _withheld(trip.current, kind, trip.connections):
                 raise refusal
             if (location := _ask(trip)) is None:
                 break
@@ -405,7 +404,7 @@ def _store_cookies(jar: CookieJar, hops: tuple[_Hop, ...]) -> None:
 
 
 class _Load:
-    """One request of a page that may run before a script asks for it, with a budget and a jar of its own.
+    """One request of a page that may run before a script asks for it, with a usage and a jar of its own.
     `_request` uses it as its connections, so that it can be cut."""
 
     def __init__(self, ahead: _Ahead, url: str, cookies: CookieJar, options: dict):
@@ -413,7 +412,7 @@ class _Load:
         self.origin, self.post = urlsplit(url)[:2], options.get("method") == "POST"
         self.user_agent, self.insecure = ahead.connections.user_agent, ahead.connections.insecure
         self.private_host, self.addresses = ahead.connections.private_host, ahead.connections.addresses
-        self.budget = _new_budget()
+        self.usage = Usage()
         self.queued = self.wanted = self.over = False
         # Of the limit of POSTs: what it needs, one more if a question goes before it, and what it holds until its script asks.
         self.needs = self.post and 1 + bool(_asked_for(url, options["origin"], options.get("page_headers")))
@@ -490,10 +489,10 @@ class _Load:
 
 class _Ahead:
     """Loads files and data of one page in parallel before its scripts ask for them.
-    Threads only load. The budget of the page changes only in `fetch` and `close`, so in the order of the scripts."""
+    Threads only load. The usage of the page changes only in `fetch` and `close`, so in the order of the scripts."""
 
-    def __init__(self, budget: dict, deadline: float):
-        self.budget, self.connections, self.deadline = budget, budget["connections"], deadline
+    def __init__(self, usage: Usage, connections: _Connections, deadline: float):
+        self.usage, self.connections, self.deadline = usage, connections, deadline
         self.changed = threading.Condition()  # Guards all below and the state of each load.
         self.loads: dict[bytes, _Load] = {}  # Those that no script has asked for, in the order of their hints.
         self.running: set[_Load] = set()
@@ -514,18 +513,18 @@ class _Ahead:
             load = self.loads[key] = _Load(self, url, cookies.copy(), options)
             # Without room it waits for its script, but keeps its cookies: they must not depend on timing.
             if load.post:  # Those without room count as well, so that none overtakes them. So do unused files, which refuses nothing.
-                counted = self.budget["post_requests"] + self.budget["unused_requests"]
+                counted = self.usage.post_requests + self.usage.unused_requests
                 load.queued = counted + sum(other.needs for other in self.loads.values()) <= POST_REQUEST_LIMIT
                 load.places = load.needs * load.queued
-                self.budget["post_held"] += load.places
+                self.usage.post_held += load.places
             else:
-                counted = self.budget["accepted_requests"] - self.budget["post_requests"] + self.budget["unused_requests"]
+                counted = self.usage.accepted_requests - self.usage.post_requests + self.usage.unused_requests
                 load.queued = counted + len(self.loads) <= _REQUEST_LIMIT
             self._start()
 
     def _release(self, load: _Load) -> None:
         """Give back the places of a load, because its requests are counted from here on or never leave."""
-        self.budget["post_held"] -= load.places
+        self.usage.post_held -= load.places
         load.places = 0
 
     def permit(self, url: str, left: float, **options) -> None:
@@ -537,7 +536,7 @@ class _Ahead:
                     return
                 self._release(load)
             try:
-                _check_post_count(self.budget)
+                _check_post_count(self.usage)
                 if left <= 0:
                     raise _error("URL deadline exceeded", "timeout")
             except BrewdocError:
@@ -560,13 +559,13 @@ class _Ahead:
                 del self.loads[key]
                 self._release(load)
         if not load or load.began is None:
-            return _fetch(url, deadline=min(deadline, time.monotonic() + seconds), budget=self.budget,
+            return _fetch(url, deadline=min(deadline, time.monotonic() + seconds), usage=self.usage, connections=self.connections,
                           cookies=load.cookies if load else cookies.copy(), **options)
         result, load.result = load.result, None
         if late and not isinstance(result, dict):
             result = load.cut_short(result)
-        self.budget["post_places"] += load.budget["post_places"]
-        result = _settle(self.budget, result["hops"] if isinstance(result, dict) else getattr(result, "hops", ())) or result
+        self.usage.post_places += load.usage.post_places
+        result = _settle(self.usage, result["hops"] if isinstance(result, dict) else getattr(result, "hops", ())) or result
         if isinstance(result, dict):
             return result
         try:
@@ -586,23 +585,23 @@ class _Ahead:
         with self.changed:
             for key, load in self.loads.items():
                 self._release(load)
-                self.budget["post_held"] += load.sent * load.post
-                self.budget["unused_requests"] += load.sent
-                self.budget["unused_bytes"] += load.received
-                if load.budget["post_places"]:  # A POST that left: a page that follows gets its answer and never sends it again.
-                    self.budget["post_places"] += load.budget["post_places"]
+                self.usage.post_held += load.sent * load.post
+                self.usage.unused_requests += load.sent
+                self.usage.unused_bytes += load.received
+                if load.usage.post_places:  # A POST that left: a page that follows gets its answer and never sends it again.
+                    self.usage.post_places += load.usage.post_places
                     answer = load.result if isinstance(load.result, dict) else load.cut_short(load.result)
-                    self.budget["posts"].setdefault(key, {}).update(answer=answer, left_in=None)
+                    self.usage.posts.setdefault(key, {}).update(answer=answer, left_in=None)
             self.loads.clear()
 
     def full(self, post: bool) -> bool:
         """Tell whether the page holds all bytes that it may have; those to POST have an equal limit of their own."""
-        spent = self.budget["post_bytes" if post else "decoded_bytes"] + self.budget["unused_bytes"]
+        spent = (self.usage.post_bytes if post else self.usage.decoded_bytes) + self.usage.unused_bytes
         return spent + sum(load.received for load in self.loads.values() if load.post == post) >= _urlnet._AGGREGATE_LIMIT
 
     def crowded(self) -> bool:
         """Tell whether the page has sent all requests that it may, not counting POST."""
-        spent = self.budget["accepted_requests"] - self.budget["post_requests"] + self.budget["unused_requests"]
+        spent = self.usage.accepted_requests - self.usage.post_requests + self.usage.unused_requests
         return spent + sum(load.begun for load in self.loads.values() if not load.post) >= _REQUEST_LIMIT
 
     def _wait(self, load: _Load, until: float) -> bool:
@@ -632,9 +631,8 @@ class _Ahead:
 
     def _run(self, load: _Load) -> None:
         """Run one load in its own thread."""
-        load.budget["connections"] = load
         try:
-            result = _fetch(load.url, deadline=self.deadline, budget=load.budget, cookies=load.cookies, **load.options)
+            result = _fetch(load.url, deadline=self.deadline, usage=load.usage, connections=load, cookies=load.cookies, **load.options)
         except _NoRoom as exc:
             result = _failed_again(exc) if load.begun else None  # None: its script runs it, as if it had never started.
         except BaseException as exc:  # Whatever it is, the script that asks gets it.
@@ -644,7 +642,6 @@ class _Ahead:
             load.result, load.held = result, None
             if result is None:
                 load.began = None
-            load.budget["connections"] = None  # Else this circle keeps the body until Python collects circles.
             self.running.remove(load)
             self._start()
             self.changed.notify_all()
@@ -665,18 +662,18 @@ def _load_key(url: str, options: dict) -> bytes:
     return hashlib.sha256(repr((url, sorted(options.items()))).encode("utf-8", "surrogatepass")).digest()
 
 
-def _settle(budget: dict, hops: tuple[_Hop, ...]) -> BrewdocError | None:
+def _settle(usage: Usage, hops: tuple[_Hop, ...]) -> BrewdocError | None:
     """Count what a load used, and return a refusal at the request where the page itself would have stopped."""
     done = 0
     for hop in hops:
         try:
-            _count_request(budget, hop)
+            _count_request(usage, hop)
             done += 1
-            _charge(budget, hop.size, hop.post)
+            _charge(usage, hop.size, hop.post)
         except BrewdocError as exc:
             spent = _failed_again(exc, BrewdocError if hop.post else None)  # A POST fails alone.
             spent.resource_url, spent.hops = hop.address, hops[:done]
-            budget["unused_requests"] += len(hops) - done  # They have left, but the page gets nothing of them.
+            usage.unused_requests += len(hops) - done  # They have left, but the page gets nothing of them.
             return spent
     return None
 
@@ -685,10 +682,10 @@ class PageRequests:
     """Answers what the scripts of one page ask for, and remembers each answer and failure.
     `named` are the classic script files of its HTML, `is_tracker` names hosts that get no request."""
 
-    def __init__(self, page_url: str, budget: dict, jar: CookieJar, redirects: tuple[str, ...], *, started: float, deadline: float,
-                 timeout: float, window: float, allow_post: bool, kept: bool, named: set[tuple[str, str] | None],
+    def __init__(self, page_url: str, usage: Usage, connections: _Connections, jar: CookieJar, redirects: tuple[str, ...], *,
+                 started: float, deadline: float, timeout: float, window: float, allow_post: bool, kept: bool, named: set[tuple[str, str] | None],
                  is_tracker: Callable[[str], bool], repeated: bool, withheld: str | None):
-        self.page_url, self.budget, self.jar, self.redirects = page_url, budget, jar, redirects
+        self.page_url, self.usage, self.connections, self.jar, self.redirects = page_url, usage, connections, jar, redirects
         self.started, self.deadline, self.timeout, self.window = started, deadline, timeout, window
         self.allow_post, self.kept, self.named, self.is_tracker = allow_post, kept, named, is_tracker
         self.ahead: _Ahead | None = None  # Set while the scripts run.
@@ -698,12 +695,12 @@ class PageRequests:
 
     def window_end(self) -> float:
         """Return when the scripts must end. Waiting for a POST takes no time from them."""
-        return self.started + self.window + self.budget["post_seconds"]
+        return self.started + self.window + self.usage.post_seconds
 
     def answered_here(self, request: dict) -> dict | BrewdocError | None:
         """Return what a request gets that never leaves, else None."""
         address = request["url"].partition("#")[0]
-        if refusal := _withheld(address, request["kind"], self.budget["connections"]):
+        if refusal := _withheld(address, request["kind"], self.connections):
             # No page waits for what Cloudflare measures on ordinary pages, so it costs them no label.
             return {"status": 204, "headers": (), "body": b"", "final_url": address} if (
                 getattr(refusal, "check", None) == "cloudflare" and "/jsd/" in address) else refusal
@@ -717,7 +714,7 @@ class PageRequests:
     def hint(self, request: dict) -> None:
         """Load what `fetch` would ask a server for."""
         address = request["url"].partition("#")[0]
-        known = (_post_key(request) in self.budget["posts"] if request.get("method") == "POST"
+        known = (_post_key(request) in self.usage.posts if request.get("method") == "POST"
                  else (request["kind"], address) in self.answers)
         if not known and self.answered_here(request) is None:
             self.asked |= request["kind"] != "script" or _request_key(address) not in self.named
@@ -725,7 +722,7 @@ class PageRequests:
 
     def fetch(self, request: dict) -> dict:
         """Revalidate the finite parent request before guarded acquisition."""
-        budget, answers = self.budget, self.answers
+        usage, answers = self.usage, self.answers
         post = isinstance(request, dict) and request.get("method") == "POST"
         if (not isinstance(request, dict) or request.get("kind") not in ("script", "module", "api")
                 or post and not self.allow_post or request.get("method", "GET") not in ("GET", "HEAD", "POST")
@@ -735,7 +732,7 @@ class PageRequests:
         address, mark, fragment = request["url"].partition("#")
         credentials = request.get("credentials", "omit")
         if post:
-            record = budget["posts"].setdefault(_post_key(request), {})
+            record = usage.posts.setdefault(_post_key(request), {})
             if request.get("refused"):
                 return {}
         if isinstance(answer := self.answered_here(request), dict):
@@ -745,19 +742,19 @@ class PageRequests:
             self.withheld = self.withheld or getattr(answer, "check", None)
             raise _failed_again(answer)  # Else it keeps this frame, and the frame a body.
         if post:
-            left_in, places = (len(self.redirects), request.get("round")), len(budget["post_places"])
+            left_in, places = (len(self.redirects), request.get("round")), len(usage.post_places)
             self.repeated |= record.get("left_in", left_in) != left_in
             answer = record.get("answer", record.get(credentials == "include"))
         else:
             answer = answers.get((kind, address))
             if answer is None:  # Without a trace too, even if it was loaded ahead.
-                _check_request_count(budget)
+                _check_request_count(usage)
         if answer is None:
             # A page that is readable already waits for its scripts no longer than they may run.
             asked_at, options = time.monotonic(), _fetch_options(request)
             stop, seconds = min(self.deadline, self.window_end()) if self.kept else self.deadline, math.inf
             if post:
-                left = self.timeout / 3 - budget["post_seconds"]
+                left = self.timeout / 3 - usage.post_seconds
                 self.ahead.permit(address, left, **options)  # Without a trace, because a page may try any number.
                 stop, seconds = min(self.deadline, asked_at + left), min(_POST_SECONDS, self.timeout / 6)
             try:
@@ -772,8 +769,8 @@ class PageRequests:
                 # After a timeout only this request ends: other scripts may have filled the page.
                 answer = (_error("URL transport failed", "timeout")
                           if self.kept and isinstance(exc, URLTimeoutError) else _failed_again(exc))
-            budget["post_seconds"] += post and time.monotonic() - asked_at
-            if post and len(budget["post_places"]) == places:
+            usage.post_seconds += post and time.monotonic() - asked_at
+            if post and len(usage.post_places) == places:
                 record[credentials == "include"] = answer
             elif post:  # Also a failure, so it never leaves again.
                 record.update(answer=answer, left_in=left_in)

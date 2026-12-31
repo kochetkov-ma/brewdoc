@@ -125,10 +125,10 @@ def test_early_refusal_names_the_effective_time_limits_before_io(url, options, r
         1, "", [], b"previous output\n", True, 0, expected), "scripts get min(12, T/2) seconds, and invalid values stay null"
 
 
-def _html_response(body, *, deadline, budget, **options):
+def _html_response(body, *, deadline, usage, **options):
     """Serve complete synthetic HTML at the controlled acquisition boundary."""
-    budget["accepted_requests"] += 1
-    budget["decoded_bytes"] += len(body)
+    usage.accepted_requests += 1
+    usage.decoded_bytes += len(body)
     digest = hashlib.sha256(body).hexdigest()
     return {"status": 200, "headers": (("Content-Type", "text/html"),),
             "entity": body, "body": body, "entity_sha256": digest,
@@ -259,7 +259,7 @@ xhr.open('GET','/data');xhr.send();
         """Answer the page and let its request end at the deadline."""
         requested.append(url)
         if kind == "api":
-            options["budget"]["accepted_requests"] += 1
+            options["usage"].accepted_requests += 1
             raise htmlurl._error("URL deadline exceeded", "timeout", htmlurl.URLTimeoutError)
         return _html_response(body, **options)
 

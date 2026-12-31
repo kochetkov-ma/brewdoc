@@ -319,7 +319,7 @@ def test_timeout_fallback_keeps_known_request_failures_and_shows_its_cause(monke
     def fetch(url, *, kind="html", **options):
         """Answer the page and fail every request of its scripts."""
         if kind == "api":
-            options["budget"]["accepted_requests"] += 1
+            options["usage"].accepted_requests += 1
             raise BrewdocError("ordinary ancillary transport failure")
         return _html_response(INITIAL, **options)
 

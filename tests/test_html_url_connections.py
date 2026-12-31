@@ -137,17 +137,17 @@ def together(*urls):
 
 def asked(server, urls):
     """Fetch addresses one after the other as one capture, and return each body or reason."""
-    budget = _urlfetch._new_budget(_urlnet._Connections())
+    usage, connections = _urlfetch.Usage(), _urlnet._Connections()
     results = []
     for line in urls:
         method, _, url = line.rpartition(" ")
         options = {"method": method, "origin": A} if method else {}
         try:
-            results.append(_urlfetch._fetch(url, kind="api", budget=budget, **options)["body"].decode())
+            results.append(_urlfetch._fetch(url, kind="api", usage=usage, connections=connections, **options)["body"].decode())
         except BrewdocError as exc:
             results.append(str(exc))
         server.unsettled.join()
-    budget["connections"].close()
+    connections.close()
     return results
 
 
@@ -211,12 +211,12 @@ def test_page_with_repeated_framing_headers_neither_waits_nor_shares_its_connect
     for name, (framing, body) in answers.items():
         raw = "\r\n".join(["HTTP/1.1 200 OK", "Content-Type: text/html", *framing, "", ""]).encode() + body
         server = Server(monkeypatch, {A + "/": raw})
-        budget, started = _urlfetch._new_budget(_urlnet._Connections()), time.monotonic()
-        text = _urlchain._open_page(A + "/", deadline=started + 10, budget=budget)["body"]
+        usage, connections, chain, started = _urlfetch.Usage(), _urlnet._Connections(), _urlchain.Chain(), time.monotonic()
+        text = _urlchain._open_page(A + "/", deadline=started + 10, usage=usage, connections=connections, chain=chain)["body"]
         quick = time.monotonic() - started < 5
-        _urlfetch._fetch(A + "/1", deadline=started + 10, budget=budget, kind="api")
-        results[name] = (text, quick, sorted(note for note, _url in budget["notes"]), [number for number, *_ in server.seen])
-        budget["connections"].close()
+        _urlfetch._fetch(A + "/1", deadline=started + 10, usage=usage, connections=connections, kind="api")
+        results[name] = (text, quick, sorted(note for note, _url in chain.notes), [number for number, *_ in server.seen])
+        connections.close()
     # THEN the text arrives long before the time limit, and doubtful bytes reach no other answer
     assert results == {"same length": (page, True, [], [1, 2]), "chunks": (page, True, ["headers_contradict"], [1, 2]),
                        **{name: (page, True, ["headers_contradict"], [1, 2]) for name in ("other length", "no number")}}, "framing must cost neither time nor certainty"
@@ -239,13 +239,13 @@ def test_page_that_is_still_loading_at_the_time_limit_prints_what_came(monkeypat
         over.clear()
         raw = "\r\n".join(["HTTP/1.1 200 OK", "Content-Type: text/html", *framing, "", ""]).encode() + body
         server = Server(monkeypatch, {A + "/": raw})
-        server.pieces, budget = halting, _urlfetch._new_budget(_urlnet._Connections())
+        server.pieces, connections, chain = halting, _urlnet._Connections(), _urlchain.Chain()
         try:
-            results[name] = (_urlchain._open_page(A + "/", deadline=time.monotonic() + 0.5, budget=budget)["body"], *budget["notes"])
+            results[name] = (_urlchain._open_page(A + "/", deadline=time.monotonic() + 0.5, connections=connections, chain=chain)["body"], *chain.notes)
         except BrewdocError as exc:
             results[name] = str(exc)
         over.set()
-        budget["connections"].close()
+        connections.close()
     # THEN the way in which the server marks the end of a page does not matter
     assert results == {"nothing yet": "URL deadline exceeded", **dict.fromkeys(
         ("no length", "length", "chunks"), (part, ("page_cut", A + "/")))}, "a page that is only slow must print the part that came"
@@ -262,13 +262,13 @@ def test_page_with_an_unknown_packing_is_awaited_to_its_end(monkeypatch):
         threading.Event().wait(0.3)
         yield page[12:]
 
-    server.pieces, budget = pausing, _urlfetch._new_budget(_urlnet._Connections())
+    server.pieces, connections, chain = pausing, _urlnet._Connections(), _urlchain.Chain()
     monkeypatch.setattr(_urlnet, "_QUIET_SECONDS", 0.01)
     # WHEN URL acquisition reads it
-    body = _urlchain._open_page(A + "/", budget=budget)["body"]
-    budget["connections"].close()
+    body = _urlchain._open_page(A + "/", connections=connections, chain=chain)["body"]
+    connections.close()
     # THEN the name puts no doubt on where the page ends
-    assert (body, budget["notes"]) == (page, {("headers_contradict", A + "/")}), "silence must not end a page that only names a wrong packing"
+    assert (body, chain.notes) == (page, {("headers_contradict", A + "/")}), "silence must not end a page that only names a wrong packing"
 
 
 HINTS = b"HTTP/1.1 103 Early Hints\r\nLink: </a.css>; rel=preload\r\nContent-Length: 0\r\n\r\n"
@@ -339,7 +339,7 @@ def test_connection_is_free_after_an_answer_that_python_leaves_open(monkeypatch)
 def test_kept_connection_gets_the_time_limit_of_each_request(monkeypatch):
     # GIVEN a connection that a file loaded ahead with 30 seconds has opened
     server, connections, limits = Server(monkeypatch, {}), _urlnet._Connections(), []
-    with ahead_of(_urlfetch._new_budget(connections), 30) as ahead:
+    with ahead_of(_urlfetch.Usage(), connections, 30) as ahead:
         ahead.hint(A + "/ahead", CookieJar(A + "/"), kind="api")
         idle(ahead)
     monkeypatch.setattr(htmlurl.time, "monotonic", lambda: 100.0)
@@ -867,15 +867,15 @@ def test_bytes_of_an_oversized_data_answer_count_against_the_total(monkeypatch, 
     monkeypatch.setattr(_urlnet, "_AGGREGATE_LIMIT", left)
     urls = ["%s/%d" % (A, index) for index in range(3)]
     Server(monkeypatch, {url: answer(b"x" * (size + 1), length=False) if size else answer() for url, size in zip(urls, sizes)})
-    budget, found = _urlfetch._new_budget(_urlnet._Connections()), []
+    usage, connections, found = _urlfetch.Usage(), _urlnet._Connections(), []
     # WHEN they are requested in one capture
     for url in urls:
         try:
-            found.append(_urlfetch._fetch(url, kind="api", budget=budget)["body"].decode())
+            found.append(_urlfetch._fetch(url, kind="api", usage=usage, connections=connections)["body"].decode())
         except BrewdocError as exc:
             found.append(str(exc))
     # THEN each fails alone, but the bytes that came count as those of any answer
-    assert (found, budget["accepted_requests"], budget["decoded_bytes"]) == expected, "failed answers must not be free of charge"
+    assert (found, usage.accepted_requests, usage.decoded_bytes) == expected, "failed answers must not be free of charge"
 
 
 EMPTY_BLOCKS = gzip.compress(b"")[:10] + b"\0\0\0\xff\xff" * 100 + b"\3\0" + bytes(8)
@@ -898,15 +898,15 @@ def test_every_received_byte_counts_whatever_ends_the_answer(monkeypatch, raw, r
     # GIVEN an answer that breaks off or unpacks to nothing, and room for one of its kind
     monkeypatch.setattr(_urlnet, "_AGGREGATE_LIMIT", 2 * size - 1)
     Server(monkeypatch, {"%s/%d" % (A, index): raw for index in range(2)})
-    budget, found = _urlfetch._new_budget(_urlnet._Connections()), []
+    usage, connections, found = _urlfetch.Usage(), _urlnet._Connections(), []
     # WHEN it is requested twice
     for index in range(2):
         try:
-            found.append(_urlfetch._fetch("%s/%d" % (A, index), kind="api", budget=budget)["body"].decode())
+            found.append(_urlfetch._fetch("%s/%d" % (A, index), kind="api", usage=usage, connections=connections)["body"].decode())
         except BrewdocError as exc:
             found.append(str(exc))
     # THEN the second one exceeds the total
-    assert (found, budget["decoded_bytes"]) == ([result, "URL aggregate byte limit exceeded: %d" % (2 * size - 1)], 2 * size), \
+    assert (found, usage.decoded_bytes) == ([result, "URL aggregate byte limit exceeded: %d" % (2 * size - 1)], 2 * size), \
         "a server must not get around the total by breaking its answers"
 
 
@@ -918,12 +918,12 @@ def test_permission_question_obeys_the_limits_of_all_requests(monkeypatch, sent,
     monkeypatch.setattr(_urlnet, "_AGGREGATE_LIMIT", 1000)
     server = Server(monkeypatch, {("OPTIONS", B + "/d"): PERMIT.replace(b"204 No Content", b"200 OK").replace(b"Content-Length: 0", b"Content-Length: 2") + b"no",
                                   B + "/d": OPEN})
-    budget = _urlfetch._new_budget() | {"accepted_requests": sent, "decoded_bytes": received}
+    usage = _urlfetch.Usage(accepted_requests=sent, decoded_bytes=received)
     # WHEN the page sends its own header there
     with pytest.raises(BrewdocError) as refused:
-        _urlfetch._fetch(B + "/d", kind="api", budget=budget, origin=A, page_headers={"x-client": "web"})
+        _urlfetch._fetch(B + "/d", kind="api", usage=usage, origin=A, page_headers={"x-client": "web"})
     # THEN the question itself counts, and nothing leaves above a limit
-    assert (str(refused.value), [method for _, method, *_ in server.seen], budget["accepted_requests"], budget["decoded_bytes"]) == expected, \
+    assert (str(refused.value), [method for _, method, *_ in server.seen], usage.accepted_requests, usage.decoded_bytes) == expected, \
         "a permission question is a request like any other"
 
 
@@ -1050,9 +1050,9 @@ def test_cut_of_a_tls_stream_leaves_its_tls_layer_alone():
         stream.do_handshake()
 
 
-def ahead_of(budget, seconds=10):
+def ahead_of(usage, connections, seconds=10):
     """Return the loader of one page."""
-    return _urlfetch._Ahead(budget, htmlurl.time.monotonic() + seconds)
+    return _urlfetch._Ahead(usage, connections, htmlurl.time.monotonic() + seconds)
 
 
 def soon(seconds=10):
@@ -1081,10 +1081,10 @@ def arrivals(server, count):
 
 def test_loads_keep_to_their_limits_and_ask_for_a_host_once(monkeypatch):
     # GIVEN a page that will need 40 files of three hosts, and servers that do not answer yet
-    gate, budget, jar = threading.Event(), _urlfetch._new_budget(_urlnet._Connections()), CookieJar(A + "/")
+    gate, usage, connections, jar = threading.Event(), _urlfetch.Usage(), _urlnet._Connections(), CookieJar(A + "/")
     urls = ["https://%s.test/%d" % (host, index) for host, count in (("a", 12), ("b", 4), ("c", 24)) for index in range(count)]
     server = Server(monkeypatch, {}, gates=dict.fromkeys(urls, gate))
-    with ahead_of(budget) as ahead:
+    with ahead_of(usage, connections) as ahead:
         # WHEN it is told of all of them, and later asks for the first two
         for url in urls:
             ahead.hint(url, jar, kind="api")
@@ -1094,10 +1094,10 @@ def test_loads_keep_to_their_limits_and_ask_for_a_host_once(monkeypatch):
         arrivals(server, 20)
         idle(ahead)
         bodies = [ahead.fetch(url, jar, deadline=soon(), kind="api")["body"] for url in urls[:2]]
-    budget["connections"].close()
+    connections.close()
     # THEN six per host and twelve in all run at once, 32 wait to be asked for, and the rest is not loaded
     assert (running, first, sorted(url for _, _, url, *_ in server.seen), server.lookups.count("a.test"), len(server.lookups), bodies,
-            budget["accepted_requests"], budget["unused_requests"], server.finished()) == (
+            usage.accepted_requests, usage.unused_requests, server.finished()) == (
         12, [A] * 6 + [B] * 4 + ["https://c.test"] * 2, sorted(urls[:32]), 1, 3, [b"ok"] * 2, 2, 30, True), \
         "loading ahead must not flood a server"
 
@@ -1105,32 +1105,32 @@ def test_loads_keep_to_their_limits_and_ask_for_a_host_once(monkeypatch):
 @pytest.mark.parametrize("method,sent", [("GET", 300), ("POST", 75)])
 def test_files_that_no_page_asks_for_count_on_the_pages_that_follow(monkeypatch, method, sent):
     # GIVEN eleven pages of one call
-    server, budget = Server(monkeypatch, {}), _urlfetch._new_budget(_urlnet._Connections())
+    server, usage, connections = Server(monkeypatch, {}), _urlfetch.Usage(), _urlnet._Connections()
     # WHEN each is told of 32 requests and asks for none
     for page in range(11):
-        with ahead_of(budget) as ahead:
+        with ahead_of(usage, connections) as ahead:
             for index in range(32):
                 ahead.hint(A + "/%d-%d" % (page, index), CookieJar(A + "/"), kind="api", method=method, origin=A)
             assert reached(ahead, lambda: not ahead.running), "every load must end"
-    budget["connections"].close()
+    connections.close()
     # THEN together they send no more than one page may
-    assert (len(server.seen), budget["unused_requests"], server.finished()) == (sent, sent, True), \
+    assert (len(server.seen), usage.unused_requests, server.finished()) == (sent, sent, True), \
         "a chain of pages must not get the limit again and again"
 
 
 def test_bytes_that_no_page_asks_for_count_on_the_pages_that_follow(monkeypatch):
     # GIVEN three pages of one call that may hold 1,000 bytes, and one file of that size for each
     monkeypatch.setattr(_urlnet, "_AGGREGATE_LIMIT", 1000)
-    files, budget, found = [A + "/%d" % page for page in range(3)], _urlfetch._new_budget(_urlnet._Connections()), []
+    files, usage, connections, found = [A + "/%d" % page for page in range(3)], _urlfetch.Usage(), _urlnet._Connections(), []
     server = Server(monkeypatch, dict.fromkeys(files, answer(b"x" * 1000)))
     # WHEN each page is told of its file and does not ask for it
     for url, seconds in zip(files, (10, 0.3, 0.3), strict=True):  # Without the limit the bytes come at once.
-        with ahead_of(budget) as ahead:
+        with ahead_of(usage, connections) as ahead:
             ahead.hint(url, CookieJar(A + "/"), kind="api")
             arrivals(server, 1)
             came = reached(ahead, lambda: sum(load.received for load in ahead.loads.values()) == 1000, seconds)
-        found.append((came, budget["unused_bytes"]))
-    budget["connections"].close()
+        found.append((came, usage.unused_bytes))
+    connections.close()
     # THEN only the first file is read
     assert (found, server.finished()) == ([(True, 1000), (False, 1000), (False, 1000)], True), \
         "a chain of pages must not get the limit again and again"
@@ -1139,17 +1139,17 @@ def test_bytes_that_no_page_asks_for_count_on_the_pages_that_follow(monkeypatch)
 def test_redirects_of_files_that_nobody_asks_for_stop_at_the_request_limit(monkeypatch):
     # GIVEN a page that may send 40 requests, and 32 files that redirect three times
     monkeypatch.setattr(_urlfetch, "_REQUEST_LIMIT", 40)
-    urls, budget, jar = [A + "/%d" % index for index in range(32)], _urlfetch._new_budget(_urlnet._Connections()), CookieJar(A + "/")
+    urls, usage, connections, jar = [A + "/%d" % index for index in range(32)], _urlfetch.Usage(), _urlnet._Connections(), CookieJar(A + "/")
     server = Server(monkeypatch, {url + step: answer(b"", "Location: %s" % (url + step + "x"), status="302 Found")
                                   for url in urls for step in ("", "x", "xx")})
-    with ahead_of(budget) as ahead:
+    with ahead_of(usage, connections) as ahead:
         # WHEN all are loaded ahead, and one of them is asked for
         for url in urls:
             ahead.hint(url, jar, kind="api")
         arrivals(server, 40)
         more = server.arrived.acquire(timeout=0.3)
         body = ahead.fetch(urls[-1], jar, deadline=soon(), kind="api")["body"]
-    budget["connections"].close()
+    connections.close()
     # THEN they wait at the limit, but not the one that a script needs
     assert (more, body, server.finished()) == (False, b"ok", True), "redirects must not go around the limit"
 
@@ -1172,9 +1172,9 @@ def paused(monkeypatch):
 def test_load_waits_while_the_page_holds_too_much_until_it_is_asked_for(monkeypatch):
     # GIVEN a page that may hold 100 bytes and has them in a file that no script has asked for
     monkeypatch.setattr(_urlnet, "_AGGREGATE_LIMIT", 100)
-    budget, jar = _urlfetch._new_budget(_urlnet._Connections()), CookieJar(A + "/")
+    usage, connections, jar = _urlfetch.Usage(), _urlnet._Connections(), CookieJar(A + "/")
     server = Server(monkeypatch, {A + "/1": answer(b"x" * 100)})
-    with ahead_of(budget) as ahead:
+    with ahead_of(usage, connections) as ahead:
         ahead.hint(A + "/1", jar, kind="api")
         idle(ahead)
         _waiting, asked_for = paused(monkeypatch)
@@ -1185,7 +1185,7 @@ def test_load_waits_while_the_page_holds_too_much_until_it_is_asked_for(monkeypa
         body = ahead.fetch(A + "/2", jar, deadline=soon(), kind="api")["body"]
         with pytest.raises(BrewdocError) as failure:
             ahead.fetch(A + "/1", jar, deadline=soon(), kind="api")
-    budget["connections"].close()
+    connections.close()
     # THEN it waits only until then, and the first file is refused as if nothing had been loaded ahead
     assert (before, body, str(failure.value), failure.value.resource_url, server.finished()) == (
         (False, [100, 0]), b"ok", "URL aggregate byte limit exceeded: 100", A + "/1", True), "an asked load must never wait for room"
@@ -1193,29 +1193,29 @@ def test_load_waits_while_the_page_holds_too_much_until_it_is_asked_for(monkeypa
 
 def test_packed_files_that_nobody_asks_for_stay_within_the_memory_bound(monkeypatch):
     # GIVEN 32 files that unpack to 8 MiB each, a quarter of what a page may hold
-    budget, jar = _urlfetch._new_budget(_urlnet._Connections()), CookieJar(A + "/")
+    usage, connections, jar = _urlfetch.Usage(), _urlnet._Connections(), CookieJar(A + "/")
     packed = answer(gzip.compress(bytes(8 * 1048576)), "Content-Encoding: gzip")
     urls = [host + "/%d" % index for host in (A, B) for index in range(16)]
     server = Server(monkeypatch, dict.fromkeys(urls, packed))
     waiting, _asked_for = paused(monkeypatch)
     # WHEN all are loaded ahead
-    with ahead_of(budget) as ahead:
+    with ahead_of(usage, connections) as ahead:
         for url in urls:
             ahead.hint(url, jar, kind="api")
         full = reached(ahead, lambda: ahead.running and ahead.running <= waiting and ahead.full(False))
-    budget["connections"].close()
+    connections.close()
     # THEN they stop at 32 MiB and one step of 64 KiB for each thread
-    assert (full, 0 <= budget["unused_bytes"] - 32 * 1048576 <= 12 * 65536, server.finished()) == (True, True, True), \
-        "files that nobody needs must not fill the memory: %d" % budget["unused_bytes"]
+    assert (full, 0 <= usage.unused_bytes - 32 * 1048576 <= 12 * 65536, server.finished()) == (True, True, True), \
+        "files that nobody needs must not fill the memory: %d" % usage.unused_bytes
 
 
 def test_asked_load_that_has_not_started_runs_at_once_with_the_cookies_of_its_hint(monkeypatch):
     # GIVEN six loads that take all places of a host, a seventh, and a jar that changes afterwards
-    gate, budget, jar = threading.Event(), _urlfetch._new_budget(_urlnet._Connections()), CookieJar(A + "/")
+    gate, usage, connections, jar = threading.Event(), _urlfetch.Usage(), _urlnet._Connections(), CookieJar(A + "/")
     urls = [A + "/%d" % index for index in range(7)]
     server = Server(monkeypatch, {}, gates=dict.fromkeys(urls[:6], gate))
     jar.write("when=hint")
-    with ahead_of(budget) as ahead:
+    with ahead_of(usage, connections) as ahead:
         for url in urls:
             ahead.hint(url, jar, kind="script")
         arrivals(server, 6)
@@ -1224,9 +1224,9 @@ def test_asked_load_that_has_not_started_runs_at_once_with_the_cookies_of_its_hi
         for _ in range(2):
             ahead.fetch(urls[6], jar, deadline=soon(), kind="script")
         gate.set()
-    budget["connections"].close()
+    connections.close()
     # THEN the calling thread sends it past the others, once with the old cookie and then as a new request
-    assert ([(url, sent.get("cookie")) for _, url, sent in server.sent[6:]], budget["accepted_requests"], budget["unused_requests"],
+    assert ([(url, sent.get("cookie")) for _, url, sent in server.sent[6:]], usage.accepted_requests, usage.unused_requests,
             server.finished()) == ([(urls[6], "when=hint"), (urls[6], "when=later")], 2, 6, True), \
         "neither time nor cookies may depend on the loads of others"
 
@@ -1247,9 +1247,9 @@ CUT = {  # name: (raw answer that stops, its received bytes)
 def test_asked_load_ends_with_the_time_of_its_question(monkeypatch, method, kind, counted, raw, size):
     # GIVEN a load whose answer stops
     server = Server(monkeypatch, {A + "/1": raw})
-    budget, jar, options = _urlfetch._new_budget(_urlnet._Connections()), CookieJar(A + "/"), {"kind": "api", "origin": A, "method": method}
+    usage, connections, jar, options = _urlfetch.Usage(), _urlnet._Connections(), CookieJar(A + "/"), {"kind": "api", "origin": A, "method": method}
     _waiting, asked_for = paused(monkeypatch)
-    with ahead_of(budget) as ahead:
+    with ahead_of(usage, connections) as ahead:
         ahead.hint(A + "/1", jar, **options)
         arrivals(server, 1)
         assert all(asked_for.acquire(timeout=10) for _ in range(size)), "a first round for the two bytes, a second one behind them"
@@ -1257,11 +1257,11 @@ def test_asked_load_ends_with_the_time_of_its_question(monkeypatch, method, kind
         with pytest.raises(BrewdocError) as failure:
             ahead.fetch(A + "/1", jar, deadline=soon(0.05), **options)
         running = len(ahead.running)
-    budget["connections"].close()
+    connections.close()
     # THEN it is cut, and what it used counts
     error = failure.value
-    assert (type(error), str(error), error.resource_url, len(error.hops), running, budget["accepted_requests"], budget[counted],
-            budget["unused_requests"], len(budget["post_places"]), server.finished()) == (
+    assert (type(error), str(error), error.resource_url, len(error.hops), running, usage.accepted_requests, getattr(usage, counted),
+            usage.unused_requests, len(usage.post_places), server.finished()) == (
         kind, "URL deadline exceeded", A + "/1", 1, 0, 1, size, 0, method == "POST", True), "a load must not take more time than a request"
 
 
@@ -1299,8 +1299,8 @@ def test_page_gets_its_files_however_few_threads_the_system_gives(monkeypatch, l
 
     monkeypatch.setattr(threading.Thread, "start", scarce)
     monkeypatch.setattr(_urlnet, "_dns_lookup", ask)
-    budget, jar, urls = _urlfetch._new_budget(_urlnet._Connections()), CookieJar(A + "/"), [A + "/%d" % index for index in range(4)]
-    with ahead_of(budget) as ahead:
+    usage, connections, jar, urls = _urlfetch.Usage(), _urlnet._Connections(), CookieJar(A + "/"), [A + "/%d" % index for index in range(4)]
+    with ahead_of(usage, connections) as ahead:
         # WHEN four files are hinted and asked for from the last to the first
         for url in urls:
             ahead.hint(url, jar, kind="api")
@@ -1308,10 +1308,10 @@ def test_page_gets_its_files_however_few_threads_the_system_gives(monkeypatch, l
         assert process or reached(ahead, lambda: not ahead.running), "a load without a process must end"
         before = len(server.seen)
         bodies = [ahead.fetch(url, jar, deadline=soon(), kind="api")["body"] for url in reversed(urls)]
-    budget["connections"].close()
+    connections.close()
     # THEN the calling thread waits for a thread and loads what no load has begun, each file once, and nothing is loaded ahead any more
-    assert (before, bodies, sorted(url for _, _, url, *_ in server.seen), budget["accepted_requests"], budget["unused_requests"],
-            budget["connections"].scarce, server.finished()) == (early, [b"ok"] * 4, urls, 4, 0, True, True), \
+    assert (before, bodies, sorted(url for _, _, url, *_ in server.seen), usage.accepted_requests, usage.unused_requests,
+            connections.scarce, server.finished()) == (early, [b"ok"] * 4, urls, 4, 0, True, True), \
         "a page must not lose a file for want of a thread"
 
 
@@ -1320,9 +1320,9 @@ def test_cookie_of_one_load_reaches_no_other(monkeypatch):
     gate = threading.Event()
     server = Server(monkeypatch, {A + "/1": answer(b"", "Location: /1b", "Set-Cookie: one=1", status="302 Found"),
                                   A + "/2": answer(b"", "Location: /2b", status="302 Found")}, gates={A + "/2": gate})
-    budget, jar = _urlfetch._new_budget(_urlnet._Connections()), CookieJar(A + "/")
+    usage, connections, jar = _urlfetch.Usage(), _urlnet._Connections(), CookieJar(A + "/")
     jar.write("page=0")
-    with ahead_of(budget) as ahead:
+    with ahead_of(usage, connections) as ahead:
         # WHEN both are loaded ahead with the jar of the page, and the first one is asked for
         for url in (A + "/1", A + "/2"):
             ahead.hint(url, jar, kind="script")
@@ -1331,7 +1331,7 @@ def test_cookie_of_one_load_reaches_no_other(monkeypatch):
         idle(ahead)
         loaded = jar.shown()
         _urlfetch._store_cookies(jar, ahead.fetch(A + "/1", jar, deadline=soon(), kind="script")["hops"])
-    budget["connections"].close()
+    connections.close()
     # THEN only its own redirect and, from the question on, the page know its cookie
     assert ({url: sent["cookie"] for _, url, sent in server.sent}, loaded, jar.shown(), server.finished()) == (
         {A + "/1": "page=0", A + "/1b": "page=0; one=1", A + "/2": "page=0", A + "/2b": "page=0"}, "page=0", "page=0; one=1", True), \
@@ -1366,9 +1366,9 @@ def outcome(monkeypatch, row, ahead_of_the_question):
     """Return all that one request gives and changes, loaded ahead or when it is asked for."""
     answers, url, options, used = row
     server = Server(monkeypatch, {("OPTIONS", B + "/1"): ALLOWED} | answers, {"inside.test": ("192.168.0.7",)})
-    budget, jar, options = _urlfetch._new_budget(_urlnet._Connections()) | used, CookieJar(A + "/"), {"kind": "api", "credentials": "include"} | options
+    usage, connections, jar, options = _urlfetch.Usage(**used), _urlnet._Connections(), CookieJar(A + "/"), {"kind": "api", "credentials": "include"} | options
     kept, loads = [], []
-    with ahead_of(budget) as ahead:
+    with ahead_of(usage, connections) as ahead:
         for _ in range(ahead_of_the_question):
             ahead.hint(url, jar, **options)
             idle(ahead)
@@ -1383,11 +1383,11 @@ def outcome(monkeypatch, row, ahead_of_the_question):
                 "cause", "acquisition_stage", "resource_url", "hops")}
         _urlfetch._store_cookies(jar, result["hops"] or ())
     frames += [load() for load in loads if load()]  # While its connection is idle, not once that is closed.
-    budget["connections"].close()
+    connections.close()
     # A load may already follow a redirect that the page is refused. Such a request is unused, so all that left are counted.
     requests = None if used and result["hops"] else len(server.seen)
-    uncounted = len(server.seen) - budget["accepted_requests"] - budget["unused_requests"]
-    shared = {name: value for name, value in budget.items() if name not in ("connections", "cookies", "unused_requests", "unused_bytes")}
+    uncounted = len(server.seen) - usage.accepted_requests - usage.unused_requests
+    shared = {name: getattr(usage, name) for name in usage.__slots__ if name not in ("unused_requests", "unused_bytes")}
     return result, shared, frames, jar.shown(), requests, uncounted, server.finished()
 
 
@@ -1486,10 +1486,10 @@ def like_windows(monkeypatch):
     ("read", 1, ([], []), 1), ("read-tls", 1, ([], []), 0)], ids=["lookup", "connect", "handshake", "read", "read-tls"])
 def test_end_of_a_page_leaves_nothing_of_its_loads(monkeypatch, phase, sent, left, closed, reason, system):
     # GIVEN a load that hangs
-    begun, budget, jar = threading.Event(), _urlfetch._new_budget(_urlnet._Connections()), CookieJar(A + "/")
+    begun, usage, connections, jar = threading.Event(), _urlfetch.Usage(), _urlnet._Connections(), CookieJar(A + "/")
     ended = system(monkeypatch)
     server, pair, rest = held_up(monkeypatch, phase, begun)
-    with contextlib.suppress(KeyboardInterrupt), ahead_of(budget) as ahead:
+    with contextlib.suppress(KeyboardInterrupt), ahead_of(usage, connections) as ahead:
         ahead.hint(A + "/1", jar, kind="api", method="POST", origin=A)
         assert begun.wait(10), "the load must begin"
         # WHEN the page ends
@@ -1497,20 +1497,20 @@ def test_end_of_a_page_leaves_nothing_of_its_loads(monkeypatch, phase, sent, lef
             raise error
     alive = [thread for thread in ahead.threads if thread.is_alive()]
     ahead.hint(A + "/2", jar, kind="api")
-    budget["connections"].close()
+    connections.close()
     server.gates[A + "/1"].set()
     for stream in (*pair, *ended):
         stream.close()
     # THEN nothing is left or starts, only a request that left counts, and no cut ends a TLS handle under its reader
-    assert (len(ended), alive, rest(), len(ahead.threads), ahead.running, ahead.loads, budget["unused_requests"], len(budget["post_places"]),
-            budget["accepted_requests"], server.finished()) == (
+    assert (len(ended), alive, rest(), len(ahead.threads), ahead.running, ahead.loads, usage.unused_requests, len(usage.post_places),
+            usage.accepted_requests, server.finished()) == (
         closed * (system is like_windows), [], left, 1, set(), {}, sent, sent, 0, True), "the end of a page must end its loads"
 
 
 @pytest.mark.parametrize("begin", [threading.Thread.start, lambda _thread: None], ids=["started", "not-started"])
 def test_ctrl_c_while_a_load_starts_leaves_nothing_of_it(monkeypatch, begin):
     # GIVEN a load that would hang
-    budget, jar, made, start = _urlfetch._new_budget(_urlnet._Connections()), CookieJar(A + "/"), [], threading.Thread.start
+    usage, connections, jar, made, start = _urlfetch.Usage(), _urlnet._Connections(), CookieJar(A + "/"), [], threading.Thread.start
     server, pair, _rest = held_up(monkeypatch, "read", threading.Event())
 
     def stopped(thread):
@@ -1521,13 +1521,13 @@ def test_ctrl_c_while_a_load_starts_leaves_nothing_of_it(monkeypatch, begin):
         raise KeyboardInterrupt
 
     # WHEN Ctrl-C arrives while its thread starts
-    with contextlib.suppress(KeyboardInterrupt), ahead_of(budget) as ahead:
+    with contextlib.suppress(KeyboardInterrupt), ahead_of(usage, connections) as ahead:
         monkeypatch.setattr(threading.Thread, "start", stopped)
         ahead.hint(A + "/1", jar, kind="api")
     for thread in filter(lambda thread: thread.ident, made):
         thread.join(3)
     alive = [thread.is_alive() for thread in made]
-    budget["connections"].close()
+    connections.close()
     server.gates[A + "/1"].set()
     for stream in pair:
         stream.close()
@@ -1538,17 +1538,17 @@ def test_ctrl_c_while_a_load_starts_leaves_nothing_of_it(monkeypatch, begin):
 @pytest.mark.parametrize("phase,closed", [("connect", 1), ("handshake", 0), ("read", 1), ("read-tls", 0)])
 def test_late_question_ends_its_load_where_only_a_closed_handle_wakes_a_thread(monkeypatch, phase, closed):
     # GIVEN a load that hangs on Windows
-    begun, budget, jar = threading.Event(), _urlfetch._new_budget(_urlnet._Connections()), CookieJar(A + "/")
+    begun, usage, connections, jar = threading.Event(), _urlfetch.Usage(), _urlnet._Connections(), CookieJar(A + "/")
     ended = like_windows(monkeypatch)
     server, pair, _rest = held_up(monkeypatch, phase, begun)
-    with ahead_of(budget) as ahead:
+    with ahead_of(usage, connections) as ahead:
         ahead.hint(A + "/1", jar, kind="api")
         assert begun.wait(10), "the load must begin"
         # WHEN the script that asks for it has little time
         with pytest.raises(htmlurl.URLTimeoutError) as failure:
             ahead.fetch(A + "/1", jar, deadline=soon(0.05), kind="api")
         running = len(ahead.running)
-    budget["connections"].close()
+    connections.close()
     server.gates[A + "/1"].set()
     for stream in (*pair, *ended):
         stream.close()
@@ -1599,14 +1599,14 @@ def test_slow_answer_of_a_load_arrives_whole_and_leaves_its_connection_usable(mo
     server.answers[site + "/1"] = answer(b"12\r\nSeat 30 EUR by the\r\n0\r\n\r\n", STAYS, "Transfer-Encoding: chunked", length=False)
     server.threads.append(threading.Thread(target=serve, daemon=True))
     server.threads[0].start()
-    budget, jar = _urlfetch._new_budget(_urlnet._Connections()), CookieJar(site + "/")
-    with ahead_of(budget) as ahead:
+    usage, connections, jar = _urlfetch.Usage(), _urlnet._Connections(), CookieJar(site + "/")
+    with ahead_of(usage, connections) as ahead:
         # WHEN two files are loaded one after the other
         for path in "/1", "/2":
             ahead.hint(site + path, jar, kind="api")
             idle(ahead)
         bodies = [ahead.fetch(site + path, jar, deadline=soon(), kind="api")["body"] for path in ("/1", "/2")]
-    budget["connections"].close()
+    connections.close()
     # THEN both are whole and came over one connection, and no request had to leave within one short wait
     assert (bodies, [(number, url) for number, _, url, *_ in server.seen], set(waits), limits, server.finished()) == (
         [b"Seat 30 EUR by the", b"ok"], [(1, site + "/1"), (1, site + "/2")], {True}, [True] * 2, True), "a pause must not cost a byte or a connection"
@@ -1617,7 +1617,7 @@ def test_load_that_outlives_its_page_sends_nothing(monkeypatch, phase):
     # GIVEN two loads for one host, held up where no cut reaches them
     monkeypatch.setattr(_urlfetch, "_END_SECONDS", 0.05)
     server, begun, gate = Server(monkeypatch, {}), threading.Event(), threading.Event()
-    budget, go_on = _urlfetch._new_budget(_urlnet._Connections()), getattr(_urlnet, phase)
+    usage, connections, go_on = _urlfetch.Usage(), _urlnet._Connections(), getattr(_urlnet, phase)
 
     def slow(*args):
         """Go on only once the page has ended. A lookup then fails, so the other load would ask again."""
@@ -1629,7 +1629,7 @@ def test_load_that_outlives_its_page_sends_nothing(monkeypatch, phase):
         return found
 
     monkeypatch.setattr(_urlnet, phase, slow)
-    with ahead_of(budget) as ahead:
+    with ahead_of(usage, connections) as ahead:
         for path in "/1", "/2":
             ahead.hint(A + path, CookieJar(A + "/"), kind="api", method="POST", origin=A)
         assert begun.wait(10), "a load must begin"
@@ -1638,10 +1638,10 @@ def test_load_that_outlives_its_page_sends_nothing(monkeypatch, phase):
     gate.set()
     for thread in ahead.threads:
         thread.join(10)
-    budget["connections"].close()
+    connections.close()
     # THEN no lookup and no request follows
     assert (alive, [thread.is_alive() for thread in ahead.threads], server.finished(), server.lookups, server.seen,
-            budget["unused_requests"], budget["post_places"]) == (True, [False] * 2, True, ["a.test"], [], 0, []), \
+            usage.unused_requests, usage.post_places) == (True, [False] * 2, True, ["a.test"], [], 0, []), \
         "a request after the count would leave unnoticed"
 
 
@@ -1649,9 +1649,9 @@ def test_load_that_outlives_its_page_sends_nothing(monkeypatch, phase):
 def test_name_of_the_users_network_is_never_looked_up_for_a_script(monkeypatch, path, sent):
     # GIVEN a page with twelve links that lead to such names, and eight files
     links, files = [path % index for index in range(12)], [A + "/%d" % index for index in range(8)]
-    budget, jar = _urlfetch._new_budget(_urlnet._Connections()), CookieJar(A + "/")
+    usage, connections, jar = _urlfetch.Usage(), _urlnet._Connections(), CookieJar(A + "/")
     server = Server(monkeypatch, {A + "/moved%d" % index: hop("https://printer%d.local/a.js" % index) for index in range(12)})
-    with ahead_of(budget) as ahead:
+    with ahead_of(usage, connections) as ahead:
         # WHEN all are loaded ahead, and scripts ask for the files and one link
         for url in (*links, *files):
             ahead.hint(url, jar, kind="script")
@@ -1660,7 +1660,7 @@ def test_name_of_the_users_network_is_never_looked_up_for_a_script(monkeypatch, 
             ahead.fetch(links[0], jar, deadline=soon(), kind="script")
         arrivals(server, sent + len(files))
         looked_up = {host for host in server.lookups if host.endswith(".local")}
-    budget["connections"].close()
+    connections.close()
     # THEN the files come, no such name is looked up, and no load outlives the page
     assert (bodies, looked_up, [thread for thread in ahead.threads if thread.is_alive()], server.finished()) == (
         [b"ok"] * 8, set(), [], True), "the time of a lookup would tell a site the names of the user's network"
@@ -1669,7 +1669,7 @@ def test_name_of_the_users_network_is_never_looked_up_for_a_script(monkeypatch, 
 def test_cut_of_a_load_spares_a_connection_that_it_gave_back():
     # GIVEN a load that has given its connection back
     connections, (ours, theirs) = _urlnet._Connections(), socket.socketpair()
-    load = _urlfetch._Load(ahead_of(_urlfetch._new_budget(connections)), A + "/1", CookieJar(A + "/"), {})
+    load = _urlfetch._Load(ahead_of(_urlfetch.Usage(), connections), A + "/1", CookieJar(A + "/"), {})
     connection = http.client.HTTPConnection("a.test")
     connection.sock = ours
     load.hold(ours, sending=True)

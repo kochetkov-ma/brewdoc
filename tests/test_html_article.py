@@ -533,10 +533,10 @@ def frozen_url(monkeypatch, source, render_js):
     body = payloads[render_js]
     calls = []
 
-    def fetch(url, *, budget, **options):
+    def fetch(url, *, usage, **options):
         """Record one successful guarded acquisition at the external I/O seam."""
         calls.append(url)
-        budget["accepted_requests"] += 1
+        usage.accepted_requests += 1
         return {"status": 200, "redirects": (), "final_url": url, "body": body, "entity": body,
                 "headers": (("Content-Type", "text/html"),),
                 "body_sha256": hashlib.sha256(body).hexdigest(),

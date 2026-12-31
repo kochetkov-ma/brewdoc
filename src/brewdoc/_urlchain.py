@@ -7,16 +7,18 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import time
+from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
 from brewdoc import _urlpage, htmltext
 from brewdoc._urlchoice import State
 from brewdoc._urlcookie import CookieJar
 from brewdoc._urlcss import stylesheet_hrefs
-from brewdoc._urlfetch import (_REDIRECT_LIMIT, _arrived, _ask, _broken_off, _check_target, _go_on, _leads_nowhere, _start_trip,
-                               _store_cookies, _succeeded, _wrote)
+from brewdoc._urlfetch import (_REDIRECT_LIMIT, Usage, _arrived, _ask, _broken_off, _check_target, _go_on, _leads_nowhere,
+                               _start_trip, _store_cookies, _succeeded, _wrote)
 from brewdoc._urllead import _client_redirect, _onload_target, _reload_cookie
 from brewdoc._urlmedia import _charset, _kept_part, _page_headers, _page_source, _runs_scripts, _validate_media
+from brewdoc._urlnet import _Connections
 from brewdoc._urlpage import _captcha_refusal, _page_base, _sheet_url, _status_refusal
 from brewdoc._urlpolicy import URLPolicyError, _display_url, _error, _request_key
 from brewdoc.common import BrewdocError, _joined_url
@@ -62,16 +64,40 @@ def _facts(response: dict, url: str, redirects) -> dict:
                 (part + "_bytes", len(response[part])), (part + "_sha256", hashlib.sha256(response[part]).hexdigest()))}}
 
 
-def _add_page(budget: dict, state: State) -> dict:
+@dataclass(slots=True)
+class PageRecord:
+    """What is left of a web page that arrived, for the case that no page of the call can be printed as usual."""
+    states: list[State]
+    causes: list[tuple[str, str | None]] = field(default_factory=list)  # Why it was not enough: category and address.
+    challenge: str | None = None  # Its login or check.
+
+
+@dataclass(slots=True)
+class Chain:
+    """What the pages of one call leave to those that follow."""
+    scripts: bool = False  # Whether they may run, so that a page may lead on by a known form of one.
+    reload: bool = False  # Whether a page may still set a cookie and load again. Once one did, `reload_cookie` holds its name.
+    reload_cookie: str | None = None
+    may_reload: bool = True  # Whether scripts may reload their page. Not after one with content did by its cookie.
+    reloaded: set[tuple] = field(default_factory=set)  # The pages that scripts reloaded.
+    cookies: CookieJar = field(default_factory=CookieJar)
+    visits: dict[tuple, set[str]] = field(default_factory=dict)  # The values of `Cookie` sent to each address.
+    check: str | None = None  # The check that the last page asked for would have answered by leading on.
+    notes: set[tuple[str, str]] = field(default_factory=set)  # (category, whole address) of what was wrong with the labels of a page.
+    pages: list[PageRecord] = field(default_factory=list)
+
+
+def _add_page(chain: Chain, state: State) -> PageRecord:
     """Remember a web page that arrived."""
-    page = {"states": [state], "causes": [], "challenge": None}
-    budget["pages"].append(page)
-    return page
+    chain.pages.append(PageRecord([state]))
+    return chain.pages[-1]
 
 
-def _load_style(url: str, origin: str, *, deadline: float, budget: dict, cookies: CookieJar) -> dict:
-    """Load one style sheet of a page, or take it from those that the page has. Its answer lists its `hops` like that of `_fetch`."""
-    trip, cache = _start_trip(url, "css", deadline=deadline, budget=budget, origin=origin, cookies=cookies), budget["css_cache"]
+def _load_style(url: str, origin: str, *, deadline: float, usage: Usage, connections: _Connections | None, cookies: CookieJar,
+                cache: dict[tuple, dict | None]) -> dict:
+    """Load one style sheet of a page, or take it from the `cache` by address, which holds None where a request would repeat one.
+    Its answer lists its `hops` like that of `_fetch`."""
+    trip = _start_trip(url, "css", deadline=deadline, usage=usage, connections=connections, origin=origin, cookies=cookies)
     try:
         while True:
             trip.current = trip.current.partition("#")[0]
@@ -98,20 +124,23 @@ def _load_style(url: str, origin: str, *, deadline: float, budget: dict, cookies
         raise _broken_off(trip, exc)
 
 
-def _open_page(url: str, *, deadline: float | None = None, budget: dict | None = None, earlier: tuple[str, ...] = ()) -> dict:
+def _open_page(url: str, *, deadline: float | None = None, usage: Usage | None = None, connections: _Connections | None = None,
+               chain: Chain | None = None, earlier: tuple[str, ...] = ()) -> dict:
     """Load a page or document and go where it leads by redirects, by its markup and by a cookie that it sets before it loads again.
     `earlier` are the addresses that led here."""
-    trip = _start_trip(url, "html", deadline=deadline, budget=budget, earlier=earlier)
-    budget, cookies = trip.budget, trip.cookies
+    chain = chain if chain is not None else Chain()
+    cookies = chain.cookies
+    trip = _start_trip(url, "html", deadline=deadline, usage=usage, connections=connections, earlier=earlier, cookies=cookies,
+                       visits=chain.visits)
     behind = None  # The last page that led on, with its address and the redirects before it.
-    budget["check"] = None
+    chain.check = None
     try:
         while True:
             location = _ask(trip)
             if location is not None and not (trip.response["body"].strip() and _leads_nowhere(trip.current, location)):
                 # A page may lead to the answer of a check by a redirect too. An address of the reader's own is asked.
                 if location and (behind or earlier) and (name := _check_target(trip.current, location)):
-                    budget["check"] = name
+                    chain.check = name
                     if behind is None:
                         raise _captcha_refusal(name)  # The caller still has the page.
                     trip.response, trip.current, trip.redirects = behind
@@ -124,9 +153,9 @@ def _open_page(url: str, *, deadline: float | None = None, budget: dict | None =
             flaws = response.pop("flaws", {})
             if "page_cut" in flaws:
                 response["body"] = _kept_part(response["body"], response["headers"], current, flaws["page_cut"])
-            budget["notes"].update((flaw, current) for flaw in (
+            chain.notes.update((flaw, current) for flaw in (
                 *flaws, *(["headers_contradict"] if contradiction else [])))
-            if not budget["check"]:
+            if not chain.check:
                 try:
                     page = _validate_media(response["body"], response["headers"], "html", current)
                 except BrewdocError:
@@ -140,28 +169,28 @@ def _open_page(url: str, *, deadline: float | None = None, budget: dict | None =
                     page = None  # It is printed as plain text or refused, and no parser may look for where it leads.
                 runs = page and succeeded and _runs_scripts(response["headers"])
                 location = page and (_client_redirect(page, current, response["headers"]) or (
-                    _onload_target(page, current, response["headers"]) if budget["scripts"] and runs else None))
+                    _onload_target(page, current, response["headers"]) if chain.scripts and runs else None))
                 if location and _blocked(response["status"]) and _urlpage._page_check(
                         page, current, response["headers"], blocked=response["status"]).captcha:
                     location = None  # It may be the way to answer the check.
                 if location and (name := _check_target(current, location)):
-                    budget["check"], location = name, None
+                    chain.check, location = name, None
                 if location:
                     behind = response, current, [*trip.redirects]
                     _html, charset, origin_of_name, uncertain = _page_source(
                         response["body"], response["headers"], _charset(response["headers"]))
                     if uncertain:
-                        budget["notes"].add(("charset_guessed", current))
+                        chain.notes.add(("charset_guessed", current))
                     state.facts.update(_facts(response, current, trip.redirects), charset=charset, charset_source=origin_of_name)
-                    _add_page(budget, state)
+                    _add_page(chain, state)
                     _ = state.holds  # Asked within the time limit, so that no page is read for it after the end.
                     trip.visits.clear()
                     _go_on(trip, location)
                     continue
-                if (runs and budget["reload"] and len(trip.redirects) < _REDIRECT_LIMIT
+                if (runs and chain.reload and len(trip.redirects) < _REDIRECT_LIMIT
                         and (cookie := _reload_cookie(page, current, response["headers"])) and _wrote(cookies, cookie, current)
                         and cookies.header(current, trip.mode) not in trip.visits[_request_key(current)]):
-                    budget.update(reload=False, reload_cookie=cookie[0])
+                    chain.reload, chain.reload_cookie = False, cookie[0]
                     behind = response, current, [*trip.redirects]
                     trip.redirects.append(current)
                     continue
@@ -170,7 +199,8 @@ def _open_page(url: str, *, deadline: float | None = None, budget: dict | None =
         raise _broken_off(trip, exc)
 
 
-def _stylesheets(parser, final_url: str, budget: dict, deadline: float, scripting: bool, jar: CookieJar) -> dict | None:
+def _stylesheets(parser, final_url: str, usage: Usage, connections: _Connections | None, deadline: float, scripting: bool, jar: CookieJar,
+                 cache: dict[tuple, dict | None]) -> dict | None:
     """Return absent, incomplete (empty) or complete first-party styles for this page."""
     hrefs = stylesheet_hrefs(parser, scripting=scripting)
     if hrefs is None:
@@ -191,7 +221,7 @@ def _stylesheets(parser, final_url: str, budget: dict, deadline: float, scriptin
     stop = now + min(1.0, (deadline - now) / 4)
     try:
         for key, url in sheets.items():
-            reply = _load_style(url, origin, deadline=stop, budget=budget, cookies=jar.copy())
+            reply = _load_style(url, origin, deadline=stop, usage=usage, connections=connections, cookies=jar.copy(), cache=cache)
             _store_cookies(jar, reply["hops"])
             if not _succeeded(reply["status"]):
                 return {}

@@ -472,12 +472,12 @@ def test_answer_and_failure_list_each_request_and_leave_the_jar_of_the_page_alon
         OTHER + "/d": raw(b"x" * 700, NAMED[0], "Content-Length: 900", "Connection: close", length=False),
         OWN + "/e": typed(b"text/plain", "e=1", body=b"saved")}), _urlcookie.CookieJar(OWN + "/")
     jar.write("a=1")
-    budget = _urlfetch._new_budget(_urlnet._Connections())
+    usage, connections = _urlfetch.Usage(), _urlnet._Connections()
 
     def ask(url, **options):
         """Request with a copy of the jar and return the reason of a failure and the list of requests."""
         try:
-            answered = _urlfetch._fetch(url, kind="api", origin=OWN, budget=budget, cookies=jar.copy(), **options)
+            answered = _urlfetch._fetch(url, kind="api", origin=OWN, usage=usage, connections=connections, cookies=jar.copy(), **options)
         except BrewdocError as exc:
             return str(exc), exc.hops
         return None, answered["hops"]
@@ -485,19 +485,19 @@ def test_answer_and_failure_list_each_request_and_leave_the_jar_of_the_page_alon
     # WHEN each is requested, and the page takes all results afterwards
     found = [ask(OWN + "/a", credentials="include"), ask(OWN + "/c", credentials="include"),
              ask(OTHER + "/d", page_headers={"x-client": "web"}), ask(OWN + "/e", credentials="include", method="POST", body=b"1")]
-    budget["connections"].close()
-    before, recount = jar.shown(), _urlfetch._new_budget()
+    connections.close()
+    before, recount = jar.shown(), _urlfetch.Usage()
     hops = [hop for _, listed in found for hop in listed]
     for hop in hops:
         _urlfetch._count_request(recount, hop)
         jar.apply(hop.cookies)
         _urlfetch._charge(recount, hop.size, hop.post)
-    # THEN no request sees the cookies of another, and the lists alone tell the page its cookies and the budget its counts
+    # THEN no request sees the cookies of another, and the lists alone tell the page its cookies and the usage its counts
     counts = "accepted_requests", "post_requests", "decoded_bytes", "post_bytes", "cookie_requests"
     listed = [(reason, [(hop.address, hop.post, hop.carried, hop.size, [cookie.name for cookie in hop.cookies]) for hop in listed])
               for reason, listed in found]
     assert ([(method, url, headers.get("cookie")) for method, url, headers in server.sent], before, jar.shown(), listed,
-            [recount[name] for name in counts], [budget[name] for name in counts]) == (
+            [getattr(recount, name) for name in counts], [getattr(usage, name) for name in counts]) == (
         [("GET", OWN + "/a", "a=1"), ("GET", OWN + "/b", "a=2"), ("GET", OWN + "/c", "a=1"), ("OPTIONS", OTHER + "/d", None),
          ("GET", OTHER + "/d", None), ("POST", OWN + "/e", "a=1")], "a=1", "a=2; b=1; c=1; e=1",
         [(None, [(OWN + "/a", False, True, 0, ["a"]), (OWN + "/b", False, True, 4, ["b", "gone"])]),
