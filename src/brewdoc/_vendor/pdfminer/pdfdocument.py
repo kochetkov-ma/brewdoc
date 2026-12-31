@@ -551,6 +551,7 @@ class PDFStandardSecurityHandlerV5(PDFStandardSecurityHandlerV4):
         self.length = 256
         self.oe = str_value(self.param["OE"])
         self.ue = str_value(self.param["UE"])
+        self.o, self.u = self.o[:48], self.u[:48]
         self.o_hash = self.o[:32]
         self.o_validation_salt = self.o[32:40]
         self.o_key_salt = self.o[40:]
@@ -605,7 +606,7 @@ class PDFStandardSecurityHandlerV5(PDFStandardSecurityHandlerV4):
         """Compute password hash depending on revision number"""
         if self.r == 5:
             return self._r5_password(password, salt, vector)
-        return self._r6_password(password, salt[0:8], vector and vector[:48])
+        return self._r6_password(password, salt[0:8], vector)
 
     def _r5_password(
         self,

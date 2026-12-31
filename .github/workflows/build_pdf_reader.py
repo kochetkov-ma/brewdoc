@@ -59,8 +59,8 @@ MAP_LOADER = (
             data[key] = cls._convert_code2cid_keys(data[key])
         return type(str(name), (), data)
 '''))
-# BrewDoc decrypts with the standard library. The slow key of revision 6 is computed once per file, not once per opening, and
-# from the 48 bytes that U has in the standard: a longer one would take minutes.
+# BrewDoc decrypts with the standard library. The slow key of revision 6 is computed once per file, not once per opening. O and U
+# keep the 48 bytes of the standard: some programs write 127, which would give a wrong key or take minutes.
 OWN_CIPHER = (
     Edit("pdfdocument.py", "from cryptography.hazmat.backends import default_backend\n"
          "from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes\n\n",
@@ -81,7 +81,8 @@ OWN_CIPHER = (
     Edit("pdfdocument.py", "        for xref in self.xrefs:\n            trailer = xref.get_trailer()",
          "        information: list[Any] = []\n        for xref in self.xrefs:\n            trailer = xref.get_trailer()"),
     Edit("pdfdocument.py", "from hashlib import md5,", "from functools import lru_cache\nfrom hashlib import md5,"),
-    Edit("pdfdocument.py", "self._r6_password(password, salt[0:8], vector)", "self._r6_password(password, salt[0:8], vector and vector[:48])"),
+    Edit("pdfdocument.py", "        self.o_hash = self.o[:32]\n",
+         "        self.o, self.u = self.o[:48], self.u[:48]\n        self.o_hash = self.o[:32]\n"),
     Edit("pdfdocument.py", "    def _r6_password(\n        self,", "    @classmethod\n    @lru_cache(maxsize=16)\n    def _r6_password(\n        cls,"),
     Edit("pdfdocument.py", "e = self._aes_cbc_encrypt(", "e = cls._aes_cbc_encrypt("),
     Edit("pdfdocument.py", "hashes[self._bytes_mod_3(", "hashes[cls._bytes_mod_3("),
@@ -141,7 +142,7 @@ PACKAGES = {
             "_saslprep": 1, "casting": 1, "ccitt": 1, "cmapdb": 5, "converter": 11, "data_structures": 4, "encodingdb": 4, "image": 5,
             "jbig2": 1, "layout": 6, "lzw": 1, "pdfcolor": 1, "pdfdevice": 8, "pdfdocument": 11, "pdfexceptions": 1, "pdffont": 11,
             "pdfinterp": 12, "pdfpage": 7, "pdfparser": 7, "pdftypes": 9, "psparser": 2, "utils": 2}), *MAP_LOADER, *OWN_CIPHER),
-        "1be465d8c593f84e6710dc3619806c2d074b280d43ba78b5021c85be3dff737f"),
+        "48dc8f698ca970322d66f219262984777cb71cbbed85c44762dd3038821ebd58"),
 }
 
 

@@ -12,7 +12,7 @@ from itertools import count
 
 from brewdoc._vendor.pdfminer.pdfdocument import PDFBaseXRef, PDFDocument
 from brewdoc._vendor.pdfminer.pdfparser import PDFParser
-from brewdoc._vendor.pdfminer.pdftypes import PDFObjRef, PDFStream, decipher_all, resolve1
+from brewdoc._vendor.pdfminer.pdftypes import PDFObjRef, PDFStream, decipher_all
 from brewdoc._vendor.pdfminer.psparser import KWD, PSEOF, PSLiteral
 
 from brewdoc.common import BrewdocError
@@ -230,6 +230,26 @@ class _Section(PDFBaseXRef):
         raise KeyError(object_id)
 
 
+def _few_keys(kind, keys, location, *given):
+    """Open a security handler that computes its key only from one of the few different sets of entries in `keys` of the file."""
+    handler = kind.__new__(kind)        # not a subclass: pdfminer keeps slow results per class
+    compute = handler.authenticate
+
+    def authenticate(password):
+        """The handler has just read the entries that it needs, and no other."""
+        entries = [getattr(handler, name, None) for name in ("r", "p", "length", "o", "u", "oe", "ue", "encrypt_metadata")]
+        entries.append(handler.docid[:1] if handler.r < 5 else None)
+        if entries not in keys:
+            if len(keys) == MAX_KEYS:
+                raise PDFSourceError("PDF has more than %d encryption keys: this older revision was not read" % MAX_KEYS, location)
+            keys.append(entries)
+        return compute(password)
+
+    handler.authenticate = authenticate
+    handler.__init__(*given)
+    return handler
+
+
 class PDFRevision(PDFDocument):
     """Use independent native caches and checked resolution for one physical revision."""
 
@@ -244,14 +264,8 @@ class PDFRevision(PDFDocument):
 
     def _initialize_password(self, password=""):
         """Compute the key only while the file has few different ones."""
-        identifier, given = self.encryption
-        entries = [resolve1(given.get(name)) for name in ("R", "P", "Length", "O", "U", "OE", "UE", "EncryptMetadata")]
-        if entries[0] not in (5, 6):
-            entries.append(identifier[:1])
-        if entries not in self.source.keys:
-            if len(self.source.keys) == MAX_KEYS:
-                raise PDFSourceError("PDF has more than %d encryption keys: this older revision was not read" % MAX_KEYS, self.location)
-            self.source.keys.append(entries)
+        self.security_handler_registry = {version: partial(_few_keys, kind, self.source.keys, self.location)
+                                          for version, kind in PDFDocument.security_handler_registry.items()}
         super()._initialize_password(password)
         handler = self.decipher.__self__
         method = handler.cfm[handler.strf] if hasattr(handler, "cfm") else handler.decrypt_rc4
@@ -298,13 +312,13 @@ class PDFRevision(PDFDocument):
                 data = self.source.data[start:end]
                 if self.decipher:
                     signature = value.get("Contents") if _is_signature(value) else None
-                    value = decipher_all(self._once(row, "object"), row["object_id"], row["generation"], value)
+                    value = decipher_all(self._once(row), row["object_id"], row["generation"], value)
                     if signature is not None:
                         value["Contents"] = signature
                 if isinstance(value, PDFStream):
                     value.set_objid(row["object_id"], row["generation"])
                     if self.decipher:
-                        value.decipher = self._once(row, "data")
+                        value.decipher = self._once(row, len(value.rawdata))
                         self._decipher_attributes(value, row)
             elif row["type"] == 2:
                 value, data, location = self._compressed(row)
@@ -319,12 +333,14 @@ class PDFRevision(PDFDocument):
         finally:
             self.active.remove(key)
 
-    def _once(self, row, part):
-        """Decrypt each part of an object once for all revisions; every read meets the strings in the same order."""
+    def _once(self, row, size=None):
+        """Decrypt the strings of an object, or its stream data of this `size`, once for all revisions.
+        Every read meets the strings in the same order, but another revision can give the stream another `Length`."""
         decipher = self.decipher
         if len(self.source.revisions) == 1:
             return decipher
-        kept, key, turns = self.source.decrypted, (row["target"], row["object_id"], row["generation"], part, self.security), count()
+        kept, turns = self.source.decrypted, count()
+        key = row["target"], row["object_id"], row["generation"], size, self.security
 
         def remembered(object_id, generation, data, attrs=None):
             turn, plain = next(turns), kept.get(key, ())
@@ -341,7 +357,7 @@ class PDFRevision(PDFDocument):
             stream.decipher = None
             return
         try:
-            decipher_all(partial(self._once(row, "attributes"), attrs=stream.attrs), stream.objid, stream.genno, stream.attrs)
+            decipher_all(partial(self._once(row), attrs=stream.attrs), stream.objid, stream.genno, stream.attrs)
         except (ValueError, RecursionError) as exc:      # the stream itself stays readable
             reason = "it is nested too deeply" if isinstance(exc, RecursionError) else exc
             self.source.problem("PDF stream dictionary was not decrypted: %s" % reason, self.source.row_location(row))
@@ -465,7 +481,7 @@ class PDFSource:
         self.sections, self.rows, self.revisions = [], [], []
         self.claims, self.orphans, self.regions, self.problems = [], [], [], []
         self.by_offset, self.payloads, self.decoded, self.refused = {}, {}, {}, {}
-        self.keys, self.decrypted = [], {}      # the second holds decrypted parts by source position, object and key
+        self.keys, self.decrypted = [], {}      # the second holds decrypted parts by source position, object, size of a stream and key
         self.row_indexes = {}
         self._offsets, self._offset_index = set(), None
         self._problem_keys, self._claim_keys = set(), set()
