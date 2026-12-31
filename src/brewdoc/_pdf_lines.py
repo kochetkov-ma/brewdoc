@@ -424,7 +424,7 @@ def _script_units(chars, marks, depth=0):
         # A set exponent of a printed 1e-12 stays part of that number.
         if kind == "part":
             parts = [(" ", None)] * text[-1:].isdigit() + [(whole.replace("\u2044", "/"), parts[0][1])]
-        elif kind and not re.search(r"\d[eE][-+\u2212\u2013]?$", text):
+        elif kind and not re.search(r"\d[eE][-+\u2212\u2013]?$", text[-4:]):
             parts = [(_script_text(whole, kind, text), parts[0][1])]
         units += parts
         text += "".join(part for part, _ in parts)

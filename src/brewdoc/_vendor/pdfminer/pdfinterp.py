@@ -294,7 +294,7 @@ class PDFContentParser(PSStackParser[Union[PSKeyword, PDFStream]]):
     def get_inline_data(self, pos: int, target: bytes = b"EI") -> tuple[int, bytes]:
         self.seek(pos)
         i = 0
-        data = b""
+        data = bytearray()
         while i <= len(target):
             self.fillbuf()
             if i:
@@ -1434,11 +1434,9 @@ class PDFPageInterpreter:
                     nargs = func.__code__.co_argcount - 1
                     if nargs:
                         args = self.pop(nargs)
-                        log.debug("exec: %s %r", name, args)
                         if len(args) == nargs:
                             func(*args)
                     else:
-                        log.debug("exec: %s", name)
                         func()
                 elif settings.STRICT:
                     error_msg = f"Unknown operator: {name!r}"

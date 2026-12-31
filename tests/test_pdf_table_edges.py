@@ -321,3 +321,21 @@ def test_part_of_a_page_without_measurable_text_does_not_refuse_the_file(tmp_pat
                                   lambda pages: with_font(selfcheck.synthetic_pdf(pages), NO_WIDTHS))
     # WHEN the file is rendered THEN every page is read
     assert actual == {name: expected for name, (_, expected) in UNMEASURED.items()}, "one odd part may not cost the whole file"
+
+
+def test_cell_texts_are_those_of_the_table_reader_also_at_shared_edges(tmp_path):
+    # GIVEN a ruled table with a missing cell, an empty cell, and glyphs whose centres stand on the left or upper edge of their cell
+    source = tmp_path / "cells.pdf"
+    source.write_bytes(selfcheck.synthetic_pdf([
+        grid((60, 140, 220), (700, 680, 660)) + rule(60, 640, 80) + rule(60, 640, 0.5, 20) + rule(140, 640, 0.5, 20)
+        + line(686, (66, "Tray"), (132.75, "xxx")) + line(666, (66, "Blue green")) + line(657.32, (110, "on")) + line(646, (66, "Red"))]))
+    with pdfplumber.open(source) as document:
+        page = document.pages[0]
+        found, = page.find_tables()
+        centres = [(char["text"], (char["x0"] + char["x1"]) / 2, (char["top"] + char["bottom"]) / 2) for char in page.chars]
+        on_edge = [text for text, x, y in centres if x == 140.25 or y == 131.75]
+        assert (on_edge, found.rows[2].cells[0]) == (["x", "o", "n"], (60.25, 131.75, 140.25, 151.75)), "the fixture needs both edges"
+        # WHEN its cells are read with one centre for each glyph
+        actual = _pdf_layout._cell_texts(found)
+        # THEN texts, empty and missing cells are those of the copied reader
+        assert (actual, found.extract()) == (([["Tray x", "xx"], ["Blue green", ""], ["on\nRed", None]],) * 2), "no glyph changes its cell"

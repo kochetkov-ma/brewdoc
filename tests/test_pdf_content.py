@@ -3,9 +3,14 @@
 """Exact inline image source boundaries and tokens over admitted PDF content segments."""
 
 import base64
+import io
+import re
+import sys
 import zlib
 
 import pytest
+from brewdoc._vendor.pdfminer import pdfinterp, psparser
+from brewdoc._vendor.pdfminer.pdftypes import PDFStream
 from brewdoc._vendor.pdfminer.psparser import LIT
 
 from brewdoc import _pdf_content
@@ -320,6 +325,115 @@ def test_tokens_match_the_byte_scanner_and_use_it_only_for_irregular_source(monk
         actual[name] = _read(_pdf_content._token, parts, limits), fallbacks[:]
     # THEN extents, native objects and charges agree and only irregular tokens used the scanner
     assert actual == expected, "a plain token must keep the scanner's extent, value and charges"
+
+
+class _AskedParser(psparser.PSBaseParser):
+    """Note when the states of pdfminer are asked for a token."""
+    asked = False
+
+    def _parse_main(self, data, start):
+        self.asked = True
+        return super()._parse_main(data, start)
+
+
+# Where the states read a token: the first one, before a buffer is there, those that the pattern leaves out, and `<zz>` of the end.
+STATE_TOKENS = {
+    "no-segments": [1, 20], "operators": [0, 56], "numbers": [0, 147], "names-and-containers": [0, 55], "strings": [0, 41],
+    "native-buffer-boundary": [0, 4095, 8192, 8211], "blanks": [6, 28], "exact-limits": [1, 25], "words": [0, 42],
+    "comments": [5, 10], "escapes": [0, 4, 11, 17, 46], "irregular-hex": [0, 5, 10, 39], "irregular-tokens": [0, 111, 133],
+    "split-segments": [0, 37],
+}
+
+
+def _copied_tokens(size):
+    """Position, token and next position of every source above from buffers of this size, and where the states read a token."""
+    result, asked = {}, {}
+    for name, (parts, _limits, _scanned) in TOKENS.items():
+        parser, result[name], asked[name] = _AskedParser(io.BytesIO(b"".join(parts) + b" {>}<41>>>>1.5.5-2+.<zz>(\\777)")), [], []
+        parser.BUFSIZ = size
+        with pytest.raises((AssertionError, psparser.PSEOF)) as end:
+            while True:
+                parser.asked = False
+                position, token = parser.nexttoken()
+                result[name].append((position, repr(token), parser.bufpos + parser.charpos))
+                asked[name] += [position] * parser.asked
+        result[name].append(repr(end.value))
+    return result, asked
+
+
+def test_the_pattern_of_the_copied_parser_reads_the_tokens_of_its_states(monkeypatch):
+    # GIVEN buffers that hold a whole source or cut its tokens
+    sizes = (3, 64, 4096)
+    actual = {size: _copied_tokens(size) for size in sizes}
+    # WHEN the pattern never matches, so that the states of pdfminer read everything
+    monkeypatch.setattr(psparser, "PLAIN_TOKEN", re.compile(rb"(?!)"))
+    expected = {size: _copied_tokens(size)[0] for size in sizes}
+    # THEN positions, tokens and the error at the end are the same, and the pattern left only the irregular tokens to the states
+    assert ({size: tokens for size, (tokens, _asked) in actual.items()}, actual[4096][1]) == (expected, STATE_TOKENS), (
+        "the pattern reads every plain token and takes only what the states would read")
+
+
+class _CountingParser(psparser.PSBaseParser):
+    """Count the bytes of every new object that holds the unfinished token; one that grows in place costs nothing."""
+    copied, held = 0, None
+
+    @property
+    def _curtoken(self):
+        return self.held
+
+    @_curtoken.setter
+    def _curtoken(self, value):
+        self.copied += len(value) if value is not self.held else 0
+        self.held = value
+
+
+# Source, token and the copied bytes: at most the first byte of a token.
+LONG_TOKENS = {
+    "nested string": (b"(" * 6000 + b")" * 6000, b"(" * 5999 + b")" * 5999, 0),
+    "escaped string": (b"(" + b"\\101" * 3000 + b")", b"A" * 3000, 0),
+    "name": (b"/" + b"#41" * 3000 + b" ", LIT("A" * 3000), 0),
+    "name of no text": (b"/" + b"#ff" * 3000 + b" ", LIT(b"\xff" * 3000), 0),
+    "hexadecimal string": (b"<" + b"4 1 " * 3000 + b">", b"A" * 3000, 0),
+    "keyword": (b"w" * 9000 + b" ", psparser.KWD(b"w" * 9000), 1),
+    "decimal": (b"0." + b"0" * 9000 + b" ", 0.0, 1),
+    "number after a comment": (b"%" + b"c" * 9000 + b"\n7 ", 7, 2),
+}
+
+
+def test_long_tokens_of_the_copied_parser_grow_without_being_copied():
+    # GIVEN one token of several buffers in each source
+    actual = {}
+    for name, (source, _token, _copied) in LONG_TOKENS.items():
+        parser = _CountingParser(io.BytesIO(source))
+        # WHEN the copied parser reads it
+        _position, token = parser.nexttoken()
+        actual[name] = type(token), token, parser.copied
+    # THEN no part of a token is copied again for the bytes after it
+    assert actual == {name: (type(token), token, copied) for name, (_source, token, copied) in LONG_TOKENS.items()}, (
+        "the work for a token may only grow with its length")
+
+
+def test_an_inline_image_of_the_copied_parser_grows_without_being_copied():
+    # GIVEN an image of two buffers whose bytes all look like the start of its end
+    parser, copied, held = pdfinterp.PDFContentParser([PDFStream({}, b"E" * 6000 + b"\nEI Q")]), 0, None
+
+    def count(frame, _event, _value):
+        """Add the bytes of every new object that holds the image; one that grows in place costs nothing."""
+        nonlocal copied, held
+        data = frame.f_locals.get("data", held)
+        copied += len(data) if data is not held else 0
+        held = data
+        return count
+
+    previous = sys.gettrace()
+    sys.settrace(lambda frame, _event, _value: count if frame.f_code is parser.get_inline_data.__code__ else None)
+    # WHEN the copied parser reads it
+    try:
+        position, data = parser.get_inline_data(0)
+    finally:
+        sys.settrace(previous)
+    # THEN only taking off its end and the line end before that copies it
+    assert (position, type(data), data, copied) == (0, bytes, b"E" * 6000, 6001 + 6000), "the work may only grow with the image"
 
 
 REFUSED = {

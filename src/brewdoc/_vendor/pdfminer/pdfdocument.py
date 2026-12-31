@@ -842,7 +842,6 @@ class PDFDocument:
         """
         if not self.xrefs:
             raise PDFException("PDFDocument is not initialized")
-        log.debug("getobj: objid=%r", objid)
         obj: object  # Initialize to satisfy mypy; always assigned in branches below
         genno: int
         if objid in self._cached_objs:
@@ -869,7 +868,6 @@ class PDFDocument:
                     continue
             else:
                 raise PDFObjectNotFound(objid)
-            log.debug("register: objid=%r: %r", objid, obj)
             if self.caching:
                 self._cached_objs[objid] = (obj, genno)
         return obj

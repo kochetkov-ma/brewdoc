@@ -157,6 +157,15 @@ ESC_STRING = {
 
 PSBaseParserToken = Union[float, bool, PSLiteral, PSKeyword, bytes]
 
+# Groups: skipped bytes, integer, decimal, keyword, name, string, hexadecimal string, sign. int() refuses very long numbers.
+PLAIN_TOKEN = re.compile(
+    rb""" ((?:>(?!>))?[\s\x00]*+) (?:
+    ([+-]?[0-9]{1,99}+)(?=[^0-9.]) | ([+-]?(?:[0-9]{1,99}+\.[0-9]{0,99}+|\.[0-9]{1,99}+))(?=[^0-9])
+    | ([A-Za-z][^#/%\[\]()<>{}\s]*+)(?!\Z) | /([^#/%\[\]()<>{}\s]*+)(?=[^#])
+    | \(([^()\\]*+)\) | <((?:[0-9A-Fa-f]{2})*+)(?=>) | (<<|>>|[\[\]{}'"]))""",
+    re.VERBOSE,
+)
+
 
 class PSBaseParser:
     """Most basic PostScript parser that performs only tokenization."""
@@ -184,7 +193,7 @@ class PSBaseParser:
         self.charpos = 0
         # reset the status for nexttoken()
         self._parse1 = self._parse_main
-        self._curtoken = b""
+        self._curtoken = bytearray()
         self._curtokenpos = 0
         self._tokens: list[tuple[int, PSBaseParserToken]] = []
         self.eof = False
@@ -261,36 +270,36 @@ class PSBaseParser:
         c = s[j : j + 1]
         self._curtokenpos = self.bufpos + j
         if c == b"%":
-            self._curtoken = b"%"
+            self._curtoken = bytearray(b"%")
             self._parse1 = self._parse_comment
             return j + 1
         elif c == b"/":
-            self._curtoken = b""
+            self._curtoken = bytearray()
             self._parse1 = self._parse_literal
             return j + 1
         elif c in b"-+" or c.isdigit():
-            self._curtoken = c
+            self._curtoken = bytearray(c)
             self._parse1 = self._parse_number
             return j + 1
         elif c == b".":
-            self._curtoken = c
+            self._curtoken = bytearray(c)
             self._parse1 = self._parse_float
             return j + 1
         elif c.isalpha():
-            self._curtoken = c
+            self._curtoken = bytearray(c)
             self._parse1 = self._parse_keyword
             return j + 1
         elif c == b"(":
-            self._curtoken = b""
+            self._curtoken = bytearray()
             self.paren = 1
             self._parse1 = self._parse_string
             return j + 1
         elif c == b"<":
-            self._curtoken = b""
+            self._curtoken = bytearray()
             self._parse1 = self._parse_wopen
             return j + 1
         elif c == b">":
-            self._curtoken = b""
+            self._curtoken = bytearray()
             self._parse1 = self._parse_wclose
             return j + 1
         elif c == b"\x00":
@@ -329,7 +338,7 @@ class PSBaseParser:
         try:
             name: str | bytes = str(self._curtoken, "utf-8")
         except Exception:
-            name = self._curtoken
+            name = bytes(self._curtoken)
         self._add_token(LIT(name))
         self._parse1 = self._parse_main
         return j
@@ -386,7 +395,7 @@ class PSBaseParser:
         elif self._curtoken == b"false":
             token = False
         else:
-            token = KWD(self._curtoken)
+            token = KWD(bytes(self._curtoken))
         self._add_token(token)
         self._parse1 = self._parse_main
         return j
@@ -413,7 +422,7 @@ class PSBaseParser:
                 # WTF, they said balanced parens need no special treatment.
                 self._curtoken += c
                 return j + 1
-        self._add_token(self._curtoken)
+        self._add_token(bytes(self._curtoken))
         self._parse1 = self._parse_main
         return j + 1
 
@@ -483,6 +492,30 @@ class PSBaseParser:
         if self.eof:
             # It's not really unexpected, come on now...
             raise PSEOF("Unexpected EOF")
+        if not self._tokens and self._parse1 == self._parse_main:
+            m = PLAIN_TOKEN.match(self.buf, self.charpos)
+            if m:
+                self.charpos = m.end()
+                kind = m.lastindex
+                raw = m[kind]
+                if kind == 2:
+                    plain: PSBaseParserToken = int(raw)
+                elif kind == 3:
+                    plain = float(raw)
+                elif kind == 4:
+                    plain = raw == b"true" if raw in (b"true", b"false") else KWD(raw)
+                elif kind == 5:
+                    try:
+                        plain = LIT(str(raw, "utf-8"))
+                    except UnicodeDecodeError:
+                        plain = LIT(raw)
+                elif kind == 6:
+                    plain = raw
+                elif kind == 7:
+                    plain = bytes.fromhex(raw.decode("ascii"))
+                else:
+                    plain = KWD(raw)
+                return self.bufpos + m.end(1), plain
         while not self._tokens:
             try:
                 changed_stream = self.fillbuf()
@@ -501,9 +534,7 @@ class PSBaseParser:
                 # Oh, so there wasn't actually a token there? OK.
                 if not self._tokens:
                     raise
-        token = self._tokens.pop(0)
-        log.debug("nexttoken: %r", token)
-        return token
+        return self._tokens.pop(0)
 
 
 # Stack slots may by occupied by any of:
@@ -548,23 +579,17 @@ class PSStackParser(PSBaseParser, Generic[ExtraT]):
         return objs
 
     def add_results(self, *objs: PSStackEntry[ExtraT]) -> None:
-        try:
-            log.debug("add_results: %r", objs)
-        except Exception:
-            log.debug("add_results: (unprintable object)")
         self.results.extend(objs)
 
     def start_type(self, pos: int, type: str) -> None:
         self.context.append((pos, self.curtype, self.curstack))
         (self.curtype, self.curstack) = (type, [])
-        log.debug("start_type: pos=%r, type=%r", pos, type)
 
     def end_type(self, type: str) -> tuple[int, list[PSStackType[ExtraT]]]:
         if self.curtype != type:
             raise PSTypeError(f"Type mismatch: {self.curtype!r} != {type!r}")
         objs = [obj for (_, obj) in self.curstack]
         (pos, self.curtype, self.curstack) = self.context.pop()
-        log.debug("end_type: pos=%r, type=%r, objs=%r", pos, type, objs)
         return (pos, objs)
 
     def do_keyword(self, pos: int, token: PSKeyword) -> None:
@@ -623,12 +648,6 @@ class PSStackParser(PSBaseParser, Generic[ExtraT]):
                     if settings.STRICT:
                         raise
             elif isinstance(token, PSKeyword):
-                log.debug(
-                    "do_keyword: pos=%r, token=%r, stack=%r",
-                    pos,
-                    token,
-                    self.curstack,
-                )
                 self.do_keyword(pos, token)
             else:
                 log.error(
@@ -643,9 +662,4 @@ class PSStackParser(PSBaseParser, Generic[ExtraT]):
                 continue
             else:
                 self.flush()
-        obj = self.results.pop(0)
-        try:
-            log.debug("nextobject: %r", obj)
-        except Exception:
-            log.debug("nextobject: (unprintable object)")
-        return obj
+        return self.results.pop(0)
