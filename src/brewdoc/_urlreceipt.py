@@ -69,19 +69,19 @@ def _post_entry(usage: Usage) -> dict:
 
 class Evidence:
     """What is known so far of one page or document. The phases of a call fill it in, only `verdict` turns it into a receipt."""
-    status = "refused"  # Where no scripts ran: "refused" until the page is judged, then "static" or, for a document, "not_applied".
+    status = "static"  # Where no scripts ran, or "not_applied" for a document.
     address: str | None = None  # As the receipt shows it.
     scripted = False  # Whether the scripts of the page may run.
     idle = False  # Whether it has scripts that did not start.
     lacks: tuple[tuple[str, str | None], ...] = ()  # Category and address of what was missing before the choice.
     run: Run | None = None
-    picked: Choice | Refusal | None = None
-    printing = False  # Whether the chosen state holds text, so that the fields below are known.
-    waits = False  # Whether it still says that it loads.
+    refused = False  # Whether a request was one too many.
+    repeated = False  # Whether an answered POST was asked again.
     led_to: str | None = None  # The check that the page would have answered by leading on.
     withheld: str | None = None  # The same of a request of its scripts, or of `led_to`.
+    picked: Choice | Refusal | None = None
+    waits = False  # Whether the chosen state still says that it loads.
     styled: bool | None = None  # Whether its style sheets were read. None: nobody asked, or it has none.
-    repeated = False  # Whether an answered POST was asked again.
     unsure = False  # Whether the page took the place of words that may have been the content.
 
     def __init__(self, **known) -> None:
@@ -115,59 +115,62 @@ class Verdict(NamedTuple):
 def verdict(known: Evidence, ending: Rescued | Failed | None = None, after: Iterable[tuple[str, str | None]] = ()) -> Verdict:
     """Say how complete a page is, and why. It alone fills these fields of a receipt. Without `ending` the chosen state is printed,
     `after` is what its conversion found."""
-    run, picked, lacks = known.run, known.picked, [*known.lacks]
-    status, first, challenge = known.status, cause("scripts_not_started") if known.idle else None, None
-    errors, count = [], 0
-    if run:
-        status, first, errors, count = "partial" if run.partial else "settled", run.cause, [*run.errors], run.count
+    run, picked, address, lacks = known.run, known.picked, known.address, [*known.lacks]
+    # Whether scripts brought nothing better to a page with little text. Of a short page they leave no trace then.
+    kept = picked and picked.ending == "withdrawn" and not (picked.doubt or known.waits)
+    if kept and not picked.check.thin:
+        run = None
+    first, errors, count = (run.cause, [*run.errors], run.count) if run else (None, [], 0)
     if picked:
-        challenge = picked.dropped
-        if picked.earlier and run.fallback:  # The note that the original page is used is no longer true.
+        if run and picked.earlier and run.fallback:  # The note that the original page is used is no longer true.
             errors = [error for error in errors if error["category"] != run.fallback]
             count -= len(run.errors) - len(errors)
         if picked.earlier or picked.doubt:
-            lacks.append(("content_not_confirmed", known.address))
-        if picked.ending == "withdrawn" and not picked.doubt:
-            status = "static"
-            if not picked.check.thin:
-                errors, count, first = [], 0, None
-        elif picked.ending == "timers":
-            first = cause("limit", "timers")
+            lacks.append(("content_not_confirmed", address))
         if picked.ending in ("restored", "timers", "offer") and picked.kind != "javascript_dom":
             lack = {"embedded_data": "javascript_required", "static_html": "content_not_confirmed"}.get(picked.kind)
-            lacks.append((lack or picked.kind, known.address if lack else None))
-    if lacks:
-        status = "partial"
-    if known.printing:
-        if known.waits:
-            status, first = "partial", first or (cause("loading_text") if picked.kind == "javascript_dom" else None)
-        if known.led_to or known.withheld and status != "static":
-            status, challenge = "partial", challenge or known.withheld
-            if not first or first["kind"] in ("script_error", "loading_text", "scripts_not_started"):
-                first = cause("captcha", known.withheld)
-        if picked.check.captcha:
-            status, challenge, first = "partial", picked.check.captcha, cause("captcha", picked.check.captcha)
-        elif status == "partial" and challenge not in (None, "login"):
-            first = first or cause("captcha", challenge)
-        if known.styled is False:
-            lacks.append(("stylesheet_unavailable", None))
-    if known.repeated and first in (None, cause("scripts_not_started")):
-        status, first = "partial", cause("limit", "repeated_post")
+            lacks.append((lack or picked.kind, address if lack else None))
+    if known.styled is False:
+        lacks.append(("stylesheet_unavailable", None))
     if known.unsure:
-        lacks.append(("content_not_confirmed", known.address))
+        lacks.append(("content_not_confirmed", address))
     if isinstance(ending, Rescued):
         lacks += ending.lacks
-        challenge = ending.challenge or challenge
-        first = cause("captcha", ending.challenge) if ending.challenge not in (None, "login") else first
     lacks += after
+
+    shown = ending.challenge if ending else picked and picked.check.captcha
+    dropped = picked and picked.dropped
+    asked = known.led_to or (None if kept else known.withheld)  # Many pages with little text ask a check in the background.
+    met = _captcha(dropped) or _captcha(asked)
+    # The first cause is the first of these: what the reader sees or can act on stands before what may follow from it.
+    causes = (_captcha(shown),
+              cause("limit", "timers") if picked and picked.ending == "timers" else None,
+              ending.spent if isinstance(ending, Failed) else None,
+              first if first and first["kind"] == "limit" else None,
+              met,
+              cause("limit", "requests") if run and known.refused else None,
+              first,
+              cause("limit", "repeated_post") if known.repeated else None,
+              cause("scripts_not_started") if known.idle else None,
+              cause("loading_text") if known.waits and picked.kind == "javascript_dom" else None)
     if isinstance(ending, Failed):
-        status, challenge, lacks, errors, count = "refused", ending.challenge, [(ending.stage, ending.address)], [], 0
-        first = cause("captcha", challenge) if challenge not in (None, "login") else first or ending.spent
-    elif lacks:
+        status, errors, count, lacks = "refused", [], 0, [(ending.stage, ending.address)]
+    elif lacks or known.waits or _captcha(shown) or met and not (kept and dropped):
         status = "partial"
+    elif kept:
+        status = "static"
+    elif known.repeated or run and run.partial:
+        status = "partial"
+    else:
+        status = "settled" if run else known.status
     errors, count = _listed(errors, count, lacks)
-    return Verdict(status, first, challenge, errors, count,
+    return Verdict(status, next(filter(None, causes), None), shown or dropped or asked or None, errors, count,
                    [name for name in _UNSUPPORTED[known.scripted] if not (known.styled and name == "stylesheets")])
+
+
+def _captcha(name: str | None) -> dict | None:
+    """Return the cause of a captcha or bot check. A login is no cause."""
+    return cause("captcha", name) if name and name != "login" else None
 
 
 def _listed(errors: list[dict], count: int, lacks: Iterable[tuple[str, str | None]]) -> tuple[list[dict], int]:

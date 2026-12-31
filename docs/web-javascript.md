@@ -117,7 +117,7 @@ Any other is the failed step, like `dns`.
 
 ## The first cause
 
-`acquisition.first_cause` in the receipt names what went wrong first.
+`acquisition.first_cause` in the receipt names one cause, the first of: captcha on the page, limit that stopped the scripts, captcha asked by page or script, 300 requests, error, missing function or refused request, repeated POST, scripts not started, loading text.
 
 ```json
 {"kind": "browser_function", "name": "WebSocket", "script_host": "www.example.com", "script_line": 1}
@@ -131,12 +131,12 @@ Any other is the failed step, like `dns`.
 | `request_method` | A request with a method or option that BrewDoc does not send | The method |
 | `limit` | A [limit](limits.md#scripts) stopped the scripts or a request, or a POST was repeated | `cpu_step`, `time`, `heap`, `timers`, `jobs`, `storage`, `script_size`, `requests`, `bytes`, `dom` or `repeated_post` |
 | `scripts_not_started` | The page has scripts, but looked complete without them. `null` with scripts off | `other` |
-| `loading_text` | The page still shows loading text, nothing else failed | `other` |
+| `loading_text` | The page still shows loading text | `other` |
 | `captcha` | The page shows or asked a captcha or bot check | As `challenge` |
 
 - Names outside BrewDoc's lists are `other`.
 - `script_line` counts from the start of the script. Host and line are `null` if unknown. An error counts from where it was made.
-- `requests` and `repeated_post` stop no script and are named only without another cause. A repeated POST [gets the first answer again](web-script-reference.md#post-requests). A script file or static import above 300 gives `script_error`, with `counts.requests` at 300 or more, because POSTs count there too.
+- `requests` and `repeated_post` stop no script. A repeated POST [gets the first answer](web-script-reference.md#post-requests).
 - If a limit brings back the original page or an earlier state, it is the cause.
 - A caught error printed with `console.error` counts only if the capture is incomplete without another cause.
 - `null`: none seen. The page can still be `partial`: see `errors` and `pending`.
