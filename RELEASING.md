@@ -88,9 +88,13 @@ rendered anchor behavior or consumer availability.
 
 ## Security reports on copied code
 
-BrewDoc contains copies of pdfminer.six, pdfplumber, LinkeDOM and QuickJS-ng, so users get their security fixes only with a
-new BrewDoc version. Every Monday the workflow `upstream` asks [OSV](https://osv.dev/) for reports on the pinned versions and
-fails if there are any. A confirmed hit, one that BrewDoc can reach, means a patch release. To ask at any time:
+BrewDoc contains copies of pdfminer.six, pdfplumber, LinkeDOM with the npm packages in its bundle, and QuickJS-ng, so users
+get their security fixes only with a new BrewDoc version. Every Monday the workflow `upstream` asks [OSV](https://osv.dev/)
+for reports on the pinned versions, those of the bundled packages read from `THIRD_PARTY_NOTICES.txt`. It does not ask about
+the data copied from other projects, such as character maps. OSV can answer for an unknown version as for one without reports.
+The run fails for each report that is not in `REVIEWED` of `check_advisories.py`, for an incomplete answer, and for an entry
+of `REVIEWED` that OSV no longer returns. Read a new report and try it with a page or file. If BrewDoc can be harmed, make a
+patch release, otherwise add its ID with the reason. To ask at any time:
 `gh workflow run upstream.yml -R kochetkov-ma/brewdoc`.
 
 ## Channels and publisher setup

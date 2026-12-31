@@ -497,19 +497,27 @@ def test_workflows_use_the_pinned_tools_and_admit_npm_reports_only_from_the_main
     assert upload[1] == f"always() && matrix.node == '{node}'", "only the main Node version may upload the admission report"
 
 
-def test_weekly_check_asks_for_every_copied_version_and_names_each_report(monkeypatch, capsys):
-    # GIVEN the versions that the notices state, and answers of the database for them
+def test_weekly_check_asks_for_every_copied_version_and_names_each_new_report(tmp_path, monkeypatch, capsys):
+    # GIVEN the versions that the notices state, one reviewed report, and answers of the database by package
     advisories, asked = pack_script("check_advisories"), []
     notices = (CHECKOUT / "src/brewdoc/_vendor/THIRD_PARTY_NOTICES.txt").read_text(encoding="utf-8")
     plumber, miner, dom, engine = (re.search(pattern, notices, re.MULTILINE)[1] for pattern in (
         r"^pdfplumber (\S+), copy", r"^pdfminer\.six (\S+), copy", r"^LinkeDOM (\S+) published", r"^QuickJS-ng .* upstream (\S+) header"))
-    head, engine_url = "Security reports on copied code, see https://osv.dev/<id>\n", "https://github.com/quickjs-ng/quickjs"
-    clean = f"OSV knows no security report on pdfplumber {plumber}, pdfminer_six {miner}, linkedom {dom}, {engine_url} v{engine}\n"
-    rows = {"no report": ([{}] * 4, (None, clean)),
-            "two packages": ([{}, {"vulns": [{"id": "GHSA-1"}, {"id": "PYSEC-2"}]}, {}, {"vulns": [{"id": "CVE-3"}]}],
-                             (f"{head}pdfminer_six {miner}: GHSA-1, PYSEC-2\n{engine_url} v{engine}: CVE-3", "")),
-            "cut answer": ([{}, {}, {"next_page_token": "more"}, {}], (f"{head}linkedom {dom}: incomplete answer", "")),
-            "lost answer": ([{}] * 3, ("zip() argument 2 is shorter than argument 1", ""))}
+    bundled = [tuple(line.split(" ")) for line in re.findall(r"^(.+)\nhttps://registry\.npmjs\.org/", notices, re.MULTILINE)]
+    assert (len(bundled), dict(bundled)["css-what"]) == (19, "8.0.0"), "the notices must list every package of the LinkeDOM bundle"
+    engine_url = "https://github.com/quickjs-ng/quickjs"
+    packages = [("PyPI", "pdfplumber", plumber), ("PyPI", "pdfminer_six", miner), ("npm", "linkedom", dom),
+                *(("npm", name, version) for name, version in bundled), ("GIT", engine_url, "v" + engine)]
+    known, head = {"vulns": [{"id": "GHSA-known"}]}, "Security reports on copied code, see https://osv.dev/<id>\n"
+    clean = "OSV knows no new security report on " + ", ".join(f"{name} {version}" for _system, name, version in packages) + "\nGHSA-known: harmless\n"
+    incomplete = (f"{head}linkedom {dom}: incomplete answer", "")
+    rows = {"reviewed": ({}, (None, clean)),
+            "new reports": ({1: {"vulns": [{"id": "GHSA-1"}, {"id": "PYSEC-2"}]}, 5: {"vulns": [{"id": "GHSA-known"}, {"id": "GHSA-3"}]}},
+                            (f"{head}pdfminer_six {miner}: GHSA-1, PYSEC-2\ncss-what 8.0.0: GHSA-3", "")),
+            "gone": ({5: {}}, (f"{head}GHSA-known: reviewed, but not in this answer", "")),
+            **{f"answer {shape}": ({2: shape}, incomplete) for shape in (
+                None, "", 0, [], {"vulns": []}, {"vulns": None}, {"vulns": [{}]}, {"next_page_token": "more"},
+                {"vulns": [{"id": "GHSA-known"}], "next_page_token": "more"})}}
 
     def answer(results, request, timeout):
         """Keep the question and give the prepared answer."""
@@ -526,13 +534,21 @@ def test_weekly_check_asks_for_every_copied_version_and_names_each_report(monkey
         return reason, capsys.readouterr().out
 
     monkeypatch.setattr("sys.argv", ["check_advisories"])
-    # WHEN the weekly run reads each answer
-    actual = {name: outcome(results) for name, (results, _wanted) in rows.items()}
-    # THEN each run asks for the shipped versions, and only an answer without reports is green
-    packages = [("PyPI", "pdfplumber", plumber), ("PyPI", "pdfminer_six", miner), ("npm", "linkedom", dom), ("GIT", engine_url, "v" + engine)]
+    monkeypatch.setattr(advisories, "REVIEWED", {"GHSA-known": "harmless"}, raising=False)
+    # WHEN the weekly run reads each answer, a lost one, and notices whose address names another version
+    quiet = [known if number == 5 else {} for number in range(len(packages))]
+    actual = {name: outcome([changed.get(number, usual) for number, usual in enumerate(quiet)]) for name, (changed, _wanted) in rows.items()}
+    actual["lost answer"], questions = outcome(quiet[:-1]), len(rows) + 1
+    changed = tmp_path / "notices.txt"
+    changed.write_text(notices.replace("css-what 8.0.0\n", "css-what 8.1.0\n"), encoding="utf-8")
+    monkeypatch.setattr(advisories, "NOTICES", changed, raising=False)
+    actual["other address"] = outcome(quiet)
+    # THEN each run asks for the shipped versions, and only an answer without new reports is green
     question = {"queries": [{"package": {"ecosystem": ecosystem, "name": name}, "version": version} for ecosystem, name, version in packages]}
-    assert asked == [("https://api.osv.dev/v1/querybatch", question)] * len(rows), "a repeated version would miss the next upgrade"
-    assert actual == {name: wanted for name, (_results, wanted) in rows.items()}, "a report must not pass unseen"
+    assert asked == [("https://api.osv.dev/v1/querybatch", question)] * questions, "a repeated version would miss the next upgrade"
+    assert actual == {**{name: wanted for name, (_changed, wanted) in rows.items()},
+                      "lost answer": ("zip() argument 2 is shorter than argument 1", ""),
+                      "other address": ("A bundled package in the notices has no version, or its address names another one", "")}, "a report must not pass unseen"
 
 
 def test_producer_must_be_the_finished_successful_main_run_of_the_commit():
