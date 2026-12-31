@@ -106,9 +106,9 @@ Tables in `.odt` and `.odp`:
 
 | Limit | Value |
 |-|-:|
-| One web page (cut there: `page_cut`) or data answer | 8 MiB |
+| One web page, JSON, XML, CSV or other text (cut there: `page_cut`), or data answer | 8 MiB |
 | One script or module | 24 MiB |
-| One document or text, else an error | 32 MiB |
+| One document, `.txt` or `.md`, else an error | 32 MiB |
 | All answers, also broken ones. As much again for answers to POST | 32 MiB |
 | Headers and chunk sizes of one answer | 256 KiB |
 | Headers of one request of a script | 16 KiB |

@@ -21,13 +21,13 @@ brewdoc --url https://example.com/ --insecure --out page.md          # any certi
 |---|---|
 | none | Runs scripts if content seems missing or [the page has little text](web-javascript.md#when-scripts-run) |
 | `--render-js auto` | The same, but an error if the engine is missing |
-| `--render-js always`, or `--render-js` alone | Runs them on every page |
+| `--render-js always`, or `--render-js` alone | Runs them on [nearly every page](#what-is-still-an-error) |
 | `--no-render-js` | Never runs them |
 | `--no-allow-post` | Scripts send no POST. Content can be missing |
 
-**Scripts may [send data by POST](web-script-reference.md#post-requests), as in a browser.** They can change something on a server, such as an order or a vote, and send data to any public site, trackers too. Two runs send twice.
+**Scripts may [send data by POST](web-script-reference.md#post-requests).** They can change something on a server, such as an order or a vote, and send data to any public site, trackers too. Two runs send twice.
 
-`--timeout SECONDS` limits the total wait, 30 by default. Scripts get the first 12 seconds of it, or half if less, plus up to a third for POSTs. A slow page leaves them less.
+`--timeout SECONDS` limits the total wait, 30 by default. Scripts get the first 12 seconds of it, or half if less, plus up to a third for POSTs.
 
 ## Did I get everything?
 
@@ -37,13 +37,13 @@ See line 1, the [receipt](receipt.md#web-addresses).
 |---|---|
 | `static` | Converted as loaded. No script ran, or they added nothing. Later text can be missing without a warning |
 | `settled` | Scripts ran and came to rest |
-| `partial` | A warning, not proof of a loss: [all causes](web-javascript.md#why-a-capture-is-partial). `reason` ends with `Partial page capture. Some content may be missing.` |
+| `partial` | A warning, not proof of a loss: [all causes](web-javascript.md#why-a-capture-is-partial). |
 
 If `file_ok` is `false`, nothing was written: [why](#what-is-still-an-error).
 
 ## Online documents
 
-The address may point to any [supported format](formats/README.md). The bytes decide the type, not the label. Other text, like JSON, XML or CSV, prints as it is. Pictures, sound, fonts and other binary data are an error. Scripts in downloads or HTML labeled JSON do not run. If the charset is unknown or wrong, a mark in the page or valid UTF-8 decides, else a guess or `�`, `partial`. `/../` in addresses is resolved.
+The address may point to any [supported format](formats/README.md). The bytes decide the type, not the label. Other text, like JSON, XML or CSV, prints as it is, up to 8 MiB. Pictures, sound, fonts and other binary data are an error. Scripts in downloads or HTML labeled JSON do not run. If the charset is unknown or wrong, a mark in the page or valid UTF-8 decides, else a guess or `�`, `partial`. `/../` in addresses is resolved.
 
 ## Redirects
 
@@ -73,7 +73,7 @@ A page with little text needs the last, or the second and an inline script openi
 
 ## What is still an error
 
-BrewDoc prints every page that shows something. A login, captcha, error status, notice, cut page or stopped script gives exit code 0, `partial` and the cause in `errors`, a captcha in `challenge`. With an error status scripts run only at 404. Exit code 1: nothing can be printed. `hint` names the next step. Reasons:
+BrewDoc prints every page that shows something. A login, captcha, error status, notice, cut page or stopped script gives exit code 0, `partial` and the cause in `errors`, a captcha in `challenge`. Scripts never run on bot checks, logins and errors but 404. Exit code 1: nothing can be printed. `hint` names the next step. Common reasons:
 
 | `reason` starts with | Cause | What to do |
 |---|---|---|
@@ -84,20 +84,20 @@ BrewDoc prints every page that shows something. A login, captcha, error status, 
 | `URL TLS certificate refused` | Expired or unknown | Check the address, or `--insecure` |
 | `URL HTTP status refused: 404`, `URL content type refused`, `URL document format` | Error without text, or binary data | Check the address |
 | `URL content encoding`, `URL .docx content`, `URL response byte limit` | Damaged, or above 32 MiB | Download it |
-| `URL page has no readable text, only a captcha`, `URL page content was not produced`, `URL redirect repeated`, `URL request count`, `URL aggregate byte`, `JavaScript limit`, `JavaScript engine crashed`, `JavaScript capture failed` | Only a captcha, failing scripts, or endless reloads | Save it in a browser and convert it |
+| `URL page has no readable text, only a captcha`, `URL page content was not produced`, `URL redirect`, `URL request count`, `URL aggregate byte`, `JavaScript limit`, `JavaScript engine crashed`, `JavaScript capture failed` | Only a captcha, failing scripts, or endless or refused steps | Save it in a browser and convert it |
 | `JavaScript engine unavailable` | Engine missing | Leave out `--render-js` |
-| `URL page has no readable text without its scripts` | Scripts not run | Try `--render-js always` |
-| `URL page has no readable text`, nothing after it | No label, or its scripts fail | Open it in a browser |
+| `URL page needs JavaScript`, `URL page has no readable text without its scripts` | Scripts not run | Try `--render-js always` |
+| `URL page has no readable text`, alone | No label, or its scripts fail | Open it in a browser |
 
-BrewDoc never solves a captcha or logs in. It knows them by [fixed marks](web-javascript.md#when-scripts-run).
+BrewDoc never solves a captcha or logs in. It knows captchas by [fixed marks](web-javascript.md#when-scripts-run), a login by a password field under the bare title `Login`, `Log in` or `Sign in`. Others convert unmarked.
 
 ## What it sends and to whom
 
-- Only public addresses, on ports that browsers open. Each lookup and connection is checked. `--allow-private` adds the host you type. A public script on a typed `localhost` page can ask its other ports, as in a browser.
-- No passwords, logins or proxy settings of your system, no browser cookies.
+- Only public addresses, on ports that browsers open. Each lookup and connection is checked. `--allow-private` adds the host you type. A public script on a typed `localhost` page can ask its other ports.
+- No passwords, browser cookies or proxy settings of your system.
 - [Cookies](web-script-reference.md#cookies) that a page sets go back only to its own site, also with `--no-render-js`. They end with the call and never reach the disk.
-- `--no-allow-post` stops only POST: scripts can still send data to any public site by GET and HEAD. `--no-render-js` turns scripts off.
-- Your system's trust store checks certificates. macOS and Windows may fetch a missing intermediate one outside BrewDoc's address checks. `--insecure` (`-k`) skips the check for the whole call: others on the way can read and change the page and what scripts send. Only for known sites.
+- `--no-allow-post` stops only POST: scripts can still send data to any public site by GET and HEAD.
+- Your system's trust store checks certificates. macOS and Windows may fetch a missing intermediate one outside BrewDoc's address checks. `--insecure` (`-k`) skips the check for the whole call: others on the way can read and change all data. Only for known sites.
 - A failed request is not repeated. [Limits](limits.md#web-addresses): 300 requests and 32 MiB, for POST 75 and 32 MiB more. Unused files loaded ahead come on top.
 - Pictures, fonts and videos are not loaded. Style sheets only with `--fetch-css`, from the same site.
 - Scripts cannot reach your files or programs. The engine has its own process with time and memory limits, but is no full sandbox against its flaws.
