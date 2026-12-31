@@ -20,7 +20,7 @@ from brewdoc._vendor.pdfminer.pdftypes import PDFStream, dict_value, list_value,
 from brewdoc._vendor.pdfminer.psparser import KWD, LIT, PSException, PSLiteral
 from brewdoc._vendor.pdfminer.utils import apply_matrix_pt, get_bound
 from brewdoc._vendor.pdfplumber.page import Page, PDFPageAggregatorWithMarkedContent
-from brewdoc._vendor.pdfplumber.utils import extract_text, extract_words, get_bbox_overlap, resolve_and_decode
+from brewdoc._vendor.pdfplumber.utils import extract_text, extract_words, get_bbox_overlap
 from brewdoc._vendor.pdfplumber.utils.exceptions import PdfminerException
 
 from brewdoc._inspection_common import InspectionContext, InspectionLimit
@@ -1647,7 +1647,7 @@ def _char_objects(page):
             return general(item)
         char = {key: getattr(item, key) for key in _GLYPH}
         char["object_type"], char["page_number"], char["text"] = "char", page.page_number, item.get_text()
-        char["ncs"] = resolve_and_decode(item.ncs.name)
+        char["ncs"] = item.ncs.name                 # pdfminer takes only 11 plain names, so nothing is to decode
         state = item.graphicstate
         for key, value in (("stroking_color", state.scolor), ("non_stroking_color", state.ncolor)):
             char[key] = value if isinstance(value, tuple) else (value,)
