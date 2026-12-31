@@ -150,6 +150,16 @@ def test_page_shows_what_its_scripts_left(monkeypatch):
         "emptied": (CATALOG, offer % "", {}, (0, "partial", FALLBACK, [FALLBACK], "Pear 8 EUR\n")),
         "loading": (CATALOG, offer % "Loading…", {}, (0, "partial", FALLBACK, [FALLBACK], "Pear 8 EUR\n")),
         "old browser": (CATALOG, outdated, {}, (0, "partial", FALLBACK, [FALLBACK], "Pear 8 EUR\n")),
+        "error": (CATALOG, offer % "<p>Something went wrong</p>", {}, (0, "partial", FALLBACK, [FALLBACK], "Pear 8 EUR\n")),
+        "loading in a paragraph": (CATALOG, offer % "<p>Loading…</p>", {}, (0, "partial", FALLBACK, [FALLBACK], "Pear 8 EUR\n")),
+        "error over a loading label": (offer % "Loading…", offer % "<p>Something went wrong</p>", {}, (
+            0, "settled", "javascript_dom", [], "Something went wrong\n")),
+        "new price beside an error": (CATALOG, offer % "<p>Something went wrong</p><p>Pear 9 EUR</p>", {}, (
+            0, "settled", "javascript_dom", [], "Something went wrong\n\nPear 9 EUR\n")),
+        "short news": (CATALOG, offer % "<p>Sold out</p>", {}, (0, "settled", "javascript_dom", [], "Sold out\n")),
+        "new price behind a cookie dialog": (
+            CATALOG, '<main aria-hidden="true"><p>Pear 9 EUR</p></main><div role="dialog"><p>We use cookies on this site. Accept all</p></div>', {}, (
+                0, "settled", "javascript_dom", [], "Pear 9 EUR\n\nWe use cookies on this site. Accept all\n")),
         "old browser, nothing before": ("<div id=app></div><script></script>", outdated, {}, (
             0, "partial", "javascript_dom", ["content_not_confirmed"], "# Your browser is unsupported, sorry.\n")),
         "page about browsers": (advice % "", advice % "Step 1", {}, (
@@ -189,8 +199,8 @@ def test_page_shows_what_its_scripts_left(monkeypatch):
             notice % "", notice % "Bus 5", {}, (0, "settled", "javascript_dom", [], "Bus 5\n"))}
     # WHEN each is converted
     found, expected = outcomes(table, lambda body, after, capture: shown(monkeypatch, body, after, **capture))
-    # THEN a page without text gives the page as loaded, and never as complete
-    assert found == expected, "a page that its scripts emptied must be printed in doubt"
+    # THEN a page without text or with a mere error or label gives the page as loaded, and never as complete
+    assert found == expected, "text that the scripts replaced by nothing better must be printed in doubt"
 
 
 def test_auto_preserves_noscript_link_only_after_failed_startup(monkeypatch):
@@ -239,17 +249,15 @@ def test_login_or_unusable_base_after_the_scripts_costs_no_text(monkeypatch):
     before = (0, "partial", "static_html", ["login_page"], "Pear 8 EUR\n")
     table = {
         "login": ("<title>Sign in</title>" + form, before),
-        "login with a label": ("<title>Sign in</title>" + form.replace("<input", "<label>Password</label><input"), (
-            0, "partial", "javascript_dom", ["login_page"], "Password\n")),
-        "login with a text": ("<title>Sign in</title><p>Members only</p>" + form, (
-            0, "partial", "javascript_dom", ["login_page"], "Members only\n")),
+        "login with a label": ("<title>Sign in</title>" + form.replace("<input", "<label>Password</label><input"), before),
+        "login with a text": ("<title>Sign in</title><p>Members only</p>" + form, before),
         "login in a document": ("<html><head><title>Sign in</title></head><body>%s</body></html>" % form, before),
         "base": (base % "Pear 9 EUR", (0, "settled", "javascript_dom", [], "Pear 9 EUR\n")),
         "base of an emptied page": (base % "", (0, "partial", "static_html", ["content_not_confirmed"], "Pear 8 EUR\n"))}
 
     # WHEN each is converted
     found, expected = outcomes(table, lambda after: shown(monkeypatch, CATALOG, after))
-    # THEN the catalog stands only for a login without a word, and the receipt names it
+    # THEN the catalog stands for every login, and the receipt names it
     assert found == expected, "a page behind a login must not hide the catalog"
 
 
