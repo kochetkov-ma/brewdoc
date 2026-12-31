@@ -360,6 +360,27 @@ def test_private_destination_fails_only_its_request():
         'partial', [{'category': 'ancillary_transport_failed', 'resource_url': 'http://127.0.0.1/'}], True, True), 'a refused request must fail alone'
 
 
+def test_other_engine_package_starts_no_child(monkeypatch):
+    # GIVEN an engine package of another version, or none, and no trust left from an earlier check
+    def absent(name):
+        """Fail like a package that is not installed."""
+        raise importlib.metadata.PackageNotFoundError(name)
+
+    started, refused = [], {}
+    monkeypatch.setattr(htmljs, '_SIGNAL_PREREQUISITE', False)
+    monkeypatch.setattr(htmljs.subprocess, 'Popen', lambda *args, **options: started.append(args))
+    # WHEN a page with a script is rendered
+    for name, version in {'other': lambda name: '0.18.0.9', 'absent': absent}.items():
+        monkeypatch.setattr(importlib.metadata, 'version', version)
+        with pytest.raises(htmljs.BrewdocError) as error:
+            render('<p>a</p><script>1</script>', 'https://fixture.test/', lambda request: None, time.monotonic() + 10, soft_window=1)
+        refused[name] = type(error.value).__name__, str(error.value)
+    # THEN the parent refuses before any child starts, because the script worker does not ask again
+    assert (refused, started) == ({
+        'other': ('BrewdocError', 'JS installed engine version refused'),
+        'absent': ('JSUnavailableError', 'JS runtime unavailable; install brewdoc[render-js]')}, []), 'only the parent compares the version'
+
+
 def test_success_and_soft_capture_reap_owned_worker(monkeypatch):
     # GIVEN cached prerequisites, so the capture worker is the only tracked child.
     htmljs._check_runtime()
