@@ -143,6 +143,53 @@ PLAIN_TOKEN = re.compile(
                 return self.bufpos + m.end(1), plain
         while not self._tokens:
 '''))
+# Nobody reads debug records for each token, object, operator and character code; the calls alone cost time.
+NO_DEBUG_RECORDS = (
+    Edit("psparser.py", '''        token = self._tokens.pop(0)
+        log.debug("nexttoken: %r", token)
+        return token
+''', '''        return self._tokens.pop(0)
+'''),
+    Edit("psparser.py", '''        try:
+            log.debug("add_results: %r", objs)
+        except Exception:
+            log.debug("add_results: (unprintable object)")
+''', ""),
+    Edit("psparser.py", '''        log.debug("start_type: pos=%r, type=%r", pos, type)
+''', ""),
+    Edit("psparser.py", '''        log.debug("end_type: pos=%r, type=%r, objs=%r", pos, type, objs)
+''', ""),
+    Edit("psparser.py", '''                log.debug(
+                    "do_keyword: pos=%r, token=%r, stack=%r",
+                    pos,
+                    token,
+                    self.curstack,
+                )
+''', ""),
+    Edit("psparser.py", '''        obj = self.results.pop(0)
+        try:
+            log.debug("nextobject: %r", obj)
+        except Exception:
+            log.debug("nextobject: (unprintable object)")
+        return obj
+''', '''        return self.results.pop(0)
+'''),
+    Edit("pdfinterp.py", '''                        log.debug("exec: %s %r", name, args)
+''', ""),
+    Edit("pdfinterp.py", '''                        log.debug("exec: %s", name)
+''', ""),
+    Edit("pdfdocument.py", '''        log.debug("getobj: objid=%r", objid)
+''', ""),
+    Edit("pdfdocument.py", '''            log.debug("register: objid=%r: %r", objid, obj)
+''', ""),
+    Edit("cmapdb.py", '''        log.debug("decode: %r, %r", self, code)
+''', ""),
+    Edit("cmapdb.py", '''        log.debug("get_unichr: %r, %r", self, cid)
+        return self.cid2unichr[cid]
+''', "        return self.cid2unichr[cid]\n"),
+    Edit("cmapdb.py", '''        log.debug("get_unichr: %r, %r", self, cid)
+        return chr(cid)
+''', "        return chr(cid)\n"))
 # Only HTMLConverter and TagExtractor of pdfminer guess the charset of bytes, and BrewDoc uses neither.
 NO_CHARSET_GUESS = (
     Edit("utils.py", "import charset_normalizer  # For str encoding detection\n\n", ""),
@@ -194,8 +241,8 @@ PACKAGES = {
         """__init__ _saslprep ascii85 casting ccitt cmapdb converter data_structures encodingdb fontmetrics glyphlist image
         jbig2 latin_enc layout lzw pdfcolor pdfdevice pdfdocument pdfexceptions pdffont pdfinterp pdfpage pdfparser pdftypes
         psexceptions psparser runlength settings utils""".split(), "LICENSE",
-        (FIXED_VERSION, CHANGE_NOTE, *NO_CHARSET_GUESS, *MAP_LOADER, *OWN_CIPHER, *PLAIN_TOKENS),
-        "c668782b1f26407b1c6177ff76aaa8545048f7b3723fa454ee5124f456a1abe0"),
+        (FIXED_VERSION, CHANGE_NOTE, *NO_CHARSET_GUESS, *MAP_LOADER, *OWN_CIPHER, *PLAIN_TOKENS, *NO_DEBUG_RECORDS),
+        "aba8ac71973cf645f6a9caac4491d6e358c1ada9fdf2a4282d96056e9921f54a"),
 }
 
 
