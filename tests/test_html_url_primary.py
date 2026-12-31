@@ -23,13 +23,13 @@ FALLBACK = "initial_html_content_fallback"
 FAILED = {"errors": ["unhandled_promise_rejection"]}
 
 
-def shown(monkeypatch, body, after, mode="always", **capture):
+def shown(monkeypatch, body, after, mode="always", sheets=(), **capture):
     """Convert a page whose scripts turned `body` into `after`; return state, snapshot, errors, text and requests."""
-    calls = serve(htmlurl, monkeypatch, {URL: page_hop(body)})
+    calls = serve(htmlurl, monkeypatch, {URL: page_hop(body), **dict(sheets)})
     played(monkeypatch, after, **capture)
-    code, receipt, markdown = rendering_result(htmlurl._run_url(URL, render_js=mode, body_only=True))
+    code, receipt, markdown = rendering_result(htmlurl._run_url(URL, render_js=mode, fetch_css=bool(sheets), body_only=True))
     acquisition = receipt["acquisition"]
-    assert calls == [URL], "a second request must not decide which text stands"
+    assert calls == [URL, *dict(sheets)], "a second request must not decide which text stands"
     return code, acquisition["capture_status"], acquisition["snapshot"]["kind"], [
         error["category"] for error in acquisition["errors"]], markdown or receipt["reason"]
 
@@ -150,10 +150,14 @@ OPEN_TODAY = "document.getElementById('root').textContent='The harbour is open t
     ("", OPEN_TODAY + "new WebSocket('wss://fixture.test/live')", "embedded_data", ["javascript_required"], OFFICE),
     (POLICY, OPEN_TODAY + "new WebSocket('wss://fixture.test/live')", "embedded_data", ["csp_policy_unsupported", "javascript_required"], OFFICE),
     (POLICY, OPEN_TODAY + OWN + LOAD % "()=>{}", "embedded_data", ["csp_policy_unsupported", "promise_completion_unobservable", "javascript_required"], OFFICE),
+    (POLICY, OPEN_TODAY + "setInterval(()=>{},1000)", "embedded_data", ["csp_policy_unsupported", "javascript_required"], OFFICE),
+    (POLICY, OPEN_TODAY + "localStorage.setItem('seen','1')", "embedded_data", ["csp_policy_unsupported", "ephemeral_storage_only", "javascript_required"], OFFICE),
+    ("", OPEN_TODAY + "setTimeout(()=>{document.getElementById('root').textContent=''},50)", "embedded_data", ["content_not_confirmed", "javascript_required"], OFFICE),
     (POLICY, OPEN_TODAY, "javascript_dom", ["csp_policy_unsupported"], "The harbour is open today."),
-], ids=["live-connection", "live-connection-below-a-policy", "own-promise-below-a-policy", "policy-alone"])
+], ids=["live-connection", "live-connection-below-a-policy", "own-promise-below-a-policy", "timer-below-a-policy", "storage-below-a-policy",
+        "sentence-taken-back", "policy-alone"])
 def test_data_of_a_shell_stays_while_an_answer_is_missing(monkeypatch, policy, code, kind, errors, text):
-    # GIVEN a shell with data whose script prints one sentence and may still wait for an answer, with or without a policy
+    # GIVEN a shell with data whose script prints one sentence, and may still wait, use storage or take it back, with or without a policy
     page = ('<html><head>%s<script type="application/ld+json">{"@type":"Article","articleBody":"%s"}</script></head><body>'
             '<div id="root"></div><script>%s</script></body></html>') % (policy, OFFICE, code)
     serve(htmlurl, monkeypatch, {URL: page_hop(page), "https://fixture.test/data": ok((), b"") | {"status": 500}})
@@ -197,6 +201,15 @@ def test_page_shows_what_its_scripts_left(monkeypatch):
         "loading beside data": (data + CATALOG + shell, '<p>Loading…</p>' + shell, {}, (
             0, "partial", "embedded_data", ["javascript_required"], OFFICE.strip() + "\n")),
         "program error after the text of a shell": (shell, offer % crash, plain, (0, "settled", "javascript_dom", [], crash + "\n")),
+        "program error": (CATALOG, offer % crash, {}, (0, "partial", FALLBACK, [FALLBACK], "Pear 8 EUR\n")),
+        "error in a heading": (CATALOG, offer % "<h1>An error occurred.</h1>", {}, (0, "partial", FALLBACK, [FALLBACK], "Pear 8 EUR\n")),
+        "waiting": (CATALOG, offer % "<p>Please wait</p>", {}, (0, "partial", FALLBACK, [FALLBACK], "Pear 8 EUR\n")),
+        "error beside data": (data + CATALOG, data + offer % "Something went wrong", {}, (0, "partial", FALLBACK, [FALLBACK], "Pear 8 EUR\n")),
+        "error under another style sheet": (
+            '<link rel="stylesheet" href="/old.css"><p class="old">Pear 7 EUR</p>' + CATALOG,
+            '<link rel="stylesheet" href="/new.css">' + offer % "<p>Something went wrong</p>",
+            {"sheets": [("https://fixture.test/old.css", ok((("Content-Type", "text/css"),), b".old{display:none}"))]}, (
+                0, "partial", FALLBACK, [FALLBACK], "Pear 8 EUR\n")),
         "loading in a paragraph": (CATALOG, offer % "<p>Loading…</p>", {}, (0, "partial", FALLBACK, [FALLBACK], "Pear 8 EUR\n")),
         "error over a loading label": (offer % "Loading…", offer % "<p>Something went wrong</p>", {}, (
             0, "settled", "javascript_dom", [], "Something went wrong\n")),
