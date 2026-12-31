@@ -9,10 +9,6 @@ import zlib
 from bisect import bisect_right
 from functools import partial
 
-from cryptography.exceptions import UnsupportedAlgorithm
-from cryptography.hazmat.primitives.ciphers import Cipher
-from brewdoc._vendor.pdfminer import pdfdocument
-from brewdoc._vendor.pdfminer.arcfour import Arcfour
 from brewdoc._vendor.pdfminer.pdfdocument import PDFBaseXRef, PDFDocument
 from brewdoc._vendor.pdfminer.pdfparser import PDFParser
 from brewdoc._vendor.pdfminer.pdftypes import PDFObjRef, PDFStream, decipher_all
@@ -21,39 +17,10 @@ from brewdoc._vendor.pdfminer.psparser import KWD, PSEOF, PSLiteral
 from brewdoc.common import BrewdocError
 from brewdoc._inspection_common import InspectionLimit
 
-try:
-    from cryptography.hazmat.decrepit.ciphers.algorithms import ARC4
-except ImportError:         # a later cryptography may drop it
-    ARC4 = None
-
 
 CAPABILITIES = ("inventory", "text", "links", "scripts", "actions", "forms",
                 "attachments", "images", "external_references", "hidden_structures")
 WHITE_SPACE = b"\x00\t\n\x0c\r "
-
-
-class _RC4(Arcfour):
-    """Give the bytes of pdfminer's RC4 without copying all earlier output for every byte."""
-
-    def __init__(self, key):
-        try:
-            self.native = Cipher(ARC4(key), None).decryptor() if ARC4 else None
-        except (ValueError, UnsupportedAlgorithm):      # a key length or a system without native RC4
-            self.native = None
-        if self.native is None:
-            super().__init__(key)
-
-    def process(self, data):
-        """Encrypt or decrypt the next bytes."""
-        if self.native is not None:
-            return self.native.update(data)
-        step = super().process
-        return b"".join(step(data[at:at + 1024]) for at in range(0, len(data), 1024))
-
-    encrypt = decrypt = process
-
-
-pdfdocument.Arcfour = _RC4      # both paths decrypt through pdfminer's security handlers
 
 
 class PDFSourceError(BrewdocError):

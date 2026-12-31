@@ -3,6 +3,7 @@ import logging
 import re
 import struct
 from collections.abc import Callable, Iterable, Iterator, KeysView, Sequence
+from functools import lru_cache
 from hashlib import md5, sha256, sha384, sha512
 from typing import (
     Any,
@@ -10,11 +11,8 @@ from typing import (
     cast,
 )
 
-from cryptography.hazmat.backends import default_backend
-from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
-
+from brewdoc._pdf_cipher import Arcfour, Cipher, algorithms, default_backend, modes
 from brewdoc._vendor.pdfminer import settings
-from brewdoc._vendor.pdfminer.arcfour import Arcfour
 from brewdoc._vendor.pdfminer.casting import safe_int
 from brewdoc._vendor.pdfminer.data_structures import NumberTree
 from brewdoc._vendor.pdfminer.pdfexceptions import (
@@ -607,7 +605,7 @@ class PDFStandardSecurityHandlerV5(PDFStandardSecurityHandlerV4):
         """Compute password hash depending on revision number"""
         if self.r == 5:
             return self._r5_password(password, salt, vector)
-        return self._r6_password(password, salt[0:8], vector)
+        return self._r6_password(password, salt[0:8], vector and vector[:48])
 
     def _r5_password(
         self,
@@ -622,8 +620,10 @@ class PDFStandardSecurityHandlerV5(PDFStandardSecurityHandlerV4):
             hash.update(vector)
         return hash.digest()
 
+    @classmethod
+    @lru_cache(maxsize=16)
     def _r6_password(
-        self,
+        cls,
         password: bytes,
         salt: bytes,
         vector: bytes | None = None,
@@ -638,10 +638,10 @@ class PDFStandardSecurityHandlerV5(PDFStandardSecurityHandlerV4):
         round_no = last_byte_val = 0
         while round_no < 64 or last_byte_val > round_no - 32:
             k1 = (password + k + (vector or b"")) * 64
-            e = self._aes_cbc_encrypt(key=k[:16], iv=k[16:32], data=k1)
+            e = cls._aes_cbc_encrypt(key=k[:16], iv=k[16:32], data=k1)
             # compute the first 16 bytes of e,
             # interpreted as an unsigned integer mod 3
-            next_hash = hashes[self._bytes_mod_3(e[:16])]
+            next_hash = hashes[cls._bytes_mod_3(e[:16])]
             k = next_hash(e).digest()
             last_byte_val = e[len(e) - 1]
             round_no += 1
@@ -652,7 +652,8 @@ class PDFStandardSecurityHandlerV5(PDFStandardSecurityHandlerV4):
         # 256 is 1 mod 3, so we can just sum 'em
         return sum(b % 3 for b in input_bytes) % 3
 
-    def _aes_cbc_encrypt(self, key: bytes, iv: bytes, data: bytes) -> bytes:
+    @staticmethod
+    def _aes_cbc_encrypt(key: bytes, iv: bytes, data: bytes) -> bytes:
         cipher = Cipher(algorithms.AES(key), modes.CBC(iv))
         encryptor = cipher.encryptor()  # type: ignore
         return encryptor.update(data) + encryptor.finalize()  # type: ignore
