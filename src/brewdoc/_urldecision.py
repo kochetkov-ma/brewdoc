@@ -47,9 +47,7 @@ class Refusal(NamedTuple):
     check: PageCheck
     challenge: str | None = None
     notice: str | None = None
-    earlier: bool = False
-    dropped: str | None = None
-    ending, doubt = "refused", False  # The receipt asks them of a `Choice` too.
+    ending, earlier, doubt, dropped = "refused", False, False, None  # The receipt asks them of a `Choice` too.
 
 
 def choose(page: View, last: View | None, fullest: View | None, run: Run | None, *, stepped: bool, withheld: str | None,
@@ -100,7 +98,7 @@ def choose(page: View, last: View | None, fullest: View | None, run: Run | None,
             login = rendered = None
         if login:  # Row 6
             if not unseen:
-                return Refusal("login", check, earlier=earlier)
+                return Refusal("login", check)
             check, dropped = before, login
         if rendered and (
                 new.route == page.url and new.styles == page.styles and (
@@ -120,7 +118,7 @@ def choose(page: View, last: View | None, fullest: View | None, run: Run | None,
                           or not _stands_for(new.shown, new.route, offer[0], settled)):  # Row 9
                 return Choice(_offered(offer[0], new), before, offer[1], "offer", earlier, dropped=check.captcha)
             if notice and only_notice(new.snapshot(uncover=True)[0], new.route):  # Row 10. What a dialog covers will be printed too.
-                return Refusal("notice", check, check.captcha, notice, earlier)
+                return Refusal("notice", check, check.captcha, notice)
 
     @cache
     def offered() -> tuple[str, str] | None:
@@ -135,18 +133,18 @@ def choose(page: View, last: View | None, fullest: View | None, run: Run | None,
             return Choice(fullest, replace(fullest.check, captcha=fullest.check.captcha or check.captcha), "javascript_dom",
                           "timers" if waited else "scripts", True, dropped=dropped)
         if page.holds:
-            return as_loaded("timers" if waited else "restored", check.captcha, earlier)
+            return as_loaded("timers" if waited else "restored", check.captcha)
     if waited:
         return as_loaded("timers", dropped)
     if check.kind is None:
         return Choice(new, check, kind, "scripts", earlier, doubt, dropped)
     if offer := offered():  # Row 11
-        return Choice(_offered(offer[0], new), check, offer[1], "offer", earlier, dropped=dropped)
+        return Choice(_offered(offer[0], new), check, offer[1], "offer", dropped=dropped)
     if check.captcha or withheld:
         if new.holds:
-            return Choice(new, check, kind, "offer", earlier, dropped=dropped)
-        return Refusal("captcha", check, check.captcha or withheld, earlier=earlier, dropped=dropped)
-    return Refusal("shell", check, earlier=earlier, dropped=dropped)
+            return Choice(new, check, kind, "offer")
+        return Refusal("captcha", check, check.captcha or withheld)
+    return Refusal("shell", check)
 
 
 def _offered(html: str, new: View) -> View:
