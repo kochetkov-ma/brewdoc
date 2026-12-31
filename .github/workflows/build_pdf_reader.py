@@ -220,15 +220,15 @@ def check(name: str, package: Package, write: bool) -> None:
         new = {file: lzma.compress(data) if file.endswith(".xz") else data for file, data in files.items()}
         if identity(new) != package.copy_sha256:        # then maps that hold the right content keep their bytes
             new |= {file: data for file, data in old.items() if file in files and unpacked(file, data) == files[file]}
-        for file in new.keys() - {file for file, data in old.items() if new.get(file) == data}:
+        for file, data in new.items():
             (folder / file).parent.mkdir(parents=True, exist_ok=True)
-            (folder / file).write_bytes(new[file])
+            (folder / file).write_bytes(data)
         for file in old.keys() - new.keys():
             (folder / file).unlink()
     copy = copied(name)
     content = {file: unpacked(file, data) for file, data in copy.items()}
-    if changed := sorted(file for file, _data in files.items() ^ content.items()):
-        raise ValueError(f"The copy of {name} differs from its source with the edits: " + ", ".join(dict.fromkeys(changed)))
+    if changed := {file for file, _data in files.items() ^ content.items()}:
+        raise ValueError(f"The copy of {name} differs from its source with the edits: " + ", ".join(sorted(changed)))
     if (actual := identity(copy)) != package.copy_sha256:
         raise ValueError(f"The copy of {name} has SHA-256 {actual}, expected {package.copy_sha256}")
 
