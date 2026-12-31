@@ -224,7 +224,6 @@ def _asked_for(url: str, origin: str | None, page_headers: dict[str, str] | None
 class _Trip:
     """One load on its way from address to address: what it asks with, where it is, and what its failure tells."""
     kind: str
-    requested: str
     current: str
     origin: str | None
     requested_with: bool
@@ -265,7 +264,7 @@ def _start_trip(url: str, kind: str, *, deadline: float | None = None, usage: Us
             kind != "api" or origin is None or method not in ("GET", "HEAD", "POST") or _refused_header(page_headers or {}) is not None):
         raise _error("URL child request policy refused", "url", URLPolicyError)
     deadline = deadline if deadline is not None else time.monotonic() + _DEFAULT_TIMEOUT
-    return _Trip(kind, current, current, origin, requested_with, method, page_headers, body, credentials, MODES.get(kind, credentials),
+    return _Trip(kind, current, origin, requested_with, method, page_headers, body, credentials, MODES.get(kind, credentials),
                  usage or Usage(), connections, deadline, cookies or CookieJar(), {} if visits is None else visits, [*earlier], [])
 
 
@@ -342,10 +341,7 @@ def _arrived(trip: _Trip) -> dict:
                                  if key.lower() not in excluded)
                            + ((("Content-Length", str(len(response["body"]))),) if trip.method != "HEAD" else
                               tuple(item for item in response["headers"] if item[0].lower() == "content-length")))
-    response.update({"requested_url": trip.requested, "final_url": trip.current,
-                     "entity_sha256": hashlib.sha256(response["entity"]).hexdigest(),
-                     "body_sha256": hashlib.sha256(response["body"]).hexdigest(),
-                     "redirects": tuple(trip.redirects), "hops": tuple(trip.hops)}
+    response.update({"final_url": trip.current, "redirects": tuple(trip.redirects), "hops": tuple(trip.hops)}
                     | ({"credentials": trip.credentials} if trip.method == "POST" else {}))
     return response
 

@@ -538,9 +538,7 @@ def frozen_url(monkeypatch, source, render_js):
         calls.append(url)
         usage.accepted_requests += 1
         return {"status": 200, "redirects": (), "final_url": url, "body": body, "entity": body,
-                "headers": (("Content-Type", "text/html"),),
-                "body_sha256": hashlib.sha256(body).hexdigest(),
-                "entity_sha256": hashlib.sha256(body).hexdigest()}
+                "headers": (("Content-Type", "text/html"),)}
 
     monkeypatch.setattr(_urlchain, "_open_page", fetch)
     monkeypatch.setattr(htmljs, "_check_runtime", lambda **options: None)

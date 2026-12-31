@@ -59,9 +59,11 @@ def _unprintable(response: dict, url: str) -> BrewdocError:
 
 def _facts(response: dict, url: str, redirects) -> dict:
     """Return the receipt fields of one answer."""
+    entity, body = response["entity"], response["body"]
+    digest = hashlib.sha256(entity).hexdigest()
     return {"final_url": _display_url(url), "http_status": response["status"], "redirect_count": len(redirects),
-            "response": {name: value for part in ("entity", "body") for name, value in (
-                (part + "_bytes", len(response[part])), (part + "_sha256", hashlib.sha256(response[part]).hexdigest()))}}
+            "response": {"entity_bytes": len(entity), "entity_sha256": digest, "body_bytes": len(body),
+                         "body_sha256": digest if body is entity else hashlib.sha256(body).hexdigest()}}
 
 
 @dataclass(slots=True)
