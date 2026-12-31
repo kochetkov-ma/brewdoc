@@ -373,7 +373,10 @@ def _broken_off(trip: _Trip, exc: BrewdocError) -> BrewdocError:
     exc.http_status = None if trip.response is None else trip.response["status"]
     exc.redirect_count = len(trip.redirects)
     exc.hops = tuple(trip.hops)
-    return exc
+    try:
+        return exc
+    finally:
+        del exc  # Else a failure of `_charge` keeps this frame, and the frame keeps the failure and the answer.
 
 
 def _fetch(url: str, *, kind: str, **options) -> dict:
@@ -383,7 +386,10 @@ def _fetch(url: str, *, kind: str, **options) -> dict:
     try:
         while True:
             if refusal := _withheld(trip.current, kind, trip.connections):
-                raise refusal
+                try:
+                    raise refusal
+                finally:
+                    del refusal  # As in `_broken_off`.
             if (location := _ask(trip)) is None:
                 break
             _go_on(trip, location)

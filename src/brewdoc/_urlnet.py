@@ -122,6 +122,14 @@ def _dns_lookup(host: str, port: int, deadline: float,
     return tuple(addresses)
 
 
+def _closed_destination(addresses: tuple[str, ...]) -> BrewdocError:
+    """Return the refusal of a host by its addresses. A local that holds what its frame raises would keep the whole load alive."""
+    error = _error("URL private or special-use destination refused", "dns", URLPolicyError)
+    error.unspecified = not {"0.0.0.0", "::"}.isdisjoint(addresses)
+    error.closed = not any(_private_address(value, value) for value in addresses)
+    return error
+
+
 def _resolve(host: str, port: int, deadline: float,
              connections: _Connections | _Load | None = None) -> tuple[str, ...]:
     """Require every DNS candidate to satisfy the same fixed destination policy. `connections` keeps one capture's answers.
@@ -132,10 +140,7 @@ def _resolve(host: str, port: int, deadline: float,
         addresses = (_dns_lookup if connections is None else connections.lookup)(host, port, deadline)
     own = connections and connections.private_host == host and tuple(value for value in addresses if _private_address(value, host))
     if not own and (not addresses or any(not isinstance(value, str) or not _public_address(value) for value in addresses)):
-        error = _error("URL private or special-use destination refused", "dns", URLPolicyError)
-        error.unspecified = not {"0.0.0.0", "::"}.isdisjoint(addresses)
-        error.closed = not any(_private_address(value, value) for value in addresses)
-        raise error
+        raise _closed_destination(addresses)
     return tuple(dict.fromkeys(str(ipaddress.ip_address(value)) for value in own or addresses))
 
 
@@ -362,6 +367,11 @@ class _Connections:
             connection.close()
 
 
+def _damage(exc: Exception) -> BrewdocError:
+    """Return why a packed body cannot be read."""
+    return exc if isinstance(exc, BrewdocError) else _error("URL content encoding damaged", "encoding")
+
+
 def _too_large(limit: int) -> BrewdocError:
     """Refuse one response above its own byte limit."""
     return _error("URL response byte limit exceeded: %d", "bytes", URLResourceError, limit)
@@ -403,9 +413,8 @@ def _decoded(entity: bytes, encoding: str, deadline: float, limit: int, load: _L
         if not inflater.eof:
             raise _error("URL content encoding damaged", "encoding")
     except (BrewdocError, zlib.error) as exc:
-        error = exc if isinstance(exc, BrewdocError) else _error("URL content encoding damaged", "encoding")
         if flaws is None:
-            raise error from exc
+            raise _damage(exc)
         packed = entity.startswith(b"\x1f\x8b") if encoding == "gzip" else wrapped or _holds_binary(entity)
         if not packed:
             flaws["headers_contradict"] = True
@@ -414,8 +423,8 @@ def _decoded(entity: bytes, encoding: str, deadline: float, limit: int, load: _L
             for index in range(len(chunk)) if isinstance(exc, zlib.error) else ():
                 size += body.write(before.decompress(chunk[index:index + 1]))
         if not size:
-            raise error from exc
-        flaws.setdefault("page_cut", _failed_again(error))
+            raise _damage(exc)
+        flaws.setdefault("page_cut", _failed_again(_damage(exc)))
         return body.getvalue()[:limit]
     return body.getvalue()
 
@@ -641,7 +650,10 @@ def _request_once(url: str, deadline: float, accept: str, origin: str | None = N
     except (OSError, http.client.HTTPException, zlib.error) as exc:
         error = _transfer_error(exc, stage, deadline)
         error.received_bytes = getattr(exc, "received_bytes", 0)
-        raise error from exc
+        try:
+            raise error from exc
+        finally:
+            del error  # Else the failure keeps this frame, and the frame keeps the failure.
     finally:
         if watchdog is not None:
             watchdog.cancel()

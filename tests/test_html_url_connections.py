@@ -1339,20 +1339,25 @@ def test_cookie_of_one_load_reaches_no_other(monkeypatch):
 
 
 MOVED = answer(b"moved", "Location: /2", "Set-Cookie: one=1", status="302 Found")
+BROKEN = answer(b"x" * 9, "Connection: close").replace(b"Content-Length: 9", b"Content-Length: 99")
 ALLOWED = answer(b"yes", "Access-Control-Allow-Origin: " + A, "Access-Control-Allow-Headers: x-a")
 ASKING = {"method": "POST", "origin": A, "page_headers": {"x-a": "1"}, "body": b"q", "credentials": "omit"}
 SAME = {  # name: (answers, address, options of the request, what the page has used before)
     "file": ({}, A + "/1", {}, {}),
     "redirect": ({A + "/1": MOVED}, A + "/1", {}, {}),
     "redirect to a private host": ({A + "/1": MOVED.replace(b"/2", b"https://inside.test/x")}, A + "/1", {}, {}),
+    "redirect into the network": ({A + "/1": MOVED.replace(b"/2", b"https://printer.local/")}, A + "/1", {}, {}),
     "error page": ({A + "/1": answer(b"no", status="404 Not Found")}, A + "/1", {}, {}),
     "dropped": ({A + "/1": None}, A + "/1", {}, {}),
     "too large": ({A + "/1": answer(b"x" * 1001)}, A + "/1", {}, {}),
+    "too large once unpacked": ({A + "/1": answer(gzip.compress(b"x" * 1001), "Content-Encoding: gzip")}, A + "/1", {}, {}),
+    "damaged": ({A + "/1": answer(b"\x1f\x8bno", "Content-Encoding: gzip")}, A + "/1", {}, {}),
     "wrong type": ({}, A + "/1", {"kind": "module"}, {}),
     "last request": ({A + "/1": MOVED}, A + "/1", {}, {"accepted_requests": 299}),
     "no request left": ({}, A + "/1", {}, {"accepted_requests": 300}),
     "last bytes": ({A + "/1": MOVED}, A + "/1", {}, {"decoded_bytes": 1994}),
     "no bytes left": ({A + "/1": MOVED}, A + "/1", {}, {"decoded_bytes": 1996}),
+    "no bytes left for a broken answer": ({A + "/1": BROKEN}, A + "/1", {}, {"decoded_bytes": 1996}),
     "post": ({}, B + "/1", ASKING, {}),
     "post that is not permitted": ({("OPTIONS", B + "/1"): answer()}, B + "/1", ASKING, {}),
     "last post": ({}, B + "/1", ASKING, {"accepted_requests": 74, "post_requests": 74}),
@@ -1395,15 +1400,17 @@ def test_load_gives_and_counts_the_same_as_a_request_at_the_question(monkeypatch
     # GIVEN small limits
     monkeypatch.setattr(_urlnet, "_AGGREGATE_LIMIT", 2000)
     monkeypatch.setattr(_urlpolicy, "_BODY_LIMIT", 1000)
+    gc.collect()
     gc.disable()  # A load must go without it, because each may hold 8 MiB.
     try:
         # WHEN each request runs at the question of a script, and ahead of it
         asked_for = {name: outcome(monkeypatch, row, 0) for name, row in SAME.items()}
         loaded = {name: outcome(monkeypatch, row, 1) for name, row in SAME.items()}
+        left = [one.current for one in gc.get_objects() if type(one) is _urlfetch._Trip]
     finally:
         gc.enable()
     # THEN answers, reasons, addresses, counts and cookies are equal, and nothing keeps a frame or a load
-    assert loaded == asked_for, "loading ahead must not change what a page gets"
+    assert (loaded, left) == (asked_for, []), "loading ahead must not change what a page gets"
 
 
 def held_up(monkeypatch, phase, begun):
