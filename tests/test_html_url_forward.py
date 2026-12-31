@@ -11,7 +11,7 @@ import time
 
 import pytest
 
-from brewdoc import _htmldepth, _urlchoice, _urlnet, _urlpage, cli, htmljs, htmltext, htmlurl
+from brewdoc import _htmldepth, _urlchoice, _urllead, _urlnet, _urlpage, cli, htmljs, htmltext, htmlurl
 from brewdoc._html_runtime import LexborHTMLParser
 from brewdoc._urlpolicy import URLQuotaError
 from brewdoc.common import BrewdocError
@@ -778,7 +778,7 @@ def test_blanks_after_the_dreamweaver_call_are_read_once():
     html = DREAMWEAVER.replace('MM_returnValue">', "MM_returnValue" + " " * 15_000 + 'x">')
     # WHEN the page is read
     started = time.thread_time()
-    target = htmlurl._onload_target(html, START, ())
+    target = _urllead._onload_target(html, START, ())
     # THEN it leads nowhere and costs milliseconds, where a second search per blank took over half a second
     assert (target, time.thread_time() - started < 0.2) == (None, True), "each blank must be read once"
 

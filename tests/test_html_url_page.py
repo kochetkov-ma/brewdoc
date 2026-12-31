@@ -9,8 +9,9 @@ import time
 import pytest
 
 from brewdoc import _urlpage, htmltext, htmlurl
-from brewdoc._urlpage import (_client_redirect, _embedded_snapshot, _lacks_text, _no_text_refusal, _page_check, _page_parts,
-                              _script_gain, _script_redirect, _snapshot)
+from brewdoc._urllead import _client_redirect, _script_redirect
+from brewdoc._urlpage import (_embedded_snapshot, _lacks_text, _no_text_refusal, _page_check, _page_parts, _script_gain,
+                              _snapshot)
 from brewdoc.common import BrewdocError
 from table_contract import outcomes
 from test_html import supported_html

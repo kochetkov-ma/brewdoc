@@ -21,7 +21,7 @@ from brewdoc._urlcheck import _ASKING, _CAPTCHA_SERVICES, _CHALLENGE_CODE, _CHEC
 from brewdoc._urlcss import apply_display, not_hidden_by_style
 from brewdoc._urlmedia import _ATTRIBUTES
 from brewdoc._urlpolicy import (_BODY_LIMIT, _CONTENT_TAGS, _WRITES, URLPolicyError, URLResourceError,
-                                _browser_target, _error, _own_host, _request_key, _script_kind, _stored_writes, _validate_url)
+                                _error, _own_host, _request_key, _script_kind, _stored_writes, _validate_url)
 from brewdoc.common import BrewdocError, _joined_url, new_tally
 
 _RECEIPT_ERROR_LIMIT = 16
@@ -96,49 +96,10 @@ _TEXT_FIELDS = ("headline", "name", "description", "articleBody", "text", "revie
 # Innermost text blocks only, so nested blocks never repeat their text.
 _NOSCRIPT_BLOCKS = ":is({0}):not(:has({0}))".format("h1, h2, h3, h4, p, li, dt, dd, blockquote")
 _NOSCRIPT_NOTES = (*_NO_JAVASCRIPT, "javascript is disabled")  # Noscript blocks holding these drop.
-# A page that forwards within 5 seconds and shows less text than this holds nothing but the forwarding.
-_FORWARD_TEXT_LIMIT = 300
 _LEADS_ON = re.compile(r"\b(?:redirect|weiterleit|weitergeleitet|redirig|redirecion|redireccion|перенаправ)", re.I)
 # The whole text of a page that only leads on. Any other word is content.
 _ONLY_LEADS_ON = re.compile(r"if you are not redirected(?: automatically)?,? (?:please )?(?:click|follow|use)(?: on)? "
                             r"(?:the|this) link(?: to example| below)? ?[.:!]?", re.I)
-_FORWARD = re.compile(r"""\s*0*[0-5](?:\.[\d.]*)?(?:\s*[;,]\s*|\s+)(?:url\s*=\s*)?(?:"([^"]*)|'([^']*)|(.*))""",
-                      re.ASCII | re.IGNORECASE | re.DOTALL)
-# The only whole scripts that set one literal cookie for the whole site and load the page again. Longer pages do more.
-_RELOAD_PAGE_LIMIT = 16384
-_COOKIE = r"""(?P<quote>["'])(?P<name>[\w!#-&*+.^`|~-]+)=(?P<value>[!#-&(-+\--:<-\[\]-~]+)"""
-_RELOAD = r"(?:window\.)?location(?:\.reload\((?:true)?\)|(?:\.href)?\s*=\s*(?:window\.)?location\.href)[\s;]*"
-# A year that is over or near would delete the cookie, so the date must lie far ahead whatever the clock says.
-_FAR_DATE = r"expires=[A-Z][a-z]{2}, \d\d[ -][A-Z][a-z]{2}[ -](?:20[3-9]|2[1-9]\d)\d \d\d:\d\d:\d\d GMT"
-_COOKIE_LITERAL = re.compile(
-    r"\s*document\.cookie\s*=\s*" + _COOKIE + r"""(?P=quote)\s*\+\s*(?P<rest>["']);\s*""" + _FAR_DATE +
-    r";\s*path=/(?P=rest)\s*;\s*" + _RELOAD, re.ASCII)
-# The cookie and its attributes in one text: the path must stand there. An end without a month counts as none.
-_COOKIE_TEXT = re.compile(
-    r"\s*document\.cookie\s*=\s*" + _COOKIE + r"""(?=;(?:[^"']*;)?\s*path=/)"""
-    r"""(?:;\s*(?:path=/|max-age=[1-9]\d*+|expires=[\d*]++|""" + _FAR_DATE + r"""))+(?P=quote)\s*;\s*""" + _RELOAD, re.ASCII)
-_COOKIE_HELPER = re.compile(
-    r"\s*function\s+(?P<helper>[A-Za-z_]\w*)\(\)\s*\{\s*var\s+(?P<date>[A-Za-z_]\w*)\s*=\s*new Date\(\)\s*;"
-    r"\s*var\s+(?P<time>[A-Za-z_]\w*)\s*=\s*(?P=date)\.getTime\(\)\s*;\s*(?P=time)\s*\+=\s*[1-9]\d*\s*\*\s*1000\s*;"
-    r"\s*(?P=date)\.setTime\((?P=time)\)\s*;\s*document\.cookie\s*=\s*" + _COOKIE +
-    r"""(?P=quote)\s*\+\s*(?P<lead>["']);\s*expires=(?P=lead)\s*\+\s*(?P=date)\.to(?:GMT|UTC)String\(\)\s*\+"""
-    r"""\s*(?P<rest>["']);\s*path=/(?P=rest)\s*;\s*\}\s*(?P=helper)\(\)\s*;\s*""" + _RELOAD, re.ASCII)
-# The only whole script that may do so on a page with content, unless its cookie is there or the address lacks a word.
-_GUARDED_RELOAD = re.compile(
-    r"""function\s+getCookie\(name\)\s*\{\s*var\s+value\s*=\s*"; "\s*\+\s*document\.cookie\s*;"""
-    r"""\s*var\s+parts\s*=\s*value\.split\("; "\s*\+\s*name\s*\+\s*"="\)\s*;"""
-    r"""\s*if\s*\(parts\.length\s*==\s*2\)\s*return parts\.pop\(\)\.split\(";"\)\.shift\(\)\s*;\s*\}"""
-    r"""\s*if\s*\(\s*window\.location\.href\.indexOf\("(?P<word>[\w=-]+)"\)\s*>=\s*0\s*\)\s*\{"""
-    r"""\s*if\s*\(!getCookie\('(?P<guard>[\w-]+)'\)\)\s*\{(?=\s*document\.cookie\s*=\s*["'](?P=guard)=)"""
-    + _COOKIE_TEXT.pattern + r"\}\s*\}", re.ASCII)
-# The function that Dreamweaver wrote into pages, and its call for one address. A line comment must end with its line.
-_ONLOAD_FUNCTION = re.compile(
-    r"\s*+(?:<!--[ \t]*+[\r\n]\s*+)?function\s+MM_goToURL\(\)\s*\{\s*//v3\.0[ \t]*+[\r\n]\s*var\s+i\s*,\s*args\s*=\s*MM_goToURL\.arguments\s*;"
-    r"\s*document\.MM_returnValue\s*=\s*false\s*;\s*for\s*\(i\s*=\s*0\s*;\s*i\s*<\s*\(args\.length\s*-\s*1\)\s*;\s*i\s*\+=\s*2\)"
-    r"""\s*eval\(args\[i\]\s*\+\s*"\.location='"\s*\+\s*args\[i\+1\]\s*\+\s*"'"\)\s*;\s*\}\s*(?://[ \t]*-->\s*)?""", re.ASCII)
-_ONLOAD_CALL = re.compile(r"\s*+MM_goToURL\('parent',\s*'([^'\\\r\n]+)'\)\s*;\s*return document\.MM_returnValue\s*+;?\s*", re.ASCII)
-# A `<noscript>` counts only without content: it may hold the only text of the page, which a failed reload would lose.
-_BLANK_PAGE = frozenset(("html", "head", "body", "meta", "title", "script", "noscript", "-comment"))
 # What may stand in a head. The first anything else starts the body, and so many parts are read at most.
 # A comment without an end is no tag, else every one is searched to the end of the page.
 _HEAD_PARTS = 5000
@@ -389,136 +350,9 @@ def _sheet_url(base: str, href: str) -> tuple[str, str] | None:
         return None
 
 
-def _only_forwards(parser) -> bool:
-    """Tell whether a page that sends its reader on shows next to nothing itself; this drops its hidden parts."""
-    parser.strip_tags(["script", "style", "template", "noscript"])
-    for node in reversed(parser.css("body [hidden], body [aria-hidden], body [style]")):
-        if htmltext._hidden(node):
-            node.decompose()
-    return parser.body is None or len(" ".join(parser.body.text(separator=" ").split())) < _FORWARD_TEXT_LIMIT
-
-
 def _site_key(url: str) -> str:
     """Return scheme, host and port of a checked address; a leading `www.` names the same site."""
     return _request_key(url)[0].replace("://www.", "://", 1)
-
-
-def _script_redirect(pages: list[str], url: str, target: str) -> tuple[bool, frozenset[str]]:
-    """Tell whether to follow scripts to a checked address, and which words that leaves behind: a few, but none for another site.
-    Words count unless they say that something loads or that the page leads on."""
-    words = set()
-    for html in pages:
-        parser, labels, links = htmltext.LexborHTMLParser(_fallback_in_body(html)), {}, {}
-        if not _only_forwards(parser):
-            return False, frozenset()
-        nodes = list(_page_nodes(parser.body))
-        leads = any(node.tag == "-text" and _LEADS_ON.search(node.text()) for node in nodes)
-        said = [node.attributes.get("alt") or "" if node.tag == "img" else node.text() for node in nodes
-                if node.tag == "img" or node.tag == "-text" and node.text().strip() and not _is_waiting(node, labels)
-                and not (leads and (_LEADS_ON.search(node.text()) or _inherited(
-                    node.parent, links, lambda parent: parent.tag == "a" or None)))]
-        parts = _WORDS.findall(" ".join(said)) + ["<cell>"] * any(node.tag in ("td", "th") for node in nodes)
-        if not _says_little(parts):
-            return False, frozenset()
-        words.update(parts)
-    return not words or _site_key(target) == _site_key(url), frozenset(words)
-
-
-def _chosen_link(html: str, url: str, target: str) -> tuple[bool, frozenset[str]]:
-    """Tell whether to follow scripts from a page of links to its own site to one of them, and which words that leaves behind.
-    Beside its links it shows only a few words, and no number or table cell anywhere: a list of languages, not of prices."""
-    parser = htmltext.LexborHTMLParser(_fallback_in_body(html))
-    base, links, labels, said = _page_base(parser, url), set(), [], []
-    for node in _page_nodes(parser.body):
-        text = node.text() if node.tag == "-text" else node.attributes.get("alt") or "" if node.tag == "img" else ""
-        link = text.strip() and next((up for up in htmltext._ancestors(node) if up.tag == "a" and up.attributes.get("href")), None)
-        if link:
-            links.add(_sheet_url(base, link.attributes["href"]))
-            labels += _WORDS.findall(text)
-        else:
-            said += ["<cell>"] if node.tag in ("td", "th") else _WORDS.findall(text)
-    here, there = _request_key(url), _request_key(target)
-    if (there == here or there not in links or None in links or {_site_key(origin) for origin, _path in links} != {_site_key(url)}
-            or not _says_little(said) or any(map(str.isdigit, "".join(labels)))):
-        return False, frozenset()
-    return True, frozenset((*labels, *said))
-
-
-def _may_lead(html: str, url: str, headers: tuple[tuple[str, str], ...]) -> bool:
-    """Tell whether a page may lead on or load again: neither a login nor a page with a captcha or bot check."""
-    check = _page_check(html, url, headers)
-    return check.captcha is None and check.kind in (None, "shell")
-
-
-def _client_redirect(html: str, url: str, headers: tuple[tuple[str, str], ...]) -> str | None:
-    """Return where a page that only forwards sends its reader; reloads and challenge pages stay as they are."""
-    if not re.search("refresh", html, re.I):
-        return None
-    parser = htmltext.LexborHTMLParser(html)
-    forwards = (_FORWARD.match(node.attributes.get("content") or "") for node in parser.css("meta[http-equiv]")
-                if (node.attributes["http-equiv"] or "").strip().lower() == "refresh"
-                and not any(parent.tag == "noscript" for parent in htmltext._ancestors(node)))
-    target = _browser_target(next((next(filter(None, match.groups()), "") for match in forwards if match), ""))
-    if (not target or _sheet_url(base := _page_base(parser, url), target) == _request_key(url)
-            or not _only_forwards(parser) or not _may_lead(html, url, headers)):
-        return None
-    try:
-        return _joined_url(base, target)
-    except ValueError:
-        return target  # The caller refuses it with every other unusable target.
-
-
-def _blank_page_script(html: str, needed: str) -> tuple[str, str] | None:
-    """Return the code of the one inline script of an empty page, and the `onload` of its body."""
-    if len(html) > _RELOAD_PAGE_LIMIT or needed not in html:
-        return None
-    parser = htmltext.LexborHTMLParser(_fallback_in_body(html))
-    scripts = parser.css("script")
-    if len(scripts) != 1 or "src" in scripts[0].attributes or _script_kind(
-            scripts[0].attributes.get("type"), "nomodule" in scripts[0].attributes) != "script":
-        return None
-    for node in parser.root.traverse(include_text=True):
-        if (node.parent.tag not in ("script", "title") and node.text().strip() if node.tag == "-text" else
-                node.tag not in _BLANK_PAGE or node.parent is not None and node.parent.tag == "noscript"):
-            return None
-    return scripts[0].text(), parser.body.attributes.get("onload") or "" if parser.body is not None else ""
-
-
-def _reload_cookie(html: str, url: str, headers: tuple[tuple[str, str], ...]) -> tuple[str, str] | None:
-    """Return name and value of the one literal cookie that an empty page sets before it loads itself again."""
-    code, _onload = _blank_page_script(html, "document.cookie") or ("", "")
-    match = _COOKIE_LITERAL.fullmatch(code) or _COOKIE_TEXT.fullmatch(code) or _COOKIE_HELPER.fullmatch(code)
-    if match is None:
-        return None
-    return (match["name"], match["value"]) if _may_lead(html, url, headers) else None
-
-
-def _onload_target(html: str, url: str, headers: tuple[tuple[str, str], ...]) -> str | None:
-    """Return the address of the same site that an empty page opens by the `MM_goToURL` of Dreamweaver."""
-    code, onload = _blank_page_script(html, "MM_goToURL") or ("", "")
-    match = _ONLOAD_FUNCTION.fullmatch(code) and _ONLOAD_CALL.fullmatch(onload)
-    if not match:
-        return None
-    try:
-        target = _validate_url(_joined_url(url, _browser_target(match[1])))
-    except (BrewdocError, ValueError):
-        return None
-    return target if _site_key(target) == _site_key(url) and _may_lead(html, url, headers) else None
-
-
-def _guarded_reload(html: str, url: str, shown: str) -> tuple[str, str] | None:
-    """Return name and value of the literal cookie that a page with content sets before it loads itself again.
-    `shown` is what its scripts read as `document.cookie`."""
-    if not _GUARDED_RELOAD.search(html):
-        return None
-    for node in htmltext.LexborHTMLParser(_fallback_in_body(html)).css("script"):
-        match = _GUARDED_RELOAD.fullmatch(node.text().strip())
-        if (match and "src" not in node.attributes and match["word"] in url
-                and _script_kind(node.attributes.get("type"), "nomodule" in node.attributes) == "script"
-                and not any(parent.tag == "noscript" for parent in htmltext._ancestors(node))
-                and match["name"] not in (pair.partition("=")[0] for pair in shown.split("; "))):
-            return match["name"], match["value"]
-    return None
 
 
 # A place that a script fills, with the zero before a counter.
