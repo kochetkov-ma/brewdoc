@@ -153,6 +153,7 @@ _MEDIA_TYPE = re.compile(r"[ \t]*[!#$%&'*+.^_`|~0-9A-Za-z-]+/[!#$%&'*+.^_`|~0-9A
 # Content codings; servers also write "none" or a charset here for an unencoded body.
 _CODINGS = {"": None, "identity": None, "none": None, "utf-8": None, "gzip": "gzip", "x-gzip": "gzip",
             "deflate": "deflate"}
+_UNREADABLE_CODINGS = frozenset({"br", "zstd", "compress", "x-compress", "dcb", "dcz"})  # Any other name packs nothing.
 
 
 def _user_agent(value: str) -> str:
@@ -569,7 +570,7 @@ def _page_framing(response, headers: tuple[tuple[str, str], ...], flaws: dict) -
         [part.strip() for key, value in headers if key.lower() == name for part in value.split(",")]
         for name in ("content-encoding", "content-length", "transfer-encoding"))
     packings = [packing.lower() for packing in packings]
-    if not _CODINGS.keys() >= {*packings}:
+    if not _UNREADABLE_CODINGS.isdisjoint(packings):
         raise _error("URL content encoding refused", "encoding")
     repeated, transfer = len(transfer) > 1, {coding.lower() for coding in transfer}
     if transfer - {"chunked", "identity"}:
@@ -627,6 +628,8 @@ def _read_response(response, deadline: float, limit: int | None = None, *, text:
         raise _too_large(limit)
     # A length that is no number says nothing about the end, so silence has to.
     unsure = flaws and not lengths and all(name.lower() != "transfer-encoding" for name, _ in headers)
+    if unknown := {*packings} - _CODINGS.keys():  # Only of a page. Set here, because it puts no doubt on the length.
+        flaws["headers_contradict"], packings = True, [packing for packing in packings if packing not in unknown]
     received, size = io.BytesIO(), 0
     try:
         while True:

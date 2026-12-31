@@ -350,6 +350,9 @@ PRINTED = {
     "gzip named twice": (encoded("gzip", ("Content-Encoding", "gzip")), plain(gzip.compress(HTML)), "html", CONTRADICTED, TEXT),
     "gzip applied twice": (encoded("gzip, gzip"), plain(gzip.compress(gzip.compress(HTML))), "html", [], TEXT),
     "gzip in name only": (encoded("gzip"), plain(HTML), "html", CONTRADICTED, TEXT),
+    **{"%s as packing" % name: (encoded(name), plain(HTML), "html", CONTRADICTED, TEXT)
+       for name in ("utf8", "binary", "8bit", "iso-8859-1", "text/html", "aws-chunked")},
+    "gzip and a charset": (encoded("gzip,utf8"), plain(gzip.compress(HTML)), "html", CONTRADICTED, TEXT),
     "gzip with junk behind it": (encoded("gzip"), plain(gzip.compress(HTML) + b"junk"), "html", CUT, TEXT),
     "gzip cut": (encoded("gzip"), plain(gzip.compress(HTML)[:-4]), "html", CUT, TEXT),
     "gzip with a wrong checksum": (encoded("gzip"), plain(gzip.compress(HTML)[:-8] + bytes(8)), "html", CUT, TEXT),
@@ -434,7 +437,8 @@ REFUSED = {
     "xlsx without type list": (
         "/a", (OCTET,), lambda path: zones_book(path).read_bytes(), "media", "URL document format not recognized", "html"),
     "pdf cut": ("/a.pdf", (typed("application/pdf"), ("Content-Length", "9000")), pdf_bytes, "bytes", "URL response length mismatch", "html"),
-    "brotli": ("/a", encoded("br"), lambda path: HTML, "encoding", "URL content encoding refused", "html"),
+    **{name: ("/a", encoded(name), lambda path: HTML, "encoding", "URL content encoding refused", "html")
+       for name in ("br", "zstd", "compress", "x-compress", "dcb", "dcz", "utf8, BR")},
     "doc": ("/a", (typed("application/msword"),), lambda path: compound("WordDocument"), "media",
         "URL document format refused: old Office file", "html"),
     "msg as xls": ("/a", (typed("application/vnd.ms-excel"),), lambda path: compound("__properties_version1.0"), "media",
