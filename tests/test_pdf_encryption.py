@@ -76,7 +76,7 @@ def _revision_5(password, salt, user=b""):
 
 def aes_256_security(key=bytes(range(32, 63)) + b"\1", stored=32, user=b"", owner=None, rest=b"", revision=6, salts=SALTS):
     """Revision 5 or 6: the cipher and its dictionary, which stores that many bytes of the hidden key for each password, and `rest`
-    behind the user entry. The usual key ends like padding, which only the data of an object has."""
+    behind the user and owner entry. The usual key ends like padding, which only the data of an object has."""
     digest = _revision_6 if revision == 6 else _revision_5
 
     def entries(password, covered=b""):
@@ -90,7 +90,12 @@ def aes_256_security(key=bytes(range(32, 63)) + b"\1", stored=32, user=b"", owne
     return lambda data, number, _generation=0: _padded(key, data, number), (
         b"<< /Filter /Standard /P -4 /Length 256 /V 5 /R %d /O <%s> /OE <%s> /U <%s> /UE <%s> /Perms <%s> "
         b"/StmF /C /StrF /C /CF << /C << /CFM /AESV3 >> >> >>" % (revision, *(
-            value.hex().encode() for value in (*owned, opened[0] + rest, opened[1], rights))))
+            value.hex().encode() for value in (owned[0] + rest, owned[1], opened[0] + rest, opened[1], rights))))
+
+
+def with_entry(security, entry):
+    """The same cipher, whose dictionary has this entry too."""
+    return security[0], security[1].replace(b" /P -4 ", b" /P -4 %s " % entry)
 
 
 def encrypted(path, security, cut=None, size=None, revised=False):
@@ -120,17 +125,18 @@ def encrypted(path, security, cut=None, size=None, revised=False):
     return parts["picture"]
 
 
-def updated(path, dictionaries, rooted=True):
-    """Append one revision for each security dictionary; a trailer that is not `rooted` holds it itself and names no catalog."""
+def updated(path, revisions):
+    """Append revisions with these objects; number 0 is a security dictionary inside a trailer, which then names no catalog."""
     data = path.read_bytes()
     trailer = re.search(rb"trailer\s*<< (.*?) >>\s*startxref", data, re.S)[1]
-    for dictionary in dictionaries:
-        previous, body = int(re.findall(rb"startxref\s+(\d+)", data)[-1]), b"8 0 obj\n%s\nendobj\n" % dictionary
-        row, given = b"8 1\n%010d 00000 n " % len(data), trailer
-        if not rooted:
-            body, row, given = b"", b"0 1\n0000000000 65535 f ", trailer.replace(b"/Root 1 0 R /Encrypt 8 0 R", b"/Encrypt " + dictionary)
-        data += body
-        data += b"xref\n%s\ntrailer\n<< %s /Prev %d >>\nstartxref\n%d\n%%%%EOF\n" % (row, given, previous, len(data))
+    for objects in revisions:
+        previous, rows, given = int(re.findall(rb"startxref\s+(\d+)", data)[-1]), [b"0 1\n0000000000 65535 f "], trailer
+        if 0 in objects:
+            objects, given = {}, trailer.replace(b"/Root 1 0 R /Encrypt 8 0 R", b"/Encrypt " + objects[0])
+        for number, body in objects.items():
+            rows.append(b"%d 1\n%010d 00000 n " % (number, len(data)))
+            data += b"%d 0 obj\n%s\nendobj\n" % (number, body)
+        data += b"xref\n%s\ntrailer\n<< %s /Prev %d >>\nstartxref\n%d\n%%%%EOF\n" % (b"\n".join(rows), given, previous, len(data))
     path.write_bytes(data)
 
 
@@ -258,6 +264,12 @@ def gaps(reason, *whole, partly=("images",)):
     return {("unavailable", reason): list(whole), ("partial", reason): list(partly)}
 
 
+def half_read(reason):
+    """The gaps of a file that has text, links and images beside what could not be read."""
+    return gaps(reason, "inventory", "scripts", "forms", "attachments", "hidden_structures",
+                partly=("text", "links", "actions", "images", "external_references"))
+
+
 def refused(_path):
     """A refusal prints nothing."""
     return ""
@@ -306,6 +318,8 @@ NO_KEY = "Invalid key size (0) for RC4."
 NO_CIPHER = "PDF revision unreadable: ValueError: %s; PDF source object was not semantically inspected" % NO_KEY
 PAGE_OF_A_CUT = printed(gaps(CUT_PAGE, "inventory"), incomplete(CUT_PAGE), LINKED, PICTURED, places=PLACES[:2])
 WITHOUT_TEXT = 1, SCANNED, RECOGNIZE, refused, ([LINK.decode()] * 2, [(place, "picture") for place in PLACES[:2]], [], {})
+NO_TARGET = "PDF reference targets a missing or free object"
+DEAD_ENTRY = printed(half_read(NO_TARGET), incomplete(NO_TARGET), LINKED, PICTURED)
 AES = {"aes-128": md5_security(b"AESV2"), "aes-256": aes_256_security()}
 DAMAGED = {
     "aes-256-without-key": (aes_256_security(stored=0), None, None, without_key("Invalid key size (0) for AES.")),
@@ -319,6 +333,9 @@ DAMAGED = {
     "aes-256-long-user-entry": (aes_256_security(rest=bytes(79)), None, None, printed({}, LINKED, PICTURED)),
     "aes-256-long-user-entry-by-the-owner-entry": (aes_256_security(user=b"harvest", owner=b"", rest=bytes(79)), None, None,
                                                    printed({}, LINKED, PICTURED)),
+    "aes-256-revision-5-long-user-entry": (aes_256_security(revision=5, rest=bytes(79)), None, None, printed({}, LINKED, PICTURED)),
+    "aes-256-revision-5-long-user-entry-by-the-owner-entry": (
+        aes_256_security(user=b"harvest", owner=b"", revision=5, rest=bytes(79)), None, None, printed({}, LINKED, PICTURED)),
     "aes-256-that-needs-a-password": (aes_256_security(user=b"harvest", owner=b"seed"), None, None, (
         1, "pdf unreadable: %s: PDFPasswordIncorrect", PROTECTED, refused, ([], [], [], {
             ("unavailable", "PDF revision unreadable: PDFPasswordIncorrect: ; PDF source object was not semantically inspected"): EVERY}))),
@@ -326,6 +343,9 @@ DAMAGED = {
         [], [], [], {("unavailable", NO_CIPHER): EVERY}))),
     "rc4-key-of-6-bytes": (md5_security(bits=48), None, None, printed({}, LINKED, PICTURED)),
     "rc4-key-said-to-have-32-bytes": (md5_security(stated=256), None, None, printed({}, LINKED, PICTURED)),
+    # A reader follows only the entries that its cipher needs, so a dead reference in another one closes nothing.
+    "rc4-with-dead-entries": (with_entry(md5_security(), b"/OE 98 0 R /EncryptMetadata 99 0 R"), None, None, DEAD_ENTRY),
+    "aes-256-with-a-dead-entry": (with_entry(aes_256_security(), b"/EncryptMetadata 99 0 R"), None, None, DEAD_ENTRY),
     **{"%s-%s" % (cipher, name): (security, *row) for cipher, security in AES.items() for name, row in {
         "second-page-empty": ("second", None, printed({}, LINKED, PICTURED, notes=[NO_TEXT], pages=2)),
         "page-empty": ("content", 0, WITHOUT_TEXT), "page-of-5-bytes": ("content", 5, without_page(5)),
@@ -362,9 +382,9 @@ def test_keys_and_encrypted_data_of_a_wrong_size_keep_their_message_and_exit_cod
     assert actual == expected, "messages, exit codes and gaps of damaged encryption must stay"
 
 
-def changed(count):
-    """Dictionaries of revision 5 that hide the same key under other salts."""
-    return [aes_256_security(revision=5, salts=(b"%08d" % number, b"key-salt")) for number in range(count)]
+def changed(count, number=8):
+    """Revisions whose dictionary, as this object, hides the same key of revision 5 under other salts."""
+    return [{number: aes_256_security(revision=5, salts=(b"%08d" % turn, b"key-salt"))[1]} for turn in range(count)]
 
 
 RC4, AES_128, AES_256 = md5_security(), md5_security(b"AESV2"), aes_256_security(revision=5)
@@ -372,16 +392,45 @@ UNREAD = ("PDF revision unreadable: PDFSourceError: PDF has more than 4 encrypti
           "PDF source object was not semantically inspected")
 # How often data of each size is decrypted: a page and its link by the conversion and two inspections, a picture only by these.
 RC4_WORK, AES_WORK = {len(CONTENT): 3, len(PICTURE): 2}, {len(CONTENT) + 9: 3, len(LINK) + 16: 3, len(PICTURE) + 12: 2}
-# The security of each revision from the oldest on, the gaps and the work.
+
+
+def shortened(encrypt):
+    """Two revisions of the page for RC4, of which the later one only shortens the `Length`: the content then ends before `(Sown in May)`."""
+    end, short = b"\nendstream\nendobj\n", CONTENT + b"\n%"      # the encrypted bytes hold `end`, which a comment hides when decrypted
+    stored = encrypt(short + bytes(len(end)) + b"\nBT /F1 12 Tf 80 500 Td (Sown in May) Tj ET", 4)
+    stored = stored[:len(short)] + end + stored[len(short) + len(end):]
+    return [{4: b"<< /Length 10 0 R >>\nstream\n%s\nendstream" % stored, 10: b"%d" % len(stored)}, {10: b"%d" % len(short)}]
+
+
+def same(security, count=6):
+    """A file whose later revisions repeat the security dictionary."""
+    return security, [{8: security[1]}] * count
+
+
+def equal_sizes(encrypt):
+    """A revision whose strings and streams are as long as others of the file: a note as the content, two links as the first one."""
+    links = [encrypt(LINK.replace(b"harvests", name), 6).hex().encode() for name in (b"orchards", b"vineyard")]
+    return [{4: _stream(encrypt(CONTENT, 4), b"/Note <%s>" % encrypt(CONTENT.swapcase(), 4).hex().encode()),
+             6: b"<< /Type /Annot /Subtype /Link /Rect [80 690 200 712] /A << /S /URI /URI <%s> /Next << /S /URI /URI <%s> >> >> >>" % (*links,)}]
+
+
+FOUND = {"harvests"}, {"picture"}, {PAGE}
+OTHER_KEY = "PDF content at 0:9: multiple native tokens in one lexical extent"
+# The security of the first revision with the objects of the later ones, the gaps, the work and what all revisions give.
 REVISED = {
-    "rc4": ([RC4], {}, RC4_WORK), "rc4-seven-revisions": ([RC4] * 7, {}, RC4_WORK),
-    "aes-128": ([AES_128], {}, AES_WORK), "aes-128-seven-revisions": ([AES_128] * 7, {}, AES_WORK),
-    "aes-256": ([AES_256], {}, AES_WORK), "aes-256-seven-revisions": ([AES_256] * 7, {}, AES_WORK),
-    "aes-256-four-dictionaries": (changed(4), {}, AES_WORK),
-    "aes-256-seven-dictionaries": (changed(7), gaps(UNREAD, "inventory", "scripts", "forms", "attachments", "hidden_structures", partly=(
-        "text", "links", "actions", "images", "external_references")), AES_WORK),
+    "rc4": (same(RC4, 0), {}, RC4_WORK, FOUND), "rc4-seven-revisions": (same(RC4), {}, RC4_WORK, FOUND),
+    "aes-128": (same(AES_128, 0), {}, AES_WORK, FOUND), "aes-128-seven-revisions": (same(AES_128), {}, AES_WORK, FOUND),
+    "aes-256": (same(AES_256, 0), {}, AES_WORK, FOUND), "aes-256-seven-revisions": (same(AES_256), {}, AES_WORK, FOUND),
+    "aes-256-four-dictionaries": ((AES_256, changed(3)), {}, AES_WORK, FOUND),
+    "aes-256-seven-dictionaries": ((AES_256, changed(6)), half_read(UNREAD), AES_WORK, FOUND),
     # Only the key of the trailer with the catalog counts: that of the others would cost a small file minutes.
-    "aes-256-seven-trailers-without-catalog": ([AES_256, *changed(7)], {}, AES_WORK, False),
+    "aes-256-seven-trailers-without-catalog": ((AES_256, changed(7, number=0)), {}, AES_WORK, FOUND),
+    # The second revision reads the same objects under a key that does not fit, and the third under the right one again.
+    "rc4-one-object-under-two-keys": ((RC4, [{8: md5_security(bits=64)[1]}, {8: RC4[1]}]), gaps(OTHER_KEY, "inventory"), {
+        len(CONTENT): 5, len(PICTURE): 4}, ({"harvests", "other text"}, {"picture", "other bytes"}, {PAGE})),
+    "rc4-one-object-of-two-lengths": ((RC4, shortened(RC4[0])), {}, {
+        len(CONTENT): 2, len(CONTENT) + 2: 3, len(CONTENT) + 63: 2, len(PICTURE): 2}, ({"harvests"}, {"picture"}, {PAGE, PAGE + "Sown in May\n"})),
+    "rc4-objects-of-equal-sizes": ((RC4, equal_sizes(RC4[0])), {}, {len(CONTENT): 7, len(PICTURE): 2}, ({"harvests", "orchards", "vineyard"}, {"picture"}, {PAGE})),
 }
 
 
@@ -395,13 +444,15 @@ def test_revisions_decrypt_the_source_once_and_only_four_keys_are_computed(tmp_p
 
     for name in "_decrypted", "_rc4":
         monkeypatch.setattr(_pdf_cipher, name, noted(getattr(_pdf_cipher, name)))
-    for name, (securities, _gaps, _sizes, *rooted) in REVISED.items():
-        stored = encrypted(path, securities[0])
-        updated(path, [dictionary for _encrypt, dictionary in securities[1:]], *rooted)
+    for name, ((security, later), *_expected) in REVISED.items():
+        stored = encrypted(path, security)
+        updated(path, later)
         sizes.clear()
         # WHEN the file is converted and inspected
         code, _receipt, markdown, (links, pictures, texts, missing) = reading(path, stored)
-        actual[name] = (code, PAGE in markdown, set(links), {given for _place, given in pictures}, set(texts), missing), dict(sizes)
-    # THEN the current page is read, a revision with a fifth key is a gap, and more revisions decrypt nothing more
-    assert actual == {name: ((0, True, {LINK.decode()}, {"picture"}, {PAGE}, missing), work) for name, (_, missing, work, *_) in REVISED.items()}, (
-        "decrypted data must be kept for older revisions, and keys must stay few")
+        actual[name] = code, PAGE in markdown, missing, dict(sizes), (
+            {target.rpartition("invalid/")[2] if target.startswith("https:") else "other text" for target in links}, {given for _place, given in pictures}, set(texts))
+    # THEN the current page is read, a revision with a fifth key is a gap, more revisions decrypt nothing more, and a revision
+    # with another key or length gets its own data
+    assert actual == {name: (0, True, *expected) for name, (_file, *expected) in REVISED.items()}, (
+        "decrypted data must be kept for older revisions that read the same, and keys must stay few")
