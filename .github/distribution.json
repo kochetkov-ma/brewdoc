@@ -32,7 +32,7 @@
       "machine": "arm64",
       "archive": "tar.gz",
       "label": "macOS ARM64",
-      "archive_limit": 18100000,
+      "archive_limit": 14800000,
       "verification_floor": "macOS 15 on Apple Silicon",
       "render_js": true
     },
