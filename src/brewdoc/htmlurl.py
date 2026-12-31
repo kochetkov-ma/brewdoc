@@ -1169,7 +1169,7 @@ def _new_budget(connections: _Connections | None = None, scripts: bool = False) 
             "scripts": scripts,  # Whether they may run, so that a page may lead on by a known form of one.
             # Whether a page may still set a cookie and load again. Once one did, `reload_cookie` holds its name.
             "reload": scripts,
-            "notes": set(),  # (category, address) of what was wrong with the labels of a page.
+            "notes": set(),  # (category, whole address) of what was wrong with the labels of a page.
             "pages": [],  # Of each web page of the chain: its states, why it was not enough, and its login or check.
             "check": None,  # The check that the last page asked for would have answered by leading on.
             "may_reload": True,  # Whether scripts may reload their page. Not after one with content did by its cookie.
@@ -1413,7 +1413,7 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
                 flaws = response.pop("flaws", {})
                 if "page_cut" in flaws:
                     response["body"] = _kept_part(response["body"], response["headers"], current, flaws["page_cut"])
-                budget["notes"].update((flaw, _display_url(current)) for flaw in (
+                budget["notes"].update((flaw, current) for flaw in (
                     *flaws, *(["headers_contradict"] if contradiction else [])))
             if (succeeded or kind == "html") and not (kind == "html" and budget["check"]):
                 try:
@@ -1440,7 +1440,7 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
                     _html, charset, origin_of_name, uncertain = _page_source(
                         response["body"], response["headers"], _charset(response["headers"]))
                     if uncertain:
-                        budget["notes"].add(("charset_guessed", _display_url(current)))
+                        budget["notes"].add(("charset_guessed", current))
                     state.facts.update(_facts(response, current, redirects), charset=charset, charset_source=origin_of_name)
                     _add_page(budget, state)
                     _ = state.holds  # Asked within the time limit, so that no page is read for it after the end.
@@ -1847,13 +1847,13 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
             raise _error("URL page shows only %s after its scripts", "no_readable_text", BrewdocError,
                          "a notice, a login or a few words")
 
-    def finish(snapshot: bytes, kind: str) -> tuple[int, dict, str]:
+    def finish(snapshot: bytes, kind: str, address: str) -> tuple[int, dict, str]:
         """Convert one page or document, and note in the receipt what was converted and how it ended."""
         acquisition["snapshot"] = {"kind": kind, "bytes": len(snapshot), "sha256": hashlib.sha256(snapshot).hexdigest()}
         acquisition["counts"]["requests"] = budget["accepted_requests"]
         marked_up = suffix == ".html"
         if not marked_up and (article or not links):
-            budget["notes"].add(("option_not_applied", acquisition["final_url"]))
+            budget["notes"].add(("option_not_applied", address))
         with temporary_folder("brewdoc-url-") as folder:
             path = Path(folder) / ("url-%s%s" % (url_hash[:16], suffix))
             path.write_bytes(snapshot)
@@ -1869,9 +1869,9 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                                else "conversion")
             receipt.update(reason=str(refusal), hint=refusal.hint)
             return code, receipt, markdown
-        for category, address in sorted(budget["notes"]):
-            if address == acquisition["final_url"]:
-                _record_partial(acquisition, category, address)
+        for category, noted in sorted(budget["notes"]):
+            if noted == address:  # The receipt shortens addresses, so that two pages may look like one.
+                _record_partial(acquisition, category, acquisition["final_url"])
         if not _succeeded(acquisition["http_status"]):
             _record_partial(acquisition, "redirect_stopped" if acquisition["http_status"] in _REDIRECTS else "http_status_error",
                             acquisition["final_url"])
@@ -1945,7 +1945,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                 if challenge != "login":
                     acquisition["first_cause"] = cause("captcha", challenge)
             try:
-                result = finish(snapshot, kind)
+                result = finish(snapshot, kind, state.url)
             except (BrewdocError, OSError):
                 continue
             if not result[0] or acquisition["refusal_stage"] == "output":
@@ -2006,7 +2006,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                 raise _unprintable(response, final_url)
         suffix, label = _media_suffix(response["body"], response["headers"], final_url)
         if _MEDIA.get(_media_type(response["headers"])) not in (None, *_TEXT, suffix):
-            budget["notes"].add(("headers_contradict", _display_url(final_url)))
+            budget["notes"].add(("headers_contradict", final_url))
         if suffix != ".html":
             stage = "encoding"
             snapshot, uncertain = (_text_snapshot(response["body"], label) if suffix in (".txt", ".md")
@@ -2498,13 +2498,13 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                 _record_partial(acquisition, "stylesheet_unavailable")
             acquisition["effective_base_url"] = _display_url(base)
         if uncertain:
-            budget["notes"].add(("charset_guessed", _display_url(final_url)))
+            budget["notes"].add(("charset_guessed", final_url))
         if repeated and acquisition["first_cause"] in (None, cause("scripts_not_started")):
             acquisition.update(capture_status="partial", first_cause=cause("limit", "repeated_post"))
         if unsure:
             _record_partial(acquisition, "content_not_confirmed", acquisition["final_url"])
         stage = "conversion"
-        code, receipt, markdown = finish(snapshot, snapshot_kind)
+        code, receipt, markdown = finish(snapshot, snapshot_kind, final_url)
         del snapshot
         if code and budget["pages"] and acquisition["refusal_stage"] != "output":
             if page is None:
