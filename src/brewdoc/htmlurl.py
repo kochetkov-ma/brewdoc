@@ -1847,6 +1847,13 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
             raise _error("URL page shows only %s after its scripts", "no_readable_text", BrewdocError,
                          "a notice, a login or a few words")
 
+    def loaded_content() -> tuple[str, str] | None:
+        """Return what the page as loaded holds without its scripts, and the snapshot kind of that."""
+        content = _shell_content(static, unseen)
+        if not content and run_scripts and (check.captcha or acquisition["challenge"] or withheld):
+            content = text_before(static, final_url)
+        return content
+
     def finish(snapshot: bytes, kind: str, address: str) -> tuple[int, dict, str]:
         """Convert one page or document, and note in the receipt what was converted and how it ended."""
         acquisition["snapshot"] = {"kind": kind, "bytes": len(snapshot), "sha256": hashlib.sha256(snapshot).hexdigest()}
@@ -2343,22 +2350,16 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                     return holds_content(_snapshot(html, final_url, sheets=styles and styles.copy(), scripting=True,
                                                    route_url=route)[0], route)
 
-                def gives_way(earlier: str) -> bool:
-                    """Tell whether only a mere label is left of this earlier state. Only with "always" that one is printed."""
-                    return render_js == "always" and only_label(earlier, source, final_url, route_url, styles, rendered_styles,
-                                                                login=check.kind == "login")
-
-                if fullest and (before.kind == "shell" and (
-                        check.kind == "shell" or check.captcha or check.kind is None and not shows_content(source, route_url))
-                        or not (before.sparse or before.thin) and gives_way(fullest["html"])):
-                    # An earlier state with content stands for a last one without.
+                def restore_fullest() -> bool:
+                    """Let the earlier state stand for the last one, if it holds content. Tell whether it does."""
+                    nonlocal source, route_url, rendered_styles, settled, check, snapshot_kind
                     earlier_route = fullest.get("route_url", final_url)
                     earlier_styles = styles.copy() if styles else styles
                     earlier = _page_check(fullest["html"], final_url, (), before=before, sheets=earlier_styles, scripting=True,
                                           route_url=earlier_route)
                     if earlier.kind is None and shows_content(fullest["html"], earlier_route):
-                        acquisition["challenge"] = "login" if check.kind == "login" else None
-                        source, route_url, rendered_styles, settled = fullest["html"], earlier_route, earlier_styles, False
+                        source, route_url, rendered_styles = fullest["html"], earlier_route, earlier_styles
+                        settled = False
                         check = replace(earlier, captcha=earlier.captcha or check.captcha)  # The check still stands on the last one.
                         if snapshot_kind != "javascript_dom":  # The note that the original page is used is no longer true.
                             listed = len(acquisition["errors"])
@@ -2366,6 +2367,12 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                             acquisition["error_count"] -= listed - len(acquisition["errors"])
                             snapshot_kind = "javascript_dom"
                         _record_partial(acquisition, "content_not_confirmed", acquisition["final_url"])
+                        return True
+                    return False
+
+                if fullest and before.kind == "shell" and (
+                        check.kind == "shell" or check.captcha or check.kind is None and not shows_content(source, route_url)):
+                    restore_fullest()  # A shell had nothing to lose.
                 revealed = None if before.captcha else check.captcha  # A check that only the scripts brought.
                 if before.sparse:
                     gain = loading = False
@@ -2396,8 +2403,6 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                 if unseen and check.kind not in (None, "shell"):
                     acquisition["challenge"], check = check.kind, before
                 if check.kind not in (None, "shell"):
-                    if before.kind is None and gives_way(static):
-                        del page["states"][1:]  # Else the login is printed as the newest state.
                     raise _page_refusal(check.kind, rendered=True)
                 elif snapshot_kind == "javascript_dom" and (
                         route_url == final_url and rendered_styles == styles
@@ -2406,8 +2411,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                              or check.kind is None and _failed_startup(acquisition, before, check))
                         or before.kind is None and not (before.sparse or before.thin)
                         and (revealed and not enriched(static, source, final_url, route_url, styles, rendered_styles)
-                             or _scripts_lost_text(static, source, final_url, route_url, styles, rendered_styles)
-                             or gives_way(static))):
+                             or _scripts_lost_text(static, source, final_url, route_url, styles, rendered_styles))):
                     acquisition["challenge"] = check.captcha
                     source, check, snapshot_kind = static, replace(before, kind=None), "initial_html_content_fallback"
                     _record_partial(acquisition, snapshot_kind)
@@ -2432,11 +2436,17 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                             raise _error("URL page shows only %s after its scripts", "no_readable_text", BrewdocError,
                                          notice)
                         del shown
+                    # Of all that would be printed now, only a mere label gives way to earlier text. A login is none.
+                    if render_js == "always" and not (before.sparse or before.thin) and acquisition["challenge"] != "login" and only_label(
+                            source, final_url, route_url, rendered_styles) and not (check.kind and loaded_content()):
+                        if not (fullest and restore_fullest()) and before.kind is None and shows_content(static, final_url):
+                            acquisition["challenge"] = check.captcha
+                            source, check, rendered_styles = static, replace(before, kind=None), styles
+                            snapshot_kind = "initial_html_content_fallback"
+                            _record_partial(acquisition, snapshot_kind)
                     styles = rendered_styles
             if check.kind:  # The last capture is still a shell: convert what the page holds without scripts or refuse.
-                content = _shell_content(static, unseen)
-                if not content and run_scripts and (check.captcha or acquisition["challenge"] or withheld):
-                    content = text_before(static, final_url)
+                content = loaded_content()
                 if not content and (check.captcha or withheld):
                     shown = _snapshot(source, final_url, sheets=styles and styles.copy(), scripting=True, route_url=route_url)[0]
                     if not holds_content(shown, route_url):

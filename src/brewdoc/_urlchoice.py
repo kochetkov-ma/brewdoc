@@ -463,23 +463,16 @@ def _stands_for(scripted: bytes, url: str, content: str, settled: bool) -> bool:
         for word in _PARTS.findall(_text_of(node))))
 
 
-def only_label(static: str, scripted: str, final_url: str, route_url: str, before_styles, styles, *, login: bool) -> bool:
-    """Tell whether a page with content prints only a fixed label after its scripts, or a `login` only the labels and buttons of its form."""
+def only_label(scripted: str, final_url: str, route_url: str, styles) -> bool:
+    """Tell whether all that a page prints after its scripts is a fixed label."""
     try:
         page = _snapshot(scripted, final_url, sheets=styles and styles.copy(), scripting=True, route_url=route_url, uncover=True)[0]
-        if _lacks_text(page) or len(readable_words(page)) > _BARRIER:  # Spares long pages the conversion.
+        if len(readable_words(page)) > _BARRIER:  # Spares long pages the conversion.
             return False
-        if login:
-            parser = htmltext.LexborHTMLParser(page)
-            for node in reversed(parser.css('form:has(input[type="password" i]) :is(label, button)')):
-                node.decompose()
-            fixed = _lacks_text(parser.html.encode("utf-8"))
-        else:
-            blocks = htmltext._html_content(page.decode("utf-8"), new_tally())[1]
-            fixed = _LABEL.fullmatch(" ".join(str(line) for _kind, lines, _prefix in blocks for line in lines or ()))
-        return bool(fixed) and holds_content(_snapshot(static, final_url, sheets=before_styles and before_styles.copy(), scripting=True)[0], final_url)
+        blocks = htmltext._html_content(page.decode("utf-8"), new_tally())[1]
     except BrewdocError:
         return False  # Printing meets the same limit and names it.
+    return bool(_LABEL.fullmatch(" ".join(str(line) for _kind, lines, _prefix in blocks for line in lines or ())))
 
 
 def _inside(node, tags: frozenset) -> bool:
