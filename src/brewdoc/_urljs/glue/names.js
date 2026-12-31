@@ -102,13 +102,13 @@
 
   const setAdd = saved(Set.prototype.add), setEach = saved(Set.prototype.forEach);
   const setSize = saved(Object.getOwnPropertyDescriptor(Set.prototype, 'size').get);
-  // Getters run, as in browsers. `room` counts entries and the bytes of texts and data. As `{ left }` it tells what is left.
-  function cloneValue(value, room = Infinity) {
-    const seen = hostMap(), budget = typeof room === 'object' ? room : { __proto__: null, left: room };
+  // Getters run, as in browsers. `room.left` counts entries and the bytes of texts and data.
+  function cloneValue(value, room = { __proto__: null, left: Infinity }) {
+    const seen = hostMap();
     // Routers look for this class and name, and leave the page after any other error.
     const refuse = () => { throw new PageException('value cannot be cloned', 'DataCloneError'); };
-    const take = size => { if ((budget.left -= size) < 0) refuse(); };
-    const takeText = text => { if (budget.left < Infinity) take(text.length > budget.left ? text.length : utf8Bytes(text)); };
+    const take = size => { if ((room.left -= size) < 0) refuse(); };
+    const takeText = text => { if (room.left < Infinity) take(text.length > room.left ? text.length : utf8Bytes(text)); };
     const copy = item => {
       if (typeof item === 'string') takeText(item);
       if (typeof item === 'function' || typeof item === 'symbol' || item instanceof DOMEventTarget) refuse();
