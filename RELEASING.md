@@ -101,8 +101,8 @@ patch release, otherwise add its ID with the reason. To ask at any time:
 
 ## Upgrading the copied PDF reader
 
-The same workflow tries the newest pdfminer.six and pdfplumber in its own checkout and fails if one is newer, after the tests if
-it fits. It changes nothing in the repository. To make the upgrade, run
+The same workflow tries the newest pdfplumber and the pdfminer.six that it needs in its own checkout and fails if one is not the
+pinned one, after the tests if it fits. It changes nothing in the repository. To make the upgrade, run
 
     uv run --no-project --python 3.12.16 python .github/workflows/build_pdf_reader.py --upgrade pdfminer.six
 
@@ -113,7 +113,7 @@ If something needs a person, the command writes nothing, ends with 1 and names i
 
 - An edit has no place any more, or two: change it in `build_pdf_reader.py`, and what the notices say about it.
 - A module is gone, or the package imports other modules: change the list of modules or remove the import with an edit.
-- pdfplumber needs another pdfminer.six: upgrade that one first, or wait for a pdfplumber that needs the new one.
+- pdfplumber needs another pdfminer.six: upgrade that one first, without a version.
 - License, copyright or character maps are other ones: read them and change the notices.
 
 If other modules, terms or maps are right, put the address and hash shown into the script and the notices and run it with

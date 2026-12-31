@@ -310,7 +310,10 @@ def released(project: str, version: str = "") -> dict:
 
 def upgrade(project: str, version: str = "") -> None:
     """Copy another version and rewrite its pins and notice; if anything needs a person, write nothing and name all of it."""
-    name, answer = project.partition(".")[0], released(project, version)
+    # Each pdfplumber needs one exact pdfminer.six, so that one goes first, by default in the version that the newest needs.
+    name, plumber = project.partition(".")[0], released("pdfplumber", version if project == "pdfplumber" else "")
+    needed = "".join(re.findall(r"pdfminer\.six==([\w.]+)", " ".join(plumber["info"]["requires_dist"])))
+    answer = plumber if name == "pdfplumber" else released(project, version or needed)
     package, number = PACKAGES[name], answer["info"]["version"]
     [(source, sha256)] = [(file["url"], file["digests"]["sha256"]) for file in answer["urls"] if file["packagetype"] == "sdist"]
     new, copy = package._replace(source=source, source_sha256=sha256), copied(name)
@@ -324,12 +327,9 @@ def upgrade(project: str, version: str = "") -> None:
         problems.append(f"{name} has another license, copyright or character map: {', '.join(terms)}")
     if modules := imported(old) ^ imported(files):
         problems.append(f"{name} imports other modules: {', '.join(sorted(modules))}")
-    # Each pdfplumber needs one exact pdfminer.six, so that one goes first, as soon as the newest pdfplumber needs it.
-    plumber = answer if name == "pdfplumber" else released("pdfplumber")
     miner = number if name == "pdfminer" else PACKAGES["pdfminer"].version
-    needed = re.findall(r"pdfminer\.six==([\w.]+)", " ".join(plumber["info"]["requires_dist"]))
-    if needed not in ([], [miner]):
-        problems.append(f"pdfplumber {plumber['info']['version']} needs pdfminer.six {needed[0]}, not {miner}")
+    if needed not in ("", miner):
+        problems.append(f"pdfplumber {plumber['info']['version']} needs pdfminer.six {needed}, not {miner}")
     title = f"{project} {package.version} -> {number}"
     if problems:
         raise SystemExit("\n- ".join((f"{title}: nothing written\n{source}\n{sha256}", *problems)))
@@ -347,7 +347,7 @@ def main() -> None:
     """Check or write every copied package or upgrade one, then load every character map."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--write", action="store_true", help="replace both copies by their pinned sources with the edits")
-    parser.add_argument("--upgrade", nargs="+", metavar=("pdfminer.six|pdfplumber", "VERSION"), help="copy the newest or this version and pin it")
+    parser.add_argument("--upgrade", nargs="+", metavar=("pdfminer.six|pdfplumber", "VERSION"), help="copy and pin this version, by default the newest pdfplumber or the pdfminer.six that it needs")
     arguments = parser.parse_args()
     if arguments.upgrade:
         upgrade(*arguments.upgrade)

@@ -42,7 +42,7 @@ jobs:
           version: "0.14.0"
           python-version: "3.12.16"
           enable-cache: false
-      - name: Try the newest pdfminer.six
+      - name: Try the pdfminer.six that the newest pdfplumber needs
         run: uv run --no-project --python 3.12.16 python .github/workflows/build_pdf_reader.py --upgrade pdfminer.six
       - name: Try the newest pdfplumber
         if: ${{ !cancelled() }}

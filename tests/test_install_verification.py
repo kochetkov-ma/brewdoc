@@ -861,7 +861,7 @@ def test_upgrade_of_a_copy_writes_everything_or_names_what_needs_a_person(tmp_pa
              "pdfminer/cmap/README.txt": "Adobe", "pdfminer/cmap/H.json.gz": "{}"}
 
     def publish(version, changes, needed):
-        """Serve one version and a pdfplumber that needs the given one; return address and hash of the source."""
+        """Serve one version, not as the newest, and a pdfplumber that needs the given one; return address and hash of the source."""
         stream, address = io.BytesIO(), f"https://example.invalid/pdfminer_six-{version}.tar.gz"
         with tarfile.open(fileobj=stream, mode="w:gz") as packed:
             for name, text in (first | changes).items():
@@ -871,7 +871,7 @@ def test_upgrade_of_a_copy_writes_everything_or_names_what_needs_a_person(tmp_pa
                 packed.addfile(member, io.BytesIO(data))
         served[address], sha256 = stream.getvalue(), hashlib.sha256(stream.getvalue()).hexdigest()
         files = [{"packagetype": "bdist_wheel"}, {"packagetype": "sdist", "url": address, "digests": {"sha256": sha256}}]
-        for project, facts in (("pdfminer.six", {"info": {"version": version}, "urls": files}),
+        for project, facts in ((f"pdfminer.six/{version}", {"info": {"version": version}, "urls": files}),
                                ("pdfplumber", {"info": {"version": "9", "requires_dist": ["Pillow>=1", f"pdfminer.six=={needed}"]}})):
             served[f"https://pypi.org/pypi/{project}/json"] = json.dumps(facts).encode()
         return address, sha256
@@ -913,14 +913,14 @@ def test_upgrade_of_a_copy_writes_everything_or_names_what_needs_a_person(tmp_pa
         """Try version 2 and return the points that it names after address and hash."""
         address, sha256 = publish("2", changes, needed)
         with pytest.raises(SystemExit) as stopped:
-            reader.upgrade("pdfminer.six")
+            reader.upgrade("pdfminer.six", "2")
         return str(stopped.value).removeprefix(f"pdfminer.six 1 -> 2: nothing written\n{address}\n{sha256}\n- ").split("\n- ")
 
-    # WHEN the newest version does not fit
+    # WHEN version 2 is asked for and does not fit
     actual = {name: refused(*row) for name, row in table.items()}
     # THEN every point is named and nothing was written
     assert (actual, state()) == ({name: row[-1] for name, row in table.items()}, before), "an upgrade may not be written in part or without a word"
-    # AND a version that fits brings its copy, pins and notice
+    # AND without a version the one that pdfplumber needs brings its copy, pins and notice
     source = publish("2", {"pdfminer/core.py": "import json\n" + core}, "2")
     reader.upgrade("pdfminer.six")
     after = before | {"_vendor/pdfminer/__init__.py": b'number = "2"\n', "_vendor/pdfminer/core.py": (
