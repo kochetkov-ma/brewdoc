@@ -679,3 +679,114 @@ def _settle(budget: dict, hops: tuple[_Hop, ...]) -> BrewdocError | None:
             budget["unused_requests"] += len(hops) - done  # They have left, but the page gets nothing of them.
             return spent
     return None
+
+
+class PageRequests:
+    """Answers what the scripts of one page ask for, and remembers each answer and failure.
+    `named` are the classic script files of its HTML, `is_tracker` names hosts that get no request."""
+
+    def __init__(self, page_url: str, budget: dict, jar: CookieJar, redirects: tuple[str, ...], *, started: float, deadline: float,
+                 timeout: float, window: float, allow_post: bool, kept: bool, named: set[tuple[str, str] | None],
+                 is_tracker: Callable[[str], bool], repeated: bool, withheld: str | None):
+        self.page_url, self.budget, self.jar, self.redirects = page_url, budget, jar, redirects
+        self.started, self.deadline, self.timeout, self.window = started, deadline, timeout, window
+        self.allow_post, self.kept, self.named, self.is_tracker = allow_post, kept, named, is_tracker
+        self.ahead: _Ahead | None = None  # Set while the scripts run.
+        self.unanswered = self.asked = False  # `asked`: whether the server got more than requests for classic script files of its HTML.
+        self.repeated, self.withheld = repeated, withheld  # An answered POST was asked again; the check that an answer would go to.
+        self.answers = {}  # (kind, address without fragment) -> answer or failure, so several tags cost one request
+
+    def window_end(self) -> float:
+        """Return when the scripts must end. Waiting for a POST takes no time from them."""
+        return self.started + self.window + self.budget["post_seconds"]
+
+    def answered_here(self, request: dict) -> dict | BrewdocError | None:
+        """Return what a request gets that never leaves, else None."""
+        address = request["url"].partition("#")[0]
+        if refusal := _withheld(address, request["kind"], self.budget["connections"]):
+            # No page waits for what Cloudflare measures on ordinary pages, so it costs them no label.
+            return {"status": 204, "headers": (), "body": b"", "final_url": address} if (
+                getattr(refusal, "check", None) == "cloudflare" and "/jsd/" in address) else refusal
+        if self.is_tracker(urlsplit(address).hostname):
+            return {"status": 204, "headers": (("Access-Control-Allow-Origin", "*"),), "body": b"",
+                    "final_url": address}
+        if self.page_url.startswith("https:") and address.startswith("http:"):  # Like a browser: only it fails.
+            return _error("URL HTTPS downgrade refused", "url")
+        return None
+
+    def hint(self, request: dict) -> None:
+        """Load what `fetch` would ask a server for."""
+        address = request["url"].partition("#")[0]
+        known = (_post_key(request) in self.budget["posts"] if request.get("method") == "POST"
+                 else (request["kind"], address) in self.answers)
+        if not known and self.answered_here(request) is None:
+            self.asked |= request["kind"] != "script" or _request_key(address) not in self.named
+            self.ahead.hint(address, self.jar, **_fetch_options(request))
+
+    def fetch(self, request: dict) -> dict:
+        """Revalidate the finite parent request before guarded acquisition."""
+        budget, answers = self.budget, self.answers
+        post = isinstance(request, dict) and request.get("method") == "POST"
+        if (not isinstance(request, dict) or request.get("kind") not in ("script", "module", "api")
+                or post and not self.allow_post or request.get("method", "GET") not in ("GET", "HEAD", "POST")
+                or request.get("body_present")):
+            raise URLPolicyError("URL child request policy refused")
+        kind = request["kind"]
+        address, mark, fragment = request["url"].partition("#")
+        credentials = request.get("credentials", "omit")
+        if post:
+            record = budget["posts"].setdefault(_post_key(request), {})
+            if request.get("refused"):
+                return {}
+        if isinstance(answer := self.answered_here(request), dict):
+            return answer
+        self.asked |= kind != "script" or _request_key(address) not in self.named
+        if answer is not None:
+            self.withheld = self.withheld or getattr(answer, "check", None)
+            raise _failed_again(answer)  # Else it keeps this frame, and the frame a body.
+        if post:
+            left_in, places = (len(self.redirects), request.get("round")), len(budget["post_places"])
+            self.repeated |= record.get("left_in", left_in) != left_in
+            answer = record.get("answer", record.get(credentials == "include"))
+        else:
+            answer = answers.get((kind, address))
+            if answer is None:  # Without a trace too, even if it was loaded ahead.
+                _check_request_count(budget)
+        if answer is None:
+            # A page that is readable already waits for its scripts no longer than they may run.
+            asked_at, options = time.monotonic(), _fetch_options(request)
+            stop, seconds = min(self.deadline, self.window_end()) if self.kept else self.deadline, math.inf
+            if post:
+                left = self.timeout / 3 - budget["post_seconds"]
+                self.ahead.permit(address, left, **options)  # Without a trace, because a page may try any number.
+                stop, seconds = min(self.deadline, asked_at + left), min(_POST_SECONDS, self.timeout / 6)
+            try:
+                answer = self.ahead.fetch(address, self.jar, deadline=stop, seconds=seconds, **options)
+                # Only here, so a remembered answer or failure sets nothing again.
+                _store_cookies(self.jar, answer.pop("hops", ()))
+                answer.setdefault("credentials", credentials)  # A POST names those that it really left with.
+                aliases = (address, *answer["redirects"])
+            except BrewdocError as exc:
+                _store_cookies(self.jar, vars(exc).pop("hops", ()))
+                aliases = address, getattr(exc, "resource_url", address)
+                # After a timeout only this request ends: other scripts may have filled the page.
+                answer = (_error("URL transport failed", "timeout")
+                          if self.kept and isinstance(exc, URLTimeoutError) else _failed_again(exc))
+            budget["post_seconds"] += post and time.monotonic() - asked_at
+            if post and len(budget["post_places"]) == places:
+                record[credentials == "include"] = answer
+            elif post:  # Also a failure, so it never leaves again.
+                record.update(answer=answer, left_in=left_in)
+            elif kind != "api":
+                for alias in aliases:
+                    answers[kind, alias.partition("#")[0]] = answer
+                if isinstance(answer, dict):  # A redirect's own fragment belongs to the redirect alone.
+                    target = answer["final_url"].partition("#")[0]
+                    answers[kind, target] = answer | {"final_url": target}
+        if isinstance(answer, BrewdocError):
+            self.withheld = self.withheld or getattr(answer, "check", None)  # A redirect led there.
+            raise _failed_again(answer)
+        self.unanswered |= kind == "api" and answer["status"] >= 400
+        # Every tag sees its own fragment, unless the redirect set one.
+        final = answer["final_url"]
+        return answer | {"final_url": final if "#" in final else final + mark + fragment}
