@@ -182,30 +182,28 @@ The others mean the original page:
 
 ### Which page wins
 
-With `--render-js always` and a main section of 300 characters or more the scripted page wins if it still has every text, link, table cell and number, at any place. No loss are:
+With `always` and a main section of 300 characters or more the scripted page wins if it keeps every text, link, table cell and number, at any place. No loss are:
 
 - new numbers, such as prices
 - a new value in place of up to 8 words
 - a translation with the same numbers
-- up to 8 words without a number or table cell, if the page grew by at least ten times as much
+- up to 8 words without a number or table cell, if the page grew by ten times as much
 
-Else the page as loaded wins, `partial`, also if a tab, filter or page number brought text. Shorter sections are not compared word by word. Default: [other rules](#when-scripts-run).
-
-With `always` earlier text also stays if the scripts leave only a known error or loading sentence, or a login of up to six words without heading, number or full stop.
+Else the loaded page wins, `partial`, also if a tab, filter or page number brought text. Shorter ones win too, unless only a known error or loading text or a bare login of up to 6 words is left. Default: [other rules](#when-scripts-run).
 
 ### Pages that start empty
 
-Such a page may hold a **summary for search engines**: title, description, and at least 200 characters of JSON-LD and `<noscript>` text. Hidden page text sent by React replaces the summary.
+Such a page may hold a **summary for search engines**: title, description, and at least 200 characters of JSON-LD and `<noscript>` text. Hidden text sent by React replaces it.
 
 With neither you get what the scripts show. Otherwise:
 
-- Half of the words of the summary, or twice as many words: the scripted page wins.
+- Half of the words of the summary, or twice as many: the scripted page wins.
 - Less than a tenth of a summary with more than 100 words: the summary wins.
 - Less, and a text starts with a request to sign in: the summary wins.
 - Less, but new text beside an error message: the scripted page wins. Titles, code and lines about the problem or cookies do not count.
 - Less, and no error message: the scripted page wins if it is `settled` or shows a new number. A mere `Loading…` or up to three buttons never win.
 
-Some pages hold only text for screen readers. The longer of it and the summary stays if the scripts show a login, error, cookie notice or demand for another browser of up to 400 words, or under 300 characters and not all of its words. Chinese and Japanese signs count double.
+Some hold only text for screen readers. The longer of it and the summary stays if the scripts show a login, error, cookie notice or demand for another browser of up to 400 words, or under 300 characters and not all of its words. Chinese and Japanese signs count double.
 
 If scripts show only this, the summary wins:
 
