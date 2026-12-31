@@ -176,11 +176,8 @@ def _open_page(url: str, *, deadline: float | None = None, usage: Usage | None =
                 if page and (_no_parser() or state.too_deep):
                     page = None  # It is printed as plain text or refused, and no parser may look for where it leads.
                 runs = page and succeeded and _runs_scripts(response["headers"])
-                location = page and (_client_redirect(page, current, response["headers"]) or (
+                location = page and (_client_redirect(page, current, response["headers"], _blocked(response["status"])) or (
                     _dreamweaver_target(page, current, response["headers"]) if chain.scripts and runs else None))
-                if location and _blocked(response["status"]) and _urlpage._page_check(
-                        page, current, response["headers"], blocked=response["status"]).captcha:
-                    location = None  # It may be the way to answer the check.
                 if location and (name := _check_target(current, location)):
                     chain.check, location = name, None
                 if location:

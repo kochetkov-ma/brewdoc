@@ -149,14 +149,15 @@ def _chosen_link(html: str, url: str, target: str) -> tuple[bool, frozenset[str]
     return True, frozenset((*labels, *said))
 
 
-def _may_lead(html: str, url: str, headers: tuple[tuple[str, str], ...]) -> bool:
-    """Tell whether a page may lead on or load again: neither a login nor a page with a captcha or bot check."""
-    check = _page_check(html, url, headers)
+def _may_lead(html: str, url: str, headers: tuple[tuple[str, str], ...], blocked: int = 0) -> bool:
+    """Tell whether a page may lead on or load again: neither a login nor a page with a captcha or bot check, which that may answer."""
+    check = _page_check(html, url, headers, blocked=blocked)
     return check.captcha is None and check.kind in (None, "shell")
 
 
-def _client_redirect(html: str, url: str, headers: tuple[tuple[str, str], ...]) -> str | None:
-    """Return where a page that only forwards sends its reader; reloads and challenge pages stay as they are."""
+def _client_redirect(html: str, url: str, headers: tuple[tuple[str, str], ...], blocked: int = 0) -> str | None:
+    """Return where a page that only forwards sends its reader; reloads and challenge pages stay as they are.
+    `blocked` is an error status that a bot check may send."""
     if not re.search("refresh", html, re.I):
         return None
     parser = htmltext.LexborHTMLParser(html)
@@ -165,7 +166,7 @@ def _client_redirect(html: str, url: str, headers: tuple[tuple[str, str], ...]) 
                 and not any(parent.tag == "noscript" for parent in htmltext._ancestors(node)))
     target = _browser_target(next((next(filter(None, match.groups()), "") for match in forwards if match), ""))
     if (not target or _sheet_url(base := _page_base(parser, url), target) == _request_key(url)
-            or not _only_forwards(parser) or not _may_lead(html, url, headers)):
+            or not _only_forwards(parser) or not _may_lead(html, url, headers, blocked)):
         return None
     try:
         return _joined_url(base, target)
