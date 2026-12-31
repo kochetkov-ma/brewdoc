@@ -2273,6 +2273,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                             # Auto would print words for readers without scripts, so no login or few words replace them.
                             unscripted = [word for word in _unscripted(_fallback_in_body(static), final_url, target)
                                           if word.isalnum()] if render_js == "auto" else ()
+                            if _shell_content(static):  # An empty word stands for data: any page replaces it, but no check or login.
+                                unscripted = [*unscripted, ""]
                             followed = lead(target, words.union(unscripted), unsure or bool(words), least)
                             if not followed[0]:
                                 return followed
