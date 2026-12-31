@@ -27,10 +27,10 @@ By default and with `--render-js auto` one of these is enough:
 - The main section holds only a loading message and a script file is linked, or it is empty and a module or deferred script is.
 - A page prints nothing without its scripts, or a short one writes with `document.write`.
 - The page has no readable text outside menu and footer, or only `Loading…` or `Please wait`, and links a script file that is no known tracker, imports a module or opens an address. A `<title>` in the body, `<noscript>` in the head and text for screen readers cut to 1 by 1 pixel do not count. If scripts bring nothing better, it is `partial`.
-- Short page: The main section has under 300 characters, an empty `div`, list, section or table with an `id` or `class`, and a script file that is no known tracker. Or it has under 1,000 characters and a loading text or a part marked `aria-busy="true"`. Or the page has under ten words, no number, and an inline script that opens an address: with a script file or module it has little text. Without one, a page that says only `If you are not redirected automatically, follow the link` also counts, and only a page with content replaces it. The address of that link is then not printed.
+- Short page: The main section has under 300 characters, an empty `div`, list, section or table with an `id` or `class`, and a script file that is no known tracker. Or it has under 1,000 characters and a loading text or a part marked `aria-busy="true"`. Or the page has under ten words, no number, and an inline script that opens an address: with a script file or module it has little text. Without one, a page that says only `If you are not redirected automatically, follow the link` also counts, and only a page with content replaces it. That link's address is then not printed.
 - Page with little text: It is not short, the main section has under 400 characters, or under 1,500 and ten such empty places, the page under 20,000 and 10,000 tags (`<` in its HTML), and such a script file.
 
-On the last two kinds scripts can only add text. New text of a short page replaces its `<noscript>` text, a page with little text keeps it, unless it names JavaScript without a number or mail address. Known trackers get no request from these pages, except on their own site. If a script's server does not answer, both kinds wait up to [12 seconds](#when-the-capture-ends), plus up to a third of `--timeout` for POSTs. `--no-render-js` avoids this.
+On the last two kinds scripts can only add text. New text of a short page replaces its `<noscript>` text, a page with little text keeps it, unless it names JavaScript without a number or mail address. Known trackers get no request from these pages, except on their own site. If a script's server does not answer, both kinds wait up to [12 seconds](#when-the-capture-ends). `--no-render-js` avoids this.
 
 - A short page is kept as loaded if words, links, table cells or numbers disappear, unless it had under ten words, no number, and gets 20 times as many: `partial`. Unfilled `{{…}}` does not count as words, but then at least 100 must come. If nothing changes or still loads, it is `static`.
 - A page with little text changes only if all words stay, each number in its paragraph or row, and new text comes, not just a button, login, error or cookie notice. Else it is `static`, also if a script leads away and BrewDoc [stays](web.md#redirects). `errors` or `first_cause` names what failed.
@@ -70,7 +70,7 @@ With nothing left or failed, the capture is `settled`, else `partial`.
 
 **Page time** is a clock of its own: 100 ms for the start and each request, a little for script work. When idle it jumps to the next timer, so a busy computer does not decide which timers run. `Date` starts at the real date in your time zone.
 
-After 12 seconds of real time from the start of the call, or half of `--timeout` if less, plus up to a third of it for POSTs, BrewDoc takes the page as it is, as `partial`, or `static` with little text and nothing new.
+After 12 seconds from the start of the call, or half of `--timeout` if less, plus up to a third of it for POSTs, BrewDoc takes the page as it is, as `partial`, or `static` with little text and nothing new.
 
 ## Why a capture is partial
 
@@ -147,10 +147,10 @@ Any other is the failed step, like `dns`.
 |---|---|
 | One script has an error | The others run. `partial` |
 | A script file or data request fails or is above 300, or a data answer is above 8 MiB | The page goes on. `partial` |
-| A page limit is reached: script size, promise jobs and messages, storage, memory, nesting | The original page, or of an empty one an earlier state. `partial` |
+| A page limit is reached: script size, 32 MiB of answers, promise jobs and messages, storage, memory, nesting | The original page, or of an empty one an earlier state, if too deep perhaps only its text. `partial` |
 | More than 1,000 timers wait | Those above never run. If the page then lost text, you get the original. `partial` |
 | Time is over, or an 801st timer is due | The page as it is, on a slow computer the last saved state, or the original page if the engine does not answer. `partial` |
-| A script clears the content it should fill, or answers pass 32 MiB | The original page. `partial` |
+| A script clears the content it should fill | The original page. `partial` |
 | Scripts fill an empty page, but it ends with less than a third of that text and only `Loading…`, a [notice](#pages-that-start-empty) or nothing. Or they stop at a limit | The earlier state with the most text. `partial` with `content_not_confirmed` |
 | Scripts show less on an empty page than its summary for search engines | [One of the two](#pages-that-start-empty). The summary is `partial` |
 | The page leads on after 300 requests | The loaded page, `partial` |
@@ -176,6 +176,7 @@ The others mean the original page:
 - `initial_html_job_fallback`: Too many promise jobs or messages
 - `initial_html_storage_fallback`: Scripts stored too much
 - `initial_html_script_size_fallback`: Its scripts are too large
+- `initial_html_bytes_fallback`: Answers passed 32 MiB
 - `initial_html_dom_fallback`: Scripts made the page unsafe to read
 - `initial_html_content_fallback`: The scripted one lacks a part
 
@@ -197,7 +198,7 @@ Such a page may hold a **summary for search engines**: title, description, and a
 With neither you get what the scripts show. Otherwise:
 
 - Half of the words of the summary, or twice as many words: the scripted page wins.
-- Less than a tenth of a summary with more than 100 words: the summary wins. It can be the whole article.
+- Less than a tenth of a summary with more than 100 words: the summary wins.
 - Less, and a text starts with a request to sign in: the summary wins.
 - Less, but new text beside an error message: the scripted page wins. Titles, code and lines about the problem or cookies do not count.
 - Less, and no error message: the scripted page wins if it is `settled` or shows a new number. A mere `Loading…` or up to three buttons never win.
