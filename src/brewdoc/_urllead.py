@@ -5,10 +5,12 @@
 from __future__ import annotations
 
 import re
+from typing import NamedTuple
 
 from brewdoc import htmltext
+from brewdoc._urlchoice import View, _shell_content, enriched, readable_words
 from brewdoc._urlpage import (_LEADS_ON, _WORDS, _fallback_in_body, _inherited, _is_waiting, _page_base, _page_check, _page_nodes,
-                              _says_little, _sheet_url, _site_key)
+                              _says_little, _sheet_url, _site_key, _snapshot, _unscripted)
 from brewdoc._urlpolicy import _browser_target, _request_key, _script_kind, _validate_url
 from brewdoc.common import BrewdocError, _joined_url
 
@@ -51,6 +53,48 @@ _ONLOAD_FUNCTION = re.compile(
 _ONLOAD_CALL = re.compile(r"\s*+MM_goToURL\('parent',\s*'([^'\\\r\n]+)'\)\s*;\s*return document\.MM_returnValue\s*+;?\s*", re.ASCII)
 # A `<noscript>` counts only without content: it may hold the only text of the page, which a failed reload would lose.
 _BLANK_PAGE = frozenset(("html", "head", "body", "meta", "title", "script", "noscript", "-comment"))
+
+
+class Leaves(NamedTuple):
+    """Whether to follow the scripts of a page to an address, and which words that leaves behind."""
+    follow: bool
+    words: frozenset[str]  # Of the page as browsers show it. A page that takes their place is in doubt.
+    unscripted: frozenset[str] = frozenset()  # What it holds for readers without scripts. An empty word stands for data.
+    early: bool = False  # Whether its scripts wrote more after they left.
+
+
+def leads_on(page: View, last: View, fullest: str, target: str, *, early: bool, auto: bool) -> Leaves:
+    """Decide whether the scripts of a page lead to a checked address. Every rule about that stands here.
+    `last` and `fullest` are its states after them, `early` tells that they left before it showed text, `auto` the mode of the call."""
+    url, check, own_site = page.url, page.check, _site_key(target) == _site_key(page.url)
+    follow, words = _script_redirect([page.html, last.html, fullest], url, target)
+    if early := early and not follow and own_site:
+        follow, words = _script_redirect([page.html], url, target)
+        # No login, notice or short page may replace what the scripts wrote after that.
+        words = words.union(readable_words(_snapshot(fullest, url, scripting=True)[0]))
+    if not own_site and _shell_content(page.html):
+        follow = False  # The data of the page says more than another site may.
+    words = words.union(check.note)  # A login or a few words must not take the place of a longer note.
+    if check.thin and not check.few or not follow:
+        # A page with little text is what the reader asked for, unless it only offers what the script takes.
+        follow, words = _chosen_link(page.html, url, target)
+        if follow and enriched(page, last):
+            follow = False  # Its scripts wrote content beside the links.
+    if not follow:
+        return Leaves(False, words)
+    # Auto would print words for readers without scripts, so no login or few words replace them.
+    unscripted = filter(str.isalnum, _unscripted(_fallback_in_body(page.html), url, target)) if auto else ()
+    if _shell_content(page.html):  # Data counts more than such words beside it.
+        unscripted = ("",)
+    return Leaves(True, words, frozenset(unscripted), early)
+
+
+def words_stay(page: View, target: str, words: frozenset[str]) -> bool:
+    """Tell whether the words of a shell itself stay as well when the page to which it led fails, but no notice about scripts.
+    `words` are those that it left behind."""
+    own = {word.lower() for word in _script_redirect([page.html], page.url, target)[1]}
+    return bool(own and page.check.kind == "shell" and not page.check.old_browser and "javascript" not in own
+                and own >= {word.lower() for word in words})
 
 
 def _only_forwards(parser) -> bool:

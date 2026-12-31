@@ -23,18 +23,18 @@ from urllib.parse import urlsplit, urlunsplit
 from brewdoc import _urlchain, _urlchoice, _urlfetch, _urlnet, _urlpage, _urlpolicy, _urlreceipt, htmltext, service
 from brewdoc._htmldepth import _certain_end, _flat_text, _shallow
 from brewdoc._urlchain import Chain, PageRecord, _blocked, _bounded, _check_target, _no_parser, _stylesheets, _unprintable, _wrote
-from brewdoc._urlchoice import Printable, State, View, _shell_content, enriched, may_replace, readable_words, text_before
+from brewdoc._urlchoice import Printable, State, View, may_replace, readable_words, text_before
 from brewdoc._urlcookie import CookieJar
 from brewdoc._urldecision import Choice, Refusal, Run, choose
 from brewdoc._urlfetch import PageRequests, Usage, _Ahead, _next_hop, _succeeded
 from brewdoc._urljs.causes import cause, spent_budget
-from brewdoc._urllead import _chosen_link, _guarded_reload, _script_redirect
+from brewdoc._urllead import _guarded_reload, leads_on, words_stay
 from brewdoc._urlmedia import _BLANKS, _MEDIA, _TEXT, _media_suffix, _media_type, _page_source, _plain_text, _runs_scripts
 from brewdoc._urlnet import _Connections
 from brewdoc._urlnotice import only_notice
-from brewdoc._urlpage import (_EMBEDDED_TEXT_LIMIT, _TRACKERS, PageCheck, _captcha_refusal, _fallback_in_body, _lacks_text, _no_text_refusal,
-                              _page_base, _page_parts, _page_refusal, _quiet, _runnable_scripts, _says_little, _sheet_url, _shows_loading,
-                              _site_key, _snapshot, _status_refusal, _unscripted)
+from brewdoc._urlpage import (_EMBEDDED_TEXT_LIMIT, _TRACKERS, PageCheck, _captcha_refusal, _lacks_text, _no_text_refusal, _page_base,
+                              _page_parts, _page_refusal, _quiet, _runnable_scripts, _says_little, _sheet_url, _shows_loading, _snapshot,
+                              _status_refusal)
 from brewdoc._urlpolicy import (_DEFAULT_TIMEOUT, _REDIRECTS, QUOTA_LABELS, URLPolicyError, URLResourceError, URLTimeoutError,
                                 _display_url, _error, _failed_again, _own_host, _request_key, _script_kind, _validate_url)
 from brewdoc._urlreceipt import (_FACTS, _RECEIPT_ERROR_LIMIT, Evidence, Failed, Rescued, _acquisition, _facts, _inert_fields, _listed,
@@ -562,7 +562,7 @@ def _follow(call: Call, arrival: Arrival, loaded: Loaded, ran: Ran, record: Page
     `unsure`: whether this one already took the place of words that may have been the content."""
     if ran.capture is None:
         return Followed(loaded.led_to, ran.withheld)
-    chain, capture, check, static, final_url, styles = call.chain, ran.capture, ran.check, loaded.source, loaded.url, loaded.styles
+    chain, capture, check, final_url = call.chain, ran.capture, ran.check, loaded.url
     left = capture.get("left") or ""
     early, left = left.startswith(" "), left.strip()  # Whether the page left before its scripts showed text.
     answered = left and _check_target(final_url, left)
@@ -570,50 +570,30 @@ def _follow(call: Call, arrival: Arrival, loaded: Loaded, ran: Ran, record: Page
     followed = opened = None
     stepped = False
     if left and not check.captcha and not answered:  # A check may have sent it.
-        states = [static, capture["html"], (capture.get("fullest") or capture)["html"]]
+        page = View(loaded.source, final_url, final_url, loaded.styles, check=check)
         try:
             target = _next_hop(final_url, left, [*loaded.redirects], loaded.status,
                                chain.cookies, "include", chain.visits)
-            follow, words = _script_redirect(states, final_url, target)
-            if early := early and not follow and _site_key(target) == _site_key(final_url):
-                follow, words = _script_redirect([static], final_url, target)
-                # No login, notice or short page may replace what the scripts wrote after that.
-                words = words.union(readable_words(_snapshot(states[-1], final_url, scripting=True)[0]))
-            if _site_key(target) != _site_key(final_url) and _shell_content(static):
-                follow = False  # The data of the page says more than another site may.
-            words = words.union(check.note)  # A login or a few words must not take the place of a longer note.
-            if check.thin and not check.few or not follow:
-                # A page with little text is what the reader asked for, unless it only offers what the script takes.
-                follow, words = _chosen_link(static, final_url, target)
-                if follow and enriched(View(static, final_url, final_url, styles),
-                                       View(capture["html"], final_url, capture.get("route_url", final_url), styles)):
-                    follow = False  # Its scripts wrote content beside the links.
+            leaves = leads_on(page, View(capture["html"], final_url, capture.get("route_url", final_url), loaded.styles),
+                              (capture.get("fullest") or capture)["html"], target, early=early, auto=loaded.render_js == "auto")
             visits, here, there = chain.visits, _request_key(final_url), _request_key(target)
             # Scripts open only new addresses or reload their own page once, as cookies may change with every answer.
-            if follow and (
+            if leaves.follow and (
                     there not in visits or there == here and here not in chain.reloaded
                     and chain.may_reload and not ran.asked and not jar.told_by_scripts()):
                 if there == here:
                     chain.reloaded.add(here)
                 else:
                     visits.clear()
-                # Auto would print words for readers without scripts, so no login or few words replace them.
-                unscripted = [word for word in _unscripted(_fallback_in_body(static), final_url, target)
-                              if word.isalnum()] if loaded.render_js == "auto" else ()
-                if _shell_content(static):  # An empty word stands for data, also with such words beside it.
-                    unscripted = [""]
                 followed = _lead(call, arrival, target, (*loaded.redirects, final_url),
-                                 Left(words.union(unscripted), arrival.left.least, unsure or bool(words)), ran.repeated)
+                                 Left(leaves.words | leaves.unscripted, arrival.left.least, unsure or bool(leaves.words)), ran.repeated)
                 if not followed[0]:
                     return Followed(None, None, followed)
-                if early:  # What the scripts wrote stands before the page that did not replace it.
+                if leaves.early:  # What the scripts wrote stands before the page that did not replace it.
                     chain.pages.sort(key=lambda item: item is record)
                 asked_there = followed[1]["acquisition"]["challenge"]
                 leads_to_check = leads_to_check or chain.check or (asked_there if asked_there != "login" else None)
-                own_words = {word.lower() for word in _script_redirect([static], final_url, target)[1]}
-                if (own_words and check.kind == "shell" and not check.old_browser and "javascript" not in own_words
-                        and own_words >= {word.lower() for word in words}):
-                    stepped = True  # Words of the page itself stay as well, but no notice about scripts.
+                stepped = words_stay(page, target, leaves.words)
         except URLPolicyError as exc:  # An address that repeats or is not allowed leaves this page.
             opened = _failed_again(exc)
     return Followed(leads_to_check, leads_to_check or ran.withheld, followed, opened, stepped)
