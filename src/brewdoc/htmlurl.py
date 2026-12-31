@@ -543,16 +543,15 @@ def _run_scripts(call: Call, arrival: Arrival, loaded: Loaded, record: PageRecor
     del parser
     spared = check.sparse or check.thin or check.empty
     requests = PageRequests(
-        final_url, call.usage, call.connections, jar, loaded.redirects, started=call.started, deadline=call.deadline,
-        timeout=acquisition["timeout_seconds"], window=acquisition["soft_window_seconds"], allow_post=call.options.allow_post, kept=kept, named=named,
-        is_tracker=lambda host: spared and not _own_host(host, own) and _TRACKERS.search(host) is not None,
-        repeated=arrival.repeated, withheld=loaded.led_to)
+        final_url, call.usage, call.connections, jar, loaded.redirects, soft_end=call.started + acquisition["soft_window_seconds"],
+        deadline=call.deadline, timeout=acquisition["timeout_seconds"], allow_post=call.options.allow_post, kept=kept, named=named,
+        is_tracker=lambda host: spared and not _own_host(host, own) and _TRACKERS.search(host) is not None)
     if capture is None:
-        capture, stopped = _render(call, loaded, record, requests, jar)
-    return Ran(check, requests.withheld, requests.repeated, capture, stopped, requests.asked, requests.unanswered)
+        capture, stopped = _render(call, loaded, record, requests)
+    return Ran(check, loaded.led_to or requests.withheld, arrival.repeated or requests.repeated, capture, stopped, requests.asked, requests.unanswered)
 
 
-def _render(call: Call, loaded: Loaded, record: PageRecord, requests: PageRequests, jar: CookieJar) -> tuple[dict, Exception | None]:
+def _render(call: Call, loaded: Loaded, record: PageRecord, requests: PageRequests) -> tuple[dict, Exception | None]:
     """Return what the engine makes of a page, or the page itself with the failure of the engine."""
     from brewdoc import htmljs
     source, final_url, check, stopped = loaded.source, loaded.url, loaded.check, None
@@ -560,7 +559,7 @@ def _render(call: Call, loaded: Loaded, record: PageRecord, requests: PageReques
     try:
         with _Ahead(call.usage, call.connections, call.deadline) as requests.ahead:
             capture = htmljs.render(source, final_url, requests.fetch, call.deadline, soft_window=soft_window, allow_post=call.options.allow_post,
-                                    post_seconds=lambda: call.usage.post_seconds, cookies=jar, ahead=requests.hint,
+                                    post_seconds=lambda: call.usage.post_seconds, cookies=requests.jar, ahead=requests.hint,
                                     content_targets=check.targets, user_agent=call.connections.user_agent)
         try:
             _bounded(capture["html"])

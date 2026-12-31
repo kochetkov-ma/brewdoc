@@ -125,7 +125,7 @@ def _wrote(jar: CookieJar, cookie: tuple[str, str], url: str) -> bool:
 
 @dataclass(slots=True)
 class _Hop:
-    """One request of `_fetch`: all that the usage and the jar of a page need to know of it."""
+    """One request: all that the usage and the jar of a page need to know of it."""
     address: str
     post: bool  # Also for the question before a POST.
     carried: bool = False  # It named cookies.
@@ -230,7 +230,7 @@ class _Trip:
     requested_with: bool
     method: str
     page_headers: dict[str, str] | None
-    own: dict  # What `_request` gets of a request of the page's own.
+    body: bytes | None
     credentials: str
     mode: str
     usage: Usage
@@ -261,16 +261,12 @@ def _start_trip(url: str, kind: str, *, deadline: float | None = None, usage: Us
         origin = "%s://%s" % (origin_parts.scheme, origin_parts.netloc)
     if type(requested_with) is not bool or (requested_with and (kind != "api" or origin is None)):
         raise _error("URL controlled XHR marker refused", "url", URLPolicyError)
-    own = {"method": method, "page_headers": page_headers} if page_headers or method != "GET" else {}
-    if own and (kind != "api" or origin is None or method not in ("GET", "HEAD", "POST")
-                or _refused_header(page_headers or {}) is not None):
+    if (page_headers or method != "GET") and (
+            kind != "api" or origin is None or method not in ("GET", "HEAD", "POST") or _refused_header(page_headers or {}) is not None):
         raise _error("URL child request policy refused", "url", URLPolicyError)
-    usage = usage if usage is not None else Usage()
-    if method == "POST":
-        own |= {"body": body, "places": usage.post_places}
     deadline = deadline if deadline is not None else time.monotonic() + _DEFAULT_TIMEOUT
-    return _Trip(kind, current, current, origin, requested_with, method, page_headers, own, credentials, MODES.get(kind, credentials),
-                 usage, connections, deadline, cookies or CookieJar(), {} if visits is None else visits, [*earlier], [])
+    return _Trip(kind, current, current, origin, requested_with, method, page_headers, body, credentials, MODES.get(kind, credentials),
+                 usage or Usage(), connections, deadline, cookies or CookieJar(), {} if visits is None else visits, [*earlier], [])
 
 
 def _ask_permission(trip: _Trip, names: list[str]) -> None:
@@ -290,7 +286,7 @@ def _ask_permission(trip: _Trip, names: list[str]) -> None:
 
 def _ask(trip: _Trip) -> str | None:
     """Ask the current address of a load for `trip.response`. Return where a redirect leads, None for any other answer."""
-    kind, current, origin, own, usage = trip.kind, trip.current, trip.origin, trip.own, trip.usage
+    kind, current, origin, usage = trip.kind, trip.current, trip.origin, trip.usage
     connections, post = trip.connections, trip.method == "POST"
     host = urlsplit(current).hostname
     if connections and connections.private_host not in (None, host) and kind == "html":
@@ -299,8 +295,8 @@ def _ask(trip: _Trip) -> str | None:
         raise _error("URL private or special-use destination refused", "redirect", URLPolicyError)
     _remaining(trip.deadline)
     left, trip.site = trip.site, "%s://%s" % urlsplit(current)[:2]
-    if own and left not in (None, trip.site):
-        trip.page_headers = own["page_headers"] = None  # For good: own headers are for the first site.
+    if left not in (None, trip.site):
+        trip.page_headers = None  # For good: own headers are for the first site.
     if trip.mode == "same-origin" and origin != trip.site:
         trip.mode = "omit"  # For good, as in browsers, also after a redirect back.
     if names := _asked_for(current, origin, trip.page_headers):
@@ -311,11 +307,12 @@ def _ask(trip: _Trip) -> str | None:
     trip.hops.append(hop)
     trip.visits.setdefault(_request_key(current), set()).add(carried)
     # Merged only here, because the checks above are about headers of the page's own scripts.
-    options = own | {"page_headers": {**(trip.page_headers or {}), "Cookie": carried}} if carried else own
+    headers = {**(trip.page_headers or {}), **({"Cookie": carried} if carried else {})}
     cap = (_urlnet._AGGREGATE_LIMIT if kind == "html" else MAX_CSS - usage.css_bytes if kind == "css" else
            _urljs.SCRIPT_LIMIT if kind in ("script", "module") else _urlpolicy._BODY_LIMIT)
     trip.response = response = _urlnet._request(current, trip.deadline, _ACCEPT[kind], origin, trip.requested_with and origin == trip.site,
-                                                connections, limit=None if kind == "html" else cap, **options)
+                                                connections, limit=None if kind == "html" else cap, method=trip.method, page_headers=headers,
+                                                **({"body": trip.body, "places": usage.post_places} if post else {}))
     if kind == "css":
         usage.css_bytes += len(response["body"])
     hop.cookies = trip.cookies.receive(current, response["headers"], trip.mode)
@@ -398,7 +395,7 @@ def _fetch(url: str, *, kind: str, **options) -> dict:
 
 
 def _store_cookies(jar: CookieJar, hops: tuple[_Hop, ...]) -> None:
-    """Give the jar of a page what the answers of one `_fetch` set, in their order."""
+    """Give the jar of a page what the answers of one load set, in their order."""
     for hop in hops:
         jar.apply(hop.cookies)
 
@@ -683,19 +680,19 @@ class PageRequests:
     `named` are the classic script files of its HTML, `is_tracker` names hosts that get no request."""
 
     def __init__(self, page_url: str, usage: Usage, connections: _Connections, jar: CookieJar, redirects: tuple[str, ...], *,
-                 started: float, deadline: float, timeout: float, window: float, allow_post: bool, kept: bool, named: set[tuple[str, str] | None],
-                 is_tracker: Callable[[str], bool], repeated: bool, withheld: str | None):
+                 soft_end: float, deadline: float, timeout: float, allow_post: bool, kept: bool, named: set[tuple[str, str] | None],
+                 is_tracker: Callable[[str], bool]):
         self.page_url, self.usage, self.connections, self.jar, self.redirects = page_url, usage, connections, jar, redirects
-        self.started, self.deadline, self.timeout, self.window = started, deadline, timeout, window
+        self.soft_end, self.deadline, self.timeout = soft_end, deadline, timeout
         self.allow_post, self.kept, self.named, self.is_tracker = allow_post, kept, named, is_tracker
         self.ahead: _Ahead | None = None  # Set while the scripts run.
         self.unanswered = self.asked = False  # `asked`: whether the server got more than requests for classic script files of its HTML.
-        self.repeated, self.withheld = repeated, withheld  # An answered POST was asked again; the check that an answer would go to.
+        self.repeated, self.withheld = False, None  # An answered POST was asked again; the check that an answer would go to.
         self.answers = {}  # (kind, address without fragment) -> answer or failure, so several tags cost one request
 
     def window_end(self) -> float:
         """Return when the scripts must end. Waiting for a POST takes no time from them."""
-        return self.started + self.window + self.usage.post_seconds
+        return self.soft_end + self.usage.post_seconds
 
     def answered_here(self, request: dict) -> dict | BrewdocError | None:
         """Return what a request gets that never leaves, else None."""
@@ -721,7 +718,7 @@ class PageRequests:
             self.ahead.hint(address, self.jar, **_fetch_options(request))
 
     def fetch(self, request: dict) -> dict:
-        """Revalidate the finite parent request before guarded acquisition."""
+        """Answer one request: here, from an earlier answer or from a server. Its form is checked again before that."""
         usage, answers = self.usage, self.answers
         post = isinstance(request, dict) and request.get("method") == "POST"
         if (not isinstance(request, dict) or request.get("kind") not in ("script", "module", "api")
