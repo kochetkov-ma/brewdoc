@@ -60,7 +60,7 @@ _WAITING_PARTS = ("loading", "wait", "cargando", "carrega", "lade", "lädt", "wa
 _NO_WAITING = frozenset(("button", "h1", "h2", "h3", "h4", "h5", "h6", "noscript", "script", "style", "template", "textarea"))
 # A page of fewer words and marks than this may be a mere shell.
 _FEW_PARTS = 10
-# No fixed label of an error or of loading has so many words, not even with the parts of a long host name.
+# Of the fixed labels of errors and loading only one that names a host of more than 40 parts has more words.
 _WORDY = 60
 # So many headings or application roots are read, because nested ones hold the same text again and again.
 _NODE_LIMIT = 20
