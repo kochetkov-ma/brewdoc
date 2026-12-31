@@ -1032,7 +1032,9 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
         found = []
         for specifier in _static_imports(text):
             with contextlib.suppress(ValueError):  # The engine names the reason if the module really imports it.
-                found.append({'url': native.module_address(base, specifier), 'kind': 'module'})
+                address = native.module_address(base, specifier)
+                if urlsplit(address).scheme != 'data':
+                    found.append({'url': address, 'kind': 'module'})
         imports.extendleft(reversed(found))
         while len(imports) > _WAITING_IMPORTS:
             imports.pop()
@@ -1085,7 +1087,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
                  'Loaded', 'StartScript', 'EndScript', 'AbortScript',
                  'Scripts', 'ScriptDone', 'Styles', 'Base', 'BoundBase', 'SetBase', 'Route', 'Pending', 'Policy', 'Violation',
                  'Blame', 'Note', 'Refused', 'Cause', 'Lacks', 'OwnPromise', 'Left', 'Ignored', 'Message', 'Messages', 'LastMatch',
-                 'Cookies', 'Ahead')
+                 'Cookies', 'Ahead', 'Resolver')
         names += ('RawRoot', 'RawKey')
         native.save(['__small' + name for name in names])
         def cookies():

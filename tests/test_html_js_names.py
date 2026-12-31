@@ -999,6 +999,57 @@ def test_import_map_gives_modules_their_addresses():
         source.replace(">pending<", ">Rope 40 m<"), "partial", [], list(modules)), "modules must load through the import map of the page"
 
 
+# Vite's own check for old browsers: the second script starts the program for them.
+VITE_CHECK = (
+    '<script type="module">import\'data:text/javascript,if(!import.meta.resolve)throw Error("import.meta.resolve not supported")\';import.meta.url;'
+    'import("_").catch(()=>1);(async function*(){})().next();window.__vite_is_modern_browser=true</script>'
+    '<script type="module">show(window.__vite_is_modern_browser ? "modern" : "legacy")</script>')
+_IMPORTED = '<script type="module">try{const {a}=await import(%s);show(a)}catch(e){show(e instanceof Error||typeof e)}</script>'
+_RESOLVED = '<script type="module">try{show(import.meta.resolve(%s))}catch(e){show(e instanceof TypeError)}</script>'
+DATA_MODULES = {
+    "vite-check": (VITE_CHECK, "modern"),
+    "static": ('<script type="module">import {a} from "data:text/javascript,export const a=\'1%202\'";show(a)</script>', "1 2"),
+    "dynamic": (_IMPORTED % '"data:text/javascript;charset=utf-8,export const a=`%C3%A9 é`"', "é é"),
+    "base64": (_IMPORTED % '"DATA:Text/JavaScript;base64,ZXhwb3J0IGNvbnN0IGE9NA"', "4"),
+    "line-ends-go-as-in-browsers": (_IMPORTED % '"data:text/javascript,export const a=5//\\n+throw"', "5"),
+    "fragment": (_IMPORTED % '"data:text/javascript,export const a=6#7"', "6"),
+    "damaged-base64": (_IMPORTED % '"data:text/javascript;base64,A"', "string"),
+    "wrong-type": (_IMPORTED % '"data:text/plain,export const a=1"', "string"),
+    "no-type": (_IMPORTED % '"data:,export const a=1"', "string"),
+    "too-long": (_IMPORTED % '"data:text/javascript,export const a=1//" + "x".repeat(24 * 1048576)', "string"),
+    "too-long-together": ('<script type="module">const long="x".repeat(13e6);show((await Promise.allSettled([1,2].map(n=>import('
+                          '`data:text/javascript,//${n}${long}`)))).map(one=>one.status))</script>', "fulfilled,rejected"),
+    "nested-address": (_IMPORTED % '"data:text/javascript,export{a}from\'https://site.test/lib/a.js\'"', "file"),
+    "nested-data": (_IMPORTED % '"data:text/javascript,export{a}from\'data:text/javascript,export const a=8\'"', "8"),
+    "nested-relative": (_IMPORTED % '"data:text/javascript,export{a}from\'./a.js\'"', "string"),
+    "own-address": (_IMPORTED % '"data:text/javascript,export const a=import.meta.url"', "data:text/javascript,export const a=import.meta.url"),
+    "resolve-relative": (_RESOLVED % '"../b/c.js?d#e"', "https://site.test/b/c.js?d#e"),
+    "resolve-root": (_RESOLVED % '"/c.js"', "https://site.test/c.js"),
+    "resolve-absolute": (_RESOLVED % '"https://cdn.test/x/../c.js"', "https://cdn.test/c.js"),
+    "resolve-bare": (_RESOLVED % '"lodash"', "true"),
+    "resolve-in-a-data-module": (_IMPORTED % '"data:text/javascript,let a;try{a=import.meta.resolve(\'./b.js\')}catch(e){a=e.name}export{a}"', "TypeError"),
+    # A script that finds no function computes the address itself. A wrong answer would hide the map from it.
+    "no-resolve-beside-a-map": ('<script type="importmap">{"imports":{"b":"/b.js"}}</script><script type="module">show(typeof import.meta.resolve)</script>',
+                                "undefined"),
+}
+
+
+def test_modules_load_from_data_addresses_and_resolve_names():
+    # GIVEN pages whose modules import a script written in its address, or ask for the address of a name
+    head = '<html><body><p>pending</p><script>const show=text=>{document.querySelector("p").textContent=text}</script>'
+    asked, found = [], {}
+    def answer(request):
+        asked.append(request["url"])
+        return {"status": 200, "final_url": request["url"], "headers": (("Content-Type", "text/javascript"),), "body": b"export const a='file'"}
+    # WHEN each is captured
+    for name, (script, _) in DATA_MODULES.items():
+        captured = render(head + script + "</body></html>", "https://site.test/a/", answer, time.monotonic() + 10, soft_window=5)
+        found[name] = html.unescape(re.search("<p>(.*?)</p>", captured["html"])[1])
+    # THEN they get what a browser gives, and only the real file is requested
+    assert (found, asked) == ({name: text for name, (_, text) in DATA_MODULES.items()}, ["https://site.test/lib/a.js"]), \
+        "a module in its own address must run without a request"
+
+
 def test_import_map_resolves_names_as_the_html_standard():
     # GIVEN the map of a page with a scope, a name by its beginning, a blocked name and a later map
     base, lib = "https://site.test/app/", "https://site.test/lib/"

@@ -5,7 +5,7 @@
 
 | Area | Supported |
 |---|---|
-| Scripts | Classic scripts, modules, static and dynamic imports, import maps. Modules need a JavaScript media type. Classic scripts run with others too, but not as image, audio, video, CSV, HTML page or with `nosniff` |
+| Scripts | Scripts, modules, static, dynamic and `data:` imports, import maps or `import.meta.resolve`. Modules need a JavaScript type. Classic scripts take others, except image, audio, video, CSV, HTML and with `nosniff` |
 | Page | Reading and changing elements, events (at most 64 inside each other), custom elements, open shadow roots with slots, also from the server (`shadowrootmode`), `MutationObserver`, `DOMContentLoaded`, `load`, `document.doctype`, handlers in attributes such as `onload` |
 | Forms and tables | Fields, also tied by `form="id"`, rows and their events. Form checks know `required` and messages of the page. Collections find elements by id or name with `namedItem`. A disabled `fieldset` disables its fields. Scripts find the `tbody` that browsers add to a table, and markup after `</body>` inside the body |
 | Built-ins | Scripts may change them, as polyfills do. BrewDoc's own reading, reports and requests stay as they are. `window` is the global object |

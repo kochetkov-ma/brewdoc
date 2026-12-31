@@ -7,6 +7,8 @@
   globalThis.__smallSetBase = url => { baseURL = url; };
   // Also settles a base that nothing has read yet, for the snapshot.
   globalThis.__smallRoute = () => { readBase(); return route.href; };
+  // `import.meta.resolve` of a module at this address. A bare name is no address and throws a TypeError.
+  globalThis.__smallResolver = base => name => parseURL(`${name}`, matches(/^\.{0,2}\//, `${name}`) ? parseURL(base) : null).href;
   globalThis.__smallPending = () => pending.size;
   globalThis.__smallViolation = () => violation ? 'hard' : pageLimit;
   const walked = create(null);
