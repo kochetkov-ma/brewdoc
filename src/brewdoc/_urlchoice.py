@@ -191,6 +191,14 @@ class State:
         """Return a copy of the styles, because a page with another sheet empties what it gets."""
         return self.styles and self.styles.copy()
 
+    def printed(self) -> tuple[bytes, str]:
+        """Return the snapshot that is printed, with what an open dialog covers, and its base."""
+        return _snapshot(self.html, self.url, sheets=self.sheets(), scripting=self.scripted, route_url=self.route, uncover=True)
+
+    def labels(self, bare: bool = False) -> str | None:
+        """Return what `_labels_snapshot` finds."""
+        return _labels_snapshot(self.html, self.url, self.sheets(), self.scripted, bare)
+
     @cached_property
     def too_deep(self) -> bool:
         """Tell whether no parser may read this state. The check of a large page takes seconds, so it runs once."""
@@ -206,11 +214,9 @@ class State:
         if not _WORDED.search(self.html):
             return ""
         try:
-            if (not _lacks_text(_snapshot(self.html, self.url, sheets=self.sheets(), scripting=self.scripted,
-                                          route_url=self.route, uncover=True)[0])
-                    or not self.scripted and _DATA.search(self.html) and _embedded_snapshot(self.html, 1)):
+            if not _lacks_text(self.printed()[0]) or not self.scripted and _DATA.search(self.html) and _embedded_snapshot(self.html, 1):
                 return "text"
-            return "labels" if _labels_snapshot(self.html, self.url, self.sheets(), self.scripted) else ""
+            return "labels" if self.labels() else ""
         except BrewdocError:
             return ""
 
@@ -223,9 +229,7 @@ _WORDED = re.compile(r"(?:\A|>)\s*+(?:[^\s<]|<(?![a-z!?/]))|<(?:xmp|i?frame)|(?:
 def _shows_anything(state: State) -> bool:
     """Tell whether the body of a page shows any text or label. Its title and description do not count."""
     try:
-        return bool(not _lacks_text(_snapshot(state.html, state.url, sheets=state.sheets(), scripting=state.scripted,
-                                              route_url=state.route, uncover=True)[0])
-                    or _labels_snapshot(state.html, state.url, state.sheets(), state.scripted, bare=True))
+        return bool(not _lacks_text(state.printed()[0]) or state.labels(bare=True))
     except BrewdocError:
         return False
 
@@ -244,8 +248,7 @@ def printable_states(states: list[State], deadline: float = math.inf) -> Iterato
             if time.monotonic() >= deadline and (found or state.step and state.holds != "text"):
                 continue
             try:
-                page, base = _snapshot(state.html, state.url, sheets=state.sheets(), scripting=state.scripted,
-                                       route_url=state.route, uncover=True)
+                page, base = state.printed()
                 kind = "javascript_dom" if state.scripted else "static_html"
                 if _lacks_text(page) or not (state.scripted or holds_content(page, state.route)):
                     data = None if state.scripted else _embedded_snapshot(state.html, 1)
@@ -264,7 +267,7 @@ def printable_states(states: list[State], deadline: float = math.inf) -> Iterato
             if time.monotonic() >= deadline and state.step and not state.holds:
                 continue
             try:
-                if labels := _labels_snapshot(state.html, state.url, state.sheets(), state.scripted):
+                if labels := state.labels():
                     yield state, *_snapshot(labels, state.url), "javascript_dom" if state.scripted else "static_html", True
             except BrewdocError:
                 continue
