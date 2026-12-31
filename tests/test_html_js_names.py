@@ -797,6 +797,10 @@ DOM_REPAIRS = {
         "able=()=>[...f.querySelectorAll('input')].filter(i=>i.willValidate).map(i=>i.name).join(''),seen=[s.disabled,sent(),missing(),able()];"
         "s.disabled=false;seen.push(s.hasAttribute('disabled'),sent(),missing(),able());s.disabled=true;out([...seen,s.getAttribute('disabled'),sent(),s.elements[0].disabled])",
         [True, "cdg", "cdg", "cdg", False, "abcdefg", "abcdefg", "abcdefg", "", "cdg", False]),
+    "fields-whose-disabled-getter-a-page-replaced": ("const f=document.createElement('form');f.innerHTML='<input name=a><input name=b disabled><select name=c disabled><option>1</select><textarea name=d></textarea>';const P=[HTMLInputElement,"
+        "HTMLSelectElement,HTMLTextAreaElement].map(k=>k.prototype),own=P.map(p=>Object.getOwnPropertyDescriptor(p,'disabled')),sent=v=>{for(const p of P)Object.defineProperty(p,'disabled',{configurable:true,get:()=>v});"
+        "return [f.elements[0].disabled,[...new FormData(f).keys()].join('')]},seen=[sent(true),sent(false)];P.forEach((p,i)=>own[i]?Object.defineProperty(p,'disabled',own[i]):delete p.disabled);out(seen)",
+        [[True, "ad"], [False, "ad"]]),
     # The values are those of Chromium.
     "selectors-and-clicks-of-disabled-fields": ("const d=document.createElement('div');d.innerHTML='<fieldset disabled id=A><legend><button id=b></button><fieldset id=B><input id=c></fieldset></legend><legend><input id=d></legend>"
         "<button id=e></button><select id=f><option id=g></select><fieldset id=C><legend><textarea id=h></textarea></legend></fieldset><output id=i></output></fieldset><fieldset id=D><button id=j disabled></button><select id=k>"
