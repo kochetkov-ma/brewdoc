@@ -37,7 +37,8 @@ SIZES = {"README.md": 9_300, "INSTALL.md": 9_400, "CHANGELOG.md": 20_000, "FORMA
          "docs/formats/pdf.md": 5_900,
          **{"docs/formats/%s.md" % name: 4_000 for name in (
              "word", "slides", "spreadsheets", "opendocument", "epub", "mail-and-text")}}
-LINKED = [*SIZES, "RELEASING.md", "benchmarks/README.md", "benchmarks/METHODOLOGY.md", "benchmarks/websites/README.md"]
+LINKED = [*SIZES, "RELEASING.md", "benchmarks/README.md", "benchmarks/METHODOLOGY.md", "benchmarks/websites/README.md",
+          "benchmarks/results/README.md"]
 
 
 def prose(text: str) -> str:
