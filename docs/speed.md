@@ -18,7 +18,7 @@ What BrewDoc costs against its earlier versions and other tools, also where it g
 - The 42 recorded pages on which neither version runs scripts need 5% more in total.
 - Five local files (Word, PDF, XLSX and two HTML) need -0.3 to +1.3%, and their Markdown is the same.
 
-The [recorded pages](web-javascript.md#the-engine) ran without a network, three times per version, on a Mac with M4 Max. Scripts had up to 120 seconds, a normal run stops them after 12. Work means processor instructions of BrewDoc and its script process together. Memory is that of the larger of the two.
+The [recorded pages](web-javascript.md#the-engine) ran without a network, three times per version, on a Mac with M4 Max. Scripts had up to 120 seconds, a normal run stops them after 12. Work means processor instructions of BrewDoc and its script process together. Memory is that of the larger of the two. The single measurements are not public.
 
 ## PDF files
 

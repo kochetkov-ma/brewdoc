@@ -20,7 +20,7 @@ the small language model are in the [0.12.0 results](../../0.12.0/competitors/RE
   types, addresses with `/../`, lists of charsets, script requests to refused addresses and the check for deep nesting. The live
   pages were not measured again with these fixes.
 - **We know these 60 pages and developed BrewDoc with them.** The scores say little about other pages.
-  [60 pages drawn by lot](../sealed-script-pages/README.md) say more.
+  [60 pages drawn by lot](https://github.com/kochetkov-ma/brewdoc/blob/v0.18.0/benchmarks/results/0.14.0/sealed-script-pages/README.md) say more.
 - On the 20 script pages 0.14.0, like 0.13.0, finds all facts of 10, a part of 4 and none of 6. It refuses these 6 with a reason,
   two of them as a captcha, although other tools could read them. It marks the 4 as `partial`. 0.13.0 passed one of them,
   `script-054-framatube.org` with 1 of 6 facts, as complete.
@@ -45,7 +45,7 @@ the small language model are in the [0.12.0 results](../../0.12.0/competitors/RE
   time limit, the date of BrewDoc 0.13.0, where it had written "this release", and the day on which BrewDoc was checked.
   Besides that only the links were changed.
 - **Live results change from day to day.** The same versions of other tools found other numbers of facts
-  [on 2026-12-27](../../0.13.0/competitors/live/rows.md): Lightpanda without waiting 35 and now 20 script facts, Crawl4AI 38 and
+  [on 2026-12-27](https://github.com/kochetkov-ma/brewdoc/blob/v0.18.0/benchmarks/results/0.13.0/competitors/live/rows.md): Lightpanda without waiting 35 and now 20 script facts, Crawl4AI 38 and
   now 53. Compare only tools of the same run.
 - The files hold scores, counts, costs, versions and commands, but no text of a page. They name the facts that a tool
   missed, as in [live-pages.json](../../../competitors/live-pages.json).

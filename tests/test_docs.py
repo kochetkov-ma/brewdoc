@@ -25,8 +25,9 @@ from test_license_headers import PAGE, footer
 
 ROOT = Path(__file__).parents[1]
 DOCS, FORMATS = ROOT / "docs", ROOT / "docs/formats"
+# Saved results that this checkout no longer keeps stay in the tag of their link.
 REPOSITORY = re.compile(r"https://(?:github\.com/kochetkov-ma/brewdoc/blob|raw\.githubusercontent\.com/kochetkov-ma/brewdoc)"
-                        r"/v\d+\.\d+\.\d+/([^)\s]+)")
+                        r"/v\d+\.\d+\.\d+/(?!benchmarks/results/)([^)\s]+)")
 # Bytes each page may have beside the license lines, so that it stays readable in one sitting and cheap for a language model.
 SIZES = {"README.md": 9_300, "INSTALL.md": 9_400, "CHANGELOG.md": 20_000, "FORMATS.md": 3_100, "llms.txt": 3_300,
          "docs/pipelines.md": 6_800, "docs/cli.md": 9_200, "docs/receipt.md": 9_200, "docs/python-api.md": 5_000, "docs/web.md": 8_800,
@@ -36,7 +37,8 @@ SIZES = {"README.md": 9_300, "INSTALL.md": 9_400, "CHANGELOG.md": 20_000, "FORMA
          "docs/formats/pdf.md": 5_900,
          **{"docs/formats/%s.md" % name: 4_000 for name in (
              "word", "slides", "spreadsheets", "opendocument", "epub", "mail-and-text")}}
-LINKED = [*SIZES, "RELEASING.md", "benchmarks/README.md", "benchmarks/METHODOLOGY.md", "benchmarks/websites/README.md"]
+LINKED = [*SIZES, "RELEASING.md", "benchmarks/README.md", "benchmarks/METHODOLOGY.md", "benchmarks/websites/README.md",
+          "benchmarks/results/README.md"]
 
 
 def prose(text: str) -> str:
@@ -73,13 +75,15 @@ def dead_links(page: Path) -> list[str]:
 
 
 def test_every_link_leads_to_an_existing_file_and_section(tmp_path):
-    # GIVEN every page and a control page with a dead file link, section link and picture
+    # GIVEN every page and a control page with dead links and one to a saved result of a release
+    release = "https://github.com/kochetkov-ma/brewdoc/blob/v1.0.0/"
     control = tmp_path / "control.md"
-    control.write_text("# Here\n[a](#here) [b](#there) [c](gone.md) `[d](code.md)`\n<img src=\"gone.svg\">\n", encoding="utf-8")
+    control.write_text("# Here\n[a](#here) [b](#there) [c](gone.md) `[d](code.md)`\n<img src=\"gone.svg\">\n"
+                       f"[e]({release}away.md) [f]({release}benchmarks/results/1.0.0/README.md)\n", encoding="utf-8")
     # WHEN each link to this repository is looked up in this checkout
     broken = {name: dead for name in LINKED if (dead := dead_links(ROOT / name))}
     # THEN only the control page has dead links
-    assert (broken, dead_links(control)) == ({}, ["#there", "gone.md", "gone.svg"]), "a reader must never follow a dead link"
+    assert (broken, dead_links(control)) == ({}, ["#there", "gone.md", "gone.svg", "away.md"]), "a reader must never follow a dead link"
 
 
 def test_pages_stay_short_and_complete():

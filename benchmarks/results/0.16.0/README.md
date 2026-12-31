@@ -125,5 +125,5 @@ brewdoc --url https://www.ted.com/talks/sir_ken_robinson_do_schools_kill_creativ
 Pages change, so other numbers are likely.
 
 [results.json](results.json) has every load as one row: facts found by number, words, first cause, seconds and load of the computer. `load_columns`
-names the values of a row. `old` is 0.15.1, `new` is 0.16.0. The facts themselves were fixed before: pages `sealed-…` in the [sealed results](../0.14.0/sealed-script-pages/results.json), pages
+names the values of a row. `old` is 0.15.1, `new` is 0.16.0. The facts themselves were fixed before: pages `sealed-…` in the [sealed results](https://github.com/kochetkov-ma/brewdoc/blob/v0.18.0/benchmarks/results/0.14.0/sealed-script-pages/results.json), pages
 `mixed-…` and `script-…` in [live-pages.json](../../competitors/live-pages.json). The files here hold no text of a page. The receipts are not public.

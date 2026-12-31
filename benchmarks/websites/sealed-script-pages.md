@@ -84,8 +84,8 @@ All four are used up. Only the third proves a gain.
 
 | Set | Compared | Pages | Better | Worse | Facts found | Details |
 |---|---|---:|---:|---:|---|---|
-| First, 2026-12-27 | candidate of 0.13.0 with 0.12.1 | 30 | 9 | 2 | 68 and 32 of 150 | [result](../results/0.13.0/sealed-script-pages/README.md) |
-| Second, 2026-12-28 | candidate of 0.14.0 with 0.13.0 | 60 | 3 | 0 | 128 and 113 of 300 | [result](../results/0.14.0/sealed-script-pages/README.md) |
+| First, 2026-12-27 | candidate of 0.13.0 with 0.12.1 | 30 | 9 | 2 | 68 and 32 of 150 | [result](https://github.com/kochetkov-ma/brewdoc/blob/v0.18.0/benchmarks/results/0.13.0/sealed-script-pages/README.md) |
+| Second, 2026-12-28 | candidate of 0.14.0 with 0.13.0 | 60 | 3 | 0 | 128 and 113 of 300 | [result](https://github.com/kochetkov-ma/brewdoc/blob/v0.18.0/benchmarks/results/0.14.0/sealed-script-pages/README.md) |
 | Third, 2026-12-30 | candidate of 0.16.0 with 0.15.1 | 60 | 8 | 0 | 187 and 155 of 297 | [result](../results/0.16.0/sealed-script-pages/README.md), [rules and seal](https://github.com/kochetkov-ma/brewdoc/blob/v0.17.0/benchmarks/websites/sealed-script-pages.md) |
 | Fourth, 2026-12-31 | candidate of 0.18.0 with 0.17.0 | 60 | 3 | 1 | 222 and 213 of 295 | [result](../results/0.18.0/sealed-script-pages/README.md), rules and seal on this page |
 

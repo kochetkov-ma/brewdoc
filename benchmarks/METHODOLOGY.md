@@ -321,15 +321,16 @@ description and separate new result tree.
 Keep two storage layers. The local `.codex/reports/<UTC>_baseline-results/` tree
 is the authoritative raw evidence and remains unchanged. A reviewed, portable
 bundle in `benchmarks/results/<run-id>/` is versioned in the repository.
-The [results registry](results/README.md) links reviewed comparisons and historical
-bundles with their summaries and actual outputs.
+The [results index](results/README.md) lists what the repository keeps. The
+[bundle of 0.1.0](https://github.com/kochetkov-ma/brewdoc/blob/v0.18.0/benchmarks/results/20260913-133006/README.md)
+in version 0.18.0 shows the layout and the normalization schema.
 
 Select a completed full run explicitly for sharing. It must account for all 56
 inputs in every pass, including refusals and failures, and retain provenance,
 source identity, output-integrity checks and source-based quality review.
 Quality failures belong in the bundle; a green quality verdict is not required.
 Partial, smoke and debug runs remain local. Tests do not automatically publish
-results or append registry entries. Git authority comes from the user's active
+results or append index entries. Git authority comes from the user's active
 request and session scope, not from this method.
 
 Preserve emitted Markdown byte for byte. Public receipt copies use the bundle's
@@ -342,6 +343,6 @@ credential dumps. Use repository-relative links that work on GitHub.
 
 Validate the portable bundle against local raw evidence before the authorized
 commit and push. Include its declared scope, all pass records, transformation
-rules and checksums. Add one registry row for that selected completed run;
+rules and checksums. Add one index row for that selected completed run;
 future runs get new directories. Publication does not alter the measured source
 revision or turn a failed content-quality result into acceptance.
