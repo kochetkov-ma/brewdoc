@@ -314,6 +314,7 @@ CUT_PICTURE = "its encrypted bytes are cut"
 NO_KEY = refusal(lambda key: 0 % len(key), b"", error=ZeroDivisionError)
 NO_CIPHER = "PDF revision unreadable: ZeroDivisionError: %s; PDF source object was not semantically inspected" % NO_KEY
 PAGE_OF_A_CUT = printed(gaps(CUT_PAGE, "inventory"), incomplete(CUT_PAGE), LINKED, PICTURED, places=PLACES[:2])
+WITHOUT_TEXT = 1, SCANNED, RECOGNIZE, refused, ([LINK.decode()] * 2, [(place, "picture") for place in PLACES[:2]], [], {})
 AES = {"aes-128": md5_security(b"AESV2"), "aes-256": aes_256_security()}
 DAMAGED = {
     "aes-256-without-key": (aes_256_security(stored=0), None, None, without_key("Invalid key size (0) for AES.")),
@@ -335,10 +336,9 @@ DAMAGED = {
     "rc4-key-of-6-bytes": (md5_security(bits=48), None, None, printed({}, LINKED, PICTURED)),
     "rc4-key-said-to-have-32-bytes": (md5_security(stated=256), None, None, printed({}, LINKED, PICTURED)),
     **{"%s-%s" % (cipher, name): (security, *row) for cipher, security in AES.items() for name, row in {
-        "page-empty": ("content", 0, without_page(0)), "page-of-5-bytes": ("content", 5, without_page(5)),
+        "page-empty": ("content", 0, WITHOUT_TEXT), "page-of-5-bytes": ("content", 5, without_page(5)),
         "page-of-15-bytes": ("content", 15, without_page(15)),
-        "page-without-a-whole-block": ("content", 20, (1, SCANNED, RECOGNIZE, refused, (
-            [LINK.decode()] * 2, [(place, "picture") for place in PLACES[:2]], [], {}))),
+        "page-without-a-whole-block": ("content", 20, WITHOUT_TEXT),
         "page-cut-inside-a-block": ("content", -5, PAGE_OF_A_CUT), "page-cut-between-blocks": ("content", -16, PAGE_OF_A_CUT),
         "picture-empty": ("picture", 0, printed({}, LINKED, PICTURED, picture="stored")),
         "picture-of-5-bytes": ("picture", 5, encrypted_picture("Invalid IV size (5) for CBC.")),

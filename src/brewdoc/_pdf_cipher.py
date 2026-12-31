@@ -135,7 +135,7 @@ class Cipher:
     def __init__(self, key: bytes, start: bytes, backend: None = None) -> None:
         if len(key) == 64:
             raise ValueError("Only 128, 192, and 256 bit keys are allowed for this AES mode")
-        if len(start) != 16:
+        if len(start) not in (0, 16):       # an empty stream has no start vector either and stays empty
             raise ValueError("Invalid IV size (%d) for CBC." % len(start))
         self.decryptor = lambda: SimpleNamespace(update=partial(_decrypted, key, start))
         self.encryptor = lambda: SimpleNamespace(update=partial(_encrypted, key, start), finalize=bytes)
