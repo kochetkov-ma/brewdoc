@@ -600,7 +600,8 @@ def test_saved_state_replaces_only_a_last_one_that_cannot_be_copied():
     pages['less-markup-before-the-last'] = ('<p></p><script>const p=document.querySelector("p"),large=document.createComment("y".repeat(9e6));let n=0;(function again(){setTimeout(()=>{'
                                             'p.replaceChildren(...[["x".repeat(2e4),large],["kept "+"z".repeat(3e4)],[large]][n]);if(++n<3)again()},20)})()</script>')
     pages['slow-copy-in-time'] = {'body': change % '', 'copy_cost': 0.33, 'soft_window': 100}
-    pages['copy-after-the-deadline'] = {'body': change % 'fetch("data")', 'copy_cost': 0.008, 'delay': 39.9, 'soft_window': 100}
+    # The last copy begins shortly before the deadline and passes it, so only the recovery can still make it.
+    pages['copy-after-the-deadline'] = {'body': '<b></b>' * 40 + change % 'fetch("data")', 'copy_cost': 0.001, 'delay': 39.5, 'soft_window': 100}
     # WHEN each is captured
     records = capture_pages(pages, answers={SITE + 'data': ('text/plain', '')}, may_sleep=True)
     # THEN the last saved state is the page and the receipt says why; without one the page stays refused
