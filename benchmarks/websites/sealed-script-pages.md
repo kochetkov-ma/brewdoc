@@ -68,7 +68,7 @@ for the drawn pages when these decisions were made.
 | Version | Build | SHA-256 of the wheel |
 |---|---|---|
 | Old | public BrewDoc 0.17.0 | `7e56e6e5d1248a7b8d30fa2a77cd63027076009a93c7d7f5d9fd31c327e6a58e` |
-| Candidate | BrewDoc 0.18.0 | commit and hash follow before the opening |
+| Candidate | BrewDoc 0.18.0, commit `c61c16d7dfcccf53a63b0c0e784750e6ac013fc6`, built by `ci` run [52919546611](https://github.com/kochetkov-ma/brewdoc/actions/runs/52919546611) | `e6a295d92e9fa11c87c19415f0909d4fac13b62082cae14ce60a527cc6d899c0` |
 
 If a check of known pages forces another candidate, its commit and hash replace these before the opening. The rules and
 the drawn pages stay. Chromium is the browser that chooses the facts and shows whether a page still has them.
