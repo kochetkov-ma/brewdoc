@@ -31,12 +31,10 @@
       }
     }
     setOwn(DOMStringList.prototype, iterator, listValues, false);
-    // As in browsers sorted, without doubles.
+    // Sorted as in browsers. They are keys of a map, so none comes twice.
     const listNames = names => {
-      const sorted = sortNames(names), kept = hostList();
-      for (let index = 0; index < sorted.length; index++) if (!index || sorted[index] !== sorted[index - 1]) kept.push(sorted[index]);
-      const list = make(DOMStringList, { __proto__: null, names: kept });
-      for (let index = 0; index < kept.length; index++) setOwn(list, index, kept[index]);
+      const list = make(DOMStringList, { __proto__: null, names: sortNames(names) });
+      for (let index = 0; index < names.length; index++) setOwn(list, index, names[index]);
       return list;
     };
     const keysIn = map => {
@@ -401,7 +399,6 @@
     const release = (transaction, complete) => {
       const { connection, turns } = transaction;
       transaction.undo = transaction.queue = hostList();
-      transaction.at = 0;
       for (let index = 0; index < turns.length; index++) endTurn(turns[index]);
       connection.open--;
       transaction.after?.(complete);
