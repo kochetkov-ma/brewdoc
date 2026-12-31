@@ -7,8 +7,8 @@ import tracemalloc
 import zlib
 
 import pytest
-from pdfminer.pdftypes import PDFStream
-from pdfminer.psparser import LIT
+from brewdoc._vendor.pdfminer.pdftypes import PDFStream
+from brewdoc._vendor.pdfminer.psparser import LIT
 
 from brewdoc import _pdf_filters, service
 from brewdoc.common import BrewdocError
@@ -212,14 +212,14 @@ def test_page_data_within_the_limit_still_converts(tmp_path, monkeypatch):
 
 
 def unpacked(row, caplog):
-    """The bytes of a stream, or the kind of error for data that pdfminer refuses, and the warnings."""
+    """The bytes of a stream, or the kind of error for data that pdfminer refuses, and the warnings with their logger."""
     filters, parameters, data = row
     caplog.clear()
     try:
         result = PDFStream({"Filter": [LIT(name) for name in filters], "DecodeParms": parameters}, data).get_data()
     except Exception as exc:
         result = type(exc)
-    return result, caplog.messages[:]
+    return result, caplog.record_tuples[:]
 
 
 STREAMS = {

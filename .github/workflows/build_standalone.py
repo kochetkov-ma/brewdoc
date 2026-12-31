@@ -8,7 +8,6 @@ import argparse
 import ast
 import base64
 import dis
-import gzip
 import hashlib
 import io
 import importlib.util
@@ -16,7 +15,6 @@ import importlib.metadata
 import inspect
 import json
 import logging
-import lzma
 import os
 import platform
 import re
@@ -72,17 +70,13 @@ UNUSED_IMPORTERS = {**foreign_modules(platform.system()), **dict.fromkeys(UNUSED
                     'multiprocessing.spawn': ['multiprocessing.context', 'pyi_rth_multiprocessing.py'],
                     'importlib._bootstrap': ['importlib', 'importlib._abc', 'importlib.machinery', 'importlib.util'],
                     'importlib._bootstrap_external': ['importlib', 'importlib.abc', 'importlib.machinery', 'importlib.util'],
-                    'unittest': ['pdfminer.ccitt'], 'tarfile': ['shutil'], 'xmlrpc.client': ['multiprocessing.connection'],
+                    'unittest': ['brewdoc._vendor.pdfminer.ccitt'], 'tarfile': ['shutil'], 'xmlrpc.client': ['multiprocessing.connection'],
                     'pprint': ['pickle', 'sysconfig'], 'py_compile': ['zipfile'], 'tracemalloc': ['warnings'],
                     '_pickle': ['pickle'], '_uuid': ['uuid'], '_pydatetime': ['datetime'], '_pydecimal': ['decimal']}
-# Paths inside _internal; Windows 10 brings the C runtime, every glibc system libgcc, pdfminer.six and quickjs-ng read their version.
-UNUSED_FILES = re.compile(r'ucrtbase|api-ms-win-|libgcc_s\.so|pycparser|cffi|pdfminer/|selectolax/(?!lexbor\.[^/]*(so|pyd)$)'
-                          r'|(?!pdfminer_six|quickjs_ng)[^/]*\.dist-info', re.IGNORECASE)
+# Paths inside _internal; Windows 10 brings the C runtime, every glibc system libgcc, and quickjs-ng reads its version.
+UNUSED_FILES = re.compile(r'ucrtbase|api-ms-win-|libgcc_s\.so|pycparser|cffi|selectolax/(?!lexbor\.[^/]*(so|pyd)$)'
+                          r'|(?!quickjs_ng)[^/]*\.dist-info', re.IGNORECASE)
 PUBLIC_PAGE = 'https://example.org/'
-# Script families of pdfminer's Adobe map names; every other name is Japanese.
-MAP_FAMILIES = {'chinese-simplified': 'GB', 'chinese-traditional': 'CNS|B5', 'korean': 'KSC|UniKS|Korea'}
-# Reviewed source of the private pdfminer class that brewdoc._standalone extends.
-CMAPDB_SHA256 = '21686d86ef15e27bce7d2c56c31770986e87863f7ea5967e1189588bfe2e1e9d'
 
 
 def digest(path: Path) -> str:
@@ -233,7 +227,7 @@ def zip_xml_refusal_probe(arguments: list[str], work: Path, environment: dict) -
     return expected
 
 
-# Adobe collection, pdfminer map, equivalent Python codec and text: one line per packed map family.
+# Adobe collection, its map, equivalent Python codec and text: one line per script of the packed maps.
 EAST_ASIAN_LINES = (('GB1', 'GBK-EUC-H', 'gbk', '中文字符'), ('CNS1', 'ETen-B5-H', 'big5', '繁體中文'),
                     ('Japan1', '90ms-RKSJ-H', 'cp932', '日本語の'), ('Korea1', 'KSCms-UHC-H', 'cp949', '한국어문'))
 
@@ -260,7 +254,7 @@ def east_asian_pdf() -> bytes:
 
 
 def east_asian_probe(arguments: list[str], work: Path, environment: dict) -> None:
-    """Require text from every packed map family, checked against Python's own codecs."""
+    """Require text in every script of the packed maps, checked against Python's own codecs."""
     source = work / 'east-asian.pdf'
     source.write_bytes(east_asian_pdf())
     converted = command([*arguments, str(source)], cwd=work, env=environment, timeout=60).stdout.decode('utf-8')
@@ -935,43 +929,6 @@ print(json.dumps({'python':'.'.join(map(str,sys.version_info[:3])),'base':str(ba
 '''
 
 
-def pack_character_maps(source: Path, destination: Path) -> None:
-    """Pack pdfminer's Adobe maps losslessly into one solid file per script family, with their license."""
-    families, index = {}, {}
-    for path in sorted(source.glob('*.json.gz')):
-        name = path.name.removesuffix('.json.gz')
-        script = next((script for script, marks in MAP_FAMILIES.items() if re.search(marks, name)), 'japanese')
-        payload = gzip.decompress(path.read_bytes())
-        family = families.setdefault(script, bytearray())
-        index[name] = [script, len(family), len(payload)]
-        family += payload
-    destination.mkdir()
-    for script, family in families.items():
-        (destination / f'{script}.xz').write_bytes(lzma.compress(family, preset=9))
-    write_json(destination / 'index.json', index)
-    shutil.copyfile(source / 'README.txt', destination / 'README.txt')
-
-
-CHARACTER_MAP_CODE = '''import hashlib,inspect,os,sys
-from pathlib import Path
-from pdfminer import cmapdb
-from brewdoc._standalone import _serve_character_maps
-source,packed,reviewed=sys.argv[1:]
-if hashlib.sha256(inspect.getsource(cmapdb.CMapDB).encode()).hexdigest()!=reviewed:
- sys.exit('pdfminer CMapDB changed: review brewdoc._standalone before updating its hash')
-def content(folder,load,name):
- os.environ['CMAP_PATH']=folder;kind=load(name)
- return kind.__name__,{key:value for key,value in vars(kind).items() if not key.startswith('__')}
-upstream=cmapdb.CMapDB._load_data;cmapdb.__file__=os.path.join(packed,'absent.py')
-_serve_character_maps(cmapdb.CMapDB,Path(packed))
-names=sorted(path.name.removesuffix('.json.gz') for path in Path(source).glob('*.json.gz'))
-for name in names:
- if content(source,upstream,name)!=content(packed,cmapdb.CMapDB._load_data,name):
-  sys.exit('Packed character map differs from pdfminer: '+name)
-print(len(names))
-'''
-
-
 def without_docstrings(code: types.CodeType) -> types.CodeType:
     """Drop docstrings, which no bundled code reads, and keep asserts, names and line numbers."""
     constants = [without_docstrings(item) if isinstance(item, types.CodeType) else item for item in code.co_consts]
@@ -1049,9 +1006,6 @@ def build(checkout: Path, bundle: Path, output: Path, target: str, *, smoke: boo
     if observed['version'] != producer['version'] or not Path(observed['origin']).is_relative_to(environment):
         raise ValueError('Standalone oracle did not use the accepted installed wheel')
     entry = Path(observed['origin']).with_name('_standalone.py')
-    upstream_maps, maps = entry.parent.with_name('pdfminer') / 'cmap', output / 'character-maps'
-    pack_character_maps(upstream_maps, maps)
-    command([str(python), '-I', '-c', CHARACTER_MAP_CODE, str(upstream_maps), str(maps), CMAPDB_SHA256])
     specification = output / 'standalone.spec'
     native_sources = output / 'native-notice-sources.json'
     project = tomllib.loads((checkout / 'pyproject.toml').read_text(encoding='utf-8'))
@@ -1065,7 +1019,7 @@ from pathlib import Path
 builder=runpy.run_path({str(Path(__file__).resolve())!r})
 read_code=PyiModuleGraph.get_code_objects
 PyiModuleGraph.get_code_objects=lambda graph: {{name: builder['without_docstrings'](code) for name,code in read_code(graph).items()}}
-datas=collect_data_files('brewdoc',excludes=['_vendor/quickjs-windows-x64*'])+[({str(maps)!r},{maps.name!r})]
+datas=collect_data_files('brewdoc',excludes=['_vendor/quickjs-windows-x64*'])
 if sys.platform!='win32': datas+=copy_metadata('quickjs-ng')
 analysis=Analysis([{str(entry)!r}],datas=datas,
  hiddenimports=collect_submodules('brewdoc')+['selectolax.lexbor','python_calamine']+([] if sys.platform=='win32' else ['_quickjs']),

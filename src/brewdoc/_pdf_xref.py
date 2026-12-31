@@ -11,12 +11,12 @@ from functools import partial
 
 from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.hazmat.primitives.ciphers import Cipher
-from pdfminer import pdfdocument
-from pdfminer.arcfour import Arcfour
-from pdfminer.pdfdocument import PDFBaseXRef, PDFDocument
-from pdfminer.pdfparser import PDFParser
-from pdfminer.pdftypes import PDFObjRef, PDFStream, decipher_all
-from pdfminer.psparser import KWD, PSEOF, PSLiteral
+from brewdoc._vendor.pdfminer import pdfdocument
+from brewdoc._vendor.pdfminer.arcfour import Arcfour
+from brewdoc._vendor.pdfminer.pdfdocument import PDFBaseXRef, PDFDocument
+from brewdoc._vendor.pdfminer.pdfparser import PDFParser
+from brewdoc._vendor.pdfminer.pdftypes import PDFObjRef, PDFStream, decipher_all
+from brewdoc._vendor.pdfminer.psparser import KWD, PSEOF, PSLiteral
 
 from brewdoc.common import BrewdocError
 from brewdoc._inspection_common import InspectionLimit

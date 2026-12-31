@@ -6,7 +6,6 @@ import base64
 import contextlib
 import gzip
 import hashlib
-import importlib.util
 import io
 import json
 import os
@@ -105,79 +104,23 @@ def test_fixture_code_enters_the_builder_only_as_reviewed(tmp_path):
     assert (tmp_path / "sources").exists() is False, "a refused builder writes nothing"
 
 
-def test_packed_character_maps_must_load_exactly_like_pdfminer(tmp_path, monkeypatch, capsys):
-    # GIVEN one real map per script family, packed as the build does
-    from pdfminer import cmapdb
-
-    source, packed = tmp_path / "cmap", tmp_path / "character-maps"
-    source.mkdir()
-    names = ("ETen-B5-H.json.gz", "GBK-EUC-V.json.gz", "KSCms-UHC-H.json.gz", "to-unicode-Adobe-Japan1.json.gz", "README.txt")
-    for name in names:
-        (source / name).write_bytes((Path(cmapdb.__file__).with_name("cmap") / name).read_bytes())
-    BUILDER.pack_character_maps(source, packed)
-    assert sorted(path.name for path in packed.iterdir()) == [
-        "README.txt", "chinese-simplified.xz", "chinese-traditional.xz", "index.json", "japanese.xz", "korean.xz"], "the license is kept"
-
-    def compare(reviewed=BUILDER.CMAPDB_SHA256):
-        """Run the comparison of the build and return what it prints or why it stops."""
-        with monkeypatch.context() as patch:
-            patch.setattr(cmapdb.CMapDB, "_load_data", cmapdb.CMapDB.__dict__["_load_data"])
-            patch.setattr(cmapdb, "__file__", cmapdb.__file__)
-            patch.setenv("CMAP_PATH", "")
-            patch.setattr(sys, "argv", ["-c", str(source), str(packed), reviewed])
-            try:
-                exec(BUILDER.CHARACTER_MAP_CODE, {"__name__": "maps"})  # noqa: S102
-            except SystemExit as stop:
-                return stop.code
-        return capsys.readouterr().out
-
-    # WHEN the build compares equal maps, another pdfminer method and one changed map
-    actual = [compare(), compare("0" * 64)]
-    path = source / names[0]
-    path.write_bytes(gzip.compress(gzip.decompress(path.read_bytes()).replace(b'"IS_VERTICAL":false', b'"IS_VERTICAL":true', 1)))
-    actual.append(compare())
-    # THEN only complete equality lets it continue
-    assert actual == ["4\n", "pdfminer CMapDB changed: review brewdoc._standalone before updating its hash",
-                      "Packed character map differs from pdfminer: ETen-B5-H"], "East Asian text depends on these maps"
-
-
-# Runs the real entry as a frozen bundle whose pdfminer has no map files; a text file comes first.
-FROZEN_ENTRY = """import os,sys
-from brewdoc import _standalone
-exists=os.path.exists
-os.path.exists=lambda path: not str(path).endswith('.json.gz') and exists(path)
-sys.frozen,sys._MEIPASS=True,sys.argv[1]
-note=os.path.join(sys.argv[1],'note.txt')
-if _standalone.main([note]) or 'pdfminer' in sys.modules: sys.exit('a text file loaded pdfminer')
-sys.exit(_standalone.main(sys.argv[2:]))
-"""
-
-
-def test_frozen_entry_reads_east_asian_text_through_its_packed_maps_and_loads_them_only_for_a_pdf(tmp_path, monkeypatch):
-    # GIVEN a bundle folder with the packed maps of the four-script page
-    upstream, source = Path(importlib.util.find_spec("pdfminer").origin).with_name("cmap"), tmp_path / "cmap"
-    source.mkdir()
-    (tmp_path / "note.txt").write_bytes(b"plain text")
-    for name in ["README.txt", *(name + ".json.gz" for collection, encoding, _codec, _text in BUILDER.EAST_ASIAN_LINES
-                                 for name in (encoding, "to-unicode-Adobe-" + collection))]:
-        (source / name).write_bytes((upstream / name).read_bytes())
-    BUILDER.pack_character_maps(source, tmp_path / "character-maps")
-    # WHEN the frozen entry converts a text file and then that page
-    # THEN the page is readable in every script and the text file needs no PDF library
-    assert BUILDER.east_asian_probe([sys.executable, "-c", FROZEN_ENTRY, str(tmp_path)], tmp_path, os.environ.copy()) is None, (
-        "Python's own codecs confirm the text")
+def test_east_asian_probe_reads_every_script_and_names_a_lost_one(tmp_path, monkeypatch):
+    # GIVEN the real command and the page whose four fonts are readable only through the packed maps
+    # WHEN the probe of the bundle converts it, and then a command that loses the Japanese line
+    complete = refusal(BUILDER.east_asian_probe, [sys.executable, "-m", "brewdoc"], tmp_path, os.environ.copy())
     monkeypatch.setattr(BUILDER, "command", lambda *unused, **options: SimpleNamespace(stdout="中文字符 繁體中文 한국어문".encode()))
-    assert refusal(BUILDER.east_asian_probe, ["brewdoc"], tmp_path, {}) == "Standalone character maps lost East Asian text: Japan1", (
-        "a lost script family is named")
+    lost = refusal(BUILDER.east_asian_probe, ["brewdoc"], tmp_path, {})
+    # THEN Python's own codecs confirm the text of every script, and a lost one stops the build by name
+    assert (complete, lost) == ("accepted", "Standalone character maps lost East Asian text: Japan1"), "a bundle without its maps must not ship"
 
 
 def test_bundle_drops_unused_files_and_keeps_engines_metadata_and_licenses():
     # GIVEN paths that conversions need and paths that only add download size
-    unused = ["pycparser-3.12.dist-info/RECORD", "cffi/__init__.py", "pdfminer/cmap/H.json.gz", "selectolax/lexbor.c", "selectolax/lexbor.pyi",
+    unused = ["pycparser-3.12.dist-info/RECORD", "cffi/__init__.py", "selectolax/lexbor.c", "selectolax/lexbor.pyi",
               "selectolax/parser.cpython-312-darwin.so", "cryptography-51.0.1.dist-info/METADATA", "ucrtbase", "ucrtbase.dll",
               "api-ms-win-crt-heap-l1-1-0.dll", "libgcc_s.so.1"]
-    needed = ["VCRUNTIME140.dll", "python312.dll", "_cffi_backend.cpython-312-darwin.so", "character-maps/japanese.xz",
-              "selectolax/lexbor.cpython-312-darwin.so", "selectolax/lexbor.cp312-win_amd64.pyd", "pdfminer_six-20260107.dist-info/METADATA",
+    needed = ["VCRUNTIME140.dll", "python312.dll", "_cffi_backend.cpython-312-darwin.so", "brewdoc/_vendor/pdfminer/cmap/japanese-regional.xz",
+              "selectolax/lexbor.cpython-312-darwin.so", "selectolax/lexbor.cp312-win_amd64.pyd",
               "quickjs_ng-0.18.0.2.dist-info/METADATA", "cryptography/hazmat/bindings/_rust.abi3.so", "brewdoc/licenses/installed/cffi/LICENSE"]
     # WHEN the shared rule of the freeze and the inventory reads them
     actual = [name for name in unused + needed if BUILDER.UNUSED_FILES.match(name)]
@@ -227,7 +170,7 @@ missing module named 'xmlrpc.client' - imported by multiprocessing.connection (d
 excluded module named _pydecimal - imported by decimal (optional)
 excluded module named _pydatetime - imported by datetime (optional)
 excluded module named tarfile - imported by shutil (delayed)
-excluded module named unittest - imported by pdfminer.ccitt (delayed, conditional)
+excluded module named unittest - imported by brewdoc._vendor.pdfminer.ccitt (delayed, conditional)
 excluded module named _pickle - imported by pickle (optional)
 excluded module named _uuid - imported by uuid (optional)
 excluded module named pprint - imported by pickle (conditional), sysconfig (delayed)

@@ -1,8 +1,8 @@
 from typing import Any, List, Optional, Union
 
-from pdfminer.pdftypes import PDFObjRef
-from pdfminer.psparser import PSLiteral
-from pdfminer.utils import PDFDocEncoding
+from brewdoc._vendor.pdfminer.pdftypes import PDFObjRef
+from brewdoc._vendor.pdfminer.psparser import PSLiteral
+from brewdoc._vendor.pdfminer.utils import PDFDocEncoding
 
 from .exceptions import MalformedPDFException
 

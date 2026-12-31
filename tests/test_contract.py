@@ -268,7 +268,8 @@ print(json.dumps(list(sys.modules)))"""
 
 @pytest.mark.parametrize("argument,expected", [
     ("--version", ""),
-    ("pdf/us-patent-223898-scan.pdf", "pdf _inspection_pdf _vendor.pdfplumber pdfminer"),
+    ("pdf/us-patent-223898-scan.pdf", "pdf _inspection_pdf _vendor.pdfplumber _vendor.pdfminer"),
+    ("txt/noaa-ghcn-daily-readme.txt", "text _inspection_html selectolax"),
     ("docx/libreoffice-negative-cell-margin-twips.docx", "docx _inspection_package"),
     ("xlsx/calamine-date.xlsx", "sheets _inspection_package _inspection_workbook python_calamine"),
     ("eml/tika-testRFC822_dkim.eml", "eml _inspection_mail _inspection_html selectolax"),
@@ -277,8 +278,8 @@ def test_a_run_loads_only_the_readers_of_its_own_format(argument, expected):
     # GIVEN every reader and native library, except a parser that this Python cannot load
     readers = {route.render.__module__.removeprefix("brewdoc.") for route in service.ROUTES.values()}
     watched = readers | {"_inspection_pdf", "_inspection_package", "_inspection_workbook", "_inspection_html",
-                         "_inspection_mail", "selfcheck", "htmlurl", "_vendor.pdfplumber", "pdfminer",
-                         "python_calamine"}
+                         "_inspection_mail", "selfcheck", "htmlurl", "_vendor.pdfplumber", "_vendor.pdfminer",
+                         "pdfminer", "charset_normalizer", "python_calamine"}
     watched |= {"selectolax"} if HTML_SUPPORTED else set()
     fixture = str(FIXTURES / argument) if "/" in argument else argument
     # WHEN a fresh interpreter runs one command

@@ -20,11 +20,11 @@ from brewdoc._inspection_common import InspectionContext, InspectionLimit
 from brewdoc._inspection_pdf import _decode_stream
 from brewdoc._pdf_content import iter_content
 from brewdoc.common import BrewdocError
-from pdfminer.pdftypes import PDFStream
-from pdfminer.psparser import LIT
-from pdfminer.arcfour import Arcfour
-from pdfminer.pdfdocument import PDFDocument, PDFStandardSecurityHandler
-from pdfminer.pdfparser import PDFParser
+from brewdoc._vendor.pdfminer.pdftypes import PDFStream
+from brewdoc._vendor.pdfminer.psparser import LIT
+from brewdoc._vendor.pdfminer.arcfour import Arcfour
+from brewdoc._vendor.pdfminer.pdfdocument import PDFDocument, PDFStandardSecurityHandler
+from brewdoc._vendor.pdfminer.pdfparser import PDFParser
 from test_extraction_regressions import _image_button_pdf
 from test_pdf_regressions import (OVERRIDDEN_PROGRAM, PDF_DIFFERENCES, PRODUCT_PROGRAM, SUMMATION_PROGRAM,
                                   font_identity_pdf, type1_program)

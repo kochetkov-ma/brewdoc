@@ -17,10 +17,10 @@ from typing import (
     Union,
 )
 
-from pdfminer.data_structures import NumberTree
-from pdfminer.pdfparser import PDFParser
-from pdfminer.pdftypes import PDFObjRef, resolve1
-from pdfminer.psparser import PSLiteral
+from brewdoc._vendor.pdfminer.data_structures import NumberTree
+from brewdoc._vendor.pdfminer.pdfparser import PDFParser
+from brewdoc._vendor.pdfminer.pdftypes import PDFObjRef, resolve1
+from brewdoc._vendor.pdfminer.psparser import PSLiteral
 
 from ._typing import T_bbox, T_obj
 from .utils import decode_text, geometry

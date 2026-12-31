@@ -4,13 +4,19 @@
 
 import hashlib
 import json
+import lzma
 import re
+import shutil
+import subprocess
+import sys
 from importlib import import_module
 from itertools import accumulate
 
-from brewdoc import _pdf_layout, _pdf_lines, pdf, selfcheck, service
+from brewdoc import _pdf_layout, _pdf_lines, _pdf_maps, pdf, selfcheck, service
+from brewdoc._vendor.pdfminer.cmapdb import CMapDB
 from brewdoc.cli import main
 from brewdoc.inspection import inspect_document, readable_projection
+from table_contract import outcomes
 from test_inspect_pdf import _pdf, _stream
 from test_pdf_cells import grid, line
 from test_pdf_encryption import incomplete, page_document
@@ -390,3 +396,71 @@ def test_predefined_character_maps_give_the_letters_of_east_asian_text(tmp_path,
         expected[name] = 0, cid, page_document(path, body, *summary, cid=cid), texts, gaps
     # THEN both read the authored letters, and only the glyph without a letter is named as a gap
     assert actual == expected, "a missing or wrong map gives other letters or none"
+
+
+def test_only_text_that_needs_a_packed_character_map_is_refused_without_it(tmp_path, monkeypatch):
+    # GIVEN the packed maps, some of them damaged or without the module that unpacks them
+    path, folder, installed = tmp_path / "sample.pdf", tmp_path / "cmap", _pdf_maps.FOLDER
+    monkeypatch.setenv("CMAP_PATH", str(tmp_path / "absent"))
+    korean = east_asian_pdf("Korea1", "KSCms-UHC-H", "cp949", KOREAN, ACROSS)
+    other = lzma.compress(lzma.decompress((installed / "korean-regional.xz").read_bytes()).replace(b"1", b"2"))
+
+    def broken(cause, hint="Reinstall BrewDoc."):
+        """The refusal with its repair, and the same cause as gap of the inspection."""
+        reason = "BrewDoc installation is incomplete: " + cause
+        return 1, reason, hint, ["PDF text unreadable: " + reason]
+
+    table = {
+        "packed map": (korean, {}, {}, (0, list(KOREAN), None, [])),
+        "unknown names without lzma": (east_asian_pdf("Invented", "Invented-H", "cp949", KOREAN, ACROSS), {"lzma": None}, {}, (
+            1, f"no text layer: 1 of 1 pages carry zero characters in {path} - this reader does no OCR",
+            "The pages are images. Run an OCR program first, then convert its PDF.", [])),
+        "map without lzma": (korean, {"lzma": None}, {}, broken(
+            "this Python has no lzma module to read the character map KSCms-UHC-H", "Install BrewDoc with a Python that has the lzma module.")),
+        "file with other content": (korean, {}, {"korean-regional.xz": other}, broken("character map KSCms-UHC-H is damaged")),
+        "file cut off": (korean, {}, {"korean-letters.xz": (installed / "korean-letters.xz").read_bytes()[:-9000]}, broken(
+            "character map to-unicode-Adobe-Korea1 is unreadable: Compressed file ended before the end-of-stream marker was reached")),
+        "damaged list": (korean, {}, {"index.json": b""}, broken(
+            "the list of character maps is unreadable: Expecting value: line 1 column 1 (char 0)"))}
+
+    def result(document, modules, changed):
+        """The exit code, printed lines or reason, hint and gaps of the inspection."""
+        path.write_bytes(document)
+        shutil.copytree(installed, folder, dirs_exist_ok=True)
+        for name, data in changed.items():
+            (folder / name).write_bytes(data)
+        with monkeypatch.context() as patch:
+            patch.setattr(_pdf_maps, "FOLDER", folder)
+            for cache in ("_cmap_cache", "_umap_cache"):
+                patch.setattr(CMapDB, cache, {})
+            for name, module in modules.items():
+                patch.setitem(sys.modules, name, module)
+            code, receipt, markdown = service.run(path)
+            gaps = [item["reason"] for item in inspect_document(path)["coverage"] if item["status"] in ("partial", "unavailable")]
+        return code, selfcheck.chapter_lines(markdown, "Page 1") if code == 0 else receipt["reason"], receipt.get("hint"), gaps
+
+    # WHEN each file is converted and inspected
+    actual, expected = outcomes(table, result)
+    # THEN a broken installation is named with its repair, and no other file is refused
+    assert actual == expected, "lost maps must neither print wrong letters nor stop other files"
+
+
+WITHOUT_LZMA = """import json, sys
+from pathlib import Path
+sys.modules["lzma"] = None
+from brewdoc import inspection, service
+path = Path(sys.argv[1])
+code, receipt, markdown = service.run(path)
+gaps = [item["reason"] for item in inspection.inspect_document(path)["coverage"] if item["status"] in ("partial", "unavailable")]
+print(json.dumps([code, markdown, gaps]))"""
+
+
+def test_a_python_without_lzma_reads_text_that_needs_no_packed_character_map(tmp_path):
+    # GIVEN ordinary text and a fresh interpreter, in which no module could load lzma before
+    path = tmp_path / "sample.pdf"
+    path.write_bytes(selfcheck.synthetic_pdf([text_op(72, 700, "plain text")]))
+    # WHEN it converts and inspects the file
+    proc = subprocess.run([sys.executable, "-c", WITHOUT_LZMA, str(path)], capture_output=True, text=True, timeout=120)
+    # THEN the text is printed whole and nothing is named as a gap
+    assert (proc.returncode, proc.stderr) == (0, ""), "no import of the reader may need lzma"
+    assert json.loads(proc.stdout) == [0, page_document(path, "plain text\n"), []], "only a packed map may need lzma"

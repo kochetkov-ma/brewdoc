@@ -140,20 +140,6 @@ def test_entry_starts_only_exact_private_requests_and_forwards_the_rest(monkeypa
     assert (actual, capsys.readouterr()) == (expected, ("", "")), "only three fixed operations exist"
 
 
-def test_character_map_that_no_bundle_holds_is_missing_as_in_pdfminer(tmp_path, monkeypatch):
-    # GIVEN the map loader of a bundle and a map name that a PDF invented
-    from pdfminer.cmapdb import CMapDB
-
-    (tmp_path / "index.json").write_text("{}", encoding="utf-8")
-    monkeypatch.setattr(CMapDB, "_load_data", CMapDB.__dict__["_load_data"])
-    _standalone._serve_character_maps(CMapDB, tmp_path)
-    # WHEN pdfminer asks for it
-    with pytest.raises(CMapDB.CMapNotFound) as missing:
-        CMapDB.get_cmap("Invented-H")
-    # THEN pdfminer gets its own error, which it handles, and the page is still read
-    assert missing.value.args == ("Invented-H",), "another error would end the whole conversion"
-
-
 def test_isolated_source_dns_script_works_without_the_package_or_python_environment(tmp_path):
     # GIVEN a relocated script and synthetic environment overrides pointing at a poisoned package
     standalone = importlib.import_module("brewdoc._standalone")
