@@ -706,26 +706,53 @@ class Context:
         A page above its size limit loses its embedded files (`snapshot_cut`) and is refused only if that is not enough."""
         self.snapshot_cut = False
         root = self.call_raw('__smallRawRoot')
-        links = [self.call_raw('__smallRawKey', index) for index in range(4)]
-        following, closing, opening, content = links
+        following, closing, opening, content = links = range(4)  # Fields whose names are symbols of the DOM library.
         out, written, seen, stack = [], 0, set(), []
         files = []  # Place and short form of each attribute that holds an embedded file.
         opened, raw, code = False, 0, False  # An open tag still takes attributes; `raw` counts open elements with plain text.
 
+        lib, context, atoms, fields = self.lib, self.context, {}, 0
+        get, free, is_proxy, reference = lib.JS_GetOwnProperty, lib.JS_FreeValue, lib.JS_IsProxy, ctypes.byref
+
+        def atom_of(key):
+            """Make the atom of a field name, kept until the copy ends."""
+            value = self.call_raw('__smallRawKey', key) if key in links else self._string(key)
+            if value.tag not in (-8, -7, -6):
+                self._refuse_snapshot()
+            atom = lib.JS_ValueToAtom(context, value)
+            free(context, value)
+            if not atom:
+                self._check(_Value(_Union(integer=0), 6), raw=True)
+            atoms[key] = atom
+            return atom
+
         def data(node, key):
             """Return the value and, for text, its content; an accessor or a missing field refuses the page."""
-            descriptor = self.own_descriptor(node, key)
-            if descriptor is None:
+            nonlocal fields
+            fields += 1
+            # Thread, deadline and earlier errors only every 64 fields: no page code runs in between that could change them.
+            if not fields & 63:
+                self._begin(recovery=self.recovery_deadline is not None)
+            if node.tag != -1 or is_proxy(node):
                 self._refuse_snapshot()
+            descriptor = _PropertyDescriptor(0, _UNDEFINED, _UNDEFINED, _UNDEFINED)
+            status = get(context, reference(descriptor), node, atoms.get(key) or atom_of(key))
+            if status < 0:
+                self._check(_Value(_Union(integer=0), 6), raw=True)
+            if not status:
+                self._refuse_snapshot()
+            value = descriptor.value
             try:
                 if descriptor.flags & 16:
                     self._refuse_snapshot()
                 # The tree itself holds every linked node, and nothing changes it before the walk ends.
-                value = descriptor.value
-                text = self._text(value, fallback='size') if value.tag in (-7, -6) else None
-                return _Value(_Union(pointer=value.u.pointer), value.tag), text
+                tag, pointer = value.tag, value.u.pointer
+                return _Value(_Union(pointer=pointer), tag), self._text(value, fallback='size') if tag in (-7, -6) else None
             finally:
-                self.free_descriptor(descriptor)
+                if descriptor.flags & 16:
+                    self.free_descriptor(descriptor)
+                elif value.tag < 0:
+                    free(context, value)
 
         def text(node, key):
             """Return one text field."""
@@ -836,8 +863,9 @@ class Context:
                     self._refuse_snapshot()
                 node = data(node, following)[0]
         finally:
-            for value in (root, *links):
-                self.lib.JS_FreeValue(self.context, value)
+            for atom in atoms.values():
+                lib.JS_FreeAtom(context, atom)
+            free(context, root)
 
     @staticmethod
     def _code(words):

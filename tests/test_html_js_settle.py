@@ -56,7 +56,7 @@ htmljs._worker_fd(int(sys.argv[1]),os.getppid())
 PAGES_WORKER = SIMULATED_CLOCK.rpartition("htmljs._worker_fd")[0] + """
 import json
 htmljs._CHILD_ONLY=True
-invoke,ask,field,run_script=Context._invoke,Context.call,Context.own_descriptor,Context.eval
+invoke,ask,run_script=Context._invoke,Context.call,Context.eval
 def capture(page):
     def step(self,name,arguments,**options):
         clock[0]+=page['timer_cost']*(name=='__smallRunTimer')
@@ -68,18 +68,20 @@ def capture(page):
             if sizes[-1:]!=[int(value)]:
                 sizes.append(int(value))
         return value
-    def read(self,value,key):
-        clock[0]+=page['copy_cost']
-        return field(self,value,key)
     used=[0.0]
     def evaluate(self,*args,**options):
         used[0]+=page['processor']
         return run_script(self,*args,**options)
     native.time=SimpleNamespace(monotonic=lambda:clock[0],thread_time=lambda:used[0])
-    Context._invoke,Context.call,Context.own_descriptor,Context.eval=step,answer,read,evaluate
+    Context._invoke,Context.call,Context.eval=step,answer,evaluate
     def boot(self,*args,**options):
         start(self,*args,**options)
         self.allocated_bytes+=page['heap_used']
+        field=self.lib.JS_GetOwnProperty
+        def read(*arguments):
+            clock[0]+=page['copy_cost']
+            return field(*arguments)
+        self.lib.JS_GetOwnProperty=read
         engines.append(self)
     Context.__init__=boot
     asked,failed,sizes,readings,messages,engines=[],[],[],[0],[],[]
