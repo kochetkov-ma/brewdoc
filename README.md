@@ -7,9 +7,9 @@
 
 **BrewDoc converts documents and web pages to Markdown and tells you what the Markdown can lack.**
 
-**Free to use anywhere, but not for a competing product. DO NOT copy the code:** [License](https://github.com/kochetkov-ma/brewdoc/blob/v0.17.0/README.md#license)
+**Free to use anywhere, but not for a competing product. DO NOT copy the code:** [License](https://github.com/kochetkov-ma/brewdoc/blob/v0.18.0/README.md#license)
 
-<img src="https://raw.githubusercontent.com/kochetkov-ma/brewdoc/v0.17.0/docs/images/pipeline.gif" width="800" alt="Animation: brewdoc converts a PDF, a Word file, a web page and an Excel file. A script joins them into results.csv.">
+<img src="https://raw.githubusercontent.com/kochetkov-ma/brewdoc/v0.18.0/docs/images/pipeline.gif" width="800" alt="Animation: brewdoc converts a PDF, a Word file, a web page and an Excel file. A script joins them into results.csv.">
 
 Your script joins three lab reports and a limit from a web page into `results.csv`. **Sample C-2 is too high: 52 mg/l of nitrate, the web page allows 50.** Labs are invented, output is real, receipts are shortened.
 
@@ -27,13 +27,13 @@ Your script joins three lab reports and a limit from a web page into `results.cs
 Linux or a Mac with Apple Silicon:
 
 ```sh
-s=$(curl -fsSL https://github.com/kochetkov-ma/brewdoc/releases/download/v0.17.0/install.sh) && sh -c "$s"
+s=$(curl -fsSL https://github.com/kochetkov-ma/brewdoc/releases/download/v0.18.0/install.sh) && sh -c "$s"
 ```
 
 Without root it goes to `~/.local/bin`, which must be in your `PATH`. Or with Python 3.12 or newer, also on Windows:
 
 ```sh
-python -m pip install "brewdoc==0.17.0"
+python -m pip install "brewdoc==0.18.0"
 ```
 
 If pip reports `externally-managed-environment`, use [a virtual environment][install] or uv.
@@ -52,8 +52,8 @@ brewdoc report.pdf --out report.md
 
 <p>
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/kochetkov-ma/brewdoc/v0.17.0/docs/images/how-it-works-dark.svg">
-  <img src="https://raw.githubusercontent.com/kochetkov-ma/brewdoc/v0.17.0/docs/images/how-it-works-light.svg" width="800" alt="Diagram: documents go into BrewDoc, Markdown and a receipt come out. Not needed: model weights, GPU, account, cloud service, tokens to convert.">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/kochetkov-ma/brewdoc/v0.18.0/docs/images/how-it-works-dark.svg">
+  <img src="https://raw.githubusercontent.com/kochetkov-ma/brewdoc/v0.18.0/docs/images/how-it-works-light.svg" width="800" alt="Diagram: documents go into BrewDoc, Markdown and a receipt come out. Not needed: model weights, GPU, account, cloud service, tokens to convert.">
 </picture>
 </p>
 
@@ -63,8 +63,8 @@ BrewDoc is a command line program and Python library. A file in one of 15 format
 
 <p>
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/kochetkov-ma/brewdoc/v0.17.0/docs/images/pipelines-dark.svg">
-  <img src="https://raw.githubusercontent.com/kochetkov-ma/brewdoc/v0.17.0/docs/images/pipelines-light.svg" width="800" alt="Diagram of the three pipelines described below.">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/kochetkov-ma/brewdoc/v0.18.0/docs/images/pipelines-dark.svg">
+  <img src="https://raw.githubusercontent.com/kochetkov-ma/brewdoc/v0.18.0/docs/images/pipelines-light.svg" width="800" alt="Diagram of the three pipelines described below.">
 </picture>
 </p>
 
@@ -160,19 +160,19 @@ Related: [BrewPage](https://brewpage.app) publishes HTML, Markdown and files und
 
 The [LICENSE][license], PolyForm Shield 1.0.0, defines the legal rights. Other plans? Ask: [issues]. Parts by others keep their own licenses.
 
-[license]: https://github.com/kochetkov-ma/brewdoc/blob/v0.17.0/LICENSE
+[license]: https://github.com/kochetkov-ma/brewdoc/blob/v0.18.0/LICENSE
 [issues]: https://github.com/kochetkov-ma/brewdoc/issues
-[install]: https://github.com/kochetkov-ma/brewdoc/blob/v0.17.0/INSTALL.md
-[pipelines]: https://github.com/kochetkov-ma/brewdoc/blob/v0.17.0/docs/pipelines.md
-[agent]: https://github.com/kochetkov-ma/brewdoc/blob/v0.17.0/docs/pipelines.md#files-for-a-local-agent
-[cli]: https://github.com/kochetkov-ma/brewdoc/blob/v0.17.0/docs/cli.md
-[web]: https://github.com/kochetkov-ma/brewdoc/blob/v0.17.0/docs/web.md
-[js]: https://github.com/kochetkov-ma/brewdoc/blob/v0.17.0/docs/web-javascript.md
-[formats]: https://github.com/kochetkov-ma/brewdoc/blob/v0.17.0/docs/formats/README.md
-[api]: https://github.com/kochetkov-ma/brewdoc/blob/v0.17.0/docs/python-api.md
-[receipt]: https://github.com/kochetkov-ma/brewdoc/blob/v0.17.0/docs/receipt.md
-[limits]: https://github.com/kochetkov-ma/brewdoc/blob/v0.17.0/docs/limits.md
-[results]: https://github.com/kochetkov-ma/brewdoc/blob/v0.17.0/docs/benchmarks.md
-[comparison]: https://github.com/kochetkov-ma/brewdoc/blob/v0.17.0/docs/comparison.md
-[changes]: https://github.com/kochetkov-ma/brewdoc/blob/v0.17.0/CHANGELOG.md
-[llms]: https://github.com/kochetkov-ma/brewdoc/blob/v0.17.0/llms.txt
+[install]: https://github.com/kochetkov-ma/brewdoc/blob/v0.18.0/INSTALL.md
+[pipelines]: https://github.com/kochetkov-ma/brewdoc/blob/v0.18.0/docs/pipelines.md
+[agent]: https://github.com/kochetkov-ma/brewdoc/blob/v0.18.0/docs/pipelines.md#files-for-a-local-agent
+[cli]: https://github.com/kochetkov-ma/brewdoc/blob/v0.18.0/docs/cli.md
+[web]: https://github.com/kochetkov-ma/brewdoc/blob/v0.18.0/docs/web.md
+[js]: https://github.com/kochetkov-ma/brewdoc/blob/v0.18.0/docs/web-javascript.md
+[formats]: https://github.com/kochetkov-ma/brewdoc/blob/v0.18.0/docs/formats/README.md
+[api]: https://github.com/kochetkov-ma/brewdoc/blob/v0.18.0/docs/python-api.md
+[receipt]: https://github.com/kochetkov-ma/brewdoc/blob/v0.18.0/docs/receipt.md
+[limits]: https://github.com/kochetkov-ma/brewdoc/blob/v0.18.0/docs/limits.md
+[results]: https://github.com/kochetkov-ma/brewdoc/blob/v0.18.0/docs/benchmarks.md
+[comparison]: https://github.com/kochetkov-ma/brewdoc/blob/v0.18.0/docs/comparison.md
+[changes]: https://github.com/kochetkov-ma/brewdoc/blob/v0.18.0/CHANGELOG.md
+[llms]: https://github.com/kochetkov-ma/brewdoc/blob/v0.18.0/llms.txt
