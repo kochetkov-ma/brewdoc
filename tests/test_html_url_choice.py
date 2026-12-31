@@ -252,8 +252,8 @@ ROWS = {
     "11 still a shell, data": (STORY, SHELL, None, ENDED, {}, ("offer", "embedded_data", "offer", False, False, None, None)),
     "11 still a shell": (SHELL, SHELL, None, ENDED, {}, ("refused", "shell", None, None, False, None)),
     "11 still a shell, check that it would have answered": (FERRY, SHELL, None, ENDED, {"withheld": "cloudflare"}, ("offer", "embedded_data", "offer", False, False, None, None)),
-    "11 nothing but that check": (SHELL, SHELL, None, ENDED, {"withheld": "cloudflare"}, ("refused", "captcha", "cloudflare", None, False, None)),
-    "11 captcha without a word": (SHELL, SHELL + HCAPTCHA, None, ENDED, {}, ("refused", "captcha", "hcaptcha", None, False, None)),
+    "11 nothing but that check": (SHELL, SHELL, None, ENDED, {"withheld": "cloudflare"}, ("refused", "shell", "cloudflare", None, False, None)),
+    "11 captcha without a word": (SHELL, SHELL + HCAPTCHA, None, ENDED, {}, ("refused", "shell", "hcaptcha", None, False, None)),
     "7 the same with another sheet": (SHEET + LINKED, OTHER + LINKED, None, BROKEN, {"always": True, "sheets": SHEETS}, ("last", "javascript_dom", "scripts", False, False, None, None)),
     "7 the same with its sheet": (SHEET + LINKED, SHEET + LINKED, None, BROKEN, {"always": True, "sheets": SHEETS}, ("loaded", FALLBACK, "restored", False, False, None, None)),
 }

@@ -43,7 +43,7 @@ class Choice(NamedTuple):
 
 class Refusal(NamedTuple):
     """Why no state is printed."""
-    kind: str  # "login", "notice", "captcha" or "shell".
+    kind: str  # "login", "notice" or "shell".
     check: PageCheck
     challenge: str | None = None
     notice: str | None = None
@@ -140,11 +140,10 @@ def choose(page: View, last: View | None, fullest: View | None, run: Run | None,
         return Choice(new, check, kind, "scripts", earlier, doubt, dropped)
     if offer := offered():  # Row 11
         return Choice(_offered(offer[0], new), check, offer[1], "offer", dropped=dropped)
-    if check.captcha or withheld:
-        if new.holds:
-            return Choice(new, check, kind, "offer")
-        return Refusal("captcha", check, check.captcha or withheld)
-    return Refusal("shell", check)
+    challenge = check.captcha or withheld
+    if challenge and new.holds:
+        return Choice(new, check, kind, "offer")
+    return Refusal("shell", check, challenge)
 
 
 def _offered(html: str, new: View) -> View:
