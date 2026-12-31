@@ -3,6 +3,7 @@
 """Check public QuickJS module APIs and native resource boundaries."""
 
 import io
+import itertools
 import platform
 import time
 from types import SimpleNamespace
@@ -120,6 +121,90 @@ def test_native_failures_keep_their_true_category_whatever_the_page_does():
     actual, expected = outcomes(FAILURES, failure)
     # THEN only trusted evidence makes a hard refusal, and only an interrupt permits recovery
     assert actual == expected, 'a page must not choose its failure category'
+
+
+# A page of one paragraph as the DOM library links it: every node names the next one, every element its end.
+TREE = """const [next,end,start,value]=["next","end","start","value"].map(name=>Symbol(name));
+const root={nodeType:9},p={nodeType:1,localName:"p"},text={nodeType:3,[value]:"\u00e9 & words"};
+const last={nodeType:-1,[start]:p},finish={nodeType:-1,[start]:root};
+Object.assign(root,{[next]:p,[end]:finish});Object.assign(p,{[next]:text,[end]:last});text[next]=last;last[next]=finish;
+const getter=(node,key,get)=>Object.defineProperty(node,key,{get,configurable:true});
+globalThis.calls=0;const traps=new Proxy({},{get(){calls++}});
+globalThis.__smallRawRoot=()=>root;globalThis.__smallRawKey=index=>[next,end,start,value][index];globalThis.count=()=>String(calls);"""
+LONG = 'let node=text;for(let i=0;i<%d;i++)node=node[next]={nodeType:3,[value]:%s};node[next]=last;'
+
+
+def nearly_full(context):
+    """Leave the engine 1 KB of its memory."""
+    context.allocated_bytes = HEAP_LIMIT - 1024
+
+
+def nearly_late(context):
+    """Let the time end after the copy has begun: the clock moves only when somebody looks."""
+    context.loading_deadline = native.time.monotonic() + 7
+
+
+REFUSED = ('resource: native snapshot inspection refused', 'dom')
+# name: (change of the page, preparation of each copy, HTML or message and kind of the refusal).
+COPIES = {
+    'ordinary page': ('', None, '<p>\u00e9 &amp; words</p>'),
+    'proxy as node': ('text[next]=new Proxy(last,traps)', None, REFUSED),
+    'revoked proxy as node': ('const pair=Proxy.revocable({},traps);pair.revoke();text[next]=pair.proxy', None, REFUSED),
+    'proxy as prototype': ('Object.setPrototypeOf(p,new Proxy({},traps))', None, '<p>\u00e9 &amp; words</p>'),
+    'field behind a proxy': ('delete p.localName;Object.setPrototypeOf(p,new Proxy({},traps))', None, REFUSED),
+    'accessor for the next node': ('getter(text,next,()=>{calls++;return last})', None, REFUSED),
+    'accessor that throws': ('getter(text,value,()=>{calls++;throw new Error("page")})', None, REFUSED),
+    'accessor with only a setter': ('Object.defineProperty(p,"localName",{set(){calls++}})', None, REFUSED),
+    'kind that is text': ('p.nodeType="1"', None, REFUSED),
+    'kind that is a fraction': ('p.nodeType=1.5', None, REFUSED),
+    'kind that no node has': ('p.nodeType=12', None, REFUSED),
+    'name that is an object': ('p.localName={toString(){calls++;return "p"}}', None, REFUSED),
+    'text that is a number': ('text[value]=42', None, REFUSED),
+    'text that is a symbol': ('text[value]=Symbol("words")', None, REFUSED),
+    'next node that is text': ('text[next]="last"', None, REFUSED),
+    'end that is empty': ('p[end]=null', None, REFUSED),
+    'end of another element': ('last[start]=root', None, REFUSED),
+    'loop': ('text[next]=p', None, REFUSED),
+    'node that follows itself': ('text[next]=text', None, REFUSED),
+    'one text above the limit': ('text[value]="\u00e9".repeat(5e6)', None, ('resource: native string bytes exceeded', 'size')),
+    'many texts above the limit': (LONG % (3, '"x".repeat(3e6)'), None, ('resource: native string bytes exceeded', 'size')),
+    'memory that ends during the copy': ('text[value]="\u00e9".repeat(1e4)', nearly_full, ('resource: native heap limit exceeded', 'heap')),
+    'time that ends during the copy': (LONG % (200, '"x"'), nearly_late, ('execution deadline exceeded', None)),
+    'time that ends during a few long texts': (LONG % (9, '"x".repeat(2e4)'), nearly_late, ('execution deadline exceeded', None)),
+}
+KEPT = {'memory that ends during the copy': 1}  # The pinned engine never lets go of a text that it had no memory to convert.
+
+
+@native_supported
+def test_page_copy_survives_hostile_nodes_without_page_code_or_lost_memory(monkeypatch):
+    # GIVEN pages that change one node of the tree or meet a limit, and a clock that moves only when somebody looks
+    monkeypatch.setattr(native, 'time', SimpleNamespace(thread_time=lambda: 0.0, monotonic=itertools.count().__next__))
+
+    def copied(change, prepare):
+        """Return the outcome of all copies of one page, how often its code ran and the memory that they left behind."""
+        found, left = set(), set()
+        with Context({}.__getitem__) as context:
+            context.eval('{' + TREE + change + '}', 'page')
+            context.save(['__smallRawRoot', '__smallRawKey', 'count'])
+            for _ in range(20):
+                used = context.allocated_bytes
+                if prepare:
+                    prepare(context)
+                try:
+                    found.add(context.snapshot())
+                except NativeError as error:
+                    found.add((str(error), error.fallback))
+                context.allocated_bytes = sum(context.allocations.values())
+                left.add(context.allocated_bytes - used)
+                context.heap_exhausted = context.snapshot_refused = False
+                context.loading_deadline = None
+            calls = context.call('count')
+        return found, calls, left, len(context.allocations)
+
+    # WHEN each is copied 20 times
+    actual, expected = outcomes(COPIES, copied)
+    # THEN every copy ends alike, runs nothing of the page and gives back all memory, also what only the end of the engine shows
+    assert actual == {name: ({row}, '0', {0}, KEPT.get(name, 0)) for name, row in expected.items()}, 'a hostile node must cost only this copy'
 
 
 @native_supported

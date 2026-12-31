@@ -5,7 +5,6 @@
 import base64
 import contextlib
 import ctypes
-import importlib.metadata
 import importlib.util
 import platform
 import re
@@ -15,7 +14,7 @@ import time
 from urllib.parse import unquote_to_bytes, urlsplit
 
 from .._urlpolicy import _SCRIPT_TYPES, URLPolicyError, URLResourceError, URLTimeoutError
-from . import (HEAP_LIMIT, PROCESS_LIMIT, QUICKJS_ENGINE, QUICKJS_PACKAGE, SCRIPT_LIMIT, SCRIPT_STACK, STEP_SECONDS,
+from . import (HEAP_LIMIT, PROCESS_LIMIT, QUICKJS_ENGINE, SCRIPT_LIMIT, SCRIPT_STACK, STEP_SECONDS,
                WINDOWS_DLL_SHA256)
 from .importmap import resolve
 
@@ -87,6 +86,7 @@ _ENDS_CODE = re.compile('<(?=/(?:script|style))', re.IGNORECASE)
 _OPENS_CODE = re.compile('<(?=script)', re.IGNORECASE)
 _ENDS_COMMENT = re.compile('((?:^-?|--!?))>')
 _NO_ATTRIBUTE = re.compile(r'[\s/>]')
+_LONG_TEXT = 16384  # Characters after which a copy looks at its deadline again: 64 shorter ones take a few milliseconds.
 _PAGE_LIMIT = 8 * 1024 * 1024  # Bytes of a rendered page, and of one text that the engine hands over.
 # These hold words of the page, so not even a value that begins like an embedded file is cut there.
 _WORDED = frozenset('alt aria-description aria-label content label placeholder srcdoc summary title value'.split())
@@ -120,7 +120,8 @@ def _attribute(name, value):
 
 
 def _library() -> ctypes.CDLL:
-    """Load the pinned library without searching for an arbitrary system QuickJS."""
+    """Load the pinned library, not any system QuickJS.
+    `htmljs._check_runtime` compares only the package version that the parent finds on its own path."""
     machine = platform.machine().lower()
     if sys.platform == 'win32':
         import hashlib
@@ -139,8 +140,6 @@ def _library() -> ctypes.CDLL:
     if not (sys.platform == 'darwin' and machine == 'arm64'
             or sys.platform == 'linux' and machine in ('arm64', 'aarch64', 'x86_64', 'amd64')):
         raise NativeUnavailableError('JavaScript native ABI is unavailable on this platform')
-    if importlib.metadata.version('quickjs-ng') != QUICKJS_PACKAGE:
-        raise NativeError(f'JavaScript requires quickjs-ng=={QUICKJS_PACKAGE}')
     spec = importlib.util.find_spec('_quickjs')
     if spec is None or spec.origin is None:
         raise NativeUnavailableError('JavaScript requires the quickjs-ng extension')
@@ -221,7 +220,7 @@ def preflight() -> ctypes.CDLL:
         if library.JS_GetVersion() != QUICKJS_ENGINE.encode('ascii'):
             raise NativeError('JavaScript embedded engine ABI version differs')
         return library
-    except (importlib.metadata.PackageNotFoundError, OSError, AttributeError) as error:
+    except (OSError, AttributeError) as error:
         raise NativeError('JavaScript native ABI unavailable') from error
 
 
@@ -298,31 +297,24 @@ class Context:
         self.handles['_typeError'] = self.lib.JS_Eval(self.context, _TYPE_ERROR, len(_TYPE_ERROR), b'bootstrap', 0)
         self.handles['_useUp'] = self.lib.JS_Eval(self.context, _USE_UP, len(_USE_UP), b'bootstrap', 0)
 
-    def _allocate(self, size, pointer=None, clear=False):
-        """Enforce requested native bytes and remember every allocation denial."""
-        previous = self.allocations.get(pointer, 0)
-        if self.allocated_bytes - previous + size > HEAP_LIMIT:
+    # The engine calls these for every object that it makes, so each repeats the few lines instead of sharing them.
+    # Every byte is counted as requested, and `heap_exhausted` remembers each denial.
+    def _calloc(self, opaque, count, size):
+        size *= count
+        if self.allocated_bytes + size > HEAP_LIMIT or not (allocated := self.allocator.calloc(1, size)):
             self.heap_exhausted = True
             return None
-        if pointer:
-            allocated = self.allocator.realloc(pointer, size)
-        elif clear:
-            allocated = self.allocator.calloc(1, size)
-        else:
-            allocated = self.allocator.malloc(size)
-        if not allocated:
-            self.heap_exhausted = True
-            return None
-        self.allocations.pop(pointer, None)
         self.allocations[allocated] = size
-        self.allocated_bytes += size - previous
+        self.allocated_bytes += size
         return allocated
 
-    def _calloc(self, opaque, count, size):
-        return self._allocate(count * size, clear=True)
-
     def _malloc(self, opaque, size):
-        return self._allocate(size)
+        if self.allocated_bytes + size > HEAP_LIMIT or not (allocated := self.allocator.malloc(size)):
+            self.heap_exhausted = True
+            return None
+        self.allocations[allocated] = size
+        self.allocated_bytes += size
+        return allocated
 
     def _free(self, opaque, pointer):
         self.allocated_bytes -= self.allocations.pop(pointer, 0)
@@ -332,7 +324,15 @@ class Context:
         if size == 0:
             self._free(opaque, pointer)
             return None
-        return self._allocate(size, pointer)
+        previous = self.allocations.get(pointer, 0)
+        if self.allocated_bytes - previous + size > HEAP_LIMIT or not (allocated := self.allocator.realloc(pointer, size)):
+            self.heap_exhausted = True
+            return None
+        if allocated != pointer:
+            self.allocations.pop(pointer, None)
+        self.allocations[allocated] = size
+        self.allocated_bytes += size - previous
+        return allocated
 
     def _usable(self, pointer):
         return self.allocations.get(pointer, 0)
@@ -706,26 +706,59 @@ class Context:
         A page above its size limit loses its embedded files (`snapshot_cut`) and is refused only if that is not enough."""
         self.snapshot_cut = False
         root = self.call_raw('__smallRawRoot')
-        links = [self.call_raw('__smallRawKey', index) for index in range(4)]
-        following, closing, opening, content = links
+        following, closing, opening, content = links = range(4)  # Fields whose names are symbols of the DOM library.
         out, written, seen, stack = [], 0, set(), []
         files = []  # Place and short form of each attribute that holds an embedded file.
         opened, raw, code = False, 0, False  # An open tag still takes attributes; `raw` counts open elements with plain text.
 
+        lib, context, atoms, fields = self.lib, self.context, {}, 0
+        get, free, is_proxy, reference = lib.JS_GetOwnProperty, lib.JS_FreeValue, lib.JS_IsProxy, ctypes.byref
+
+        def atom_of(key):
+            """Make the atom of a field name, kept until the copy ends."""
+            value = self.call_raw('__smallRawKey', key) if key in links else self._string(key)
+            if value.tag not in (-8, -7, -6):
+                self._refuse_snapshot()
+            atom = lib.JS_ValueToAtom(context, value)
+            free(context, value)
+            if not atom:
+                self._check(_Value(_Union(integer=0), 6), raw=True)
+            atoms[key] = atom
+            return atom
+
         def data(node, key):
             """Return the value and, for text, its content; an accessor or a missing field refuses the page."""
-            descriptor = self.own_descriptor(node, key)
-            if descriptor is None:
+            nonlocal fields
+            fields += 1
+            # Thread, deadline and earlier errors only every 64 fields and after a long text, which takes milliseconds.
+            # No page code runs in between that could change them.
+            if not fields & 63:
+                self._begin(recovery=self.recovery_deadline is not None)
+            if node.tag != -1 or is_proxy(node):
                 self._refuse_snapshot()
+            descriptor = _PropertyDescriptor(0, _UNDEFINED, _UNDEFINED, _UNDEFINED)
+            status = get(context, reference(descriptor), node, atoms.get(key) or atom_of(key))
+            if status < 0:
+                self._check(_Value(_Union(integer=0), 6), raw=True)
+            if not status:
+                self._refuse_snapshot()
+            value = descriptor.value
             try:
                 if descriptor.flags & 16:
                     self._refuse_snapshot()
                 # The tree itself holds every linked node, and nothing changes it before the walk ends.
-                value = descriptor.value
-                text = self._text(value, fallback='size') if value.tag in (-7, -6) else None
-                return _Value(_Union(pointer=value.u.pointer), value.tag), text
+                tag, pointer, words = value.tag, value.u.pointer, None
+                if tag in (-7, -6):
+                    before, fields = fields, fields | 63  # Also a text that is refused as too long makes the next field look.
+                    words = self._text(value, fallback='size')
+                    if len(words) < _LONG_TEXT:
+                        fields = before
+                return _Value(_Union(pointer=pointer), tag), words
             finally:
-                self.free_descriptor(descriptor)
+                if descriptor.flags & 16:
+                    self.free_descriptor(descriptor)
+                elif value.tag < 0:
+                    free(context, value)
 
         def text(node, key):
             """Return one text field."""
@@ -836,8 +869,9 @@ class Context:
                     self._refuse_snapshot()
                 node = data(node, following)[0]
         finally:
-            for value in (root, *links):
-                self.lib.JS_FreeValue(self.context, value)
+            for atom in atoms.values():
+                lib.JS_FreeAtom(context, atom)
+            free(context, root)
 
     @staticmethod
     def _code(words):

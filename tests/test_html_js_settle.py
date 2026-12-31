@@ -55,8 +55,8 @@ htmljs._worker_fd(int(sys.argv[1]),os.getppid())
 # `copy_cost` per field of a copy, `processor` per script, only of processor time. Only a page that `may_sleep` waits, for its timers.
 PAGES_WORKER = SIMULATED_CLOCK.rpartition("htmljs._worker_fd")[0] + """
 import json
-htmljs._CHILD_ONLY=True
-invoke,ask,field,run_script=Context._invoke,Context.call,Context.own_descriptor,Context.eval
+htmljs.guard._CHILD_ONLY=True
+invoke,ask,run_script=Context._invoke,Context.call,Context.eval
 def capture(page):
     def step(self,name,arguments,**options):
         clock[0]+=page['timer_cost']*(name=='__smallRunTimer')
@@ -68,18 +68,20 @@ def capture(page):
             if sizes[-1:]!=[int(value)]:
                 sizes.append(int(value))
         return value
-    def read(self,value,key):
-        clock[0]+=page['copy_cost']
-        return field(self,value,key)
     used=[0.0]
     def evaluate(self,*args,**options):
         used[0]+=page['processor']
         return run_script(self,*args,**options)
     native.time=SimpleNamespace(monotonic=lambda:clock[0],thread_time=lambda:used[0])
-    Context._invoke,Context.call,Context.own_descriptor,Context.eval=step,answer,read,evaluate
+    Context._invoke,Context.call,Context.eval=step,answer,evaluate
     def boot(self,*args,**options):
         start(self,*args,**options)
         self.allocated_bytes+=page['heap_used']
+        field=self.lib.JS_GetOwnProperty
+        def read(*arguments):
+            clock[0]+=page['copy_cost']
+            return field(*arguments)
+        self.lib.JS_GetOwnProperty=read
         engines.append(self)
     Context.__init__=boot
     asked,failed,sizes,readings,messages,engines=[],[],[],[0],[],[]
@@ -598,7 +600,8 @@ def test_saved_state_replaces_only_a_last_one_that_cannot_be_copied():
     pages['less-markup-before-the-last'] = ('<p></p><script>const p=document.querySelector("p"),large=document.createComment("y".repeat(9e6));let n=0;(function again(){setTimeout(()=>{'
                                             'p.replaceChildren(...[["x".repeat(2e4),large],["kept "+"z".repeat(3e4)],[large]][n]);if(++n<3)again()},20)})()</script>')
     pages['slow-copy-in-time'] = {'body': change % '', 'copy_cost': 0.33, 'soft_window': 100}
-    pages['copy-after-the-deadline'] = {'body': change % 'fetch("data")', 'copy_cost': 0.008, 'delay': 39.9, 'soft_window': 100}
+    # The last copy begins shortly before the deadline and passes it, so only the recovery can still make it.
+    pages['copy-after-the-deadline'] = {'body': '<b></b>' * 40 + change % 'fetch("data")', 'copy_cost': 0.001, 'delay': 39.5, 'soft_window': 100}
     # WHEN each is captured
     records = capture_pages(pages, answers={SITE + 'data': ('text/plain', '')}, may_sleep=True)
     # THEN the last saved state is the page and the receipt says why; without one the page stays refused
