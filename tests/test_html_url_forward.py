@@ -11,7 +11,7 @@ import time
 
 import pytest
 
-from brewdoc import _htmldepth, _urlchoice, _urllead, _urlnet, _urlpage, cli, htmljs, htmltext, htmlurl
+from brewdoc import _htmldepth, _urlchoice, _urlfetch, _urllead, _urlnet, _urlpage, cli, htmljs, htmltext, htmlurl
 from brewdoc._html_runtime import LexborHTMLParser
 from brewdoc._urlpolicy import URLQuotaError
 from brewdoc.common import BrewdocError
@@ -1232,7 +1232,7 @@ def test_page_that_scripts_open_after_they_spent_a_limit_is_refused_with_their_c
         return {"kind": "limit", "name": name, "script_host": None, "script_line": None}
 
     table = {
-        "requests": (htmlurl, "_REQUEST_LIMIT", 3, "'/1','/2','/3'", ("URL request count limit exceeded: 3", scripts, spent("requests"))),
+        "requests": (_urlfetch, "_REQUEST_LIMIT", 3, "'/1','/2','/3'", ("URL request count limit exceeded: 3", scripts, spent("requests"))),
         "bytes": (_urlnet, "_AGGREGATE_LIMIT", 5000, "'/data'", ("URL aggregate byte limit exceeded: 5000", scripts, spent("bytes")))}
     # WHEN plain URL conversion follows each
     found, expected = outcomes(table, limited)

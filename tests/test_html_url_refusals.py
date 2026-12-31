@@ -114,7 +114,7 @@ def test_unreachable_server_is_named_after_ten_seconds_of_connecting(monkeypatch
 
     monkeypatch.setattr(htmlurl.time, "monotonic", lambda: clock[0])
     monkeypatch.setattr(_urlnet, "_dns_lookup", lambda *args: ("93.184.216.34",))
-    monkeypatch.setattr(htmlurl.socket, "socket", lambda *args: Silent())
+    monkeypatch.setattr(_urlnet.socket, "socket", lambda *args: Silent())
     assert limits == [], "no attempt precedes the call"
     # WHEN the default 30 s acquisition connects
     code, receipt, _markdown = htmlurl._run_url("http://example.com/")

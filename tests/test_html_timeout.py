@@ -15,7 +15,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from brewdoc import _urlnet, cli, htmljs, htmlurl
+from brewdoc import _urlfetch, _urlnet, cli, htmljs, htmlurl
 from brewdoc.common import BrewdocError
 from inspection_contract import readable_markdown
 
@@ -183,7 +183,7 @@ def test_scripts_get_their_share_of_the_time_from_the_start_of_the_request(page,
 
     monkeypatch.setattr(htmlurl.time, "monotonic", lambda: clock[0])
     monkeypatch.setattr(htmlurl, "_open_page", fetch)
-    monkeypatch.setattr(htmlurl, "_fetch", fetch)
+    monkeypatch.setattr(_urlfetch, "_fetch", fetch)
     monkeypatch.setattr(htmljs, "_check_runtime", lambda **options: None)
     monkeypatch.setattr(htmljs, "render", capture)
     # WHEN it is converted
@@ -213,7 +213,7 @@ def test_answer_may_use_all_the_time_that_connecting_left(monkeypatch):
     stream = Stream(fileno=ours.detach())
     monkeypatch.setattr(htmlurl.time, "monotonic", lambda: clock[0])
     monkeypatch.setattr(_urlnet, "_dns_lookup", lambda *args: ("93.184.216.34",))
-    monkeypatch.setattr(htmlurl.socket, "socket", lambda *args: stream)
+    monkeypatch.setattr(_urlnet.socket, "socket", lambda *args: stream)
     theirs.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 19\r\n\r\n<p>Late article</p>")
     # WHEN the page is requested
     with theirs:
@@ -264,7 +264,7 @@ xhr.open('GET','/data');xhr.send();
         return _html_response(body, **options)
 
     monkeypatch.setattr(htmlurl, "_open_page", fetch)
-    monkeypatch.setattr(htmlurl, "_fetch", fetch)
+    monkeypatch.setattr(_urlfetch, "_fetch", fetch)
     # WHEN the page is captured
     code, receipt, markdown = htmlurl._run_url(URL, render_js=True)
     acquisition = receipt["acquisition"]

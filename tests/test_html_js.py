@@ -20,9 +20,9 @@ import pytest
 
 from brewdoc import htmljs
 from brewdoc._urljs import HEAP_LIMIT
+from brewdoc._urlpolicy import URLQuotaError
 from brewdoc.htmljs import OMISSIONS, render
 from brewdoc.common import BrewdocError
-from brewdoc.htmlurl import URLQuotaError
 from test_html_timeout import _replace_worker
 
 try:
@@ -347,7 +347,7 @@ def test_inserted_script_and_imported_module_run_while_import_completion_stays_u
 
 
 def test_private_destination_fails_only_its_request():
-    from brewdoc.htmlurl import URLPolicyError
+    from brewdoc._urlpolicy import URLPolicyError
     # GIVEN a page that asks for a private address.
     source = '<html><body><p>article</p><script>fetch("http://127.0.0.1/").catch(error=>document.body.append(error.name))</script></body></html>'
     def refuse(request):

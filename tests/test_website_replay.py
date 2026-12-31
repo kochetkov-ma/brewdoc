@@ -18,7 +18,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from brewdoc import __version__, _standalone, _urlnet, htmljs, htmlurl
+from brewdoc import __version__, _standalone, _urlfetch, _urlnet, htmljs, htmlurl
 from table_contract import refusal
 from test_html_js_content import native_supported
 
@@ -216,11 +216,11 @@ def with_post(_url, _out, *, render_js, timeout, allow_post=True):
     return ask(render_js, timeout, ("GET", "/app.js", None, {"Accept": "text/javascript"}), *[post] * allow_post)
 
 
-def whole_page(url, out, *, render_js, timeout, allow_post, convert=htmlurl._run_url, run=htmlurl._Ahead._run):
+def whole_page(url, out, *, render_js, timeout, allow_post, convert=htmlurl._run_url, run=_urlfetch._Ahead._run):
     """Convert the page for real; return its text and the addresses that threads loaded ahead of the scripts."""
     ahead = []
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(htmlurl._Ahead, "_run", lambda self, load: ahead.append(load.url) or run(self, load))
+        patch.setattr(_urlfetch._Ahead, "_run", lambda self, load: ahead.append(load.url) or run(self, load))
         code, receipt, _ = convert(url, out, render_js=render_js, timeout=timeout, allow_post=allow_post, body_only=True)
     text = Path(out).read_text(encoding="utf-8") if code == 0 else receipt["reason"]
     return code, {"render_js": render_js, "timeout": timeout, "texts": [text, *ahead]}, ""

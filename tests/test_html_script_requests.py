@@ -9,7 +9,7 @@ import time
 
 import pytest
 
-from brewdoc import _urlnet, htmljs, htmlurl
+from brewdoc import _urlfetch, _urlnet, htmljs, htmlurl
 
 
 DOCUMENT = "https://site.test/"
@@ -99,7 +99,7 @@ def test_request_outside_the_rules_is_refused_before_any_connection(monkeypatch)
     # WHEN the parent is asked to send each
     for name, (changes, _reason) in REFUSED_OPTIONS.items():
         with pytest.raises(htmlurl.URLPolicyError) as refused:
-            htmlurl._fetch(OTHER, **{"kind": "api", "origin": DOCUMENT, **changes})
+            _urlfetch._fetch(OTHER, **{"kind": "api", "origin": DOCUMENT, **changes})
         found[name] = (str(refused.value), refused.value.acquisition_stage)
     # THEN each names its own rule at the url stage, and nothing is sent
     assert (found, calls) == ({name: (reason, "url") for name, (_changes, reason) in REFUSED_OPTIONS.items()}, []), \

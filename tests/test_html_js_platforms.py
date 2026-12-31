@@ -21,7 +21,7 @@ from pathlib import Path
 
 import pytest
 
-from brewdoc import _standalone, _urlnet, cli, htmljs, htmlurl
+from brewdoc import _standalone, _urlfetch, _urlnet, cli, htmljs, htmlurl
 from brewdoc._urlcookie import CookieJar
 from brewdoc._urljs import HEAP_LIMIT
 from brewdoc.inspection import readable_projection
@@ -420,7 +420,7 @@ def _hang(patch, *phases):
     patch.setattr(socket, "socket", Detour)
     patch.setattr(_standalone, "child_command", lambda operation, *operands: [
         *command(operation, *operands)[:-len(operands) - 3], "-c", SILENT_LOOKUP, str(servers["lookup"][0][1])])
-    ahead = htmlurl._Ahead(htmlurl._new_budget(_urlnet._Connections()), time.monotonic() + 20)
+    ahead = _urlfetch._Ahead(_urlfetch._new_budget(_urlnet._Connections()), time.monotonic() + 20)
     for phase in phases:
         ahead.hint(HANGING[phase], CookieJar(PAGE), kind="api")
         begun[phase]()

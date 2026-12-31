@@ -20,12 +20,11 @@ from brewdoc._htmltree import _declared_state, _is_slide
 from brewdoc._urlcheck import _ASKING, _CAPTCHA_SERVICES, _CHALLENGE_CODE, _CHECK_CODE, _CHECKING
 from brewdoc._urlcss import apply_display, not_hidden_by_style
 from brewdoc._urlmedia import _ATTRIBUTES
-from brewdoc._urlpolicy import (_BODY_LIMIT, _CONTENT_TAGS, _WRITES, URLPolicyError, URLResourceError,
+from brewdoc._urlpolicy import (_BODY_LIMIT, _CONTENT_TAGS, _REDIRECTS, _WRITES, URLPolicyError, URLResourceError,
                                 _error, _own_host, _request_key, _script_kind, _stored_writes, _validate_url)
 from brewdoc.common import BrewdocError, _joined_url, new_tally
 
 _RECEIPT_ERROR_LIMIT = 16
-_REDIRECTS = frozenset({301, 302, 303, 307, 308})
 # Weak challenge markers and shell evidence count only below this visible text length.
 _PAGE_TEXT_LIMIT = 1000
 # The box that a visitor must answer. Its script may come from another script, so any address on the page counts.

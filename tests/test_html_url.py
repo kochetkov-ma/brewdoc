@@ -14,12 +14,11 @@ import socket
 import ssl
 import time
 import zipfile
-from functools import partial
 
 import pytest
 import truststore
 
-from brewdoc import _urlnet, _urlpolicy, run, selfcheck, service
+from brewdoc import _urlfetch, _urlnet, _urlpolicy, run, selfcheck, service
 from inspection_contract import readable_markdown, rendering_result
 from brewdoc._urlrefusal import _STATUSES, REASONS
 from brewdoc.common import BrewdocError
@@ -185,7 +184,7 @@ def test_duplicate_cors_headers_reach_the_js_policy_owner_unchanged(htmlurl, mon
     monkeypatch.setattr(_urlnet, "_request", lambda *args, **options: dict(response))
     assert len(headers) == 2, "The ambiguity must contain two original header fields."
     # WHEN guarded acquisition completes its transport and byte policy.
-    captured = htmlurl._fetch("https://example.com/data", kind="api", origin="https://other.test")
+    captured = _urlfetch._fetch("https://example.com/data", kind="api", origin="https://other.test")
     # THEN the JS policy can decide same/cross-origin CORS without transport erasure.
     assert (captured["headers"], captured["body"]) == (
         headers + (("Content-Length", "4"),), b"data",
@@ -286,7 +285,7 @@ def test_pinned_https_connection_verifies_hostname_and_keeps_tls_required(htmlur
     # GIVEN one approved address and a different original HTTPS hostname
     stream = Socket()
     tls = []
-    monkeypatch.setattr(htmlurl.socket, "socket", lambda *args: stream)
+    monkeypatch.setattr(_urlnet.socket, "socket", lambda *args: stream)
     monkeypatch.setattr(truststore.SSLContext, "wrap_socket", lambda context, sock, *, server_hostname, **options:
                         (tls.append((server_hostname, type(context), context.check_hostname, context.verify_mode)),
                          sock)[1])
@@ -416,7 +415,7 @@ def test_display_url_redacts_queries_fragments_and_credentials(htmlurl):
 def test_closed_connection_refuses_a_second_request_instead_of_reconnecting_by_name(htmlurl, monkeypatch):
     # GIVEN a pinned connection that is closed, and a recorder in place of a connect by host name
     stream, reconnects = Socket(), []
-    monkeypatch.setattr(htmlurl.socket, "socket", lambda *args: stream)
+    monkeypatch.setattr(_urlnet.socket, "socket", lambda *args: stream)
     monkeypatch.setattr(http.client.HTTPConnection, "connect", lambda self: reconnects.append(self.host))
     connection = _urlnet._connect("http://example.com/a", "93.184.216.34", time.monotonic() + 30)
     connection.close()
@@ -434,7 +433,7 @@ def test_https_connection_offers_exactly_http11_alpn_on_the_context_it_wraps_wit
     stream = Socket()
     offers, wrapped = [], []
     offer = truststore.SSLContext.set_alpn_protocols
-    monkeypatch.setattr(htmlurl.socket, "socket", lambda *args: stream)
+    monkeypatch.setattr(_urlnet.socket, "socket", lambda *args: stream)
     monkeypatch.setattr(truststore.SSLContext, "set_alpn_protocols", lambda context, protocols:
                         (offers.append((context, list(protocols))), offer(context, protocols))[1])
     monkeypatch.setattr(truststore.SSLContext, "wrap_socket", lambda context, sock, **options:
@@ -457,7 +456,7 @@ def test_actual_peer_must_match_the_approved_numeric_destination(htmlurl, monkey
     def dialled(peer):
         """Return the refusal and the socket state of one connection."""
         stream = Socket(peer)
-        monkeypatch.setattr(htmlurl.socket, "socket", lambda *args: stream)
+        monkeypatch.setattr(_urlnet.socket, "socket", lambda *args: stream)
         with pytest.raises(htmlurl.URLPolicyError) as refusal:
             _urlnet._connect("https://example.com/", "93.184.216.34", time.monotonic() + 30)
         return str(refusal.value), stream.connections, stream.closed
@@ -472,7 +471,7 @@ def test_actual_peer_must_match_the_approved_numeric_destination(htmlurl, monkey
 def test_certificate_failure_closes_the_pinned_socket_without_plaintext_retry(htmlurl, monkeypatch):
     # GIVEN an approved peer whose TLS certificate verification fails
     stream = Socket()
-    monkeypatch.setattr(htmlurl.socket, "socket", lambda *args: stream)
+    monkeypatch.setattr(_urlnet.socket, "socket", lambda *args: stream)
 
     def reject_certificate(*args, **kwargs):
         raise ssl.SSLCertVerificationError("synthetic certificate mismatch")
@@ -562,7 +561,7 @@ def test_tls_handshake_receives_only_the_deadline_remaining_after_connect(htmlur
 
     monkeypatch.setattr(stream, "connect", slow_connect)
     monkeypatch.setattr(htmlurl.time, "monotonic", lambda: clock["now"])
-    monkeypatch.setattr(htmlurl.socket, "socket", lambda *args: stream)
+    monkeypatch.setattr(_urlnet.socket, "socket", lambda *args: stream)
     monkeypatch.setattr(truststore.SSLContext, "wrap_socket", lambda context, sock, **options:
                         (tls_options.append(options), sock)[1])
     assert clock["now"] == 100.0, "deadline regression must start with the complete five-second budget"
@@ -875,7 +874,7 @@ def test_main_document_fetch_accepts_a_document_body_over_the_page_cap(htmlurl, 
     assert captured == dict(hop, headers=(("Content-Type", "application/pdf"), ("Content-Length", "100")),
                             requested_url="https://example.com/report", final_url="https://example.com/report",
                             entity_sha256=sha256(body), body_sha256=sha256(body), redirects=(),
-                            hops=(htmlurl._Hop("https://example.com/report", False, size=100),)), \
+                            hops=(_urlfetch._Hop("https://example.com/report", False, size=100),)), \
         "the main document must not be refused by the 8 MiB page cap"
 
 
@@ -1052,8 +1051,8 @@ def test_tcp_connect_timeout_on_the_first_address_falls_back_to_the_second_withi
         raise TimeoutError("synthetic connect timeout")
 
     monkeypatch.setattr(dead, "connect", time_out)
-    monkeypatch.setattr(htmlurl.socket, "socket", lambda *args: next(sockets))
-    monkeypatch.setattr(htmlurl.http.client, "HTTPConnection", lambda *args, **options: connection)
+    monkeypatch.setattr(_urlnet.socket, "socket", lambda *args: next(sockets))
+    monkeypatch.setattr(_urlnet.http.client, "HTTPConnection", lambda *args, **options: connection)
     monkeypatch.setattr(truststore.SSLContext, "wrap_socket", lambda context, sock, **options: sock)
     monkeypatch.setattr(htmlurl.time, "monotonic", lambda: 100.0)
     monkeypatch.setattr(_urlnet, "_dns_lookup", lambda *args: ("93.184.216.34", "8.8.8.8"))
@@ -1137,7 +1136,7 @@ def test_tcp_connect_failure_is_a_connect_stage_error_bounded_by_the_connect_sli
         raise ConnectionRefusedError("synthetic refusal")
 
     monkeypatch.setattr(stream, "connect", refuse)
-    monkeypatch.setattr(htmlurl.socket, "socket", lambda *args: stream)
+    monkeypatch.setattr(_urlnet.socket, "socket", lambda *args: stream)
     monkeypatch.setattr(htmlurl.time, "monotonic", lambda: 100.0)
     assert stream.connections == [], "connect starts without a socket connection"
     # WHEN the transport opens the numeric endpoint
@@ -1172,7 +1171,7 @@ def test_exhausted_connect_budget_refuses_before_the_socket_gets_a_timeout(htmlu
         """Return the refusal and the use of a socket that was created at `now`."""
         stream, clock = Checked(), [100.0]
         monkeypatch.setattr(htmlurl.time, "monotonic", lambda: clock[0])
-        monkeypatch.setattr(htmlurl.socket, "socket", lambda *args: (clock.__setitem__(0, now), stream)[1])
+        monkeypatch.setattr(_urlnet.socket, "socket", lambda *args: (clock.__setitem__(0, now), stream)[1])
         with pytest.raises(BrewdocError) as refusal:
             _urlnet._connect("http://example.com/", "93.184.216.34", 130.0, 103.0)
         return type(refusal.value), refusal.value.acquisition_stage, stream.connections, stream.timeouts, stream.closed
@@ -1186,7 +1185,7 @@ def test_exhausted_connect_budget_refuses_before_the_socket_gets_a_timeout(htmlu
 def test_connect_slice_bounds_only_tcp_connect_while_tls_keeps_the_remaining_deadline(htmlurl, monkeypatch):
     # GIVEN an approved address, a 3 s connect slice and a 30 s overall budget
     stream = Socket()
-    monkeypatch.setattr(htmlurl.socket, "socket", lambda *args: stream)
+    monkeypatch.setattr(_urlnet.socket, "socket", lambda *args: stream)
     monkeypatch.setattr(truststore.SSLContext, "wrap_socket", lambda context, sock, **options: sock)
     monkeypatch.setattr(htmlurl.time, "monotonic", lambda: 100.0)
     assert stream.timeouts == [], "connect starts without a socket timeout"
@@ -1202,10 +1201,10 @@ SCRIPT_ACCEPT = "text/javascript, application/javascript, */*;q=0.1"
 
 
 @pytest.mark.parametrize("load,media,body,accept", [
-    (lambda module: module._open_page, HTML_TYPE, b"<p>public</p>", "text/html,application/xhtml+xml,*/*;q=0.8"),
-    (lambda module: partial(module._fetch, kind="script"), ("Content-Type", "text/javascript"), b"say('public')", SCRIPT_ACCEPT),
-    (lambda module: partial(module._fetch, kind="module"), ("Content-Type", "text/javascript"), b"say('public')", SCRIPT_ACCEPT)], ids=["html", "script", "module"])
-def test_request_offers_browser_accept_and_gzip_then_decodes_the_body(htmlurl, monkeypatch, load, media, body, accept):
+    (lambda url: importlib.import_module("brewdoc.htmlurl")._open_page(url), HTML_TYPE, b"<p>public</p>", "text/html,application/xhtml+xml,*/*;q=0.8"),
+    (lambda url: _urlfetch._fetch(url, kind="script"), ("Content-Type", "text/javascript"), b"say('public')", SCRIPT_ACCEPT),
+    (lambda url: _urlfetch._fetch(url, kind="module"), ("Content-Type", "text/javascript"), b"say('public')", SCRIPT_ACCEPT)], ids=["html", "script", "module"])
+def test_request_offers_browser_accept_and_gzip_then_decodes_the_body(monkeypatch, load, media, body, accept):
     # GIVEN a gzip-compressed response behind one public address
     entity = gzip.compress(body, mtime=0)
     connection = served(entity, (media, ("Content-Encoding", "gzip"), ("Content-Length", str(len(entity)))))
@@ -1213,7 +1212,7 @@ def test_request_offers_browser_accept_and_gzip_then_decodes_the_body(htmlurl, m
     monkeypatch.setattr(_urlnet, "_connect", lambda *args: connection)
     assert len(entity) == 33, "the synthetic gzip entity must stay fixed"
     # WHEN acquisition fetches it as a page, script or module
-    captured = load(htmlurl)("https://example.com/page")
+    captured = load("https://example.com/page")
     # THEN the GET offers a browser-like Accept and gzip, and the body is decoded
     assert (connection.requests, captured) == (
         [("GET", "/page", {"Host": "example.com", "User-Agent": _urlpolicy._USER_AGENT,
@@ -1222,7 +1221,7 @@ def test_request_offers_browser_accept_and_gzip_then_decodes_the_body(htmlurl, m
         {"status": 200, "headers": (media, ("Content-Length", "13")), "entity": entity, "body": body,
          "requested_url": "https://example.com/page", "final_url": "https://example.com/page",
          "entity_sha256": sha256(entity), "body_sha256": sha256(body), "redirects": (),
-         "hops": (htmlurl._Hop("https://example.com/page", False, size=33),)},
+         "hops": (_urlfetch._Hop("https://example.com/page", False, size=33),)},
     ), "each request must negotiate types and gzip like a browser"
 
 

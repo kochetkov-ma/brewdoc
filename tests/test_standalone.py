@@ -95,7 +95,7 @@ def test_dns_lookup_bounds_its_child_and_names_every_refusal(tmp_path, monkeypat
         monkeypatch.setattr(sys, "_base_executable", base)
         monkeypatch.setattr(Child, "answer", answer, raising=False)
         monkeypatch.setattr(Child, "returncode", code)
-        monkeypatch.setattr(htmlurl.subprocess, "Popen", Child)
+        monkeypatch.setattr(_urlnet.subprocess, "Popen", Child)
         try:
             return _urlnet._dns_lookup("localhost", 443, 100.5)
         except htmlurl.BrewdocError as error:

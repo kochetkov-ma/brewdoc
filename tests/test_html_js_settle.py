@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from brewdoc import _urljs, _urlnet, htmljs, htmlurl
+from brewdoc import _urlfetch, _urljs, _urlnet, htmljs, htmlurl
 from brewdoc._urljs import HEAP_LIMIT
 from inspection_contract import readable_markdown, rendering_result
 from brewdoc.htmljs import render
@@ -423,15 +423,15 @@ def test_told_imports_change_neither_order_nor_output(monkeypatch, delay):
     answers = {A + path: answer(text.encode()).replace(b'text/plain', b'text/javascript', 1) for path, text in texts.items()} | {
         A + '/a.js': hop('/x/a.js'), A + '/x/b.js': hop('/x/y/b.js')}
     page = b'<main><p>Seats</p></main><script type=module src=/a.js></script><script type=module src=/r.js></script>'
-    fetch, load, hint = htmlurl._Ahead.fetch, htmlurl._fetch, htmlurl._Ahead.hint
+    fetch, load, hint = _urlfetch._Ahead.fetch, _urlfetch._fetch, _urlfetch._Ahead.hint
 
     def visited(told):
         """Return the requests of the engine in order, code, receipt and text, then what was looked up and sent."""
         asked, ahead = [], []
         with monkeypatch.context() as patch:
-            patch.setattr(htmlurl._Ahead, 'fetch', lambda self, url, *args, **options: asked.append(url) or fetch(self, url, *args, **options))
-            patch.setattr(htmlurl._Ahead, 'hint', lambda self, url, *args, **options: told and (ahead.append(url), hint(self, url, *args, **options)))
-            patch.setattr(htmlurl, '_fetch', lambda url, **options: time.sleep(delay) or load(url, **options))
+            patch.setattr(_urlfetch._Ahead, 'fetch', lambda self, url, *args, **options: asked.append(url) or fetch(self, url, *args, **options))
+            patch.setattr(_urlfetch._Ahead, 'hint', lambda self, url, *args, **options: told and (ahead.append(url), hint(self, url, *args, **options)))
+            patch.setattr(_urlfetch, '_fetch', lambda url, **options: time.sleep(delay) or load(url, **options))
             server = Server(patch, {A + '/': answer(page).replace(b'text/plain', b'text/html', 1)} | answers, {'inside.test': ('192.168.0.7',)})
             code, receipt, markdown = htmlurl._run_url(A + '/', render_js='always', body_only=True)
             assert server.finished(), 'every connection must end with the capture'
@@ -1024,9 +1024,9 @@ def test_request_301_fails_alone(monkeypatch, hints, more):
     monkeypatch.setattr(_urljs, 'HINT_LIMIT', hints)
     found = []
     # WHEN its scripts run with room for all of them, and with the real limit
-    for limit in (301, htmlurl._REQUEST_LIMIT):
+    for limit in (301, _urlfetch._REQUEST_LIMIT):
         with monkeypatch.context() as patch:
-            patch.setattr(htmlurl, '_REQUEST_LIMIT', limit)
+            patch.setattr(_urlfetch, '_REQUEST_LIMIT', limit)
             found.append(htmlurl._run_url(SITE, render_js='always', body_only=True))
     (_, whole, text), limited = found
     # THEN only the last one fails, never leaves, and the receipt differs in nothing else
@@ -1051,7 +1051,7 @@ def test_page_address_beyond_the_request_limit_stays_refused(monkeypatch, body, 
     # GIVEN a page whose script leads to another one, and no request left for that
     source = '<html><body>%s<script>location.href="/next"</script></body></html>' % body
     calls = serve(htmlurl, monkeypatch, {SITE: ok((HTML_TYPE,), source.encode())})
-    monkeypatch.setattr(htmlurl, '_REQUEST_LIMIT', 1)
+    monkeypatch.setattr(_urlfetch, '_REQUEST_LIMIT', 1)
     # WHEN it is converted
     code, receipt, _ = htmlurl._run_url(SITE, render_js='always', body_only=True)
     acquisition = receipt['acquisition']

@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from brewdoc import _urlnet, _urlpolicy, htmljs, htmlurl
+from brewdoc import _urlfetch, _urlnet, _urlpolicy, htmljs
 from brewdoc.common import BrewdocError
 from table_contract import outcomes
 
@@ -213,7 +213,7 @@ def test_controlled_xhr_marker_is_stripped_on_every_cross_origin_redirect(monkey
 
     monkeypatch.setattr(_urlnet, '_request', request)
     # WHEN the shared redirect loop processes the finite XHR marker.
-    response = htmlurl._fetch('https://fixture.test/start', kind='api', origin='https://fixture.test', requested_with=True)
+    response = _urlfetch._fetch('https://fixture.test/start', kind='api', origin='https://fixture.test', requested_with=True)
     # THEN the marker is absent on every cross-origin hop.
     assert requested == [
         ('https://fixture.test/start', True, 'https://fixture.test', _urlnet._ACCEPT['api']),
@@ -268,7 +268,7 @@ def test_script_fetch_accepts_the_types_that_a_browser_runs(monkeypatch):
         """Return the whole accepted response."""
         checksum = hashlib.sha256(body).hexdigest()
         return {'status': 200, 'entity': body, 'body': body, 'requested_url': SCRIPT_URL, 'final_url': SCRIPT_URL, 'entity_sha256': checksum,
-                'body_sha256': checksum, 'redirects': (), 'hops': (htmlurl._Hop(SCRIPT_URL, False, size=len(body)),),
+                'body_sha256': checksum, 'redirects': (), 'hops': (_urlfetch._Hop(SCRIPT_URL, False, size=len(body)),),
                 'headers': (*headers, ('Content-Length', str(len(body))))}
 
     cases = {}
@@ -293,7 +293,7 @@ def test_script_fetch_accepts_the_types_that_a_browser_runs(monkeypatch):
         monkeypatch.setattr(_urlnet, '_request', lambda *args, **options: {
             'status': 200, 'headers': headers, 'entity': body, 'body': body})
         try:
-            return htmlurl._fetch(SCRIPT_URL, kind=kind)
+            return _urlfetch._fetch(SCRIPT_URL, kind=kind)
         except BrewdocError as error:
             return type(error), str(error), error.acquisition_stage, error.resource_url
 

@@ -13,7 +13,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from brewdoc import htmljs, htmlurl
+from brewdoc import _urlfetch, _urlpolicy, htmljs, htmlurl
 from brewdoc.common import BrewdocError
 from brewdoc._urljs.native import Context, NativeError, _UNDEFINED
 from test_html_timeout import LOOPING_PAGE, URL, _chapter_body, _html_response, _replace_worker
@@ -324,7 +324,7 @@ def test_timeout_fallback_keeps_known_request_failures_and_shows_its_cause(monke
         return _html_response(INITIAL, **options)
 
     monkeypatch.setattr(htmlurl, "_open_page", fetch)
-    monkeypatch.setattr(htmlurl, "_fetch", fetch)
+    monkeypatch.setattr(_urlfetch, "_fetch", fetch)
     _model_worker(monkeypatch, status=-signal.SIGKILL, records=[
         {"kind": "request", "request": {"kind": "api", "url": "https://fixture.test/data-%d" % index}} for index in range(21)])
     # WHEN the page is captured
@@ -387,7 +387,7 @@ def test_second_runtime_check_after_the_deadline_keeps_the_page_and_starts_no_wo
     def check(*, deadline):
         """Apply the shared limit without the native prerequisites."""
         checks.append((deadline, clock[0]))
-        htmlurl._remaining(deadline)
+        _urlpolicy._remaining(deadline)
 
     def fetch(url, **options):
         """Finish the page after the limit."""

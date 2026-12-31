@@ -25,6 +25,7 @@ _BLOCKED_PORTS = frozenset(map(int, (
 _DOTS = re.compile("[.\u3002\uff0e\uff61]")
 _KEPT_LETTERS = re.compile("([\u00df\u03c2\u200c\u200d])")  # The `idna` codec replaces or drops them. Browsers keep them, joiners only in some scripts.
 _HEADER_LIMIT = 16 * 1024
+_REDIRECTS = frozenset({301, 302, 303, 307, 308})
 # The only script stops that keep the acquired HTML, with the snapshot kind and error category of each.
 QUOTA_LABELS = {"storage": "initial_html_storage_fallback", "jobs": "initial_html_job_fallback",
                 "script_size": "initial_html_script_size_fallback", "bytes": "initial_html_bytes_fallback"}

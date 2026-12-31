@@ -33,7 +33,7 @@ from brewdoc._urlpolicy import (_USER_AGENT, URLPolicyError, URLResourceError, U
 from brewdoc.common import BrewdocError
 
 if TYPE_CHECKING:
-    from brewdoc.htmlurl import _Load
+    from brewdoc._urlfetch import _Load
 
 _AGGREGATE_LIMIT = 32 * 1048576
 _LINE_LIMIT = 256 * 1024  # Bytes of one answer that are not its body

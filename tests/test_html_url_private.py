@@ -73,7 +73,7 @@ def web(monkeypatch):
             return getattr(self, "public", None) or super().getpeername()
 
     monkeypatch.setattr(_urlnet, "_dns_lookup", lambda host, *_rest: HOSTS[host])
-    monkeypatch.setattr(htmlurl.socket, "socket", Routed)
+    monkeypatch.setattr(_urlnet.socket, "socket", Routed)
     yield first, seen
     for server in servers:
         server.shutdown()
