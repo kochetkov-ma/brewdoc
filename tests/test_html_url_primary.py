@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from brewdoc import _urlchoice, htmljs, htmlurl, service
+from brewdoc import _urlpage, htmljs, htmlurl, service
 from brewdoc._urljs.causes import cause
 from inspection_contract import readable_markdown, rendering_result
 from table_contract import outcomes
@@ -264,8 +264,8 @@ def test_page_shows_what_its_scripts_left(monkeypatch):
         "frame": (CATALOG, offer % '<iframe src="/ad"></iframe>', {}, withdrawn),
         "notice in noscript": (
             notice % "", notice % "Bus 5", {}, (0, "settled", "javascript_dom", [], "Bus 5\n"))}
-    read, snapshot = [], _urlchoice._snapshot
-    monkeypatch.setattr(_urlchoice, "_snapshot", lambda html, *args, **options: (
+    read, snapshot = [], _urlpage._snapshot
+    monkeypatch.setattr(_urlpage, "_snapshot", lambda html, *args, **options: (
         read.append((html, options.get("uncover", False))), snapshot(html, *args, **options))[1])
     # WHEN each is converted
     found, expected = outcomes(table, lambda body, after, capture: shown(monkeypatch, body, after, **capture))
