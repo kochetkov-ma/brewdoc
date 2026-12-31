@@ -231,11 +231,15 @@ URL_MODULES = ("_urlpolicy", "_urlcheck", "_urlcookie", "_urlcss", "_urlrefusal"
 
 
 def imported_modules(path):
-    """Return the names of all modules that a file imports from the package, except those that only a type checker reads."""
+    """Return the names of all modules that a file imports from the package, and those that only a type checker reads there."""
     tree = ast.parse(path.read_text(encoding="utf-8"))
-    typed = {id(node) for block in ast.walk(tree) if isinstance(block, ast.If) and ast.unparse(block.test) == "TYPE_CHECKING"
-             for line in block.body for node in ast.walk(line)}
-    found = [node for node in ast.walk(tree) if id(node) not in typed]
+    typed = [node for block in ast.walk(tree) if isinstance(block, ast.If) and "TYPE_CHECKING" in ast.unparse(block.test)
+             for line in block.body for node in ast.walk(line)]
+    return modules_of([node for node in ast.walk(tree) if node not in typed]), modules_of(typed)
+
+
+def modules_of(found):
+    """Return the names of the package's modules in import statements."""
     names = [alias.name for node in found if isinstance(node, ast.Import) for alias in node.names]
     names += [".".join(filter(None, ("brewdoc" * bool(node.level), node.module, alias.name)))
               for node in found if isinstance(node, ast.ImportFrom) for alias in node.names]
@@ -243,13 +247,15 @@ def imported_modules(path):
 
 
 def test_modules_of_url_conversion_import_only_those_below_them():
-    # GIVEN every module of URL conversion
+    # GIVEN every module of URL conversion, and above them the engine, the service and the command line, which only `htmlurl` may import
     folder = Path(brewdoc.__file__).parent
     found = {path.stem: imported_modules(path) for path in (*folder.glob("_url*.py"), folder / "htmlurl.py")}
+    above = {name: {"cli"} if name == "htmlurl" else {"htmljs", "service", "cli"} for name in URL_MODULES}
     # WHEN its imports are compared with the fixed order
-    upward = {name: sorted(found[name] & {*URL_MODULES[place:]}) for place, name in enumerate(URL_MODULES)}
-    # THEN each module has its place in that order and none imports one of its own height or above
-    assert (sorted(found), upward) == (sorted(URL_MODULES), {name: [] for name in URL_MODULES}), \
+    upward = {name: sorted(found[name][0] & {*URL_MODULES[place:], *above[name]}) for place, name in enumerate(URL_MODULES)}
+    typed = {name: sorted(types) for name, (_run, types) in found.items() if types}
+    # THEN each module has its place in that order, none imports one of its own height or above, and only `_urlnet` names a type from there
+    assert (sorted(found), upward, typed) == (sorted(URL_MODULES), {name: [] for name in URL_MODULES}, {"_urlnet": ["_urlfetch"]}), \
         "an import against the order ties the modules together again"
 
 
