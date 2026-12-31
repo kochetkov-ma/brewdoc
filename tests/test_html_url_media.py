@@ -288,6 +288,9 @@ PRINTED = {
     "big endian utf-16 as utf-8": ((typed("text/plain; charset=utf-8"),), plain(FARE.encode("utf-16-be")), "text", GUESSED, FARE),
     "utf-16 page": ((HTML_TYPE,), markup(FARE, "utf-16-le"), "html", GUESSED, FARE),
     "utf-16 under an unknown charset": ((typed("text/html; charset=utf16"),), markup(FARE, "utf-16-le"), "html", GUESSED, FARE),
+    "utf-16 page with the letter U+4E00": ((HTML_TYPE,), markup("一次说明，共有三种", "utf-16-le"), "html", GUESSED, "一次说明，共有三种"),
+    "big endian page with the letter U+4E00": ((HTML_TYPE,), markup("一次说明，共有三种", "utf-16-be"), "html", GUESSED, "一次说明，共有三种"),
+    "long page with the letter U+4E00": ((HTML_TYPE,), markup("一次说明，共有三种" * 300, "utf-16-le"), "html", GUESSED, "一次说明，共有三种" * 300),
     "ascii as utf-16": ((typed("text/html; charset=utf-16"),), markup(TEXT), "html", [], TEXT),
     "ascii text as utf-16": ((typed("text/plain; charset=utf-16"),), plain(b"Porto: 25 EUR."), "text", [], "Porto: 25 EUR."),
     "statistics": ((typed("text/html"),), markup(FARE, "cp1251"), "html", GUESSED, FARE),
@@ -483,6 +486,10 @@ REFUSED = {
     "png as text": ("/a", (typed(LATIN % "plain"),), lambda path: PNG, "media", "URL document format not recognized", "html"),
     "png under an unknown charset": ("/a", (typed("text/plain; charset=foo"),), lambda path: PNG, "media",
         "URL document format not recognized", "html"),
+    **{"%s as %s" % (name, kind): ("/a", headers, lambda path, body=body: body, "media", "URL document format not recognized", "html")
+       for kind, headers in (("page", (HTML_TYPE,)), ("no type", ())) for name, body in {
+           "png": PNG, "font": b"\0\1\0\0\0\x0c\0\x80\0\3\0\x40OS/2\x4e\0\x4e\0", "database": b"SQLite format 3\0\x10\0\1\1\0\x40\x20\x20\0\0\0\2",
+           "wide samples": struct.pack("<40H", *[0x4E00, 0x20, 0x41, 0x42, 1] * 8)}.items()},
     "zip as text": ("/a", (typed("text/csv"),), archive, "media", "URL content type refused: text/csv", "html"),
     "gzip as text": ("/a", (typed(LATIN % "plain"),), lambda path: gzip.compress(TEXT.encode(), mtime=0x41424344), "media",
         "URL document format not recognized", "html"),

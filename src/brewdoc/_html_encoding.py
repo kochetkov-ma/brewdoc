@@ -312,15 +312,21 @@ def _mostly_control(side: bytes) -> bool:
     return any(4 * side.count(value) >= 3 * len(side) > 0 for value in set(side) if _CONTROL.match(chr(value)))
 
 
+# A page or XML that begins with a tag, in little endian (first group) or big endian UTF-16.
+_WIDE_MARKUP = re.compile(rb"(<\0[!?A-Za-z]\0)|\0<\0[!?A-Za-z]")
+
+
 def _utf16_text(raw: bytes, known: str = "") -> tuple[str, str] | None:
     """Return UTF-16 text without a byte order mark and its WHATWG name, or None. Its high bytes are NUL at blanks
     and mostly one control byte in many scripts. Against a `known` UTF-16 name only blanks or markup count."""
     even, odd = raw[:4096:2], raw[1:4096:2]
     nul, script = ([side.count(0) for side in (even, odd)], [_mostly_control(side) for side in (even, odd)])
-    if script[0] != script[1]:
+    if start := _WIDE_MARKUP.match(raw):
+        name = "UTF-16LE" if start[1] else "UTF-16BE"
+    elif script[0] != script[1]:
         name = "UTF-16LE" if script[1] else "UTF-16BE"
-    elif bool(nul[0]) != bool(nul[1]) and 16 * sum(nul) >= len(even):
-        name = "UTF-16LE" if nul[1] else "UTF-16BE"
+    elif max(nul) > 4 * min(nul) and 16 * sum(nul) >= len(even):  # Letters such as U+4E00 have a NUL on the other side.
+        name = "UTF-16LE" if nul[1] > nul[0] else "UTF-16BE"
     else:
         return None
     try:
