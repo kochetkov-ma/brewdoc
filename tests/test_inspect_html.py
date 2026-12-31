@@ -332,6 +332,8 @@ def test_unclosed_markup_in_text_is_read_in_linear_time():
     def read(text, reader=inspect_text):
         return lambda: inspected(text.encode(), reader)
 
+    for first, rest in LOOPED.values():                    # compiling the patterns costs steps once: not in the count
+        read(first + rest)()
     # WHEN it is inspected in two lengths with counted loop steps, and at 48 KB, because no counter sees the steps of a pattern
     growth = {name: loop_steps(read(first * 200 + rest * 200)) / loop_steps(read(first * 100 + rest * 100))
               for name, (first, rest) in LOOPED.items()}
