@@ -193,7 +193,7 @@ class PSBaseParser:
         self.charpos = 0
         # reset the status for nexttoken()
         self._parse1 = self._parse_main
-        self._curtoken = b""
+        self._curtoken = bytearray()
         self._curtokenpos = 0
         self._tokens: list[tuple[int, PSBaseParserToken]] = []
         self.eof = False
@@ -270,36 +270,36 @@ class PSBaseParser:
         c = s[j : j + 1]
         self._curtokenpos = self.bufpos + j
         if c == b"%":
-            self._curtoken = b"%"
+            self._curtoken = bytearray(b"%")
             self._parse1 = self._parse_comment
             return j + 1
         elif c == b"/":
-            self._curtoken = b""
+            self._curtoken = bytearray()
             self._parse1 = self._parse_literal
             return j + 1
         elif c in b"-+" or c.isdigit():
-            self._curtoken = c
+            self._curtoken = bytearray(c)
             self._parse1 = self._parse_number
             return j + 1
         elif c == b".":
-            self._curtoken = c
+            self._curtoken = bytearray(c)
             self._parse1 = self._parse_float
             return j + 1
         elif c.isalpha():
-            self._curtoken = c
+            self._curtoken = bytearray(c)
             self._parse1 = self._parse_keyword
             return j + 1
         elif c == b"(":
-            self._curtoken = b""
+            self._curtoken = bytearray()
             self.paren = 1
             self._parse1 = self._parse_string
             return j + 1
         elif c == b"<":
-            self._curtoken = b""
+            self._curtoken = bytearray()
             self._parse1 = self._parse_wopen
             return j + 1
         elif c == b">":
-            self._curtoken = b""
+            self._curtoken = bytearray()
             self._parse1 = self._parse_wclose
             return j + 1
         elif c == b"\x00":
@@ -338,7 +338,7 @@ class PSBaseParser:
         try:
             name: str | bytes = str(self._curtoken, "utf-8")
         except Exception:
-            name = self._curtoken
+            name = bytes(self._curtoken)
         self._add_token(LIT(name))
         self._parse1 = self._parse_main
         return j
@@ -395,7 +395,7 @@ class PSBaseParser:
         elif self._curtoken == b"false":
             token = False
         else:
-            token = KWD(self._curtoken)
+            token = KWD(bytes(self._curtoken))
         self._add_token(token)
         self._parse1 = self._parse_main
         return j
@@ -422,7 +422,7 @@ class PSBaseParser:
                 # WTF, they said balanced parens need no special treatment.
                 self._curtoken += c
                 return j + 1
-        self._add_token(self._curtoken)
+        self._add_token(bytes(self._curtoken))
         self._parse1 = self._parse_main
         return j + 1
 

@@ -349,6 +349,46 @@ def test_the_pattern_of_the_copied_parser_reads_the_tokens_of_its_states(monkeyp
     assert actual == {size: _copied_tokens(size) for size in sizes}, "the pattern may only take what the states would read"
 
 
+class _CountingParser(psparser.PSBaseParser):
+    """Count the bytes of every new object that holds the unfinished token; one that grows in place costs nothing."""
+    copied, held = 0, None
+
+    @property
+    def _curtoken(self):
+        return self.held
+
+    @_curtoken.setter
+    def _curtoken(self, value):
+        self.copied += len(value) if value is not self.held else 0
+        self.held = value
+
+
+# Source, token and the copied bytes: at most the first byte of a token.
+LONG_TOKENS = {
+    "nested string": (b"(" * 6000 + b")" * 6000, b"(" * 5999 + b")" * 5999, 0),
+    "escaped string": (b"(" + b"\\101" * 3000 + b")", b"A" * 3000, 0),
+    "name": (b"/" + b"#41" * 3000 + b" ", LIT("A" * 3000), 0),
+    "name of no text": (b"/" + b"#ff" * 3000 + b" ", LIT(b"\xff" * 3000), 0),
+    "hexadecimal string": (b"<" + b"4 1 " * 3000 + b">", b"A" * 3000, 0),
+    "keyword": (b"w" * 9000 + b" ", psparser.KWD(b"w" * 9000), 1),
+    "decimal": (b"0." + b"0" * 9000 + b" ", 0.0, 1),
+    "number after a comment": (b"%" + b"c" * 9000 + b"\n7 ", 7, 2),
+}
+
+
+def test_long_tokens_of_the_copied_parser_grow_without_being_copied():
+    # GIVEN one token of several buffers in each source
+    actual = {}
+    for name, (source, _token, _copied) in LONG_TOKENS.items():
+        parser = _CountingParser(io.BytesIO(source))
+        # WHEN the copied parser reads it
+        _position, token = parser.nexttoken()
+        actual[name] = type(token), token, parser.copied
+    # THEN no part of a token is copied again for the bytes after it
+    assert actual == {name: (type(token), token, copied) for name, (_source, token, copied) in LONG_TOKENS.items()}, (
+        "the work for a token may only grow with its length")
+
+
 REFUSED = {
     **{"limit-" + name: ([b" (ab)"], EXACT | {name: EXACT[name] - 1}) for name in EXACT},
     "limit-inside-number": ([b"  1234 "], {"decoded_bytes": 4}),
