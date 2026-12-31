@@ -15,7 +15,6 @@ from functools import cached_property
 from itertools import pairwise
 
 from brewdoc import htmltext
-from brewdoc._htmldepth import _flat_text
 from brewdoc._htmltree import _BREAKS
 from brewdoc._urlnotice import (_AGREE, _AMOUNT, _CONSENT_NAMES, _COOKIES, _DIALOGS, _NOTICE_WORDS, _WORD, _far_from_cookies,
                                  _read_notice, _text_of, holds_content)
@@ -201,13 +200,24 @@ class State:
         except BrewdocError:
             return True
 
+    @cached_property
+    def holds(self) -> str:
+        """Tell whether conversion finds "text" (or data), only "labels" or nothing (""). It parses the page up to three times."""
+        if not _WORDED.search(self.html):
+            return ""
+        try:
+            if (not _lacks_text(_snapshot(self.html, self.url, sheets=self.sheets(), scripting=self.scripted,
+                                          route_url=self.route, uncover=True)[0])
+                    or not self.scripted and _DATA.search(self.html) and _embedded_snapshot(self.html, 1)):
+                return "text"
+            return "labels" if _labels_snapshot(self.html, self.url, self.sheets(), self.scripted) else ""
+        except BrewdocError:
+            return ""
 
-_LABELLED = re.compile(r"<(?:button|script|title)|(?:value|placeholder|alt|label|title|description)[\"']?\s*[=>]", re.I)
 
-
-def _may_show(state: State) -> bool:
-    """Tell in one pass without a tree whether a page may hold text, a label or data."""
-    return _LABELLED.search(state.html) is not None or bool(_flat_text(state.html, state.scripted).strip())
+_DATA = re.compile("application|<noscript", re.I)
+# Without a match a page is only markup: text after a tag, or an element or attribute that may be a label.
+_WORDED = re.compile(r"(?:\A|>)\s*+(?:[^\s<]|<(?![a-z!?/]))|<(?:xmp|i?frame)|(?:value|placeholder|alt|title|srcdoc)[\"']?\s*+=|description", re.I)
 
 
 def _shows_anything(state: State) -> bool:
@@ -231,7 +241,7 @@ def printable_states(states: list[State], deadline: float = math.inf) -> Iterato
     for same in groups:
         found = []
         for place, state in reversed([*enumerate(same)]):
-            if time.monotonic() >= deadline and (found or not _may_show(state)):
+            if time.monotonic() >= deadline and (found or state.step and state.holds != "text"):
                 continue
             try:
                 page, base = _snapshot(state.html, state.url, sheets=state.sheets(), scripting=state.scripted,
@@ -251,7 +261,7 @@ def printable_states(states: list[State], deadline: float = math.inf) -> Iterato
         for _clear, _words_held, place, page, base, kind in sorted(found, key=lambda item: item[:3], reverse=True):
             yield same[place], page, base, kind, False
         for state in reversed(same):
-            if time.monotonic() >= deadline and not _may_show(state):
+            if time.monotonic() >= deadline and state.step and not state.holds:
                 continue
             try:
                 if labels := _labels_snapshot(state.html, state.url, state.sheets(), state.scripted):

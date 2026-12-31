@@ -1418,6 +1418,7 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
                         budget["notes"].add(("charset_guessed", _display_url(current)))
                     state.facts.update(_facts(response, current, redirects), charset=charset, charset_source=origin_of_name)
                     _add_page(budget, state)
+                    _ = state.holds  # Asked within the time limit, so that no page is read for it after the end.
                     visits.clear()
                     target = _next_hop(current, location, redirects, response["status"], cookies, mode, visits)
                     redirects.append(current)

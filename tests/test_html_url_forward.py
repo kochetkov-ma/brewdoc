@@ -10,7 +10,7 @@ import time
 
 import pytest
 
-from brewdoc import _htmldepth, cli, htmljs, htmltext, htmlurl
+from brewdoc import _htmldepth, _urlchoice, cli, htmljs, htmltext, htmlurl
 from brewdoc._html_runtime import LexborHTMLParser
 from brewdoc._urlpolicy import URLQuotaError
 from brewdoc.common import BrewdocError
@@ -198,21 +198,44 @@ def test_check_behind_a_page_with_text_is_named_as_the_cause(monkeypatch):
 
 
 def test_pages_that_led_on_are_measured_once_and_not_all_tried_after_the_deadline(monkeypatch):
-    # GIVEN three pages that lead on to an empty one, the last of them without a word
-    places = [START, NEXT, THIRD, SITE + "/docs/end"]
-    texts = ["<p>One page with a few more words</p>", "<p>Two</p>", "<form><input></form>"]
-    pages = {place: stub("0; url=" + after, text) for place, after, text in zip(places, places[1:], texts)}
-    wire(monkeypatch, pages | {places[-1]: page_hop("<div></div>")})
-    measured, real, listed, best = [], htmltext._check_depth, [], htmlurl.printable_states
-    monkeypatch.setattr(htmltext, "_check_depth", lambda html: measured.append(html) or real(html))
+    # GIVEN pages that lead on to an empty one, the last two without text beside a title
+    places = [START, NEXT, THIRD, SITE + "/docs/titled", SITE + "/docs/bare", SITE + "/docs/end"]
+    heads = ["", "", "", "<title>Shop</title><script>let a</script>", ""]
+    fields = "<form><input></form>"
+    chains = {"text": ["<p>One page with a few more words</p>", "<p>Two</p>", "<style>p{display:none}</style><p>Three</p>", fields, fields],
+              "title": [fields] * 5, "option": [fields, "<select><option>Lisbon</select>", "<p hidden>Three</p>", fields, fields], "nothing": [fields] * 5}
+    log, best = [], htmlurl.printable_states
+
+    def spy(module, name):
+        """Record which page a function reads."""
+        real = getattr(module, name)
+        monkeypatch.setattr(module, name, lambda html, *args, **options: log.append((name, html)) or real(html, *args, **options))
+
+    spy(htmltext, "_check_depth")
+    for name in ("_snapshot", "_embedded_snapshot", "_labels_snapshot"):
+        spy(_urlchoice, name)
     # The time is over when the earlier pages are asked for their text.
-    monkeypatch.setattr(htmlurl, "printable_states", lambda states, *_deadline: listed.append([*measured]) or best(states, 0.0))
+    monkeypatch.setattr(htmlurl, "printable_states", lambda states, *_deadline: log.append(("end", "")) or best(states, 0.0))
+
+    def follow(texts, heads):
+        """Return the printed text, how often each page was measured before the end, and which work each cost after it."""
+        log.clear()
+        pages = {place: stub("0; url=" + after, text, head) for place, after, text, head in zip(places, places[1:], texts, heads)}
+        with monkeypatch.context() as patch:
+            wire(patch, pages | {places[-1]: page_hop("<div></div>")})
+            markdown = htmlurl._run_url(START, body_only=True)[2]
+        end = log.index(("end", ""))
+        reads = [[name for name, html in log[end:] if "url=" + after in html and name != "_check_depth"] for after in places[1:]]
+        return readable_markdown(markdown), [log[:end].count(("_check_depth", str(pages[place]["body"], "utf-8"))) for place in places[:-1]], reads
+
     # WHEN URL acquisition ends at the empty page
-    code, _receipt, markdown = htmlurl._run_url(START, body_only=True)
-    # THEN the newest page with text is printed, and no page that led on was measured twice before that
-    led = [[sum("url=" + after in html for html in before) for after in places[1:]] for before in listed]
-    assert (code, readable_markdown(markdown), led) == (0, "Two\n", [[1, 1, 1]]), \
-        "earlier pages must neither cost the time limit nor be lost by it"
+    found = {name: follow(texts, heads if name in ("text", "title") else [""] * 5) for name, texts in chains.items()}
+    # THEN the newest page with text or else with a label is printed, and no other is read again for that.
+    # The titled page equals its snapshot, which is measured too.
+    assert found == {"text": ("Two\n", [1, 1, 1, 2, 1], [[], ["_snapshot"], [], [], []]),
+                     "title": ("Shop\n", [1, 1, 1, 2, 1], [[], [], [], ["_labels_snapshot"], []]),
+                     "option": ("Lisbon\n", [1] * 5, [[], ["_labels_snapshot"], [], [], []]),
+                     "nothing": ("", [1] * 5, [[]] * 5)}, "earlier pages must neither cost the time limit nor be lost by it"
 
 
 def test_captcha_page_leads_nowhere_and_keeps_the_output(monkeypatch, tmp_path):
