@@ -225,6 +225,34 @@ def test_public_names_and_call_signatures_change_only_on_purpose():
         list(signatures), signatures, importlib.metadata.version("brewdoc")), "the public API must not drift"
 
 
+# The modules of `--url` from the lowest to the highest. Each imports only those before it, also inside its functions.
+URL_MODULES = ("_urlpolicy", "_urlcheck", "_urlcookie", "_urlcss", "_urlrefusal", "_urlmedia", "_urlnet", "_urlpage", "_urlnotice",
+               "_urlchoice", "htmlurl")
+
+
+def imported_modules(path):
+    """Return the names of all modules that a file imports from the package, except those that only a type checker reads."""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    typed = {id(node) for block in ast.walk(tree) if isinstance(block, ast.If) and ast.unparse(block.test) == "TYPE_CHECKING"
+             for line in block.body for node in ast.walk(line)}
+    found = [node for node in ast.walk(tree) if id(node) not in typed]
+    names = [alias.name for node in found if isinstance(node, ast.Import) for alias in node.names]
+    names += [".".join(filter(None, ("brewdoc" * bool(node.level), node.module, alias.name)))
+              for node in found if isinstance(node, ast.ImportFrom) for alias in node.names]
+    return {part for name in names if name.startswith("brewdoc.") for part in name.split(".")[1:2]}
+
+
+def test_modules_of_url_conversion_import_only_those_below_them():
+    # GIVEN every module of URL conversion
+    folder = Path(brewdoc.__file__).parent
+    found = {path.stem: imported_modules(path) for path in (*folder.glob("_url*.py"), folder / "htmlurl.py")}
+    # WHEN its imports are compared with the fixed order
+    upward = {name: sorted(found[name] & {*URL_MODULES[place:]}) for place, name in enumerate(URL_MODULES)}
+    # THEN each module has its place in that order and none imports one of its own height or above
+    assert (sorted(found), upward) == (sorted(URL_MODULES), {name: [] for name in URL_MODULES}), \
+        "an import against the order ties the modules together again"
+
+
 def test_the_package_root_offers_its_names_and_modules_before_any_reader_is_loaded():
     # GIVEN a fresh interpreter that imports only the package root
     code = """import json, sys, brewdoc
