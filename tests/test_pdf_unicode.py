@@ -7,6 +7,7 @@ import json
 import lzma
 import re
 import shutil
+import subprocess
 import sys
 from importlib import import_module
 from itertools import accumulate
@@ -411,7 +412,6 @@ def test_only_text_that_needs_a_packed_character_map_is_refused_without_it(tmp_p
 
     table = {
         "packed map": (korean, {}, {}, (0, list(KOREAN), None, [])),
-        "ordinary text without lzma": (selfcheck.synthetic_pdf([text_op(72, 700, "plain text")]), {"lzma": None}, {}, (0, ["plain text"], None, [])),
         "unknown names without lzma": (east_asian_pdf("Invented", "Invented-H", "cp949", KOREAN, ACROSS), {"lzma": None}, {}, (
             1, f"no text layer: 1 of 1 pages carry zero characters in {path} - this reader does no OCR",
             "The pages are images. Run an OCR program first, then convert its PDF.", [])),
@@ -443,3 +443,24 @@ def test_only_text_that_needs_a_packed_character_map_is_refused_without_it(tmp_p
     actual, expected = outcomes(table, result)
     # THEN a broken installation is named with its repair, and no other file is refused
     assert actual == expected, "lost maps must neither print wrong letters nor stop other files"
+
+
+WITHOUT_LZMA = """import json, sys
+from pathlib import Path
+sys.modules["lzma"] = None
+from brewdoc import inspection, service
+path = Path(sys.argv[1])
+code, receipt, markdown = service.run(path)
+gaps = [item["reason"] for item in inspection.inspect_document(path)["coverage"] if item["status"] in ("partial", "unavailable")]
+print(json.dumps([code, markdown, gaps]))"""
+
+
+def test_a_python_without_lzma_reads_text_that_needs_no_packed_character_map(tmp_path):
+    # GIVEN ordinary text and a fresh interpreter, in which no module could load lzma before
+    path = tmp_path / "sample.pdf"
+    path.write_bytes(selfcheck.synthetic_pdf([text_op(72, 700, "plain text")]))
+    # WHEN it converts and inspects the file
+    proc = subprocess.run([sys.executable, "-c", WITHOUT_LZMA, str(path)], capture_output=True, text=True, timeout=120)
+    # THEN the text is printed whole and nothing is named as a gap
+    assert (proc.returncode, proc.stderr) == (0, ""), "no import of the reader may need lzma"
+    assert json.loads(proc.stdout) == [0, page_document(path, "plain text\n"), []], "only a packed map may need lzma"

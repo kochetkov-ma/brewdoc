@@ -171,6 +171,21 @@ Adobe Core 14 font metrics, converted to a table in brewdoc/_vendor/pdfminer/fon
 # paragraph is not modified. Adobe Systems has no responsibility or
 # obligation to support the use of the AFM files.
 
+The notices of the 14 AFM files, as in Adobe-Core35_AFMs-314
+
+Courier, Courier-Oblique:
+Copyright (c) 1989, 1990, 1991, 1992, 1993, 1997 Adobe Systems Incorporated.  All Rights Reserved.
+Courier-Bold, Courier-BoldOblique:
+Copyright (c) 1989, 1990, 1991, 1993, 1997 Adobe Systems Incorporated.  All Rights Reserved.
+Helvetica, Helvetica-Bold, Helvetica-Oblique, Helvetica-BoldOblique:
+Copyright (c) 1985, 1987, 1989, 1990, 1997 Adobe Systems Incorporated.  All Rights Reserved.Helvetica is a trademark of Linotype-Hell AG and/or its subsidiaries.
+Times-Roman, Times-Bold, Times-Italic, Times-BoldItalic:
+Copyright (c) 1985, 1987, 1989, 1990, 1993, 1997 Adobe Systems Incorporated.  All Rights Reserved.Times is a trademark of Linotype-Hell AG and/or its subsidiaries.
+Symbol:
+Copyright (c) 1985, 1987, 1989, 1990, 1997 Adobe Systems Incorporated. All rights reserved.
+ZapfDingbats:
+Copyright (c) 1985, 1987, 1988, 1989, 1997 Adobe Systems Incorporated. All Rights Reserved.ITC Zapf Dingbats is a registered trademark of International Typeface Corporation.
+
 SASLprep, in brewdoc/_vendor/pdfminer/_saslprep.py, modified: one import leads to this copy
 
 # Copyright 2016-present MongoDB, Inc.

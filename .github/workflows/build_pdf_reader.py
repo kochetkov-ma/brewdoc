@@ -86,6 +86,9 @@ except PackageNotFoundError:
     # package is not installed, return default
     __version__ = "0.0"
 ''', '__version__ = "20260107"\n')
+# The Apache License of this one file asks for a note in the file itself.
+CHANGE_NOTE = Edit("_saslprep.py", '"""An implementation of RFC4013 SASLprep."""\n',
+                   '# Changed for BrewDoc: the import of pdfminer leads to the copy in brewdoc/_vendor.\n"""An implementation of RFC4013 SASLprep."""\n')
 # Two pdfminers in one run would share no classes, so pdfplumber and BrewDoc import the same copy.
 PDFPLUMBER_IMPORTS = (
     Edit("__init__.py", "import pdfminer\nimport pdfminer.pdftypes\n",
@@ -107,11 +110,11 @@ PACKAGES = {
         """__init__ _saslprep arcfour ascii85 casting ccitt cmapdb converter data_structures encodingdb fontmetrics glyphlist image
         jbig2 latin_enc layout lzw pdfcolor pdfdevice pdfdocument pdfexceptions pdffont pdfinterp pdfpage pdfparser pdftypes
         psexceptions psparser runlength settings utils""".split(), "LICENSE",
-        (FIXED_VERSION, *NO_CHARSET_GUESS, *imports({
+        (FIXED_VERSION, CHANGE_NOTE, *NO_CHARSET_GUESS, *imports({
             "_saslprep": 1, "casting": 1, "ccitt": 1, "cmapdb": 5, "converter": 11, "data_structures": 4, "encodingdb": 4, "image": 5,
             "jbig2": 1, "layout": 6, "lzw": 1, "pdfcolor": 1, "pdfdevice": 8, "pdfdocument": 11, "pdfexceptions": 1, "pdffont": 11,
             "pdfinterp": 12, "pdfpage": 7, "pdfparser": 7, "pdftypes": 9, "psparser": 2, "utils": 2}), *MAP_LOADER),
-        "8739510da7756bdcb1d2853b5c79496588071c03a16d05685cf49195cafdcd90"),
+        "d1eaa5506c1a81654824f711cdc6f161d22135eff2c337e74a736e02998127ae"),
 }
 
 

@@ -16,6 +16,7 @@
 # licensed under the license of the pyHanko project (see LICENSE file).
 
 
+# Changed for BrewDoc: the import of pdfminer leads to the copy in brewdoc/_vendor.
 """An implementation of RFC4013 SASLprep."""
 
 __all__ = ["saslprep"]
