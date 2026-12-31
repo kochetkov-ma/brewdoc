@@ -39,7 +39,7 @@ A captcha page is read like any other: `partial`, named in `challenge`. The capt
 
 - Under 1,000 characters a box such as `.g-recaptcha` or a frame of a captcha service counts. Its script alone counts only if after its scripts the page has under 200 or asks if you are a robot.
 - Scripts of a mere bot check do not run: they would answer it.
-- Requests, redirects and navigations to known checks fail, except script files.
+- Pages and scripts may not request or open known checks, except script files. A server redirect from the address you typed is followed.
 
 Articles or footers about enabling JavaScript make no page empty.
 
@@ -104,12 +104,12 @@ After 12 seconds of real time from the start of the call, or half of `--timeout`
 - `format_language_unsupported`, `format_time_zone_unsupported`, `format_option_unsupported`: BrewDoc lacks [a format](web-script-reference.md#other-languages) that a script used
 - `content_not_confirmed`: May be the wrong text. Scripts of a short page failed or removed text, a part of it is still `aria-busy`, all text is for screen readers, or an empty page lost its text again. Or the page was nested too deeply, [replaced readable words](web.md#redirects), or led to a worse one
 - `capture_timeout`: Time over
-- `page_cut`: Long `data:` addresses were cut
+- `page_cut`: The page broke off, was too large or lost long `data:` addresses
 - `stylesheet_unavailable`: `--fetch-css` failed
 - `javascript_unavailable`, `engine_stopped`: The engine is missing or failed
 - `login_page`, `notice_only`, `captcha`, `labels_only`, `plain_text_only`: All that the page shows
 - `redirect_stopped`: The redirect failed
-- `http_status_error`, `charset_guessed`, `headers_contradict`, `page_cut`, `option_not_applied`: Error status, uncertain charset, wrong headers, cut, option ignored
+- `http_status_error`, `charset_guessed`, `headers_contradict`, `option_not_applied`: Error status, uncertain charset, wrong headers, option ignored
 - `javascript_required`: Only the summary for search engines
 - `initial_html_…_fallback`: The original page was converted. [Names](#what-happens-when-something-fails) say why
 
