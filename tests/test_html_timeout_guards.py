@@ -323,6 +323,7 @@ def test_timeout_fallback_keeps_known_request_failures_and_shows_its_cause(monke
             raise BrewdocError("ordinary ancillary transport failure")
         return _html_response(INITIAL, **options)
 
+    monkeypatch.setattr(htmlurl, "_open_page", fetch)
     monkeypatch.setattr(htmlurl, "_fetch", fetch)
     _model_worker(monkeypatch, status=-signal.SIGKILL, records=[
         {"kind": "request", "request": {"kind": "api", "url": "https://fixture.test/data-%d" % index}} for index in range(21)])
@@ -341,7 +342,7 @@ def test_timeout_fallback_keeps_known_request_failures_and_shows_its_cause(monke
 def _looping(monkeypatch, script):
     """Convert one page whose script never ends, without waiting for its processor time."""
     body = ("<html><body><p>Initial article</p>" + script + "</body></html>").encode()
-    monkeypatch.setattr(htmlurl, "_fetch", lambda url, **options: _html_response(body, **options))
+    monkeypatch.setattr(htmlurl, "_open_page", lambda url, **options: _html_response(body, **options))
     _replace_worker(monkeypatch, LOOPING_PAGE % "processor")
     code, receipt, markdown = htmlurl._run_url(URL, render_js=True)
     acquisition = receipt["acquisition"]
@@ -396,7 +397,7 @@ def test_second_runtime_check_after_the_deadline_keeps_the_page_and_starts_no_wo
     monkeypatch.setattr(htmlurl.time, "monotonic", lambda: clock[0])
     monkeypatch.setattr(htmljs, "_check_runtime", check)
     monkeypatch.setattr(htmljs, "_start_worker", lambda: processes.append("started"))
-    monkeypatch.setattr(htmlurl, "_fetch", fetch)
+    monkeypatch.setattr(htmlurl, "_open_page", fetch)
     # WHEN the capture checks the engine again
     code, receipt, markdown = htmlurl._run_url(URL, render_js=True, timeout=10)
     acquisition = receipt["acquisition"]

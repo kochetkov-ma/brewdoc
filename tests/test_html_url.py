@@ -14,6 +14,7 @@ import socket
 import ssl
 import time
 import zipfile
+from functools import partial
 
 import pytest
 import truststore
@@ -155,7 +156,7 @@ def test_run_url_redacts_receipt_fragments_without_changing_runtime_or_identity(
                 "entity_sha256": hashlib.sha256(body).hexdigest(),
                 "headers": (("Content-Type", "text/html"),)}
 
-    monkeypatch.setattr(htmlurl, "_fetch", fetch)
+    monkeypatch.setattr(htmlurl, "_open_page", fetch)
 
     def render(source, final_url, *args, **options):
         rendered_urls.append(final_url)
@@ -271,7 +272,7 @@ def test_non_success_and_unapproved_redirect_statuses_refuse_without_retry(htmlu
         hop = {"status": status, "headers": (HTML_TYPE, ("Location", "/other")), "entity": b"", "body": b""}
         monkeypatch.setattr(_urlnet, "_request", lambda url, *args, **options: (calls.append((status, url)), hop)[1])
         with pytest.raises(BrewdocError) as refused_status:
-            htmlurl._fetch(PAGE)
+            htmlurl._open_page(PAGE)
         return str(refused_status.value)
 
     # WHEN acquisition receives each
@@ -869,7 +870,7 @@ def test_main_document_fetch_accepts_a_document_body_over_the_page_cap(htmlurl, 
     monkeypatch.setattr(_urlpolicy, "_BODY_LIMIT", 64)
     assert len(body) == 100, "the body must exceed the page cap"
     # WHEN the main document fetch validates the response size
-    captured = htmlurl._fetch("https://example.com/report")
+    captured = htmlurl._open_page("https://example.com/report")
     # THEN the post-read check uses the document cap for the main document
     assert captured == dict(hop, headers=(("Content-Type", "application/pdf"), ("Content-Length", "100")),
                             requested_url="https://example.com/report", final_url="https://example.com/report",
@@ -906,7 +907,7 @@ def test_redirect_location_whitespace_is_percent_encoded_before_validation(htmlu
     # WHEN acquisition follows each
     for location, target in targets.items():
         calls = serve(htmlurl, monkeypatch, {start: moved(location), site + target: ok((HTML_TYPE,), b"<p>x</p>")})
-        found[location] = (htmlurl._fetch(start)["final_url"], calls)
+        found[location] = (htmlurl._open_page(start)["final_url"], calls)
     # THEN each target is written as a browser writes it
     assert found == {location: (site + target, [start, site + target]) for location, target in targets.items()}, \
         "whitespace, `%` or `\\\\` in a Location must not refuse the redirect"
@@ -1200,11 +1201,11 @@ def test_connect_slice_bounds_only_tcp_connect_while_tls_keeps_the_remaining_dea
 SCRIPT_ACCEPT = "text/javascript, application/javascript, */*;q=0.1"
 
 
-@pytest.mark.parametrize("kind,media,body,accept", [
-    ("html", HTML_TYPE, b"<p>public</p>", "text/html,application/xhtml+xml,*/*;q=0.8"),
-    ("script", ("Content-Type", "text/javascript"), b"say('public')", SCRIPT_ACCEPT),
-    ("module", ("Content-Type", "text/javascript"), b"say('public')", SCRIPT_ACCEPT)], ids=["html", "script", "module"])
-def test_request_offers_browser_accept_and_gzip_then_decodes_the_body(htmlurl, monkeypatch, kind, media, body, accept):
+@pytest.mark.parametrize("load,media,body,accept", [
+    (lambda module: module._open_page, HTML_TYPE, b"<p>public</p>", "text/html,application/xhtml+xml,*/*;q=0.8"),
+    (lambda module: partial(module._fetch, kind="script"), ("Content-Type", "text/javascript"), b"say('public')", SCRIPT_ACCEPT),
+    (lambda module: partial(module._fetch, kind="module"), ("Content-Type", "text/javascript"), b"say('public')", SCRIPT_ACCEPT)], ids=["html", "script", "module"])
+def test_request_offers_browser_accept_and_gzip_then_decodes_the_body(htmlurl, monkeypatch, load, media, body, accept):
     # GIVEN a gzip-compressed response behind one public address
     entity = gzip.compress(body, mtime=0)
     connection = served(entity, (media, ("Content-Encoding", "gzip"), ("Content-Length", str(len(entity)))))
@@ -1212,7 +1213,7 @@ def test_request_offers_browser_accept_and_gzip_then_decodes_the_body(htmlurl, m
     monkeypatch.setattr(_urlnet, "_connect", lambda *args: connection)
     assert len(entity) == 33, "the synthetic gzip entity must stay fixed"
     # WHEN acquisition fetches it as a page, script or module
-    captured = htmlurl._fetch("https://example.com/page", kind=kind)
+    captured = load(htmlurl)("https://example.com/page")
     # THEN the GET offers a browser-like Accept and gzip, and the body is decoded
     assert (connection.requests, captured) == (
         [("GET", "/page", {"Host": "example.com", "User-Agent": _urlpolicy._USER_AGENT,

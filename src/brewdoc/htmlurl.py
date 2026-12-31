@@ -357,14 +357,35 @@ def _ask_permission(url: str, deadline: float, origin: str, method: str, names: 
         raise _error("URL page request not permitted by its server", "javascript", URLPermissionError)
 
 
-def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
-           budget: dict | None = None, origin: str | None = None,
-           requested_with: bool = False, method: str = "GET", page_headers: dict[str, str] | None = None,
-           earlier: tuple[str, ...] = (), body: bytes | None = None, credentials: str = "omit",
-           cookies: CookieJar | None = None) -> dict:
-    """Acquire one bounded resource, revalidating every redirect and shared budget. `body` belongs to a POST of the page.
-    The answer or failure lists its `hops` with their cookies, so pass a copy of a shared jar. `credentials` is for data."""
-    requested = current = _validate_url(url)
+@dataclass(slots=True)
+class _Trip:
+    """One load on its way from address to address: what it asks with, where it is, and what its failure tells."""
+    kind: str
+    requested: str
+    current: str
+    origin: str | None
+    requested_with: bool
+    method: str
+    page_headers: dict[str, str] | None
+    own: dict  # What `_request` gets of a request of the page's own.
+    credentials: str
+    mode: str
+    budget: dict
+    deadline: float
+    cookies: CookieJar
+    visits: dict[tuple, set[str]]
+    redirects: list[str]
+    hops: list[_Hop]
+    response: dict | None = None
+    site: str | None = None
+
+
+def _start_trip(url: str, kind: str, *, deadline: float | None = None, budget: dict | None = None, origin: str | None = None,
+                requested_with: bool = False, method: str = "GET", page_headers: dict[str, str] | None = None,
+                earlier: tuple[str, ...] = (), body: bytes | None = None, credentials: str = "omit",
+                cookies: CookieJar | None = None) -> _Trip:
+    """Check what a load asks for, before anything leaves."""
+    current = _validate_url(url)
     if kind not in _ACCEPT:
         raise _error("URL request kind refused", "url", URLPolicyError)
     if origin is not None:
@@ -380,92 +401,183 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
                 or _refused_header(page_headers or {}) is not None):
         raise _error("URL child request policy refused", "url", URLPolicyError)
     budget = budget if budget is not None else _new_budget()
-    post = method == "POST"
-    if post:
+    if method == "POST":
         own |= {"body": body, "places": budget["post_places"]}
     deadline = deadline if deadline is not None else time.monotonic() + _DEFAULT_TIMEOUT
-    connections = budget["connections"]
-    redirects = [*earlier]
     chain = budget if kind == "html" else {"cookies": CookieJar(), "visits": {}}  # Pages share a jar and what was sent to each address.
-    cookies, visits = cookies or chain["cookies"], chain["visits"]
-    mode, hops = MODES.get(kind, credentials), []
-    response = site = behind = None  # `behind`: the last page that led on, with its address and the redirects before it.
-    if kind == "html":
-        budget["check"] = None
+    return _Trip(kind, current, current, origin, requested_with, method, page_headers, own, credentials, MODES.get(kind, credentials),
+                 budget, deadline, cookies or chain["cookies"], chain["visits"], [*earlier], [])
+
+
+def _ask(trip: _Trip) -> str | None:
+    """Ask the current address of a load for `trip.response`. Return where a redirect leads, None for any other answer."""
+    kind, current, origin, own, budget = trip.kind, trip.current, trip.origin, trip.own, trip.budget
+    connections, post = budget["connections"], trip.method == "POST"
+    host = urlsplit(current).hostname
+    if connections and connections.private_host not in (None, host) and kind == "html":
+        connections.private_host = None  # For good: no page of another site may reach into the user's network.
+    elif connections and connections.private_host == host and any(urlsplit(past).hostname != host for past in trip.redirects):
+        raise _error("URL private or special-use destination refused", "redirect", URLPolicyError)
+    _remaining(trip.deadline)
+    left, trip.site = trip.site, "%s://%s" % urlsplit(current)[:2]
+    if own and left not in (None, trip.site):
+        trip.page_headers = own["page_headers"] = None  # For good: own headers are for the first site.
+    if trip.mode == "same-origin" and origin != trip.site:
+        trip.mode = "omit"  # For good, as in browsers, also after a redirect back.
+    if names := _asked_for(current, origin, trip.page_headers):
+        _ask_permission(current, trip.deadline, origin, trip.method, names, budget, trip.hops, trip.mode == "include")
+    carried = trip.cookies.header(current, trip.mode)
+    hop = _Hop(current, post, bool(carried))
+    _count_request(budget, hop)
+    trip.hops.append(hop)
+    trip.visits.setdefault(_request_key(current), set()).add(carried)
+    # Merged only here, because the checks above are about headers of the page's own scripts.
+    options = own | {"page_headers": {**(trip.page_headers or {}), "Cookie": carried}} if carried else own
+    cap = (_urlnet._AGGREGATE_LIMIT if kind == "html" else MAX_CSS - budget["css_bytes"] if kind == "css" else
+           _urljs.SCRIPT_LIMIT if kind in ("script", "module") else _urlpolicy._BODY_LIMIT)
+    trip.response = response = _urlnet._request(current, trip.deadline, _ACCEPT[kind], origin, trip.requested_with and origin == trip.site,
+                                                connections, limit=None if kind == "html" else cap, **options)
+    if kind == "css":
+        budget["css_bytes"] += len(response["body"])
+    hop.cookies = trip.cookies.receive(current, response["headers"], trip.mode)
+    if len(response["entity"]) > cap or len(response["body"]) > cap:
+        raise _too_large(cap)
+    hop.size = _answer_size(response)
+    _charge(budget, hop.size, post)
+    return _location(_header(response["headers"], "location") or "") if response["status"] in _REDIRECTS else None
+
+
+def _go_on(trip: _Trip, location: str) -> None:
+    """Let a load go on where its last answer leads, or refuse that."""
+    if not location:
+        raise _error("URL redirect target refused", "redirect", URLPolicyError)
+    target = _next_hop(trip.current, location, trip.redirects, trip.response["status"], trip.cookies, trip.mode, trip.visits,
+                       trip.kind == "html")
+    trip.redirects.append(trip.current)
+    trip.current = target
+
+
+def _arrived(trip: _Trip) -> dict:
+    """Return the last answer of a load with the facts that its caller needs."""
+    response = trip.response
+    excluded = {"connection", "transfer-encoding", "content-encoding", "content-length",
+                "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailer", "upgrade"}
+    response["headers"] = (tuple((key, value) for key, value in response["headers"]
+                                 if key.lower() not in excluded)
+                           + ((("Content-Length", str(len(response["body"]))),) if trip.method != "HEAD" else
+                              tuple(item for item in response["headers"] if item[0].lower() == "content-length")))
+    response.update({"requested_url": trip.requested, "final_url": trip.current,
+                     "entity_sha256": hashlib.sha256(response["entity"]).hexdigest(),
+                     "body_sha256": hashlib.sha256(response["body"]).hexdigest(),
+                     "redirects": tuple(trip.redirects), "hops": tuple(trip.hops)}
+                    | ({"credentials": trip.credentials} if trip.method == "POST" else {}))
+    return response
+
+
+def _broken_off(trip: _Trip, exc: BrewdocError) -> BrewdocError:
+    """Return the failure of a load with how far it came, and count what its last answer brought."""
+    kind, post = trip.kind, trip.method == "POST"
+    if isinstance(exc, URLResourceError) and getattr(exc, "acquisition_stage", None) == "bytes":
+        # An oversized script stops all scripts, but oversized data fails only its own request.
+        typed = (URLQuotaError(str(exc), "script_size") if kind in ("script", "module") else
+                 BrewdocError(str(exc)) if kind == "api" else exc)
+        vars(typed).update(vars(exc))
+        exc = typed
+    received = getattr(exc, "received_bytes", 0)
+    if trip.hops:
+        trip.hops[-1].size += received  # Nothing, if its answer came whole.
+    try:
+        _charge(trip.budget, received, post)
+    except URLResourceError as spent:
+        exc = spent
+    if post and isinstance(exc, (URLPolicyError, URLResourceError, URLTimeoutError)):
+        # A forbidden address, a redirect and an unusable, too large or missing answer fail only this POST.
+        exc = _failed_again(exc, BrewdocError)
+    exc.resource_url = getattr(exc, "resource_url", None) or trip.current
+    exc.http_status = None if trip.response is None else trip.response["status"]
+    exc.redirect_count = len(trip.redirects)
+    exc.hops = tuple(trip.hops)
+    return exc
+
+
+def _fetch(url: str, *, kind: str, **options) -> dict:
+    """Load one file or answer for the scripts of a page, with the `options` of `_start_trip`. `body` belongs to a POST of the page.
+    The answer or failure lists its `hops` with their cookies, so pass a copy of a shared jar. `credentials` is for data."""
+    trip = _start_trip(url, kind, **options)
     try:
         while True:
-            if kind not in ("html", "css") and (refusal := _withheld(current, kind, connections)):
+            if refusal := _withheld(trip.current, kind, trip.budget["connections"]):
                 raise refusal
-            host = urlsplit(current).hostname
-            if connections and connections.private_host not in (None, host) and kind == "html":
-                connections.private_host = None  # For good: no page of another site may reach into the user's network.
-            elif connections and connections.private_host == host and any(urlsplit(past).hostname != host for past in redirects):
-                raise _error("URL private or special-use destination refused", "redirect", URLPolicyError)
-            if kind == "css":
-                current = current.partition("#")[0]
-                key = _request_key(current)
-                if origin != key[0]:
-                    raise _error("URL stylesheet origin refused", "url", URLPolicyError)
-                cache = budget["css_cache"]
-                if key in cache and key not in map(_request_key, redirects):  # `_next_hop` has allowed a repeated one.
-                    if cache[key] is None:
-                        raise _error("URL stylesheet request repeated", "redirect", URLPolicyError)
-                    for alias in redirects:
-                        cache[_request_key(alias)] = cache[key]
-                    return cache[key] | {"hops": tuple(hops)}
-                cache[key] = None
-            _remaining(deadline)
-            left, site = site, "%s://%s" % urlsplit(current)[:2]
-            if own and left not in (None, site):
-                page_headers = own["page_headers"] = None  # For good: own headers are for the first site.
-            if mode == "same-origin" and origin != site:
-                mode = "omit"  # For good, as in browsers, also after a redirect back.
-            if names := _asked_for(current, origin, page_headers):
-                _ask_permission(current, deadline, origin, method, names, budget, hops, mode == "include")
-            carried = cookies.header(current, mode)
-            hop = _Hop(current, post, bool(carried))
-            _count_request(budget, hop)
-            hops.append(hop)
-            visits.setdefault(_request_key(current), set()).add(carried)
-            # Merged only here, because the checks above are about headers of the page's own scripts.
-            options = own | {"page_headers": {**(page_headers or {}), "Cookie": carried}} if carried else own
-            cap = (_urlnet._AGGREGATE_LIMIT if kind == "html" else MAX_CSS - budget["css_bytes"] if kind == "css" else
-                   _urljs.SCRIPT_LIMIT if kind in ("script", "module") else _urlpolicy._BODY_LIMIT)
-            response = _urlnet._request(current, deadline, _ACCEPT[kind], origin, requested_with and origin == site, connections,
-                                        limit=None if kind == "html" else cap, **options)
-            if kind == "css":
-                budget["css_bytes"] += len(response["body"])
-            hop.cookies = cookies.receive(current, response["headers"], mode)
-            if len(response["entity"]) > cap or len(response["body"]) > cap:
-                raise _too_large(cap)
-            hop.size = _answer_size(response)
-            _charge(budget, hop.size, post)
-            location = _location(_header(response["headers"], "location") or "") if response["status"] in _REDIRECTS else None
-            if location is not None and not (kind == "html" and response["body"].strip() and _leads_nowhere(current, location)):
-                if not location:
-                    raise _error("URL redirect target refused", "redirect", URLPolicyError)
+            if (location := _ask(trip)) is None:
+                break
+            _go_on(trip, location)
+        if _succeeded(trip.response["status"]):
+            _validate_media(trip.response["body"], trip.response["headers"], kind, trip.current)
+        return _arrived(trip)
+    except BrewdocError as exc:
+        raise _broken_off(trip, exc)
+
+
+def _load_style(url: str, origin: str, *, deadline: float, budget: dict, cookies: CookieJar) -> dict:
+    """Load one style sheet of a page, or take it from those that the page has. Its answer lists its `hops` like that of `_fetch`."""
+    trip, cache = _start_trip(url, "css", deadline=deadline, budget=budget, origin=origin, cookies=cookies), budget["css_cache"]
+    try:
+        while True:
+            trip.current = trip.current.partition("#")[0]
+            key = _request_key(trip.current)
+            if trip.origin != key[0]:
+                raise _error("URL stylesheet origin refused", "url", URLPolicyError)
+            if key in cache and key not in map(_request_key, trip.redirects):  # `_next_hop` has allowed a repeated one.
+                if cache[key] is None:
+                    raise _error("URL stylesheet request repeated", "redirect", URLPolicyError)
+                for alias in trip.redirects:
+                    cache[_request_key(alias)] = cache[key]
+                return cache[key] | {"hops": tuple(trip.hops)}
+            cache[key] = None
+            if (location := _ask(trip)) is None:
+                break
+            _go_on(trip, location)
+        if _succeeded(trip.response["status"]):
+            _validate_media(trip.response["body"], trip.response["headers"], "css", trip.current)
+        response = _arrived(trip)
+        for resource in (*trip.redirects, trip.current):
+            cache[_request_key(resource)] = response
+        return response
+    except BrewdocError as exc:
+        raise _broken_off(trip, exc)
+
+
+def _open_page(url: str, *, deadline: float | None = None, budget: dict | None = None, earlier: tuple[str, ...] = ()) -> dict:
+    """Load a page or document and go where it leads by redirects, by its markup and by a cookie that it sets before it loads again.
+    `earlier` are the addresses that led here."""
+    trip = _start_trip(url, "html", deadline=deadline, budget=budget, earlier=earlier)
+    budget, cookies = trip.budget, trip.cookies
+    behind = None  # The last page that led on, with its address and the redirects before it.
+    budget["check"] = None
+    try:
+        while True:
+            location = _ask(trip)
+            if location is not None and not (trip.response["body"].strip() and _leads_nowhere(trip.current, location)):
                 # A page may lead to the answer of a check by a redirect too. An address of the reader's own is asked.
-                if kind == "html" and (behind or earlier) and (name := _check_target(current, location)):
+                if location and (behind or earlier) and (name := _check_target(trip.current, location)):
                     budget["check"] = name
                     if behind is None:
                         raise _captcha_refusal(name)  # The caller still has the page.
-                    response, current, redirects = behind
+                    trip.response, trip.current, trip.redirects = behind
                 else:
-                    target = _next_hop(current, location, redirects, response["status"], cookies, mode, visits, kind == "html")
-                    redirects.append(current)
-                    current = target
+                    _go_on(trip, location)
                     continue
+            response, current = trip.response, trip.current
             succeeded = _succeeded(response["status"])
-            if kind == "html":
-                response["headers"], contradiction = _page_headers(response["headers"])
-                flaws = response.pop("flaws", {})
-                if "page_cut" in flaws:
-                    response["body"] = _kept_part(response["body"], response["headers"], current, flaws["page_cut"])
-                budget["notes"].update((flaw, current) for flaw in (
-                    *flaws, *(["headers_contradict"] if contradiction else [])))
-            if (succeeded or kind == "html") and not (kind == "html" and budget["check"]):
+            response["headers"], contradiction = _page_headers(response["headers"])
+            flaws = response.pop("flaws", {})
+            if "page_cut" in flaws:
+                response["body"] = _kept_part(response["body"], response["headers"], current, flaws["page_cut"])
+            budget["notes"].update((flaw, current) for flaw in (
+                *flaws, *(["headers_contradict"] if contradiction else [])))
+            if not budget["check"]:
                 try:
-                    page = _validate_media(response["body"], response["headers"], kind, current)
+                    page = _validate_media(response["body"], response["headers"], "html", current)
                 except BrewdocError:
                     if succeeded:
                         raise
@@ -484,63 +596,27 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
                 if location and (name := _check_target(current, location)):
                     budget["check"], location = name, None
                 if location:
-                    behind = response, current, [*redirects]
+                    behind = response, current, [*trip.redirects]
                     _html, charset, origin_of_name, uncertain = _page_source(
                         response["body"], response["headers"], _charset(response["headers"]))
                     if uncertain:
                         budget["notes"].add(("charset_guessed", current))
-                    state.facts.update(_facts(response, current, redirects), charset=charset, charset_source=origin_of_name)
+                    state.facts.update(_facts(response, current, trip.redirects), charset=charset, charset_source=origin_of_name)
                     _add_page(budget, state)
                     _ = state.holds  # Asked within the time limit, so that no page is read for it after the end.
-                    visits.clear()
-                    target = _next_hop(current, location, redirects, response["status"], cookies, mode, visits)
-                    redirects.append(current)
-                    current = target
+                    trip.visits.clear()
+                    _go_on(trip, location)
                     continue
-                if (runs and budget["reload"] and len(redirects) < _REDIRECT_LIMIT
+                if (runs and budget["reload"] and len(trip.redirects) < _REDIRECT_LIMIT
                         and (cookie := _reload_cookie(page, current, response["headers"])) and _wrote(cookies, cookie, current)
-                        and cookies.header(current, mode) not in visits[_request_key(current)]):
+                        and cookies.header(current, trip.mode) not in trip.visits[_request_key(current)]):
                     budget.update(reload=False, reload_cookie=cookie[0])
-                    behind = response, current, [*redirects]
-                    redirects.append(current)
+                    behind = response, current, [*trip.redirects]
+                    trip.redirects.append(current)
                     continue
-            excluded = {"connection", "transfer-encoding", "content-encoding", "content-length",
-                        "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailer", "upgrade"}
-            response["headers"] = (tuple((key, value) for key, value in response["headers"]
-                                         if key.lower() not in excluded)
-                                   + ((("Content-Length", str(len(response["body"]))),) if method != "HEAD" else
-                                      tuple(item for item in response["headers"] if item[0].lower() == "content-length")))
-            response.update({"requested_url": requested, "final_url": current,
-                             "entity_sha256": hashlib.sha256(response["entity"]).hexdigest(),
-                             "body_sha256": hashlib.sha256(response["body"]).hexdigest(),
-                             "redirects": tuple(redirects), "hops": tuple(hops)}
-                            | ({"credentials": credentials} if post else {}))
-            if kind == "css":
-                for resource in (*redirects, current):
-                    cache[_request_key(resource)] = response
-            return response
+            return _arrived(trip)
     except BrewdocError as exc:
-        if isinstance(exc, URLResourceError) and getattr(exc, "acquisition_stage", None) == "bytes":
-            # An oversized script stops all scripts, but oversized data fails only its own request.
-            typed = (URLQuotaError(str(exc), "script_size") if kind in ("script", "module") else
-                     BrewdocError(str(exc)) if kind == "api" else exc)
-            vars(typed).update(vars(exc))
-            exc = typed
-        received = getattr(exc, "received_bytes", 0)
-        if hops:
-            hops[-1].size += received  # Nothing, if its answer came whole.
-        try:
-            _charge(budget, received, post)
-        except URLResourceError as spent:
-            exc = spent
-        if post and isinstance(exc, (URLPolicyError, URLResourceError, URLTimeoutError)):
-            # A forbidden address, a redirect and an unusable, too large or missing answer fail only this POST.
-            exc = _failed_again(exc, BrewdocError)
-        exc.resource_url = getattr(exc, "resource_url", None) or current
-        exc.http_status = None if response is None else response["status"]
-        exc.redirect_count = len(redirects)
-        exc.hops = tuple(hops)
-        raise exc
+        raise _broken_off(trip, exc)
 
 
 def _store_cookies(jar: CookieJar, hops: tuple[_Hop, ...]) -> None:
@@ -847,7 +923,7 @@ def _stylesheets(parser, final_url: str, budget: dict, deadline: float, scriptin
     stop = now + min(1.0, (deadline - now) / 4)
     try:
         for key, url in sheets.items():
-            reply = _fetch(url, kind="css", deadline=stop, budget=budget, origin=origin, cookies=jar.copy())
+            reply = _load_style(url, origin, deadline=stop, budget=budget, cookies=jar.copy())
             _store_cookies(jar, reply["hops"])
             if not _succeeded(reply["status"]):
                 return {}
@@ -1054,8 +1130,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
             from brewdoc import htmljs
             htmljs._check_runtime(deadline=deadline)
         stage = "connect"
-        response = (_fetch(url, deadline=deadline, budget=budget, earlier=_sent["redirects"]) if _sent
-                    else _fetch(requested, deadline=deadline, budget=budget))
+        response = (_open_page(url, deadline=deadline, budget=budget, earlier=_sent["redirects"]) if _sent
+                    else _open_page(requested, deadline=deadline, budget=budget))
         final_url = response["final_url"]
         jar = jar.copy(final_url)  # Of this document with its files and scripts. A page that follows does not get it.
         acquisition.update(_facts(response, final_url, response["redirects"]))

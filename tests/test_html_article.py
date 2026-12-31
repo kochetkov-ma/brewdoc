@@ -542,7 +542,7 @@ def frozen_url(monkeypatch, source, render_js):
                 "body_sha256": hashlib.sha256(body).hexdigest(),
                 "entity_sha256": hashlib.sha256(body).hexdigest()}
 
-    monkeypatch.setattr(htmlurl, "_fetch", fetch)
+    monkeypatch.setattr(htmlurl, "_open_page", fetch)
     monkeypatch.setattr(htmljs, "_check_runtime", lambda **options: None)
     monkeypatch.setattr(htmljs, "render", lambda *args, **options: {
         "html": source, "capture_status": "partial", "errors": [{"category": "script", "resource_url": None}],

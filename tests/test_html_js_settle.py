@@ -686,7 +686,7 @@ def test_receipt_names_the_cause_of_the_fallback_to_the_original_page(monkeypatc
                                    first_cause=cause('limit', 'dom'), errors=[{'category': label, 'resource_url': None}],
                                    pending=dict.fromkeys(('requests', 'timers', 'modules', 'promises', 'jobs')),
                                    counts={'requests': 1, 'promise_jobs': None, 'timer_callbacks': None})
-    monkeypatch.setattr(htmlurl, '_fetch', lambda url, *, kind='html', **options: _html_response(body, **options))
+    monkeypatch.setattr(htmlurl, '_open_page', lambda url, **options: _html_response(body, **options))
     assert local_code == 0, 'the canonical initial snapshot must convert as a local file'
     # WHEN the page is converted
     result = htmlurl._run_url(URL, render_js=True, timeout=10)
@@ -705,13 +705,7 @@ def _js_url(tmp_path, body, snapshot, timeout=10.0, kind='javascript_dom', **cha
 
 def _serve_through_policy(monkeypatch, body, lookup):
     """Serve the page itself and send its own requests through the real address checks and transport."""
-    original = htmlurl._fetch
-
-    def fetch(url, *, kind='html', **options):
-        """Select the recorded page or the real path."""
-        return {'html': lambda: _html_response(body, **options), 'api': lambda: original(url, kind=kind, **options)}[kind]()
-
-    monkeypatch.setattr(htmlurl, '_fetch', fetch)
+    monkeypatch.setattr(htmlurl, '_open_page', lambda url, **options: _html_response(body, **options))
     monkeypatch.setattr(_urlnet, '_dns_lookup', lookup)
 
 
@@ -804,7 +798,7 @@ htmljs._worker_fd""")
 def test_stop_cause_survives_a_worker_stalled_after_its_timing_stop(monkeypatch, script, expected):
     # GIVEN a runaway script whose worker gets no processor time once it has reported timing.
     body = ('<html><body><p>Catalog</p><script>' + script + '</script></body></html>').encode()
-    monkeypatch.setattr(htmlurl, '_fetch', lambda url, **options: _html_response(body, **options))
+    monkeypatch.setattr(htmlurl, '_open_page', lambda url, **options: _html_response(body, **options))
     processes = _replace_worker(monkeypatch, _STALLED_AFTER_TIMING)
     assert processes == [], 'the stalled worker must belong to this capture'
     # WHEN the CPU limit interrupts the script.
@@ -832,7 +826,7 @@ _LOADED = (0, 'partial', None, 'Catalog\n')
 def test_result_sent_before_worker_exit_survives_a_paused_parent(monkeypatch, worker, expected):
     # GIVEN a parent that polls too early and resumes only after its worker has exited.
     body = b'<html><body><p>Catalog</p><script>document.querySelector("p").textContent="Iron"</script></body></html>'
-    monkeypatch.setattr(htmlurl, '_fetch', lambda url, **options: _html_response(body, **options))
+    monkeypatch.setattr(htmlurl, '_open_page', lambda url, **options: _html_response(body, **options))
     processes = _replace_worker(monkeypatch, worker)
     poll, polls = htmljs._poll, []
 
@@ -866,7 +860,7 @@ def cause(kind, name='other', host=None, line=None):
 def test_scripts_that_use_up_the_processor_time_leave_the_page(monkeypatch, limit, script, exit_code):
     # GIVEN a page that computes without end, and a worker with one second of processor time instead of 45 or 40
     body = ('<html><body><p>Catalog</p><script>%s</script></body></html>' % script).encode()
-    monkeypatch.setattr(htmlurl, '_fetch', lambda url, **options: _html_response(body, **options))
+    monkeypatch.setattr(htmlurl, '_open_page', lambda url, **options: _html_response(body, **options))
     processes = _replace_worker(monkeypatch, _PRODUCT_WORKER.replace(
         'htmljs._w', 'from brewdoc._urljs import native\n%s\nhtmljs._w' % limit))
     assert processes == [], 'the worker must belong to this capture'
