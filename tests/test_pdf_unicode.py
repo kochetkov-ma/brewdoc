@@ -5,14 +5,15 @@
 import hashlib
 import json
 import re
+from importlib import import_module
 from itertools import accumulate
 
-from brewdoc import _pdf_lines, pdf, selfcheck, service
+from brewdoc import _pdf_layout, _pdf_lines, pdf, selfcheck, service
 from brewdoc.cli import main
 from brewdoc.inspection import inspect_document, readable_projection
-from table_contract import outcomes
 from test_inspect_pdf import _pdf, _stream
 from test_pdf_cells import grid, line
+from test_pdf_encryption import incomplete, page_document
 from test_pdf_pages_captions import page_heading
 from test_pdf_regressions import rule, source_lines, symbol_pdf, text_op
 
@@ -321,9 +322,11 @@ def test_wide_gaps_are_measured_against_the_usual_word_gap():
     assert actual == {"typewriter-prose": False, "fields-between-wide-word-gaps": True, "row-of-numbers": True}, "prose has no fields"
 
 
-def east_asian_pdf(ordering, encoding, codec, lines, step):
-    """Text in the codes of a predefined character map and without `ToUnicode`, so that only the reader's maps give letters."""
-    show = " ".join(f"1 0 0 1 {300 + step[0] * at} {700 + step[1] * at} Tm <{text.encode(codec).hex()}> Tj" for at, text in enumerate(lines))
+def east_asian_pdf(ordering, encoding, codec, lines, step, *raw):
+    """Text in the codes of a predefined character map and without `ToUnicode`, so that only the reader's maps give letters.
+    The lines of `raw` are codes that no codec of Python makes or reads the same way."""
+    codes = *(text.encode(codec) for text in lines), *raw
+    show = " ".join(f"1 0 0 1 {300 + step[0] * at} {700 + step[1] * at} Tm <{line.hex()}> Tj" for at, line in enumerate(codes))
     return _pdf({
         1: b"<< /Type /Catalog /Pages 2 0 R >>", 2: b"<< /Type /Pages /Count 1 /Kids [3 0 R] /MediaBox [0 0 612 792] >>",
         3: b"<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
@@ -336,8 +339,8 @@ def east_asian_pdf(ordering, encoding, codec, lines, step):
 
 
 def authored(*lines):
-    """Lines of a page whose every glyph has a letter: what is printed and found, without a gap."""
-    return 0, 0, list(lines), ["\n".join(lines) + "\n"], []
+    """Lines of a page whose every glyph has a letter: missing glyphs, printed page, summary, found text and gaps."""
+    return 0, "\n".join(lines) + "\n", [], ["\n".join(lines) + "\n"], []
 
 
 ACROSS, DOWN = (0, -20), (-40, 0)       # the next line below, or the next column to the left
@@ -345,37 +348,45 @@ SIMPLIFIED = "合同总价：人民币12,500元", "（交货日期：2025年3月
 TRADITIONAL = "合約總價：新臺幣12,500元", "（交貨日期：2025年3月）"
 JAPANESE = "契約金額：12,500円「税込」", "納品日、２０２５年３月。カー"
 KOREAN = "계약 금액: 12,500원", "납품일 2025년 3월"
-COLUMNS = "契約金額「税込」", "納品日、三月。", "𠮷野ータワー（東京）"
+COLUMNS = "契約金額「税込」", "納品日、三月。↑", "𠮷野ータワー（東京）"
+NO_LETTER = "PDF font has no unambiguous source mapping for character 13706"
+# Codes that the codecs of Python read as other characters than the maps of PDF: 凉 U+F979, ♁, ～ and 豈 U+F900.
 EAST_ASIAN = {
-    "simplified-chinese-gbk": ("GB1", "GBK-EUC-H", "gbk", SIMPLIFIED, ACROSS, authored(*SIMPLIFIED)),
+    "simplified-chinese-gbk": ("GB1", "GBK-EUC-H", "gbk", SIMPLIFIED, ACROSS, b"\xfd\x9d", authored(*SIMPLIFIED, "\u51c9")),
     "simplified-chinese-utf-16": ("GB1", "UniGB-UTF16-H", "utf-16-be", SIMPLIFIED, ACROSS, authored(*SIMPLIFIED)),
-    "traditional-chinese-big5": ("CNS1", "ETen-B5-H", "big5", TRADITIONAL, ACROSS, authored(*TRADITIONAL)),
+    "traditional-chinese-big5": ("CNS1", "ETen-B5-H", "big5", TRADITIONAL, ACROSS, b"\xa1\xf2", authored(*TRADITIONAL, "\u2295")),
     "traditional-chinese-utf-16": ("CNS1", "UniCNS-UTF16-H", "utf-16-be", TRADITIONAL, ACROSS, authored(*TRADITIONAL)),
-    "japanese-shift-jis": ("Japan1", "90ms-RKSJ-H", "cp932", JAPANESE, ACROSS, authored(*JAPANESE)),
-    "japanese-utf-16": ("Japan1", "UniJIS-UTF16-H", "utf-16-be", JAPANESE, ACROSS, authored(*JAPANESE)),
-    "korean-uhc": ("Korea1", "KSCms-UHC-H", "cp949", KOREAN, ACROSS, authored(*KOREAN)),
+    # The second raw line holds a lead byte whose next byte does not belong to it: both are left out.
+    "japanese-shift-jis": ("Japan1", "90ms-RKSJ-H", "cp932", JAPANESE, ACROSS, b"\x81\x60", b"A\x810BC", authored(*JAPANESE, "\u301c", "ABC")),
+    # The maps lead the four-byte code of 𠘨 to the glyph of the radical ⺇.
+    "japanese-utf-16": ("Japan1", "UniJIS-UTF16-H", "utf-16-be", (*JAPANESE, "𠘨"), ACROSS, authored(*JAPANESE, "\u2e87")),
+    "korean-uhc": ("Korea1", "KSCms-UHC-H", "cp949", KOREAN, ACROSS, b"\xcb\xd0", authored(*KOREAN, "\u8c48")),
     "korean-utf-16": ("Korea1", "UniKS-UTF16-H", "utf-16-be", KOREAN, ACROSS, authored(*KOREAN)),
     # The maps lead the four-byte code of 𠮷 to glyph 13706, for which they hold no letter.
     "japanese-vertical": ("Japan1", "UniJIS-UTF16-V", "utf-16-be", COLUMNS, DOWN, (
-        0, 1, ["[font-glyph:Sample:13706] 納 契", "野 品 約", "ー 日 金", "タ 、 額", "ワ 三 「", "ー 月 税", "（ 。 込", "東 」", "京", "）"],
-        ["契約金額「税込」\n納品日、三月。\n野ータワー（東京）\n"], ["PDF font has no unambiguous source mapping for character 13706"])),
+        1, "[font-glyph:Sample:13706] 納 契\n野 品 約\nー 日 金\nタ 、 額\nワ 三 「\nー 月 税\n（ 。 込\n東 ↑ 」\n京\n）\n",
+        [incomplete(NO_LETTER, where=" in `page 1`")],
+        ["契約金額「税込」\n納品日、三月。↑\n野ータワー（東京）\n"], [("text", "partial", NO_LETTER)])),
 }
 
 
-def test_predefined_character_maps_give_the_letters_of_east_asian_text(tmp_path):
-    # GIVEN Chinese, Japanese and Korean text in regional codes and in UTF-16, and Japanese columns from right to left
-    path = tmp_path / "east-asian.pdf"
-
-    def result(*row):
-        """The exit code, glyphs without a letter, printed lines, and text and gaps of the inspection."""
-        path.write_bytes(east_asian_pdf(*row))
+def test_predefined_character_maps_give_the_letters_of_east_asian_text(tmp_path, monkeypatch):
+    # GIVEN Chinese, Japanese and Korean text in regional codes and in UTF-16, Japanese columns from right to left, and only the
+    # maps that come with the reader, wherever its modules live: no folder of the system and none that an earlier test loaded
+    maps = import_module(_pdf_layout.PDFPageInterpreter.__module__.replace("pdfinterp", "cmapdb")).CMapDB
+    path, actual, expected = tmp_path / "east-asian.pdf", {}, {}
+    monkeypatch.setenv("CMAP_PATH", str(tmp_path))
+    monkeypatch.setattr(maps, "_cmap_cache", {})
+    monkeypatch.setattr(maps, "_umap_cache", {})
+    for name, (*given, (cid, body, summary, texts, gaps)) in EAST_ASIAN.items():
+        path.write_bytes(east_asian_pdf(*given))
+        # WHEN the file is converted and inspected
         code, receipt, markdown = service.run(path)
         report = inspect_document(path)
-        return (code, receipt["dropped"]["cid_survivors"], selfcheck.chapter_lines(markdown, "Page 1") if code == 0 else receipt["reason"],
-                [item["text"] for item in report["findings"] if item["kind"] == "pdf-page-text"],
-                [item["reason"] for item in report["coverage"] if item["status"] in ("partial", "unavailable")])
-
-    # WHEN each file is converted and inspected
-    actual, expected = outcomes(EAST_ASIAN, result)
+        actual[name] = (code, receipt["dropped"]["cid_survivors"], markdown,
+                        [item["text"] for item in report["findings"] if item["kind"] == "pdf-page-text"],
+                        [(item["capability"], item["status"], item["reason"]) for item in report["coverage"]
+                         if item["status"] in ("partial", "unavailable")])
+        expected[name] = 0, cid, page_document(path, body, *summary, cid=cid), texts, gaps
     # THEN both read the authored letters, and only the glyph without a letter is named as a gap
     assert actual == expected, "a missing or wrong map gives other letters or none"
