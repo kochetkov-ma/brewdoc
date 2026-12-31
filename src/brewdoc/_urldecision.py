@@ -77,7 +77,7 @@ def choose(page: View, last: View | None, fullest: View | None, run: Run | None,
             if fullest and not fullest.converts:
                 fullest = None
             if not new.converts:
-                new = View(page.html, page.url, page.url, page.styles, before=before, strict=new.strict)
+                new = page
         check, settled = new.check, run.settled
         if shell and fullest and (check.kind == "shell" or check.captcha or check.kind is None and not new.holds) and stands(fullest):
             new, settled, earlier = fullest, False, True  # Row 2: a shell had nothing to lose. The check still stands on the last state.
