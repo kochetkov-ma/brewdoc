@@ -348,7 +348,8 @@ def _missing_addresses(addresses: Iterable[str], readable: str, base: str = "") 
     words = re.findall(r"[^\s()<>|\[\]]+", readable)
     shown = set(map(_address_key, words))
     for index, word in enumerate(words):
-        if start := re.search("[A-Za-z]+://|.@", word):
+        # Tried only where letters begin: a try at each letter of a long word takes quadratic time.
+        if start := re.search("(?<![A-Za-z])[A-Za-z]+://|.@", word):
             # A PDF puts a footnote number before an address and breaks a long one into lines.
             first = word if word[start.end() - 1] == "@" else word[start.start():]
             shown.update(_address_key(first + "".join(words[index + 1:index + count])) for count in range(1, 6))
