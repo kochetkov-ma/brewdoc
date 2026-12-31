@@ -1,742 +1,890 @@
 {
   "78-EUC-H": [
-    "japanese",
+    "japanese-regional",
     0,
-    76658
+    76658,
+    3143917564
   ],
   "78-EUC-V": [
-    "japanese",
+    "japanese-regional",
     76658,
-    76707
+    76707,
+    3256215036
   ],
   "78-H": [
-    "japanese",
+    "japanese-regional",
     153365,
-    70175
+    70175,
+    1143339611
   ],
   "78-RKSJ-H": [
-    "japanese",
+    "japanese-regional",
     223540,
-    75019
+    75019,
+    2313140594
   ],
   "78-RKSJ-V": [
-    "japanese",
+    "japanese-regional",
     298559,
-    75068
+    75068,
+    3836655259
   ],
   "78-V": [
-    "japanese",
+    "japanese-regional",
     373627,
-    70224
+    70224,
+    1373841305
   ],
   "78ms-RKSJ-H": [
-    "japanese",
+    "japanese-regional",
     443851,
-    84972
+    84972,
+    4047635665
   ],
   "78ms-RKSJ-V": [
-    "japanese",
+    "japanese-regional",
     528823,
-    85024
+    85024,
+    97095311
   ],
   "83pv-RKSJ-H": [
-    "japanese",
+    "japanese-regional",
     613847,
-    85411
+    85411,
+    661823218
   ],
   "83pv-RKSJ-V": [
-    "japanese",
+    "japanese-regional",
     699258,
-    85410
+    85410,
+    2005808342
   ],
   "90ms-RKSJ-H": [
-    "japanese",
+    "japanese-regional",
     784668,
-    84972
+    84972,
+    1190646153
   ],
   "90ms-RKSJ-V": [
-    "japanese",
+    "japanese-regional",
     869640,
-    85024
+    85024,
+    2994494423
   ],
   "90msp-RKSJ-H": [
-    "japanese",
+    "japanese-regional",
     954664,
-    84868
+    84868,
+    1812500296
   ],
   "90msp-RKSJ-V": [
-    "japanese",
+    "japanese-regional",
     1039532,
-    84920
+    84920,
+    573818729
   ],
   "90pv-RKSJ-H": [
-    "japanese",
+    "japanese-regional",
     1124452,
-    79150
+    79150,
+    1374810982
   ],
   "90pv-RKSJ-V": [
-    "japanese",
+    "japanese-regional",
     1203602,
-    78609
+    78609,
+    2998073493
   ],
   "Add-H": [
-    "japanese",
+    "japanese-regional",
     1282211,
-    74080
+    74080,
+    1604570618
   ],
   "Add-RKSJ-H": [
-    "japanese",
+    "japanese-regional",
     1356291,
-    79097
+    79097,
+    1297349478
   ],
   "Add-RKSJ-V": [
-    "japanese",
+    "japanese-regional",
     1435388,
-    78527
+    78527,
+    2766039267
   ],
   "Add-V": [
-    "japanese",
+    "japanese-regional",
     1513915,
-    73534
+    73534,
+    3083575201
   ],
   "B5-H": [
-    "chinese-traditional",
+    "chinese-traditional-regional",
     0,
-    149570
+    149570,
+    1762079807
   ],
   "B5-V": [
-    "chinese-traditional",
+    "chinese-traditional-regional",
     149570,
-    149394
+    149394,
+    82283833
   ],
   "B5pc-H": [
-    "chinese-traditional",
+    "chinese-traditional-regional",
     298964,
-    149642
+    149642,
+    4031243020
   ],
   "B5pc-V": [
-    "chinese-traditional",
+    "chinese-traditional-regional",
     448606,
-    149466
+    149466,
+    2088596207
   ],
   "CNS-EUC-H": [
-    "chinese-traditional",
+    "chinese-traditional-regional",
     598072,
-    222552
+    222552,
+    2741070305
   ],
   "CNS-EUC-V": [
-    "chinese-traditional",
+    "chinese-traditional-regional",
     820624,
-    222559
+    222559,
+    1640713535
   ],
   "CNS1-H": [
-    "chinese-traditional",
+    "chinese-traditional-regional",
     1043183,
-    62079
+    62079,
+    3675246393
   ],
   "CNS1-V": [
-    "chinese-traditional",
+    "chinese-traditional-regional",
     1105262,
-    61920
+    61920,
+    3949463789
   ],
   "CNS2-H": [
-    "chinese-traditional",
+    "chinese-traditional-regional",
     1167182,
-    82956
+    82956,
+    2893446873
   ],
   "CNS2-V": [
-    "chinese-traditional",
+    "chinese-traditional-regional",
     1250138,
-    82955
+    82955,
+    4103581306
   ],
   "ETHK-B5-H": [
-    "chinese-traditional",
+    "chinese-traditional-regional",
     1333093,
-    210119
+    210119,
+    1055097185
   ],
   "ETHK-B5-V": [
-    "chinese-traditional",
+    "chinese-traditional-regional",
     1543212,
-    209943
+    209943,
+    747583318
   ],
   "ETen-B5-H": [
-    "chinese-traditional",
+    "chinese-traditional-regional",
     1753155,
-    154275
+    154275,
+    2027764822
   ],
   "ETen-B5-V": [
-    "chinese-traditional",
+    "chinese-traditional-regional",
     1907430,
-    154099
+    154099,
+    630640049
   ],
   "ETenms-B5-H": [
-    "chinese-traditional",
+    "chinese-traditional-regional",
     2061529,
-    812
+    812,
+    2271676575
   ],
   "ETenms-B5-V": [
-    "chinese-traditional",
+    "chinese-traditional-regional",
     2062341,
-    1127
+    1127,
+    1274386993
   ],
   "EUC-H": [
-    "japanese",
+    "japanese-regional",
     1587449,
-    77482
+    77482,
+    1507254997
   ],
   "EUC-V": [
-    "japanese",
+    "japanese-regional",
     1664931,
-    77531
+    77531,
+    2530667729
   ],
   "Ext-H": [
-    "japanese",
+    "japanese-regional",
     1742462,
-    78330
+    78330,
+    1186207804
   ],
   "Ext-RKSJ-H": [
-    "japanese",
+    "japanese-regional",
     1820792,
-    83559
+    83559,
+    1131848731
   ],
   "Ext-RKSJ-V": [
-    "japanese",
+    "japanese-regional",
     1904351,
-    83617
+    83617,
+    2050106499
   ],
   "Ext-V": [
-    "japanese",
+    "japanese-regional",
     1987968,
-    78388
+    78388,
+    488968497
   ],
   "GB-EUC-H": [
-    "chinese-simplified",
+    "chinese-simplified-regional",
     0,
-    84350
+    84350,
+    1306459307
   ],
   "GB-EUC-V": [
-    "chinese-simplified",
+    "chinese-simplified-regional",
     84350,
-    84079
+    84079,
+    2828630475
   ],
   "GB-H": [
-    "chinese-simplified",
+    "chinese-simplified-regional",
     168429,
-    77925
+    77925,
+    560095322
   ],
   "GB-V": [
-    "chinese-simplified",
+    "chinese-simplified-regional",
     246354,
-    77665
+    77665,
+    3022915419
   ],
   "GBK-EUC-H": [
-    "chinese-simplified",
+    "chinese-simplified-regional",
     324019,
-    251120
+    251120,
+    4275632941
   ],
   "GBK-EUC-V": [
-    "chinese-simplified",
+    "chinese-simplified-regional",
     575139,
-    250849
+    250849,
+    3540778461
   ],
   "GBK2K-H": [
-    "chinese-simplified",
+    "chinese-simplified-regional",
     825988,
-    346592
+    346592,
+    3589638280
   ],
   "GBK2K-V": [
-    "chinese-simplified",
+    "chinese-simplified-regional",
     1172580,
-    346361
+    346361,
+    2529409688
   ],
   "GBKp-EUC-H": [
-    "chinese-simplified",
+    "chinese-simplified-regional",
     1518941,
-    251015
+    251015,
+    2556275085
   ],
   "GBKp-EUC-V": [
-    "chinese-simplified",
+    "chinese-simplified-regional",
     1769956,
-    250744
+    250744,
+    895431963
   ],
   "GBT-EUC-H": [
-    "chinese-simplified",
+    "chinese-simplified-regional",
     2020700,
-    85509
+    85509,
+    1046012614
   ],
   "GBT-EUC-V": [
-    "chinese-simplified",
+    "chinese-simplified-regional",
     2106209,
-    85238
+    85238,
+    3570898261
   ],
   "GBT-H": [
-    "chinese-simplified",
+    "chinese-simplified-regional",
     2191447,
-    79008
+    79008,
+    2463450274
   ],
   "GBT-V": [
-    "chinese-simplified",
+    "chinese-simplified-regional",
     2270455,
-    78748
+    78748,
+    332013896
   ],
   "GBTpc-EUC-H": [
-    "chinese-simplified",
+    "chinese-simplified-regional",
     2349203,
-    85448
+    85448,
+    1388923306
   ],
   "GBTpc-EUC-V": [
-    "chinese-simplified",
+    "chinese-simplified-regional",
     2434651,
-    85177
+    85177,
+    2507550377
   ],
   "GBpc-EUC-H": [
-    "chinese-simplified",
+    "chinese-simplified-regional",
     2519828,
-    84289
+    84289,
+    2322357010
   ],
   "GBpc-EUC-V": [
-    "chinese-simplified",
+    "chinese-simplified-regional",
     2604117,
-    84018
+    84018,
+    2321889830
   ],
   "H": [
-    "japanese",
+    "japanese-regional",
     2066356,
-    70937
+    70937,
+    1375904593
   ],
   "HKdla-B5-H": [
-    "chinese-traditional",
+    "chinese-traditional-regional",
     2063468,
-    158523
+    158523,
+    4396470
   ],
   "HKdla-B5-V": [
-    "chinese-traditional",
+    "chinese-traditional-regional",
     2221991,
-    158347
+    158347,
+    3849269583
   ],
   "HKdlb-B5-H": [
-    "chinese-traditional",
+    "chinese-traditional-regional",
     2380338,
-    157086
+    157086,
+    1943430985
   ],
   "HKdlb-B5-V": [
-    "chinese-traditional",
+    "chinese-traditional-regional",
     2537424,
-    156910
+    156910,
+    1972195269
   ],
   "HKgccs-B5-H": [
-    "chinese-traditional",
+    "chinese-traditional-regional",
     2694334,
-    187032
+    187032,
+    1734830676
   ],
   "HKgccs-B5-V": [
-    "chinese-traditional",
+    "chinese-traditional-regional",
     2881366,
-    186856
+    186856,
+    4007851515
   ],
   "HKm314-B5-H": [
-    "chinese-traditional",
+    "chinese-traditional-regional",
     3068222,
-    152987
+    152987,
+    1727381260
   ],
   "HKm314-B5-V": [
-    "chinese-traditional",
+    "chinese-traditional-regional",
     3221209,
-    152811
+    152811,
+    3406620509
   ],
   "HKm471-B5-H": [
-    "chinese-traditional",
+    "chinese-traditional-regional",
     3374020,
-    154842
+    154842,
+    3019804149
   ],
   "HKm471-B5-V": [
-    "chinese-traditional",
+    "chinese-traditional-regional",
     3528862,
-    154666
+    154666,
+    3254548001
   ],
   "HKscs-B5-H": [
-    "chinese-traditional",
+    "chinese-traditional-regional",
     3683528,
-    209576
+    209576,
+    2572581582
   ],
   "HKscs-B5-V": [
-    "chinese-traditional",
+    "chinese-traditional-regional",
     3893104,
-    209400
+    209400,
+    1929717473
   ],
   "Hankaku-H": [
-    "japanese",
+    "japanese-regional",
     2137293,
-    2176
+    2176,
+    2757810069
   ],
   "Hankaku-V": [
-    "japanese",
+    "japanese-regional",
     2139469,
-    2175
+    2175,
+    2759592152
   ],
   "Hiragana-H": [
-    "japanese",
+    "japanese-regional",
     2141644,
-    887
+    887,
+    3202637499
   ],
   "Hiragana-V": [
-    "japanese",
+    "japanese-regional",
     2142531,
-    886
+    886,
+    202379217
   ],
   "KSC-EUC-H": [
-    "korean",
+    "korean-regional",
     0,
-    91277
+    91277,
+    4080337855
   ],
   "KSC-EUC-V": [
-    "korean",
+    "korean-regional",
     91277,
-    91315
+    91315,
+    2086998187
   ],
   "KSC-H": [
-    "korean",
+    "korean-regional",
     182592,
-    84313
+    84313,
+    3129826103
   ],
   "KSC-Johab-H": [
-    "korean",
+    "korean-regional",
     266905,
-    193122
+    193122,
+    2874328500
   ],
   "KSC-Johab-V": [
-    "korean",
+    "korean-regional",
     460027,
-    193160
+    193160,
+    3235376335
   ],
   "KSC-V": [
-    "korean",
+    "korean-regional",
     653187,
-    84351
+    84351,
+    3894123339
   ],
   "KSCms-UHC-H": [
-    "korean",
+    "korean-regional",
     737538,
-    194536
+    194536,
+    3021236337
   ],
   "KSCms-UHC-HW-H": [
-    "korean",
+    "korean-regional",
     932074,
-    194735
+    194735,
+    3259856825
   ],
   "KSCms-UHC-HW-V": [
-    "korean",
+    "korean-regional",
     1126809,
-    194773
+    194773,
+    1401631959
   ],
   "KSCms-UHC-V": [
-    "korean",
+    "korean-regional",
     1321582,
-    194574
+    194574,
+    895323548
   ],
   "KSCpc-EUC-H": [
-    "korean",
+    "korean-regional",
     1516156,
-    103242
+    103242,
+    3721756029
   ],
   "KSCpc-EUC-V": [
-    "korean",
+    "korean-regional",
     1619398,
-    103267
+    103267,
+    3924187772
   ],
   "Katakana-H": [
-    "japanese",
+    "japanese-regional",
     2143417,
-    916
+    916,
+    3226832423
   ],
   "Katakana-V": [
-    "japanese",
+    "japanese-regional",
     2144333,
-    915
+    915,
+    2718152121
   ],
   "NWP-H": [
-    "japanese",
+    "japanese-regional",
     2145248,
-    76581
+    76581,
+    1759487343
   ],
   "NWP-V": [
-    "japanese",
+    "japanese-regional",
     2221829,
-    76655
+    76655,
+    2302310356
   ],
   "RKSJ-H": [
-    "japanese",
+    "japanese-regional",
     2298484,
-    75827
+    75827,
+    2783504530
   ],
   "RKSJ-V": [
-    "japanese",
+    "japanese-regional",
     2374311,
-    75876
+    75876,
+    1223611089
   ],
   "Roman-H": [
-    "japanese",
+    "japanese-regional",
     2450187,
-    916
+    916,
+    4113284231
   ],
   "Roman-V": [
-    "japanese",
+    "japanese-regional",
     2451103,
-    915
+    915,
+    2541586201
   ],
   "UniCNS-UCS2-H": [
-    "chinese-traditional",
-    4102504,
-    201375
+    "chinese-traditional-unicode",
+    0,
+    201375,
+    2126621065
   ],
   "UniCNS-UCS2-V": [
-    "chinese-traditional",
-    4303879,
-    201192
+    "chinese-traditional-unicode",
+    201375,
+    201192,
+    4248114449
   ],
   "UniCNS-UTF16-H": [
-    "chinese-traditional",
-    4505071,
-    264895
+    "chinese-traditional-unicode",
+    402567,
+    264895,
+    3186317440
   ],
   "UniCNS-UTF16-V": [
-    "chinese-traditional",
-    4769966,
-    264712
+    "chinese-traditional-unicode",
+    667462,
+    264712,
+    3190274931
   ],
   "UniCNS-UTF32-H": [
-    "chinese-traditional",
-    5034678,
-    264479
+    "chinese-traditional-unicode",
+    932174,
+    264479,
+    3594402444
   ],
   "UniCNS-UTF32-V": [
-    "chinese-traditional",
-    5299157,
-    264296
+    "chinese-traditional-unicode",
+    1196653,
+    264296,
+    566892394
   ],
   "UniCNS-UTF8-H": [
-    "chinese-traditional",
-    5563453,
-    281503
+    "chinese-traditional-unicode",
+    1460949,
+    281503,
+    1996030755
   ],
   "UniCNS-UTF8-V": [
-    "chinese-traditional",
-    5844956,
-    281300
+    "chinese-traditional-unicode",
+    1742452,
+    281300,
+    2763178631
   ],
   "UniGB-UCS2-H": [
-    "chinese-simplified",
-    2688135,
-    323512
+    "chinese-simplified-unicode",
+    0,
+    323512,
+    1910333565
   ],
   "UniGB-UCS2-V": [
-    "chinese-simplified",
-    3011647,
-    323521
+    "chinese-simplified-unicode",
+    323512,
+    323521,
+    476003339
   ],
   "UniGB-UTF16-H": [
-    "chinese-simplified",
-    3335168,
-    339344
+    "chinese-simplified-unicode",
+    647033,
+    339344,
+    1796783011
   ],
   "UniGB-UTF16-V": [
-    "chinese-simplified",
-    3674512,
-    338991
+    "chinese-simplified-unicode",
+    986377,
+    338991,
+    1171273690
   ],
   "UniGB-UTF32-H": [
-    "chinese-simplified",
-    4013503,
-    339303
+    "chinese-simplified-unicode",
+    1325368,
+    339303,
+    2523449665
   ],
   "UniGB-UTF32-V": [
-    "chinese-simplified",
-    4352806,
-    338950
+    "chinese-simplified-unicode",
+    1664671,
+    338950,
+    3468707492
   ],
   "UniGB-UTF8-H": [
-    "chinese-simplified",
-    4691756,
-    355695
+    "chinese-simplified-unicode",
+    2003621,
+    355695,
+    2801662750
   ],
   "UniGB-UTF8-V": [
-    "chinese-simplified",
-    5047451,
-    355297
+    "chinese-simplified-unicode",
+    2359316,
+    355297,
+    1099065808
   ],
   "UniJIS-UCS2-H": [
-    "japanese",
-    2452018,
-    104787
+    "japanese-unicode",
+    0,
+    104787,
+    988316820
   ],
   "UniJIS-UCS2-HW-H": [
-    "japanese",
-    2556805,
-    933
+    "japanese-unicode",
+    104787,
+    933,
+    3307535288
   ],
   "UniJIS-UCS2-HW-V": [
-    "japanese",
-    2557738,
-    3572
+    "japanese-unicode",
+    105720,
+    3572,
+    661953567
   ],
   "UniJIS-UCS2-V": [
-    "japanese",
-    2561310,
-    104633
+    "japanese-unicode",
+    109292,
+    104633,
+    4116170450
   ],
   "UniJIS-UTF16-H": [
-    "japanese",
-    2665943,
-    174746
+    "japanese-unicode",
+    213925,
+    174746,
+    347185843
   ],
   "UniJIS-UTF16-V": [
-    "japanese",
-    2840689,
-    174514
+    "japanese-unicode",
+    388671,
+    174514,
+    2826806973
   ],
   "UniJIS-UTF32-H": [
-    "japanese",
-    3015203,
-    174356
+    "japanese-unicode",
+    563185,
+    174356,
+    1750739624
   ],
   "UniJIS-UTF32-V": [
-    "japanese",
-    3189559,
-    174124
+    "japanese-unicode",
+    737541,
+    174124,
+    2108475135
   ],
   "UniJIS-UTF8-H": [
-    "japanese",
-    3363683,
-    185351
+    "japanese-unicode",
+    911665,
+    185351,
+    3045689558
   ],
   "UniJIS-UTF8-V": [
-    "japanese",
-    3549034,
-    185081
+    "japanese-unicode",
+    1097016,
+    185081,
+    2830803238
   ],
   "UniJIS2004-UTF16-H": [
-    "japanese",
-    3734115,
-    174799
+    "japanese-unicode",
+    1282097,
+    174799,
+    2947642840
   ],
   "UniJIS2004-UTF16-V": [
-    "japanese",
-    3908914,
-    174567
+    "japanese-unicode",
+    1456896,
+    174567,
+    1516511986
   ],
   "UniJIS2004-UTF32-H": [
-    "japanese",
-    4083481,
-    174409
+    "japanese-unicode",
+    1631463,
+    174409,
+    1669858966
   ],
   "UniJIS2004-UTF32-V": [
-    "japanese",
-    4257890,
-    174177
+    "japanese-unicode",
+    1805872,
+    174177,
+    3908993709
   ],
   "UniJIS2004-UTF8-H": [
-    "japanese",
-    4432067,
-    185404
+    "japanese-unicode",
+    1980049,
+    185404,
+    2635879234
   ],
   "UniJIS2004-UTF8-V": [
-    "japanese",
-    4617471,
-    185134
+    "japanese-unicode",
+    2165453,
+    185134,
+    4128841156
   ],
   "UniJISX0213-UTF32-H": [
-    "japanese",
-    4802605,
-    174427
+    "japanese-unicode",
+    2350587,
+    174427,
+    1017184313
   ],
   "UniJISX0213-UTF32-V": [
-    "japanese",
-    4977032,
-    174207
+    "japanese-unicode",
+    2525014,
+    174207,
+    4059306118
   ],
   "UniJISX02132004-UTF32-H": [
-    "japanese",
-    5151239,
-    174480
+    "japanese-unicode",
+    2699221,
+    174480,
+    1954377729
   ],
   "UniJISX02132004-UTF32-V": [
-    "japanese",
-    5325719,
-    174260
+    "japanese-unicode",
+    2873701,
+    174260,
+    697700999
   ],
   "UniKS-UCS2-H": [
-    "korean",
-    1722665,
-    191200
+    "korean-unicode",
+    0,
+    191200,
+    1944467079
   ],
   "UniKS-UCS2-V": [
-    "korean",
-    1913865,
-    191237
+    "korean-unicode",
+    191200,
+    191237,
+    1267487609
   ],
   "UniKS-UTF16-H": [
-    "korean",
-    2105102,
-    192881
+    "korean-unicode",
+    382437,
+    192881,
+    3850882322
   ],
   "UniKS-UTF16-V": [
-    "korean",
-    2297983,
-    192918
+    "korean-unicode",
+    575318,
+    192918,
+    2927413948
   ],
   "UniKS-UTF32-H": [
-    "korean",
-    2490901,
-    192893
+    "korean-unicode",
+    768236,
+    192893,
+    2819860689
   ],
   "UniKS-UTF32-V": [
-    "korean",
-    2683794,
-    192930
+    "korean-unicode",
+    961129,
+    192930,
+    3258695168
   ],
   "UniKS-UTF8-H": [
-    "korean",
-    2876724,
-    203885
+    "korean-unicode",
+    1154059,
+    203885,
+    3342301614
   ],
   "UniKS-UTF8-V": [
-    "korean",
-    3080609,
-    203922
+    "korean-unicode",
+    1357944,
+    203922,
+    3816786641
   ],
   "V": [
-    "japanese",
-    5499979,
-    70986
+    "japanese-regional",
+    2452018,
+    70986,
+    1914096475
   ],
   "WP-Symbol-H": [
-    "japanese",
-    5570965,
-    1215
+    "japanese-regional",
+    2523004,
+    1215,
+    1323252455
   ],
   "WP-Symbol-V": [
-    "japanese",
-    5572180,
-    1214
+    "japanese-regional",
+    2524219,
+    1214,
+    816157522
   ],
   "to-unicode-Adobe-CNS1": [
-    "chinese-traditional",
-    6126256,
-    499603
+    "chinese-traditional-letters",
+    0,
+    499603,
+    2649291425
   ],
   "to-unicode-Adobe-GB1": [
-    "chinese-simplified",
-    5402748,
-    816307
+    "chinese-simplified-letters",
+    0,
+    816307,
+    445139705
   ],
   "to-unicode-Adobe-Japan1": [
-    "japanese",
-    5573394,
-    405804
+    "japanese-letters",
+    0,
+    405804,
+    2443248606
   ],
   "to-unicode-Adobe-Korea1": [
-    "korean",
-    3284531,
-    459538
+    "korean-letters",
+    0,
+    459538,
+    2966383186
   ]
 }

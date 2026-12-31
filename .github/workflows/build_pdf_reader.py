@@ -7,12 +7,15 @@ import hashlib
 import io
 import json
 import lzma
+import os
 from pathlib import Path
 import re
 import subprocess
 import sys
 import tarfile
+import tempfile
 from typing import NamedTuple
+import zlib
 
 
 VENDOR = Path(__file__).resolve().parents[2] / "src/brewdoc/_vendor"
@@ -43,8 +46,18 @@ def imports(counts: dict[str, int]) -> tuple[Edit, ...]:
 
 # Script families of Adobe's map names; every other name is Japanese.
 MAP_FAMILIES = {"chinese-simplified": "GB", "chinese-traditional": "CNS|B5", "korean": "KSC|UniKS|Korea"}
-# Part b puts the edits of `cmapdb.py` here that read the packed maps through `brewdoc/_pdf_maps.py`.
-MAP_LOADER: tuple[Edit, ...] = ()
+# A folder that the user names still comes first; after it the packed maps replace the folder of the package.
+MAP_LOADER = (
+    Edit("cmapdb.py", "from brewdoc._vendor.pdfminer.encodingdb import name2unicode\n",
+         "from brewdoc._pdf_maps import character_map\nfrom brewdoc._vendor.pdfminer.encodingdb import name2unicode\n"),
+    Edit("cmapdb.py", '            os.path.join(os.path.dirname(__file__), "cmap"),\n', ""),
+    Edit("cmapdb.py", "        raise CMapDB.CMapNotFound(name)\n", '''        data = character_map(name)
+        if data is None:
+            raise CMapDB.CMapNotFound(name)
+        for key in {"CID2UNICHR_H", "CID2UNICHR_V", "CODE2CID"} & data.keys():
+            data[key] = cls._convert_code2cid_keys(data[key])
+        return type(str(name), (), data)
+'''))
 # Only HTMLConverter and TagExtractor of pdfminer guess the charset of bytes, and BrewDoc uses neither.
 NO_CHARSET_GUESS = (
     Edit("utils.py", "import charset_normalizer  # For str encoding detection\n\n", ""),
@@ -97,7 +110,7 @@ PACKAGES = {
             "_saslprep": 1, "casting": 1, "ccitt": 1, "cmapdb": 5, "converter": 11, "data_structures": 4, "encodingdb": 4, "image": 5,
             "jbig2": 1, "layout": 6, "lzw": 1, "pdfcolor": 1, "pdfdevice": 8, "pdfdocument": 11, "pdfexceptions": 1, "pdffont": 11,
             "pdfinterp": 12, "pdfpage": 7, "pdfparser": 7, "pdftypes": 9, "psparser": 2, "utils": 2}), *MAP_LOADER),
-        "82eb00acdd0aa54cd9bd60ef3d5e87752a8519fb7e8e195cca90234563073fe0"),
+        "8739510da7756bdcb1d2853b5c79496588071c03a16d05685cf49195cafdcd90"),
 }
 
 
@@ -119,12 +132,14 @@ def unpacked(name: str, data: bytes) -> bytes:
 
 
 def character_maps(maps: dict[str, bytes]) -> dict[str, bytes]:
-    """Join the JSON texts of the maps to one file per script family, with an index of family, start and size."""
+    """Join the JSON texts of the maps to files by script and kind, with an index of file, start, size and CRC-32."""
     families, index = {}, {}
     for name, payload in sorted(maps.items()):
         script = next((script for script, marks in MAP_FAMILIES.items() if re.search(marks, name)), "japanese")
+        # A reader unpacks a file from its start up to the map, so each kind of map has its own.
+        script += "-letters" if name.startswith("to-unicode-") else "-unicode" if name.startswith("Uni") else "-regional"
         family = families.setdefault(script, bytearray())
-        index[name] = [script, len(family), len(payload)]
+        index[name] = [script, len(family), len(payload), zlib.crc32(payload)]
         family += payload
     return {"cmap/index.json": (json.dumps(index, indent=2) + "\n").encode(),
             **{f"cmap/{script}.xz": bytes(family) for script, family in families.items()}}
@@ -162,7 +177,7 @@ def check(name: str, package: Package, write: bool) -> None:
             if file not in old or unpacked(file, old[file]) != data:
                 path = VENDOR / name / file
                 path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_bytes(lzma.compress(data, preset=9) if file.endswith(".xz") else data)
+                path.write_bytes(lzma.compress(data) if file.endswith(".xz") else data)
     copy = copied(name)
     content = {file: unpacked(file, data) for file, data in copy.items()}
     if changed := sorted(file for file, _data in files.items() ^ content.items()):
@@ -171,10 +186,37 @@ def check(name: str, package: Package, write: bool) -> None:
         raise ValueError(f"The copy of {name} has SHA-256 {actual}, expected {package.copy_sha256}")
 
 
+def check_loader() -> int:
+    """Require of every packed map the class that pdfminer makes of its own file; return the number of maps."""
+    sys.path.insert(0, str(VENDOR.parents[1]))
+    from brewdoc._vendor.pdfminer.cmapdb import CMapDB
+
+    files = copied("pdfminer")
+    texts = {name: lzma.decompress(data) for name, data in files.items() if name.endswith(".xz")}
+    index = json.loads(files["cmap/index.json"])
+
+    def loaded(name: str) -> tuple[str, dict]:
+        """Return name and content of the class that stands for this map."""
+        kind = CMapDB._load_data(name)
+        return kind.__name__, {key: value for key, value in vars(kind).items() if not key.startswith("__")}
+
+    with tempfile.TemporaryDirectory() as folder:
+        os.environ["CMAP_PATH"] = folder            # pdfminer's own reader takes a file there before the packed maps
+        for name, (file, start, size, _checksum) in index.items():
+            path = Path(folder, name + ".json.gz")
+            path.write_bytes(gzip.compress(texts[f"cmap/{file}.xz"][start:start + size], 1))
+            own = loaded(name)
+            path.unlink()
+            if loaded(name) != own:
+                raise ValueError("The packed character map differs from pdfminer: " + name)
+    return len(index)
+
+
 def main() -> None:
-    """Check or write every copied package."""
+    """Check or write every copied package, then load every character map."""
     for name, package in PACKAGES.items():
         check(name, package, sys.argv[1:] == ["--write"])
+    print(f"Both copies match their sources; {check_loader()} character maps load like those of pdfminer")
 
 
 if __name__ == "__main__":

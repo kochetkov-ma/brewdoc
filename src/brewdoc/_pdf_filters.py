@@ -490,7 +490,9 @@ def page_limit() -> Iterator[_PageData]:
     token = _READING.set(pages)
     try:
         yield pages
-    except Exception:
+    except Exception as exc:
+        if pages.refusal is None and exc.args and isinstance(exc.args[0], BrewdocError):
+            pages.refusal = exc.args[0]             # pdfplumber wraps the refusal of an unreadable character map
         if pages.refusal is None:
             raise
     finally:

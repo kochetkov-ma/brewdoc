@@ -25,6 +25,7 @@ import tarfile
 import tempfile
 import types
 import zipfile
+import zlib
 
 import pytest
 
@@ -768,17 +769,18 @@ def test_copied_pdfminer_imports_no_installed_package_and_holds_every_character_
     files = pack_script("build_pdf_reader").copied("pdfminer")
     nodes = [node for name, data in files.items() if name.endswith(".py") for node in ast.walk(ast.parse(data))]
     index = json.loads(files["cmap/index.json"])
-    families = {script: lzma.decompress(files[f"cmap/{script}.xz"]) for script, _start, _size in index.values()}
+    families = {script: lzma.decompress(files[f"cmap/{script}.xz"]) for script, _start, _size, _checksum in index.values()}
     # WHEN their imports and the pieces of the maps are listed
     packages = {name.partition(".")[0] for node in nodes for name in (
         [node.module] if isinstance(node, ast.ImportFrom) else [item.name for item in node.names] if isinstance(node, ast.Import) else [])}
-    pieces = {script: [] for script in families}
-    for script, start, size in index.values():
+    pieces, checksums = {script: [] for script in families}, []
+    for script, start, size, checksum in index.values():
         pieces[script].append(families[script][start:start + size])
+        checksums.append(zlib.crc32(pieces[script][-1]) == checksum)
     # THEN only the cipher and two packages of unused drawing code lie outside, and the pieces are 148 whole maps without a gap
     assert (packages - sys.stdlib_module_names, len(index), {script: b"".join(parts) for script, parts in pieces.items()} == families,
-            {(part[:1], part[-1:]) for parts in pieces.values() for part in parts}) == (
-        {"brewdoc", "cryptography", "PIL", "pygame"}, 148, True, {(b"{", b"}")}), "the copy must work without pdfminer.six and lose no map"
+            {(part[:1], part[-1:]) for parts in pieces.values() for part in parts}, set(checksums)) == (
+        {"brewdoc", "cryptography", "PIL", "pygame"}, 148, True, {(b"{", b"}")}, {True}), "the copy must work without pdfminer.six and lose no map"
 
 
 def test_copied_package_is_refused_after_any_change_to_source_edits_or_copy(tmp_path, monkeypatch):
@@ -798,14 +800,14 @@ def test_copied_package_is_refused_after_any_change_to_source_edits_or_copy(tmp_
     assert refusal(reader.check, "sample", package, True).startswith("The copy of sample has SHA-256 "), "the first copy has no pin yet"
     accepted = reader.copied("sample")
     package = package._replace(copy_sha256=reader.identity(accepted))
-    packing = lzma.compress(lzma.decompress(accepted["cmap/chinese-simplified.xz"]), preset=0)
+    packing = lzma.compress(lzma.decompress(accepted["cmap/chinese-simplified-regional.xz"]), preset=0)
     differs = "The copy of sample differs from its source with the edits: "
     table = {
         "accepted copy": ({}, {}, "accepted"),
         "one byte of a module": ({"core.py": b"import neW\n"}, {}, differs + "core.py"),
-        "one byte of a map": ({"cmap/chinese-simplified.xz": lzma.compress(b'{"CODE2CID": {"1": 3}}')}, {}, differs + "cmap/chinese-simplified.xz"),
-        "same maps in other bytes": ({"cmap/chinese-simplified.xz": packing}, {}, "The copy of sample has SHA-256 %s, expected %s" % (
-            reader.identity(accepted | {"cmap/chinese-simplified.xz": packing}), package.copy_sha256)),
+        "one byte of a map": ({"cmap/chinese-simplified-regional.xz": lzma.compress(b'{"CODE2CID": {"1": 3}}')}, {}, differs + "cmap/chinese-simplified-regional.xz"),
+        "same maps in other bytes": ({"cmap/chinese-simplified-regional.xz": packing}, {}, "The copy of sample has SHA-256 %s, expected %s" % (
+            reader.identity(accepted | {"cmap/chinese-simplified-regional.xz": packing}), package.copy_sha256)),
         "file of its own": ({"extra.py": b""}, {}, differs + "extra.py"),
         "edit that matches nothing": ({}, {"edits": (reader.Edit("core.py", "import gone", ""),)}, "sample/core.py holds 0 times instead of 1: import gone"),
         "edit that matches too often": ({}, {"edits": (reader.Edit("core.py", "o", "0"),)}, "sample/core.py holds 2 times instead of 1: o"),

@@ -27,6 +27,7 @@ from typing import (
     cast,
 )
 
+from brewdoc._pdf_maps import character_map
 from brewdoc._vendor.pdfminer.encodingdb import name2unicode
 from brewdoc._vendor.pdfminer.pdfexceptions import PDFException, PDFTypeError
 from brewdoc._vendor.pdfminer.psexceptions import PSEOF, PSSyntaxError
@@ -251,7 +252,6 @@ class CMapDB:
         log.debug("loading: %r", name)
         cmap_paths = (
             os.environ.get("CMAP_PATH", "/usr/share/pdfminer/"),
-            os.path.join(os.path.dirname(__file__), "cmap"),
         )
 
         for directory in cmap_paths:
@@ -282,7 +282,12 @@ class CMapDB:
                         data["CODE2CID"] = cls._convert_code2cid_keys(data["CODE2CID"])
                     return type(str(name), (), data)
 
-        raise CMapDB.CMapNotFound(name)
+        data = character_map(name)
+        if data is None:
+            raise CMapDB.CMapNotFound(name)
+        for key in {"CID2UNICHR_H", "CID2UNICHR_V", "CODE2CID"} & data.keys():
+            data[key] = cls._convert_code2cid_keys(data[key])
+        return type(str(name), (), data)
 
     @classmethod
     def get_cmap(cls, name: str) -> CMapBase:
