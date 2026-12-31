@@ -2321,6 +2321,9 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                                           for error in htmljs._capture_errors(errors, _RECEIPT_ERROR_LIMIT)]
                 acquisition["pending"] = capture["pending"]
                 acquisition["counts"].update(capture["counts"])
+                # A policy that the engine cannot apply marks the page, but says nothing about how its scripts ended.
+                settled = acquisition["capture_status"] == "settled" or not repeated and _quiet(acquisition) and all(
+                    error["category"] == "csp_policy_unsupported" for error in acquisition["errors"])
                 if csp:
                     _record_partial(acquisition, "csp_policy_unsupported")
                 ignored_timers = capture.get("ignored_timers")
@@ -2348,7 +2351,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                     earlier = _page_check(fullest["html"], final_url, (), before=before, sheets=earlier_styles, scripting=True,
                                           route_url=earlier_route)
                     if earlier.kind is None and shows_content(fullest["html"], earlier_route):
-                        source, route_url, rendered_styles = fullest["html"], earlier_route, earlier_styles
+                        source, route_url, rendered_styles, settled = fullest["html"], earlier_route, earlier_styles, False
                         check = replace(earlier, captcha=earlier.captcha or check.captcha)  # The check still stands on the last one.
                         if snapshot_kind != "javascript_dom":  # The note that the original page is used is no longer true.
                             listed = len(acquisition["errors"])
@@ -2409,7 +2412,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                         old = readable_words(static) if unseen else ()
                         if content and (notice or check.asks and not {*readable_words(_snapshot(content[0], final_url)[0])} <= {*readable_words(shown)}
                                         or unseen and not may_replace(shown, route_url, old)
-                                        or not _stands_for(shown, route_url, content[0], acquisition["capture_status"] == "settled")):
+                                        or not _stands_for(shown, route_url, content[0], settled)):
                             acquisition["challenge"], check = check.captcha, before
                         elif notice and only_notice(_snapshot(  # What a cookie dialog covers will be printed too.
                                 source, final_url, sheets=rendered_styles and rendered_styles.copy(), scripting=True,
