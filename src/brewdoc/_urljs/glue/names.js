@@ -199,13 +199,14 @@
     replaceSync() { this.cssRules = []; }
     replace() { this.replaceSync(); return promiseResolve(this); }
   }
-  // LinkeDOM refuses a rule with an empty declaration, such as `font-size:;`. Browsers skip the declaration and keep the rule.
+  // LinkeDOM refuses a rule for a declaration that is empty or has a second colon, such as `width: 1px, height: 1px`.
+  // Browsers skip only the declaration.
   for (const { prototype } of [libExports.CSSStyleSheet, libExports.CSSGroupingRule]) {
     const insert = saved(prototype.insertRule);
     setMethod(prototype, 'insertRule', function insertRule(rule, index) {
       try { return insert(this, rule, index); } catch (reason) {
-        const empty = /("[^"]*"|'[^']*'|url\([^"'()]*\))|([{;])\s*(?:(?:[\w-]+\s*:\s*)?;\s*)+/g;
-        try { return insert(this, asString(rule).replace(empty, (all, text, start) => text ?? start), index); } catch { throw reason; }
+        const bad = /("[^"]*"|'[^']*'|url\([^"'()]*\))|([{;])\s*(?:(?:[\w-]+\s*:\s*)?;\s*|[\w-]+\s*:(?:"[^"]*"|'[^']*'|\([^()]*\)|[^;{}"'():])*:(?:"[^"]*"|'[^']*'|[^;{}"'])*(?:;\s*|(?=\})))+/g;
+        try { return insert(this, asString(rule).replace(bad, (all, text, start) => text ?? start), index); } catch { throw reason; }
       }
     });
   }
