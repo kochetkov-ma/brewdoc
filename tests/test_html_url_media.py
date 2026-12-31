@@ -361,6 +361,7 @@ PRINTED = {
     "gzip with a wrong checksum": (encoded("gzip"), plain(gzip.compress(HTML)[:-8] + bytes(8)), "html", CUT, TEXT),
     "deflate with padding": (encoded("deflate"), plain(zlib.compress(HTML) + bytes(8)), "html", CUT, TEXT),
     "cut in a letter": ((HTML_TYPE, ("Content-Length", "900")), plain("<p>Preço: 25 €".encode()[:-1]), "html", CUT, "Preço:"),
+    "cut in a letter of UTF-16": ((HTML_TYPE, ("Content-Length", "900")), plain("\ufeff<p>Preço: 25 €".encode("utf-16-le")[:-1]), "html", CUT, "Preço:"),
     "cut in a number": ((HTML_TYPE, ("Content-Length", "900")), plain(HTML + b"<p>Price: 12"), "html", CUT, "Price:"),
     "cut in a spaced number": ((HTML_TYPE, ("Content-Length", "900")), plain(HTML + b"<p>Price: 2 5"), "html", CUT, "Price:"),
     "cut before the unit": ((HTML_TYPE, ("Content-Length", "900")), plain(HTML + b"<p>Price: 25 "), "html", CUT, "Price:"),
@@ -553,6 +554,20 @@ def test_many_gzip_members_decode_in_order():
     decoded = htmlurl._read_response(Response(entity, encoded("gzip")), float("inf"))
     # THEN every member joins at its place
     assert decoded == (entity, body), "member boundaries must neither lose nor repeat bytes"
+
+
+def test_packed_page_whose_transfer_took_all_the_time_is_still_unpacked(monkeypatch):
+    # GIVEN a packed page whose first part arrives as the deadline passes
+    clock, flaws, packed = [100.0], {}, gzip.compress(HTML)[:-4]
+    response = Response(packed, encoded("gzip"))
+    response.status, read = 200, response.read1
+    monkeypatch.setattr(htmlurl.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(response, "read1", lambda size: (clock.__setitem__(0, 111.0), read(size))[1])
+    # WHEN the bounded reader takes it with a deadline of 110
+    found = htmlurl._read_response(response, 110.0, flaws=flaws)
+    # THEN no second read starts, but what arrived is unpacked and the time limit is named
+    assert (found, len(response.read_sizes), {name: type(flaw) for name, flaw in flaws.items()}) == (
+        (packed, HTML), 1, {"page_cut": htmlurl.URLTimeoutError}), "a slow page must not lose the part that arrived"
 
 
 def test_redirect_with_an_empty_body_under_a_coding_label_is_followed(monkeypatch):

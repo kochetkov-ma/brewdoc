@@ -174,6 +174,8 @@ def test_mark_of_a_check_costs_no_page_its_scripts_or_text(monkeypatch):
         "app that fills beside a refused answer": ((PLAIN, write(CATALOG) + ask % "voucher" + ".then(r=>r.json());"), {}, (
             0, "partial", "aws-waf", both)),
         "app that fills beside a report of Cloudflare": ((PLAIN, write(CATALOG) + report), {}, (0, "settled", None, both)),
+        "app that fills beside an answer to Cloudflare": ((PLAIN, write(CATALOG) + report.replace("jsd/oneshot", "flow")), {}, (
+            0, "partial", "cloudflare", both)),
         "long data and an app with a box": ((
             '<script type="application/ld+json">{"@type":"Product","name":"Kettle","description":"%s"}</script>' % known + PLAIN,
             write("<main><h1>Kettles</h1><p>Price 25 EUR, in stock, delivery on Friday to Lisbon and Porto. Rated 4.6 of 5 by 312 buyers.</p>"

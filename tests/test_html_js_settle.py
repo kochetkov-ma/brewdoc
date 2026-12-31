@@ -157,6 +157,7 @@ def test_capture_waits_only_for_work_that_can_add_missing_content():
     shop, stock = ('<h1>Shop</h1><p>Open daily</p><div id="rows">%s</div>' % text for text in ('', 'Stock'))
     ends, beside = 'Shop Open daily', ('<p id="rows">article</p><script>const rows=document.querySelector("p");%s;'
                                        'setTimeout(()=>{rows.textContent="held open"},3000)</script>')
+    inside = shop.replace('<div id="rows"></div>', '<div id="slide" class="tns-item" aria-hidden="true"><div id="rows"></div></div>')
     aux = ('<h1>Shop</h1><p>Open daily</p><div id="aux">%s</div><div id="rows"></div><script>setTimeout(()=>{'
            'document.getElementById("aux").innerHTML="<p>Aux</p>";document.getElementById("rows").innerHTML="<p>Late</p>"},850);%s</script>')
     cases = {
@@ -171,8 +172,10 @@ def test_capture_waits_only_for_work_that_can_add_missing_content():
                                               (ends + ' Late', 'settled', 1, IDLE)),
         'write-into-its-copied-slide': (shop.replace('id="rows"', 'id="rows" class="tns-item tns-slide-cloned" aria-hidden="true"') + late % 850,
                                         (ends, 'partial', 0, {**IDLE, 'timers': 1})),
-        'write-into-its-copied-slide-without-id': (
-            shop.replace('<div id="rows"></div>', '<div class="tns-item" aria-hidden="true"><div id="rows"></div></div>') + late % 850,
+        'write-inside-a-slide-of-tiny-slider': (inside + late % 850, (ends + ' Late', 'settled', 1, IDLE)),
+        # Before 2.9.3 it marks a copy only by taking the id away.
+        'write-inside-a-slide-that-lost-its-id': (
+            inside + late % 850 + '<script>document.getElementById("slide").removeAttribute("id")</script>',
             (ends, 'partial', 0, {**IDLE, 'timers': 1})),
         'write-into-a-slide-that-a-script-made-a-copy': (
             shop.replace('id="rows"', 'id="rows" class="slick-slide" aria-hidden="true"') + late % 850

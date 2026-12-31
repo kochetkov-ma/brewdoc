@@ -460,16 +460,26 @@ def test_page_that_broke_off_loses_only_the_number_that_may_go_on():
 
 
 def test_bare_text_of_hostile_markup_takes_linear_time():
-    # GIVEN 1 MB of markup that a rescan per tag would make quadratic, behind 600 open elements
-    units, text = ("<b>", "</span>", "</b>", "<!--", "<b><i></b>", "<li><dd>", "<p hidden>", "</div><div>", "<table><tr><td>", "<a href='"), []
-    started = time.process_time()
-    # WHEN each is read as bare text
-    text = [_htmldepth._flat_text("<p>Fares</p>" + "<div>" * 600 + unit * (1_000_000 // len(unit))) for unit in units]
-    for unit in (*units, "1 ", "&nbsp;", "<style>", "<script><!--<script></script>"):
-        page = "<div>" * 600 + unit * (1_000_000 // len(unit))
-        _htmldepth._certain_end(page), _htmldepth._shallow(page)
-    # THEN the text before it stays, in a time that only one pass allows
-    assert (text, time.process_time() - started < 30) == (["Fares\n"] * len(units), True), "each tag may be read once"
+    # GIVEN 200 KB of markup that a rescan per tag would make quadratic, behind 600 open elements
+    units = ("<b>", "</span>", "</b>", "<!--", "<b><i></b>", "<li><dd>", "<p hidden>", "</div><div>", "<table><tr><td>", "<a href='")
+    pages = {unit: "<div>" * 600 + unit * (200_000 // len(unit)) for unit in (*units, "1 ", "&nbsp;", "<style>", "<script><!--<script></script>")}
+    times = {}
+
+    def timed(read, unit, page):
+        """Return what one function makes of a page and note its processor time."""
+        begun = time.thread_time()
+        result = read(page)
+        times[read.__name__, unit] = time.thread_time() - begun
+        return result
+
+    # WHEN each is read as bare text, up to its certain end and without its containers
+    text = {unit: timed(_htmldepth._flat_text, unit, "<p>Fares</p>" + pages[unit]) for unit in units}
+    for unit, page in pages.items():
+        timed(_htmldepth._certain_end, unit, page)
+        timed(_htmldepth._shallow, unit, page)
+    # THEN the text before it stays, and one pass takes up to 0.14 s, where a rescan per tag takes seconds
+    assert (text, {row: seconds for row, seconds in times.items() if seconds >= 0.5}) == (dict.fromkeys(units, "Fares\n"), {}), \
+        "each tag may be read once"
 
 
 DEEP_PAGES = """
