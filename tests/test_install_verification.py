@@ -854,8 +854,8 @@ def test_copied_package_is_refused_after_any_change_and_written_back_from_its_so
 
 def test_whole_installation_has_a_limit_on_macos_arm64_only(monkeypatch):
     # GIVEN installed distributions of known size on two platforms
-    limit = "macOS ARM64 installation exceeds its size budget: 17270001 > 17270000 bytes"
-    rows = {"at the limit": ("darwin", "arm64", 17_269_999, "accepted"), "one byte more": ("darwin", "arm64", 17_270_000, limit),
+    limit = "macOS ARM64 installation exceeds its size budget: 17260001 > 17260000 bytes"
+    rows = {"at the limit": ("darwin", "arm64", 17_259_999, "accepted"), "one byte more": ("darwin", "arm64", 17_260_000, limit),
             "other platform": ("linux", "aarch64", 50_000_000, "accepted")}
     monkeypatch.setattr(verification.importlib.metadata, "distributions",
                         lambda: [types.SimpleNamespace(metadata={"Name": name}) for name in ("brewdoc", "extra")])
