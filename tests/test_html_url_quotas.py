@@ -3,12 +3,14 @@
 """Only four page quotas keep the acquired HTML; every other stop of a script run refuses."""
 
 import time
+import tracemalloc
 
 import pytest
 
 from brewdoc import htmljs, htmlurl
 from brewdoc._urljs import SCRIPT_LIMIT
 from brewdoc._urlpolicy import QUOTA_LABELS, URLQuotaError, URLTimeoutError
+from brewdoc.common import BrewdocError
 from inspection_contract import readable_markdown
 from test_html_js import AVAILABLE
 from test_html_url import HTML_TYPE, moved, ok, page_hop
@@ -215,6 +217,19 @@ def test_one_script_may_be_three_times_as_large_as_a_page(monkeypatch):
     # THEN a script at the limit runs, a larger one leaves the page as it came, and too much data fails alone
     assert results == {name: (0, [price], cause) for name, (*_, price, cause) in SIZES.items()}, \
         "no size of a script or answer may cost the page"
+
+
+def test_answer_full_of_control_characters_is_refused_before_it_is_copied():
+    # GIVEN a script whose characters take six bytes each in a message
+    record = {"body": "\x01" * SCRIPT_LIMIT}
+    tracemalloc.start()
+    # WHEN it goes to the worker
+    with pytest.raises(BrewdocError, match="^JS resource IPC byte limit exceeded$"):
+        htmljs._send(None, record, htmljs.ANSWER_LIMIT)
+    peak = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    # THEN no copy of it was made
+    assert peak < 1 << 20, "the size must be known before the message is"
 
 
 @pytest.mark.skipif(not AVAILABLE, reason="Optional public native API is unavailable.")

@@ -183,10 +183,15 @@ def _poll(channel, timeout):
         return True
 
 
+_SIX_BYTES = [chr(code) for code in range(32) if chr(code) not in '\b\t\n\f\r']
+
+
 def _send(channel, record, limit=IPC_LIMIT):
     """Bound wire bytes before writing a private JSON message."""
-    data = json.dumps(record, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
-    if len(data) > limit:
+    # JSON writes a control character in six bytes, so a long text is counted before it is copied.
+    data = None if any(isinstance(text, str) and 6 * len(text) > limit and len(text) + 5 * sum(map(text.count, _SIX_BYTES)) > limit
+                       for text in record.values()) else json.dumps(record, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
+    if data is None or len(data) > limit:
         raise BrewdocError('JS resource IPC byte limit exceeded')
     channel.send_bytes(data)
 
