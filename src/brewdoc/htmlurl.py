@@ -2014,7 +2014,9 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                 acquisition.update(inert)
             check = _page_check(source, final_url, response["headers"], render_js=render_js, own=own,
                                 scripting=render_js == "always", blocked=blocked)
-            if runs and _succeeded(response["status"]) and check.kind is None and not check.captcha and budget["reload"] and not budget["reloaded"] and (cookie := _guarded_reload(source, final_url, jar.shown())):
+            may_load_again = (runs and _succeeded(response["status"]) and check.kind is None and not check.captcha
+                              and budget["reload"] and not budget["reloaded"])
+            if may_load_again and (cookie := _guarded_reload(source, final_url, jar.shown())):
                 with contextlib.suppress(URLPolicyError):  # Without another cookie of the server its answer would be the same.
                     _next_hop(final_url, final_url, [*redirects], response["status"], budget["cookies"], "include", budget["visits"])
                     if _wrote(budget["cookies"], cookie, final_url):
