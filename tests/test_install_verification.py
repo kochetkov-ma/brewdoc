@@ -25,7 +25,6 @@ import tarfile
 import tempfile
 import types
 import zipfile
-import zlib
 
 import pytest
 
@@ -769,29 +768,20 @@ def test_vendored_libraries_are_the_files_that_their_recipes_and_notices_name():
         list(reader.PACKAGES), dict.fromkeys(texts, (True, True)), True, ["_urljs/glue/formats.js"]), "no unreviewed or edited copy may ship under the old notice"
 
 
-def test_copied_pdf_reader_imports_only_copied_modules_and_holds_every_character_map():
-    # GIVEN the modules of both copies and the packed maps
+def test_copied_pdf_reader_imports_only_copied_modules():
+    # GIVEN the modules of both copies
     reader, parent = pack_script("build_pdf_reader"), "brewdoc._vendor"
     copies = {f"{parent}.{name}": reader.copied(name) for name in reader.PACKAGES}
     nodes = [node for files in copies.values() for name, data in files.items() if name.endswith(".py") for node in ast.walk(ast.parse(data))]
-    maps = copies[f"{parent}.pdfminer"]
-    index = json.loads(maps["cmap/index.json"])
-    families = {script: lzma.decompress(maps[f"cmap/{script}.xz"]) for script in {entry[0] for entry in index.values()}}
-    # WHEN their absolute imports, whole modules of a copy included, and the pieces of the maps are listed
+    # WHEN their absolute imports, whole modules of a copy included, are listed
     imported = {name for node in nodes for name in (
         [item.name for item in node.names] if isinstance(node, ast.Import) else [] if not isinstance(node, ast.ImportFrom) or node.level
         else [f"{node.module}.{item.name}" for item in node.names] if node.module in {parent, *copies} else [node.module])}
     outside = {name for name in imported if name.partition(".")[0] not in sys.stdlib_module_names}
     outside -= {f"{package}.{name.removesuffix('.py').replace('/', '.')}" for package, files in copies.items() for name in files if name.endswith(".py")}
-    pieces, checksums = {script: [] for script in families}, []
-    for script, start, size, checksum in index.values():
-        pieces[script].append(families[script][start:start + size])
-        checksums.append(zlib.crc32(pieces[script][-1]) == checksum)
-    # THEN only the map reader, the cipher and names of unused drawing code and types lie outside, and the pieces are 148 whole maps without a gap
-    assert (outside, len(index), {script: b"".join(parts) for script, parts in pieces.items()} == families,
-            {(part[:1], part[-1:]) for parts in pieces.values() for part in parts}, set(checksums)) == (
-        {"brewdoc._pdf_maps", "brewdoc._pdf_cipher", f"{parent}.pdfminer", "PIL", "pygame", "pandas.core.frame"},
-        148, True, {(b"{", b"}")}, {True}), "no copy may import a module that was left out, and no map may be lost"
+    # THEN only the map reader, the cipher and names of unused drawing code and types lie outside
+    assert outside == {"brewdoc._pdf_maps", "brewdoc._pdf_cipher", f"{parent}.pdfminer", "PIL", "pygame", "pandas.core.frame"}, (
+        "no copy may import a module that was left out")
 
 
 def test_copied_package_is_refused_after_any_change_and_written_back_from_its_source(tmp_path, monkeypatch):

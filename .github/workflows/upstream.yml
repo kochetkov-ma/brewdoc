@@ -10,10 +10,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: upstream
-  cancel-in-progress: true
-
 jobs:
   # Dependabot does not see copied code, so nobody else reports its security problems.
   advisories:
