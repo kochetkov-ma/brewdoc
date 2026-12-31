@@ -14,7 +14,7 @@ on:
         type: string
         required: true
       bootstrap_tap_sha:
-        description: Published tap commit installing actual 0.17.0
+        description: Published tap commit installing actual 0.18.0
         type: string
         required: true
       tap_sha:

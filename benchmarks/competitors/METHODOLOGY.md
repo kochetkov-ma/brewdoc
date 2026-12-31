@@ -22,10 +22,10 @@ byte for byte. We leave those out.
 ```sh
 work=<folder outside the repository>   # about 9 GB
 out=.codex/reports/$(date -u +%Y%m%dT%H%M%SZ)_competitors
-runner() { caffeinate -i python3 benchmarks/competitors/run.py "$@" --brewdoc X.Y.Z --baseline 0.17.0; }
+runner() { caffeinate -i python3 benchmarks/competitors/run.py "$@" --brewdoc X.Y.Z --baseline 0.18.0; }
 
 # 1. Install everything. The only step with a network, apart from the live part.
-python3 benchmarks/competitors/setup.py "$work" --brewdoc X.Y.Z=<candidate wheel> 0.17.0=brewdoc==0.17.0
+python3 benchmarks/competitors/setup.py "$work" --brewdoc X.Y.Z=<candidate wheel> 0.18.0=brewdoc==0.18.0
 
 # 2. One command per part, one part at a time, nothing else on the machine.
 runner documents "$work" "$out/documents" --wait-quiet 5
@@ -231,7 +231,7 @@ The set is measured once, on the release candidate, with the limits and commands
 files themselves are not in the repository:
 
 ```sh
-python3 benchmarks/competitors/sealed/measure.py "$work" "$out/sealed" <sealed.tar> --brewdoc X.Y.Z --baseline 0.17.0
+python3 benchmarks/competitors/sealed/measure.py "$work" "$out/sealed" <sealed.tar> --brewdoc X.Y.Z --baseline 0.18.0
 ```
 
 The first start writes `sealed.opened.json` beside `sealed.tar`. After that only the same command may continue an

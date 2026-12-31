@@ -349,7 +349,7 @@ def validate_manifest(manifest: dict) -> None:
     target, version = manifest.get('target'), manifest.get('version', '')
     if (manifest.get('schema') != 1 or target not in TARGETS
             or not re.fullmatch(r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)', version)
-            # Homebrew verification reads the published 0.17.0, so a newer Python must keep 3.12.16 for it.
+            # Homebrew verification reads the published 0.18.0, so a newer Python must keep 3.12.16 for it.
             or manifest.get('python') != '3.12.16'):
         raise ValueError('Invalid standalone manifest identity')
     for key in ('source_sha', 'wheel_sha256', 'lock_sha256'):
