@@ -21,7 +21,7 @@ from brewdoc._urlcheck import _ASKING, _CAPTCHA_SERVICES, _CHALLENGE_CODE, _CHEC
 from brewdoc._urlcss import apply_display, not_hidden_by_style
 from brewdoc._urlmedia import _ATTRIBUTES
 from brewdoc._urlpolicy import (_BODY_LIMIT, _CONTENT_TAGS, _WRITES, URLPolicyError, URLResourceError,
-                                _browser_target, _error, _request_key, _script_kind, _stored_writes, _validate_url)
+                                _browser_target, _error, _own_host, _request_key, _script_kind, _stored_writes, _validate_url)
 from brewdoc.common import BrewdocError, _joined_url, new_tally
 
 _RECEIPT_ERROR_LIMIT = 16
@@ -894,11 +894,6 @@ def _module_preload(node) -> bool:
     attrs = node.attributes
     return ((attrs.get("rel") or "").strip("\t\n\f\r ").lower() == "modulepreload"
             and bool((attrs.get("href") or "").strip()))
-
-
-def _own_host(host: str, own: frozenset) -> bool:
-    """Tell whether a host is one of the page's own or below one of them."""
-    return any(host == name or host.endswith("." + name) for name in own)
 
 
 def _tracked(source: str, own: frozenset) -> bool:

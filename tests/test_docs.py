@@ -132,7 +132,7 @@ LIMITS = {
     "Web addresses": [size(_urlpolicy._BODY_LIMIT), size(_urljs.SCRIPT_LIMIT), size(_urlnet._AGGREGATE_LIMIT), size(_urlnet._AGGREGATE_LIMIT),
                       size(_urlnet._LINE_LIMIT), size(_urlpolicy._HEADER_LIMIT), number(htmlurl._REQUEST_LIMIT),
                       number(htmlurl.POST_REQUEST_LIMIT), size(_urljs.POST_BODY_LIMIT), "%d s" % htmlurl._POST_SECONDS,
-                      number(htmlurl._REDIRECT_LIMIT), number(_urlcookie.COOKIE_LIMIT), number(_urlcookie.COOKIE_BYTES), size(_urlcss.MAX_CSS), "%d s" % _urlnet._CONNECT_LIMIT, "%d s" % htmlurl._DEFAULT_TIMEOUT],
+                      number(htmlurl._REDIRECT_LIMIT), number(_urlcookie.COOKIE_LIMIT), number(_urlcookie.COOKIE_BYTES), size(_urlcss.MAX_CSS), "%d s" % _urlnet._CONNECT_LIMIT, "%d s" % _urlpolicy._DEFAULT_TIMEOUT],
     # The engine keeps its other limits inside expressions; those rows are checked by the tests of the engine.
     "Scripts": ["%d s, or half of `--timeout`" % htmlurl._SOFT_WINDOW, "%d s" % _urljs.STEP_SECONDS, "45 s",
                 size(htmljs.BYTE_LIMIT), size(_urljs.HEAP_LIMIT), size(_urljs.PROCESS_LIMIT), size(_urljs.SCRIPT_STACK),

@@ -16,6 +16,7 @@ from brewdoc.common import BrewdocError
 # Every request names this client, and page scripts read it from `navigator.userAgent`.
 _USER_AGENT = "Mozilla/5.0 (compatible; BrewDoc/%s)" % __version__.rpartition(".")[0]
 _BODY_LIMIT = 8 * 1048576
+_DEFAULT_TIMEOUT = 30.0
 # Ports of other services that browsers never open: "port blocking" of the Fetch Standard.
 _BLOCKED_PORTS = frozenset(map(int, (
     "0 1 7 9 11 13 15 17 19 20 21 22 23 25 37 42 43 53 69 77 79 87 95 101 102 103 104 109 110 111 113 115 117 119 123 135 137 "
@@ -331,3 +332,27 @@ def _stored_writes(source: str) -> list[tuple[str, str]]:
         updates.append((bindings[match['name']], callback))
         pos = match.end()
     return updates
+
+
+def _display_url(url: str) -> str:
+    """Omit credentials and redact query values and entire fragments for receipts."""
+    if (not isinstance(url, str) or len(url.encode("utf-8", "surrogatepass")) > 8192
+            or any(ord(char) <= 32 or ord(char) == 127 or 0xD800 <= ord(char) <= 0xDFFF
+                   for char in url)):
+        return "[invalid URL]"
+    try:
+        parts = urlsplit(url)
+        if parts.scheme not in ("http", "https") or not parts.netloc or not parts.hostname:
+            return "[invalid URL]"
+        host = parts.netloc.rsplit("@", 1)[-1]
+        query = "&".join(item.partition("=")[0] + "=[redacted]"
+                         if "=" in item else "[redacted]" for item in parts.query.split("&"))
+        return urlunsplit((parts.scheme, host, parts.path, query if parts.query else "",
+                          "[redacted]" if parts.fragment else ""))
+    except ValueError:
+        return "[invalid URL]"
+
+
+def _own_host(host: str, own: frozenset) -> bool:
+    """Tell whether a host is one of the page's own or below one of them."""
+    return any(host == name or host.endswith("." + name) for name in own)

@@ -407,7 +407,7 @@ def test_display_url_redacts_queries_fragments_and_credentials(htmlurl):
             site + "#/account/secret": site + "#[redacted]", site + "#": site,
             "https://user:password@example.com/a?q=secret": site + "a?q=[redacted]"}
     # WHEN each is prepared for a receipt
-    found = {url: htmlurl._display_url(url) for url in urls}
+    found = {url: _urlpolicy._display_url(url) for url in urls}
     # THEN only names and the path remain
     assert found == urls, "a receipt must not leak credentials"
 

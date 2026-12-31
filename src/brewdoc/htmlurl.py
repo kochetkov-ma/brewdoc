@@ -35,7 +35,7 @@ from brewdoc._urlmedia import (_BLANKS, _MEDIA, _TEXT, _charset, _kept_part, _me
 from brewdoc._urlnet import _ACCEPT, _Connections, _NoRoom, _Response, _too_large
 from brewdoc._urlpage import (_EMBEDDED_TEXT_LIMIT, _RECEIPT_ERROR_LIMIT, _TRACKERS, _acquisition, _captcha_refusal, _chosen_link,
                               _client_redirect, _failed_startup, _fallback_in_body, _guarded_reload, _lacks_text,
-                              _no_text_refusal, _onload_target, _own_host, _page_base, _page_parts, _page_refusal,
+                              _no_text_refusal, _onload_target, _page_base, _page_parts, _page_refusal,
                               _primary_collapsed, _quiet, _REDIRECTS, _record_partial, _reload_cookie, _runnable_scripts, _says_little,
                               _script_gain, _script_redirect, _sheet_url, _shows_loading, _site_key, _snapshot, _unscripted,
                               _status_refusal)
@@ -43,9 +43,9 @@ from brewdoc._urlchoice import (State, _converts, _scripts_lost_text, _shell_con
                                 only_label, outgrown, readable_words, text_before)
 from brewdoc._urlnotice import holds_content, only_notice
 from brewdoc._urljs.causes import cause, spent_budget
-from brewdoc._urlpolicy import (QUOTA_LABELS, URLPolicyError,
+from brewdoc._urlpolicy import (_DEFAULT_TIMEOUT, QUOTA_LABELS, URLPolicyError,
                                 URLPermissionError, URLQuotaError, URLResourceError, URLTimeoutError, _browser_headers,
-                                _browser_target, _error, _failed_again, _header, _needs_permission, _permits,
+                                _browser_target, _display_url, _error, _failed_again, _header, _needs_permission, _own_host, _permits,
                                 _refused_header, _remaining, _request_key, _script_kind, _validate_url)
 from brewdoc._urlrefusal import acquisition_refusal, conversion_refusal, kept_category
 from brewdoc import _urlchoice, _urljs, _urlnet, _urlpage, _urlpolicy, htmltext, service
@@ -57,7 +57,6 @@ _FACTS = ("final_url", "http_status", "redirect_count", "response", "charset", "
 _REQUEST_LIMIT = 300
 POST_REQUEST_LIMIT = 75  # Beside these, for POST and the questions before it.
 _POST_SECONDS = 5.0  # For one POST with its question, at most a sixth of the call. All together get a third.
-_DEFAULT_TIMEOUT = 30.0
 _MAX_TIMEOUT = min(threading.TIMEOUT_MAX, (2**31 - 1) / 1000)
 _SOFT_WINDOW = 12.0
 _REDIRECT_LIMIT = 10  # One address may forward this often, over HTTP and by page markup together.
@@ -102,25 +101,6 @@ def _location(value: str) -> str:
     except UnicodeDecodeError:
         value = "".join(chr(byte) if byte < 0x80 else "%%%02X" % byte for byte in value.encode("latin-1"))
     return _browser_target(value)
-
-
-def _display_url(url: str) -> str:
-    """Omit credentials and redact query values and entire fragments for receipts."""
-    if (not isinstance(url, str) or len(url.encode("utf-8", "surrogatepass")) > 8192
-            or any(ord(char) <= 32 or ord(char) == 127 or 0xD800 <= ord(char) <= 0xDFFF
-                   for char in url)):
-        return "[invalid URL]"
-    try:
-        parts = urlsplit(url)
-        if parts.scheme not in ("http", "https") or not parts.netloc or not parts.hostname:
-            return "[invalid URL]"
-        host = parts.netloc.rsplit("@", 1)[-1]
-        query = "&".join(item.partition("=")[0] + "=[redacted]"
-                         if "=" in item else "[redacted]" for item in parts.query.split("&"))
-        return urlunsplit((parts.scheme, host, parts.path, query if parts.query else "",
-                          "[redacted]" if parts.fragment else ""))
-    except ValueError:
-        return "[invalid URL]"
 
 
 def _bounded(html: str) -> str:

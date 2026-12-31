@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 import brewdoc
-from brewdoc import cli, htmlurl, output, service
+from brewdoc import _urlpolicy, cli, htmlurl, output, service
 
 from test_contract import HEADING, docx, pdf, refused_receipt, zones_book
 from test_output import tree_state
@@ -43,7 +43,7 @@ def help_text(monkeypatch, capsys) -> str:
 def test_help_fits_80_columns_and_names_every_option_format_and_default(monkeypatch, capsys):
     # GIVEN the option names, formats, default timeout and version that the code uses
     options = [name for action in cli.build_parser()._actions for name in action.option_strings]
-    facts = [*options, " ".join(service.ROUTES), "default %g" % htmlurl._DEFAULT_TIMEOUT,
+    facts = [*options, " ".join(service.ROUTES), "default %g" % _urlpolicy._DEFAULT_TIMEOUT,
              "/blob/v%s/FORMATS.md" % brewdoc.__version__]
     # WHEN a caller asks for help on an 80-column terminal
     text = help_text(monkeypatch, capsys)
