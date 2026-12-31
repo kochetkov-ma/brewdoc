@@ -3,6 +3,7 @@
 """Bounded display rules for URL snapshots at the capture viewport."""
 
 import re
+from collections import Counter
 
 
 _COMPOUND = re.compile(r"(?:[a-zA-Z][\w-]*)?(?:[.#][a-zA-Z_][\w-]*)*", re.ASCII)
@@ -207,10 +208,10 @@ def not_hidden_by_style(parser, nodes) -> list:
     hiding = {frozenset(re.findall(r"[.#]?[\w-]+|\[", last[1].lower().replace("[aria-hidden", "[ ").partition("[ ")[0]) + ["["] * ("[" in last[1]))
               for selectors, body in _BLOCK.findall(css) if _HIDES.search(body)
               for selector in selectors.split(",") if (last := _LAST.search(selector.strip()))}
-    shown = []
-    for node in nodes:
-        has = {"[", node.tag, "#%s" % (node.attributes.get("id") or "").lower(),
-               *("." + name for name in (node.attributes.get("class") or "").lower().split())}
-        if not _HIDES.search(node.attributes.get("style") or "") and not any(needed <= has for needed in hiding):
-            shown.append(node)
-    return shown
+    owned = [{"[", node.tag, "#%s" % (node.attributes.get("id") or "").lower(),
+              *("." + name for name in (node.attributes.get("class") or "").lower().split())} for node in nodes]
+    held, rules = Counter(part for has in owned for part in has), {}
+    for needed in hiding:  # Each under its rarest part, so no node is compared with all rules. "" is for a rule without parts.
+        rules.setdefault(min(needed, key=held.__getitem__, default=""), []).append(needed)
+    return [node for node, has in zip(nodes, owned) if not _HIDES.search(node.attributes.get("style") or "")
+            and not any(needed <= has for part in ("", *has) for needed in rules.get(part, ()))]
