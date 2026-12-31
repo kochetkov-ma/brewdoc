@@ -224,8 +224,8 @@ The invalid-certificate check requires exit 1 with refusal at `tls`. If
 Amazon Trust Services' independent `expired.rootca1.demo.amazontrust.com` once.
 An accepted certificate or a second network failure fails verification.
 Acquisition budgets remain 30 seconds per static/TLS probe and 5 for JavaScript
-(process ceilings: 35 and 10 seconds). The shipped CLI keeps its public-address
-and standard-port restrictions and never re-sends a request.
+(process ceilings: 35 and 10 seconds). The shipped CLI reads only public
+addresses unless `--allow-private` is given, and never repeats a failed request.
 
 Draft staging retains the release ID returned by GitHub creation. The `stage-publish`
 controller carries it through final staging, publication and public-byte verification,

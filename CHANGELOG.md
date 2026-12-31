@@ -5,7 +5,7 @@ Changes for users, newest first. Versions link to notes and downloads.
 
 ## 0.18.0 (draft, not released)
 
-**Changed:** `--url` prints every page that shows something. Errors such as 404, captchas, logins, pages with only a menu, and pages that are cut, still loading at the time limit, very deeply nested or lead to a refused address ended with exit code 1. Now they end with 0, marked `partial`. **If your script checks only the exit code, also read `acquisition.capture_status` in the receipt.** The cause is in `acquisition.errors`, a captcha in `acquisition.challenge`. BrewDoc still never answers a captcha. Exit code 1 stays for [pages without any text, binary data and failed connections](docs/web.md#what-is-still-an-error).
+**Changed:** `--url` prints every page that shows something. Errors such as 404, captchas, logins, pages with only a menu, and pages that are cut, still loading at the time limit, very deeply nested or lead to a refused address ended with exit code 1. Now they end with 0, marked `partial`, and replace an existing `--out` file. **If your script checks only the exit code, also read `acquisition.capture_status` in the receipt.** The cause is in `acquisition.errors`, a captcha in `acquisition.challenge`. BrewDoc still never answers a captcha. Exit code 1 stays, for example for [pages without any text, binary data and failed connections](docs/web.md#what-is-still-an-error).
 
 **Changed:** Page scripts may send their own `Authorization` header, to another site only if it names this header in its permission. So a key in the page or its address can reach an API.
 
@@ -24,7 +24,8 @@ Changes for users, newest first. Versions link to notes and downloads.
 **Fixed:**
 
 - Web pages, Word, EPUB and OpenDocument text: `19 €`, a picture and `10` printed `19 €10`, now `19 € 10`.
-- Web pages: `10⁶` with the `6` written as a formula printed `106`, a button in raised text lost its label, and UTF-16 without a byte order mark printed as HTML source.
+- Web pages and HTML files: `10⁶` with the `6` written as a formula printed `106`, and a button in raised text lost its label.
+- Web pages: UTF-16 without a byte order mark printed as HTML source.
 - PDF: raised and lowered marks stay marks in text columns and in tables with a caption. `10⁻⁶` printed `10-6`, `11.0` with note 1 `11.01`.
 - PDF: a table with a caption that lost a whole column, or put the `2` of `CO₂` into a row of its own, now prints as a complete text block. A long word over merged cells is no longer dropped.
 - Web pages: the text behind an open cookie dialog and all slides of a `tiny-slider` are printed.
