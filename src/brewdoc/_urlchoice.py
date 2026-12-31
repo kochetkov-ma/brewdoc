@@ -263,6 +263,7 @@ def printable_states(states: list[State], deadline: float = math.inf) -> Iterato
             found.append((clear, len(readable_words(page)), place, page, base, kind))
         for _clear, _words_held, place, page, base, kind in sorted(found, key=lambda item: item[:3], reverse=True):
             yield same[place], page, base, kind, False
+    for same in groups:  # A title or label stands only where no page of the call has text.
         for state in reversed(same):
             if time.monotonic() >= deadline and state.step and not state.holds:
                 continue

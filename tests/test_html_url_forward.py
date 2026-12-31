@@ -157,6 +157,8 @@ def test_chain_prints_the_page_that_says_most_about_its_end(monkeypatch, tmp_pat
                 ("a picture", ok((("Content-Type", "image/png"),), b"\x89PNG"), "redirect_stopped", NEXT, None))},
         "data before a port": ({START: stub("0; url=https://site.test:25/", "", data)}, None, (
             "Kettles\n\nKettles from Lisbon since 1920\n", [("redirect_stopped", "https://site.test:25/")], None)),
+        "titled empty page behind": ({START: first, NEXT: page_hop("<title>Home</title>")}, None, (
+            soon, [("content_not_confirmed", START)], None)),
         "output is a folder": ({START: first, NEXT: login}, tmp_path, ("output target is not a regular file", [("login_page", NEXT)], "login"))}
 
     def follow(pages, out):
