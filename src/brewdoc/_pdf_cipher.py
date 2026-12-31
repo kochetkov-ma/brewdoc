@@ -133,22 +133,17 @@ class Cipher:
     """AES in CBC mode under the names of the `cryptography` package that pdfminer calls."""
 
     def __init__(self, key: bytes, start: bytes, backend: None = None) -> None:
-        if len(key) == 64:
+        if len(key) == 64:      # the double size of XTS, which only CBC refuses
             raise ValueError("Only 128, 192, and 256 bit keys are allowed for this AES mode")
+        if len(key) not in (16, 24, 32):
+            raise ValueError("Invalid key size (%d) for AES." % (len(key) * 8))
         if len(start) not in (0, 16):       # an empty stream has no start vector either and stays empty
             raise ValueError("Invalid IV size (%d) for CBC." % len(start))
         self.decryptor = lambda: SimpleNamespace(update=partial(_decrypted, key, start))
         self.encryptor = lambda: SimpleNamespace(update=partial(_encrypted, key, start), finalize=bytes)
 
 
-def _aes_key(key: bytes) -> bytes:
-    """Accept the three key sizes of AES, and the double one of XTS, which only CBC refuses."""
-    if len(key) not in (16, 24, 32, 64):
-        raise ValueError("Invalid key size (%d) for AES." % (len(key) * 8))
-    return key
-
-
-algorithms, modes = SimpleNamespace(AES=_aes_key), SimpleNamespace(CBC=bytes)
+algorithms, modes = SimpleNamespace(AES=bytes), SimpleNamespace(CBC=bytes)
 
 
 def default_backend() -> None:

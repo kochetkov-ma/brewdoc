@@ -233,8 +233,6 @@ class _Section(PDFBaseXRef):
 class PDFRevision(PDFDocument):
     """Use independent native caches and checked resolution for one physical revision."""
 
-    security = None         # method and key of the encryption: equal ones decrypt the same source to the same bytes
-
     def __init__(self, source, revision):
         self.source, self.revision = source, revision
         self.location = {"kind": "pdf", "revision_id": revision["id"], "revision": revision["ordinal"]}
@@ -257,6 +255,7 @@ class PDFRevision(PDFDocument):
         super()._initialize_password(password)
         handler = self.decipher.__self__
         method = handler.cfm[handler.strf] if hasattr(handler, "cfm") else handler.decrypt_rc4
+        # Equal ones decrypt the same source to the same bytes.
         self.security = method.__name__, handler.key, getattr(handler, "encrypt_metadata", True)
 
     def read_xref_from(self, parser, start, xrefs):
