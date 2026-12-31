@@ -741,8 +741,9 @@ COVERED = {  # Body, and the body of its snapshot where that differs.
     "hidden-by-a-rule-too": ("<style>[aria-hidden=true]{display:none}</style>" + HALL + OFFER,),
     "hidden-by-its-class-too": ("<style>@media screen{p,.off{visibility:hidden}}</style>" + HALL.replace("<div", '<div class="off"', 1) + OFFER,),
     "hidden-by-opacity-too": (HALL.replace("<div", '<div style="opacity:0"', 1) + OFFER,),
+    "hidden-by-a-rule-that-another-may-undo": ("<style>.x>.on{display:none}.on{opacity:1}</style>" + HALL.replace("<div", '<div class="on"', 1) + OFFER,),
     "rules-that-do-not-hide-it": tuple(
-        '<style>@media print{#app{display:none}}.on{opacity:1}div{opacity:0}/*}*/.x .on{display:none}.on:empty{display:none}</style>'
+        '<style>@media print{#app{display:none}}.on{opacity:1}.off,.on.off,p{opacity:0}/*}*/.on .x{display:none}.on::before{display:none}</style>'
         + app.replace("<div", '<div class="on"', 1) + OFFER for app in (HALL, SHOWN_HALL)),
     "nested-aria-hidden": ("<main>" + HALL + "</main>" + OFFER,),
     "links-beside-frame": (LINKS + '<iframe src="/x"></iframe>' + COOKIES,),
@@ -759,6 +760,16 @@ def test_page_behind_an_open_dialog_is_shown_only_if_the_dialog_covers_all_of_it
     # THEN only what the dialog covers is marked as shown
     assert found == {name: "<html><head></head><body>%s</body></html>" % bodies[-1] for name, bodies in COVERED.items()}, \
         "a hidden menu beside a readable page must stay hidden"
+
+
+def test_styles_of_a_page_behind_a_dialog_are_read_in_linear_time():
+    # GIVEN opacities that are almost zero, in a style and in a rule
+    zeros, started = "opacity:" + "0" * 500_000 + "x", time.process_time()
+    pages = [HALL.replace("<div", '<div style="%s"' % zeros, 1) + OFFER, "<style>#app{%s}</style>" % zeros + HALL + OFFER]
+    # WHEN each becomes a snapshot
+    found = [b'data-aria-hidden="true"' in _snapshot(page, PAGE, uncover=True)[0] for page in pages]
+    # THEN they hide nothing, in a time that only one pass allows
+    assert (found, time.process_time() - started < 2) == ([True, True], True), "a long number must not cost the time limit"
 
 
 def test_long_text_behind_a_dialog_hides_no_bot_check():
