@@ -18,34 +18,36 @@ from brewdoc.common import BrewdocError, _joined_url
 _FORWARD_TEXT_LIMIT = 300
 _FORWARD = re.compile(r"""\s*0*[0-5](?:\.[\d.]*)?(?:\s*[;,]\s*|\s+)(?:url\s*=\s*)?(?:"([^"]*)|'([^']*)|(.*))""",
                       re.ASCII | re.IGNORECASE | re.DOTALL)
-# The only whole scripts that set one literal cookie for the whole site and load the page again. Longer pages do more.
+# Pages whose one script sets a cookie or opens an address hold no more than this. Longer pages do more.
 _RELOAD_PAGE_LIMIT = 16384
 _COOKIE = r"""(?P<quote>["'])(?P<name>[\w!#-&*+.^`|~-]+)=(?P<value>[!#-&(-+\--:<-\[\]-~]+)"""
 _RELOAD = r"(?:window\.)?location(?:\.reload\((?:true)?\)|(?:\.href)?\s*=\s*(?:window\.)?location\.href)[\s;]*"
 # A year that is over or near would delete the cookie, so the date must lie far ahead whatever the clock says.
 _FAR_DATE = r"expires=[A-Z][a-z]{2}, \d\d[ -][A-Z][a-z]{2}[ -](?:20[3-9]|2[1-9]\d)\d \d\d:\d\d:\d\d GMT"
-_COOKIE_LITERAL = re.compile(
-    r"\s*document\.cookie\s*=\s*" + _COOKIE + r"""(?P=quote)\s*\+\s*(?P<rest>["']);\s*""" + _FAR_DATE +
-    r";\s*path=/(?P=rest)\s*;\s*" + _RELOAD, re.ASCII)
 # The cookie and its attributes in one text: the path must stand there. An end without a month counts as none.
-_COOKIE_TEXT = re.compile(
+_COOKIE_TEXT = (
     r"\s*document\.cookie\s*=\s*" + _COOKIE + r"""(?=;(?:[^"']*;)?\s*path=/)"""
-    r"""(?:;\s*(?:path=/|max-age=[1-9]\d*+|expires=[\d*]++|""" + _FAR_DATE + r"""))+(?P=quote)\s*;\s*""" + _RELOAD, re.ASCII)
-_COOKIE_HELPER = re.compile(
+    r"""(?:;\s*(?:path=/|max-age=[1-9]\d*+|expires=[\d*]++|""" + _FAR_DATE + r"""))+(?P=quote)\s*;\s*""" + _RELOAD)
+# Exceptions for two known sites: three spellings of "set this cookie for the whole site, load again", each a whole script.
+# The list is closed, because unknown bot checks look the same.
+_COOKIE_RELOADS = tuple(re.compile(script, re.ASCII) for script in (
+    r"\s*document\.cookie\s*=\s*" + _COOKIE + r"""(?P=quote)\s*\+\s*(?P<rest>["']);\s*""" + _FAR_DATE +
+    r";\s*path=/(?P=rest)\s*;\s*" + _RELOAD,
+    _COOKIE_TEXT,
     r"\s*function\s+(?P<helper>[A-Za-z_]\w*)\(\)\s*\{\s*var\s+(?P<date>[A-Za-z_]\w*)\s*=\s*new Date\(\)\s*;"
     r"\s*var\s+(?P<time>[A-Za-z_]\w*)\s*=\s*(?P=date)\.getTime\(\)\s*;\s*(?P=time)\s*\+=\s*[1-9]\d*\s*\*\s*1000\s*;"
     r"\s*(?P=date)\.setTime\((?P=time)\)\s*;\s*document\.cookie\s*=\s*" + _COOKIE +
     r"""(?P=quote)\s*\+\s*(?P<lead>["']);\s*expires=(?P=lead)\s*\+\s*(?P=date)\.to(?:GMT|UTC)String\(\)\s*\+"""
-    r"""\s*(?P<rest>["']);\s*path=/(?P=rest)\s*;\s*\}\s*(?P=helper)\(\)\s*;\s*""" + _RELOAD, re.ASCII)
-# The only whole script that may do so on a page with content, unless its cookie is there or the address lacks a word.
+    r"""\s*(?P<rest>["']);\s*path=/(?P=rest)\s*;\s*\}\s*(?P=helper)\(\)\s*;\s*""" + _RELOAD))
+# The one whole script that does so on a page with content, unless its cookie is there or the address lacks a word.
 _GUARDED_RELOAD = re.compile(
     r"""function\s+getCookie\(name\)\s*\{\s*var\s+value\s*=\s*"; "\s*\+\s*document\.cookie\s*;"""
     r"""\s*var\s+parts\s*=\s*value\.split\("; "\s*\+\s*name\s*\+\s*"="\)\s*;"""
     r"""\s*if\s*\(parts\.length\s*==\s*2\)\s*return parts\.pop\(\)\.split\(";"\)\.shift\(\)\s*;\s*\}"""
     r"""\s*if\s*\(\s*window\.location\.href\.indexOf\("(?P<word>[\w=-]+)"\)\s*>=\s*0\s*\)\s*\{"""
     r"""\s*if\s*\(!getCookie\('(?P<guard>[\w-]+)'\)\)\s*\{(?=\s*document\.cookie\s*=\s*["'](?P=guard)=)"""
-    + _COOKIE_TEXT.pattern + r"\}\s*\}", re.ASCII)
-# The function that Dreamweaver wrote into pages, and its call for one address. A line comment must end with its line.
+    + _COOKIE_TEXT + r"\}\s*\}", re.ASCII)
+# The function that Dreamweaver wrote into many sites, and its call for one address. A line comment must end with its line.
 _ONLOAD_FUNCTION = re.compile(
     r"\s*+(?:<!--[ \t]*+[\r\n]\s*+)?function\s+MM_goToURL\(\)\s*\{\s*//v3\.0[ \t]*+[\r\n]\s*var\s+i\s*,\s*args\s*=\s*MM_goToURL\.arguments\s*;"
     r"\s*document\.MM_returnValue\s*=\s*false\s*;\s*for\s*\(i\s*=\s*0\s*;\s*i\s*<\s*\(args\.length\s*-\s*1\)\s*;\s*i\s*\+=\s*2\)"
@@ -190,14 +192,15 @@ def _blank_page_script(html: str, needed: str) -> tuple[str, str] | None:
 def _reload_cookie(html: str, url: str, headers: tuple[tuple[str, str], ...]) -> tuple[str, str] | None:
     """Return name and value of the one literal cookie that an empty page sets before it loads itself again."""
     code, _onload = _blank_page_script(html, "document.cookie") or ("", "")
-    match = _COOKIE_LITERAL.fullmatch(code) or _COOKIE_TEXT.fullmatch(code) or _COOKIE_HELPER.fullmatch(code)
+    match = next(filter(None, (script.fullmatch(code) for script in _COOKIE_RELOADS)), None)
     if match is None:
         return None
     return (match["name"], match["value"]) if _may_lead(html, url, headers) else None
 
 
-def _onload_target(html: str, url: str, headers: tuple[tuple[str, str], ...]) -> str | None:
-    """Return the address of the same site that an empty page opens by the `MM_goToURL` of Dreamweaver."""
+def _dreamweaver_target(html: str, url: str, headers: tuple[tuple[str, str], ...]) -> str | None:
+    """Return the address of the same site that an empty page opens by the `MM_goToURL` of Dreamweaver.
+    The engine cannot run it: it lacks the `arguments` of a function object."""
     code, onload = _blank_page_script(html, "MM_goToURL") or ("", "")
     match = _ONLOAD_FUNCTION.fullmatch(code) and _ONLOAD_CALL.fullmatch(onload)
     if not match:
@@ -211,7 +214,7 @@ def _onload_target(html: str, url: str, headers: tuple[tuple[str, str], ...]) ->
 
 def _guarded_reload(html: str, url: str, shown: str) -> tuple[str, str] | None:
     """Return name and value of the literal cookie that a page with content sets before it loads itself again.
-    `shown` is what its scripts read as `document.cookie`."""
+    An exception for one known site, whose first answer lacks text. `shown` is what its scripts read as `document.cookie`."""
     if not _GUARDED_RELOAD.search(html):
         return None
     for node in htmltext.LexborHTMLParser(_fallback_in_body(html)).css("script"):

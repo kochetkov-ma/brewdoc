@@ -15,7 +15,7 @@ from brewdoc._urlcheck import _answers_check
 from brewdoc._urlcookie import CookieJar
 from brewdoc._urlcss import stylesheet_hrefs
 from brewdoc._urlfetch import _REDIRECT_LIMIT, Usage, _arrived, _ask, _broken_off, _go_on, _start_trip, _store_cookies, _succeeded
-from brewdoc._urllead import _client_redirect, _onload_target, _reload_cookie
+from brewdoc._urllead import _client_redirect, _dreamweaver_target, _reload_cookie
 from brewdoc._urlmedia import _kept_part, _page_headers, _page_source, _runs_scripts, _validate_media
 from brewdoc._urlnet import _Connections
 from brewdoc._urlpage import _captcha_refusal, _page_base, _sheet_url, _status_refusal
@@ -177,7 +177,7 @@ def _open_page(url: str, *, deadline: float | None = None, usage: Usage | None =
                     page = None  # It is printed as plain text or refused, and no parser may look for where it leads.
                 runs = page and succeeded and _runs_scripts(response["headers"])
                 location = page and (_client_redirect(page, current, response["headers"]) or (
-                    _onload_target(page, current, response["headers"]) if chain.scripts and runs else None))
+                    _dreamweaver_target(page, current, response["headers"]) if chain.scripts and runs else None))
                 if location and _blocked(response["status"]) and _urlpage._page_check(
                         page, current, response["headers"], blocked=response["status"]).captcha:
                     location = None  # It may be the way to answer the check.
