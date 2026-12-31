@@ -16,7 +16,7 @@ from itertools import pairwise
 
 from brewdoc import _urlpage, htmltext
 from brewdoc._htmltree import _BREAKS
-from brewdoc._urlnotice import (_AGREE, _AMOUNT, _CONSENT_NAMES, _COOKIES, _DIALOGS, _NOTICE_WORDS, _WORD, _far_from_cookies,
+from brewdoc._urlnotice import (_AGREE, _AMOUNT, _CONSENT_NAMES, _COOKIES, _DIALOGS, _NOTICE_WORDS, _count_words, _far_from_cookies,
                                  _read_notice, _text_of, holds_content)
 from brewdoc._urlpage import (_EMBEDDED_TEXT_LIMIT, _OLD_BROWSER, _SPARSE_TEXT_LIMIT, _UNFILLED, _WORDS, _fallback_in_body, _inherited,
                               _lacks_text, _main_area, _page_body, _page_check, _page_nodes, _page_parts, _page_units, _says_little, _unscripted)
@@ -24,8 +24,9 @@ from brewdoc.common import BrewdocError, new_tally
 
 _MARK = re.compile(r"<\w+>")
 _LETTER = re.compile(r"[^\W\d_]")
-# Chinese and Japanese write without spaces, so each of their signs counts as a word.
-_PARTS = re.compile(r"<\w+>|\d+|[\u3040-\u30ff\u3400-\u9fff]|[^\W\d\u3040-\u30ff\u3400-\u9fff]+|.")
+# Chinese and Japanese write without spaces, so each of their signs counts as a word: `.` takes what the class leaves.
+# `\d\d*` and a class that starts with their ranges match faster than `\d+` and another order.
+_PARTS = re.compile(r"<\w+>|\d\d*|[^\u3040-\u30ff\u3400-\u9fff\W\d]+|.")
 # What JavaScript writes when a value is missing.
 _FAILED = re.compile(r"\b(?:NaN|undefined|null|Invalid Date|object Object)\b")
 _SIGN_IN = re.compile(r"\s*(?:please )?(?:(?:sign|log) ?in to |melden sie sich an, um |connectez-vous pour |inicia(?:r)? sesión para |"
@@ -335,7 +336,7 @@ def shows_barrier(page: bytes, url: str) -> bool:
         return notice is not None
     texts = [_text_of(node) for node in rest]
     text = " ".join(texts)
-    size, hidden = len(_WORD.findall(text)), {}
+    size, hidden = _count_words(text), {}
     return not text or size <= _BARRIER and bool(
         errors or any(map(_SIGN_IN.match, texts)) or any(
             not _inherited(field, hidden, lambda node: htmltext._hidden(node) or None)

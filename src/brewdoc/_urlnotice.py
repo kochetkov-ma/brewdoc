@@ -47,8 +47,11 @@ _LEGAL = re.compile(r"\b(?:privacy|terms (?:of|and)|legal notice|imprint|impress
                     r"|confidentialité|aviso legal|privacidad\w*|конфиденциальност\w*)", re.I)
 # A price, a weight or a time of day. No notice names one.
 _AMOUNT = re.compile(r"[$\xa3-\xa5\u20a0-\u20cf]|\d\s*(?:eur|usd|gbp|chf|brl|rub|k?g|ml)\b|\b\d{1,2}:\d\d\b", re.I)
-# Chinese and Japanese write without spaces, so each of their signs counts as a word.
-_WORD = re.compile(r"[\u3040-\u30ff\u3400-\u9fff]|[^\W\d_\u3040-\u30ff\u3400-\u9fff]+")
+_LETTERS = re.compile(r"[^\W\d_]+")
+# Chinese and Japanese write without spaces, so each of their signs counts as a word. Large ranges cost much to compile,
+# so only the first text with a sign that `_WESTERN` lacks pays for them.
+_WESTERN = re.compile(r"[\x00-\u04ff\u2000-\u20ff]*+")
+_WORD = r"[\u3040-\u30ff\u3400-\u9fff]|[^\W\d_\u3040-\u30ff\u3400-\u9fff]+"
 # A button or a link home says this much at most, and so many of them may stand beside a notice.
 _LABEL_WORDS, _LABELS = 6, 3
 _CONSENT_WORDS = 60
@@ -62,6 +65,11 @@ _CONTROLS, _HEADINGS = "button, [role=button], input", "h1, h2, h3, h4, h5, h6"
 _SENTENCE_END = re.compile(r"[\n.!?\u2026:]+")
 # A page with more text than this is more than a notice, which also bounds the work.
 _TEXT_LIMIT = 20_000
+
+
+def _count_words(text: str) -> int:
+    """Count the words of a text."""
+    return len(_LETTERS.findall(text) if text.isascii() or _WESTERN.fullmatch(text) else re.findall(_WORD, text))
 
 
 def _says_failure(text: str) -> bool:
@@ -149,13 +157,13 @@ def _is_wrapper(page, node) -> bool:
 
 def _is_label(text: str) -> bool:
     """Tell the words on a button, such as "Back to the start page", from an entry of a list or a sentence."""
-    return len(_WORD.findall(text)) <= _LABEL_WORDS and re.search(r"[\d.@\u3002]", text) is None
+    return _count_words(text) <= _LABEL_WORDS and re.search(r"[\d.@\u3002]", text) is None
 
 
 def _is_card(link) -> bool:
     """Tell a card with a heading and more text from a logo or a button, wherever it leads."""
     heading = link.css_first(_HEADINGS)
-    return heading is not None and len(_WORD.findall(link.text(separator=" "))) > len(_WORD.findall(heading.text(separator=" ")))
+    return heading is not None and _count_words(link.text(separator=" ")) > _count_words(heading.text(separator=" "))
 
 
 def _is_path(page, node) -> bool:
@@ -176,7 +184,7 @@ def _asks_consent(page, node) -> bool:
     if not (any(name.startswith(_CONSENT_NAMES) for name in htmltext._names(node)) or htmltext._role(node) in _DIALOGS):
         return False
     text = page.text(node)
-    if len(_WORD.findall(text)) > _NOTICE_WORDS:
+    if _count_words(text) > _NOTICE_WORDS:
         return False
     sentences = [part for part in _SENTENCE_END.split(text) if part.strip()]
     controls = len(page.inside(node, _CONTROLS))
@@ -226,7 +234,7 @@ def _leads(link, url, places=frozenset()) -> str:
 def _shares(link, text: str, url) -> bool:
     """Recognize a link that shares the page: the short name of a service, and no page of this site."""
     text = _SHARING.sub("", text)
-    return (_is_label(text) and len(_WORD.findall(text)) <= 2
+    return (_is_label(text) and _count_words(text) <= 2
             and (_leads(link, url) != "site" or "share" in link.attributes["href"].lower()))
 
 
@@ -272,7 +280,7 @@ def _far_from_cookies(nodes: list, errors: set) -> list:
 
     def about_cookies(parent, outer) -> bool:
         """Tell it for one element. The document around the root, which has no outer answer, adds no text."""
-        if outer is None or parent.mem_id in errors or len(_WORD.findall(text := page.text(parent))) > _CONSENT_WORDS:
+        if outer is None or parent.mem_id in errors or _count_words(text := page.text(parent)) > _CONSENT_WORDS:
             return False
         return _AMOUNT.search(text) is None if _COOKIES.search(text) else outer
 
