@@ -752,16 +752,20 @@ def test_vendored_libraries_are_the_files_that_their_recipes_and_notices_name():
     # GIVEN the rebuild recipe of the script library and the comparison script of the PDF reader
     worker, reader = pack_script("build_linkedom"), pack_script("build_pdf_reader")
     notice = worker.WORKER.with_name("THIRD_PARTY_NOTICES.txt").read_text(encoding="utf-8")
-    plumber = reader.PACKAGES["pdfplumber"]
+    texts = {name: "".join(reader.copied("pdfminer")[name].decode().partition(start)[1:]).partition(end)[0] for name, start, end in (
+        ("cmap/README.txt", "%%Copyright: ---", "\n\n"), ("glyphlist.py", "# Copyright (c) 1997", "\n# ###"),
+        ("fontmetrics.py", "# Adobe Core 35", "\n#\n\n"), ("_saslprep.py", "# Copyright 2016", "\n\n"))}
     # WHEN the vendored files are identified
     library, copies = verification.digest(worker.WORKER), {name: reader.copied(name) for name in reader.PACKAGES}
     # THEN recipe and notice name exactly these files and their upstream archives
     assert (library, f"Included worker SHA256: {library}\n" in notice, f"Archive SHA256: {worker.LINKEDOM[1]}\n" in notice,
             {name: (reader.identity(files), package.license in files) for (name, files), package in zip(copies.items(), reader.PACKAGES.values())},
-            f"Source: {plumber.source}\nArchive SHA256: {plumber.source_sha256}\n" in notice,
+            [name for name, package in reader.PACKAGES.items()
+             if f"Source: {package.source}\nArchive SHA256: {package.source_sha256}\n" in notice],
+            {name: (len(text) > 300, text in notice) for name, text in texts.items()},
             re.findall(r"^The tables in brewdoc/(\S+) are a selection from this data\.\n\nUNICODE LICENSE V3$", notice, re.M)) == (
         worker.WORKER_SHA256, True, True, {name: (package.copy_sha256, True) for name, package in reader.PACKAGES.items()},
-        True, ["_urljs/glue/formats.js"]), "no unreviewed or edited copy may ship under the old notice"
+        list(reader.PACKAGES), dict.fromkeys(texts, (True, True)), ["_urljs/glue/formats.js"]), "no unreviewed or edited copy may ship under the old notice"
 
 
 def test_copied_pdfminer_imports_no_installed_package_and_holds_every_character_map():
@@ -831,8 +835,8 @@ def test_copied_package_is_refused_after_any_change_to_source_edits_or_copy(tmp_
 
 def test_whole_installation_has_a_limit_on_macos_arm64_only(monkeypatch):
     # GIVEN installed distributions of known size on two platforms
-    limit = "macOS ARM64 installation exceeds its size budget: 40000001 > 40000000 bytes"
-    rows = {"at the limit": ("darwin", "arm64", 39_999_999, "accepted"), "one byte more": ("darwin", "arm64", 40_000_000, limit),
+    limit = "macOS ARM64 installation exceeds its size budget: 31000001 > 31000000 bytes"
+    rows = {"at the limit": ("darwin", "arm64", 30_999_999, "accepted"), "one byte more": ("darwin", "arm64", 31_000_000, limit),
             "other platform": ("linux", "aarch64", 50_000_000, "accepted")}
     monkeypatch.setattr(verification.importlib.metadata, "distributions",
                         lambda: [types.SimpleNamespace(metadata={"Name": name}) for name in ("brewdoc", "extra")])
@@ -1038,8 +1042,8 @@ def pack_sized_npm(tmp_path, monkeypatch, size, name):
 
 
 @pytest.mark.parametrize("pack,limit,details", [
-    (prepare_sized_pair, 1_330_000, ["brewdoc.whl"]),
-    (prepare_sized_pair, 1_260_000, ["brewdoc.tar.gz"]),
+    (prepare_sized_pair, 2_210_000, ["brewdoc.whl"]),
+    (prepare_sized_pair, 2_130_000, ["brewdoc.tar.gz"]),
     (pack_sized_bundle, 18_900_000, ["brewdoc-linux-x64.tar.gz", "linux-x64"]),
     (pack_sized_bundle, 18_100_000, ["brewdoc-macos-arm64.tar.gz", "macos-arm64"]),
     (pack_sized_bundle, 17_700_000, ["brewdoc-windows-x64.zip", "windows-x64"]),
