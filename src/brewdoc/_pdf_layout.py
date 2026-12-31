@@ -62,6 +62,21 @@ PDF_GLYPHS = {"−": "-", "α": "[alpha]", "β": "[beta]", "θ": "[theta]", "π"
               "×": "[times]", "†": "[dagger]", "‡": "[double-dagger]", "̸": "[overlay:0338]"}
 
 
+def _cell_texts(table) -> list[list[str | None]]:
+    """What `table.extract()` returns, but the centre of a glyph is computed once, not for each row and cell."""
+    middles = [((char["x0"] + char["x1"]) / 2, (char["top"] + char["bottom"]) / 2, char) for char in table.page.chars]
+
+    def within(items, box):
+        x0, top, x1, bottom = box
+        return [item for item in items if x0 <= item[0] < x1 and top <= item[1] < bottom]
+
+    grid = []
+    for row in table.rows:
+        inside = within(middles, row.bbox)
+        grid.append([None if cell is None else extract_text([char for _, _, char in within(inside, cell)]) for cell in row.cells])
+    return grid
+
+
 def _crop(page, x0, top, x1, bottom):
     """The part of the page in this box; None when it is too small to hold a line."""
     px0, ptop, px1, pbottom = page.bbox
@@ -189,7 +204,7 @@ def _caption_table(page, band, start: int, end: int, tally: dict, *, preserve_un
         return None
     # The text strategy lays a row edge on every baseline, so widely leaded tables gain empty rows.
     grid = [[_marked(crop, box, cell) if box and cell else cell for box, cell in zip(row.cells, texts, strict=True)]
-            for row, texts in zip(tables[0].rows, tables[0].extract(), strict=True) if any(cell and cell.strip() for cell in texts)]
+            for row, texts in zip(tables[0].rows, _cell_texts(tables[0]), strict=True) if any(cell and cell.strip() for cell in texts)]
     if len(grid) < MIN_TABULAR_LINES or max((len(row) for row in grid), default=0) < 2:
         return None
     # A column with few values gets no edge, so its glyphs would be left out; lowered text would get rows of its own.
@@ -468,7 +483,7 @@ def _horizontal_tables(page):
             paired.append((bbox, ys))
         crop = _crop(page, *bbox)
         for table in crop.find_tables(TEXT_TABLE) if crop is not None else []:
-            if _numeric_records(table.extract()) < 2:
+            if _numeric_records(_cell_texts(table)) < 2:
                 continue
             table._brewdoc_bounds = bbox
             found.append(table)
@@ -491,7 +506,7 @@ def _table_grid(page, table, words):
     if crop is not None and len(xs) <= 5:
         candidates = crop.find_tables(TEXT_TABLE)
         for candidate in candidates:
-            if len(candidate.columns) >= len(xs) and _numeric_records(candidate.extract()) >= 2:
+            if len(candidate.columns) >= len(xs) and _numeric_records(_cell_texts(candidate)) >= 2:
                 xs = [xs[0]] + [column.bbox[0] for column in candidate.columns[1:]] + [xs[-1]]
     derived = _body_columns(words, (xs[0], ys[0], xs[-1], ys[-1]), xs)
     if len(derived) >= len(xs):
@@ -893,7 +908,7 @@ def _table_cells(source, table, xs, words) -> list[list[str]]:
     """Rebuild crossing words in the segmented-rule fallback."""
     lines = source.extract_text_lines()
     grid = []
-    for row, raw in zip(table.rows, table.extract(), strict=True):
+    for row, raw in zip(table.rows, _cell_texts(table), strict=True):
         cells = [_fold_subscripts(source, box, cell) if box and cell else (cell or "")
                  for box, cell in zip(row.cells, raw)]
         top, bottom = row.bbox[1] - 1, row.bbox[3] + 1
