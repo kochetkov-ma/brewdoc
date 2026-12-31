@@ -170,6 +170,7 @@ COPIES = {
     'many texts above the limit': (LONG % (3, '"x".repeat(3e6)'), None, ('resource: native string bytes exceeded', 'size')),
     'memory that ends during the copy': ('text[value]="\u00e9".repeat(1e4)', nearly_full, ('resource: native heap limit exceeded', 'heap')),
     'time that ends during the copy': (LONG % (200, '"x"'), nearly_late, ('execution deadline exceeded', None)),
+    'time that ends during a few long texts': (LONG % (9, '"x".repeat(2e4)'), nearly_late, ('execution deadline exceeded', None)),
 }
 KEPT = {'memory that ends during the copy': 1}  # The pinned engine never lets go of a text that it had no memory to convert.
 

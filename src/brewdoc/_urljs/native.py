@@ -87,6 +87,7 @@ _ENDS_CODE = re.compile('<(?=/(?:script|style))', re.IGNORECASE)
 _OPENS_CODE = re.compile('<(?=script)', re.IGNORECASE)
 _ENDS_COMMENT = re.compile('((?:^-?|--!?))>')
 _NO_ATTRIBUTE = re.compile(r'[\s/>]')
+_LONG_TEXT = 16384  # Characters after which a copy looks at its deadline again: 64 shorter ones take a few milliseconds.
 _PAGE_LIMIT = 8 * 1024 * 1024  # Bytes of a rendered page, and of one text that the engine hands over.
 # These hold words of the page, so not even a value that begins like an embedded file is cut there.
 _WORDED = frozenset('alt aria-description aria-label content label placeholder srcdoc summary title value'.split())
@@ -731,7 +732,8 @@ class Context:
             """Return the value and, for text, its content; an accessor or a missing field refuses the page."""
             nonlocal fields
             fields += 1
-            # Thread, deadline and earlier errors only every 64 fields: no page code runs in between that could change them.
+            # Thread, deadline and earlier errors only every 64 fields and after a long text, which takes milliseconds.
+            # No page code runs in between that could change them.
             if not fields & 63:
                 self._begin(recovery=self.recovery_deadline is not None)
             if node.tag != -1 or is_proxy(node):
@@ -747,8 +749,13 @@ class Context:
                 if descriptor.flags & 16:
                     self._refuse_snapshot()
                 # The tree itself holds every linked node, and nothing changes it before the walk ends.
-                tag, pointer = value.tag, value.u.pointer
-                return _Value(_Union(pointer=pointer), tag), self._text(value, fallback='size') if tag in (-7, -6) else None
+                tag, pointer, words = value.tag, value.u.pointer, None
+                if tag in (-7, -6):
+                    before, fields = fields, fields | 63  # Also a text that is refused as too long makes the next field look.
+                    words = self._text(value, fallback='size')
+                    if len(words) < _LONG_TEXT:
+                        fields = before
+                return _Value(_Union(pointer=pointer), tag), words
             finally:
                 if descriptor.flags & 16:
                     self.free_descriptor(descriptor)

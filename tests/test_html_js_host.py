@@ -192,41 +192,42 @@ def test_page_with_its_own_promise_class_is_partial_only_when_work_may_be_missin
 
 
 def test_attribute_that_links_to_itself_costs_one_step(monkeypatch):
-    # GIVEN a page whose attribute has itself as its next node, on a clock that moves with each look and each field of a copy once the text was counted
-    counted, invoke, spent, preflight = [], native.Context._invoke, [0], native.preflight
+    # GIVEN a page whose attribute has itself as its next node, changed once more so that its text is counted anew,
+    # on a clock that moves only while the host counts text
+    ends, counting, spent = [], [False], [0]
+    invoke, look = native.Context._invoke, native.Context._interrupt
 
     def step(context, name, arguments, **options):
-        """Note each count of the text."""
-        counted.extend([name] if name == "__smallShown" else [])
-        return invoke(context, name, arguments, **options)
+        """Record how each count of the text ends."""
+        if name != "__smallShown":
+            return invoke(context, name, arguments, **options)
+        counting[0] = True
+        ends.append("whole")
+        try:
+            return invoke(context, name, arguments, **options)
+        except native.NativeError as error:
+            ends[-1] = str(error)
+            raise
+        finally:
+            counting[0] = False
 
-    def used():
-        """Let processor time pass only after the first count began."""
-        spent[0] += bool(counted)
-        return spent[0]
+    def passing(context, *arguments):
+        """Charge a second for each look of the engine at the clock."""
+        spent[0] += counting[0]
+        return look(context, *arguments)
 
-    def slow_copies():
-        """Charge two seconds for each field that a copy of the page reads."""
-        library = preflight()
-        read = library.JS_GetOwnProperty
-
-        def reading(*arguments):
-            spent[0] += 2 * bool(counted)
-            return read(*arguments)
-
-        library.JS_GetOwnProperty = reading
-        return library
-
-    monkeypatch.setattr(native, "preflight", slow_copies)
     monkeypatch.setattr(native.Context, "_invoke", step)
-    monkeypatch.setattr(native, "time", SimpleNamespace(monotonic=time.monotonic, thread_time=used))
+    monkeypatch.setattr(native.Context, "_interrupt", passing)
+    monkeypatch.setattr(native, "time", SimpleNamespace(monotonic=time.monotonic, thread_time=lambda: spent[0]))
     script = ("const p=document.querySelector('p'),own=p.getAttributeNode('title');"
-              "own[Object.getOwnPropertySymbols(own).find(key=>key.description==='next')]=own;setTimeout(()=>{},1);setTimeout(()=>{},2)")
+              "own[Object.getOwnPropertySymbols(own).find(key=>key.description==='next')]=own;document.body.append('more');"
+              "setTimeout(()=>{},1);setTimeout(()=>{},2)")
     # WHEN it is captured
-    # THEN the first endless walk ends the capture, and the broken tree is refused
     with pytest.raises(native.NativeError) as stopped:
         capture_here(monkeypatch, "<p title=x>text</p><script>%s</script>" % script)
-    assert (stopped.value.fallback, counted) == ("dom", ["__smallShown"]), "an endless walk must not repeat after each task"
+    # THEN the first endless walk ends the capture, and the broken tree is refused
+    assert "execution limit exceeded" in ends, "the page must interrupt a count, else this test proves nothing"
+    assert (stopped.value.fallback, ends) == ("dom", ["execution limit exceeded"]), "an endless walk must not repeat after each task"
 
 
 ANSWERS = {"json": ("application/json", b'{"a":1}'), "broken": ("application/json", b"{"), "page": ("text/html", b"<b>Porto</b>"),
