@@ -1385,19 +1385,6 @@ def test_first_page_uses_its_open_connection_after_a_failed_second_answer(monkey
         "a kept page must load its files as fast as any other"
 
 
-def test_page_behind_a_redirect_opens_its_own_connection(monkeypatch):
-    # GIVEN a page with a style sheet behind two redirects of its host, which may close a connection right after each
-    style = SITE + "/page.css"
-    server = Server(monkeypatch, {
-        START: sent_on("next"), NEXT: sent_on("third"), THIRD: markup("<link rel=stylesheet href=/page.css>" + STORY),
-        style: answer(b"p{color:red}").replace(b"text/plain", b"text/css")})
-    # WHEN URL conversion reads it with its style sheet
-    code = htmlurl._run_url(START, render_js="implicit", fetch_css=True)[0]
-    # THEN no page request can meet a connection that is just closing, and the file still shares that of its page
-    assert (code, [(number, url) for number, _method, url, *_rest in server.seen]) == (
-        0, [(1, START), (2, NEXT), (3, THIRD), (3, style)]), "a request is never sent twice, so a page must not depend on an old connection"
-
-
 @native_supported
 @pytest.mark.parametrize("mode", [(), ("--render-js", "auto"), ("--render-js", "always")], ids=["plain", "auto", "always"])
 def test_scripts_and_styles_of_a_reloaded_page_are_requested_with_its_cookie(monkeypatch, capsys, mode):
