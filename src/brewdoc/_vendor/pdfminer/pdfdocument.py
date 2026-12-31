@@ -444,10 +444,10 @@ class PDFStandardSecurityHandler:
         if self.r >= 3:
             n = self.length // 8
         key = hash.digest()[:n]
+        user_password = self.o[:32]
         if self.r == 2:
-            user_password = Arcfour(key).decrypt(self.o)
+            user_password = Arcfour(key).decrypt(user_password)
         else:
-            user_password = self.o
             for i in range(19, -1, -1):
                 k = b"".join(bytes((c ^ i,)) for c in iter(key))
                 user_password = Arcfour(k).decrypt(user_password)
@@ -549,8 +549,8 @@ class PDFStandardSecurityHandlerV5(PDFStandardSecurityHandlerV4):
     def init_params(self) -> None:
         super().init_params()
         self.length = 256
-        self.oe = str_value(self.param["OE"])
-        self.ue = str_value(self.param["UE"])
+        self.oe = str_value(self.param["OE"])[:80]
+        self.ue = str_value(self.param["UE"])[:80]
         self.o, self.u = self.o[:48], self.u[:48]
         self.o_hash = self.o[:32]
         self.o_validation_salt = self.o[32:40]
