@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from brewdoc import htmlurl
+from brewdoc import _urlmedia, _urlnet, htmlurl, service
 from brewdoc.common import BrewdocError
 from inspection_contract import readable_markdown
 from table_contract import outcomes
@@ -60,8 +60,8 @@ def answer(monkeypatch, replies, statuses=None):
         response.status = (statuses or {}).get(url, 200)
         return Connection(response)
 
-    monkeypatch.setattr(htmlurl, "_dns_lookup", lambda *args: ("93.184.216.34",))
-    monkeypatch.setattr(htmlurl, "_connect", connect)
+    monkeypatch.setattr(_urlnet, "_dns_lookup", lambda *args: ("93.184.216.34",))
+    monkeypatch.setattr(_urlnet, "_connect", connect)
     return calls
 
 
@@ -210,7 +210,7 @@ LABELS = {
 def test_document_with_an_ordinary_wrong_label_takes_the_route_its_bytes_prove(tmp_path):
     # GIVEN documents sent under a generic, old, wrong or missing label
     # WHEN each gets its route
-    found, expected = outcomes(LABELS, lambda target, headers, build: htmlurl._media_suffix(
+    found, expected = outcomes(LABELS, lambda target, headers, build: _urlmedia._media_suffix(
         build(tmp_path / "source"), headers, HOST + target)[0])
     # THEN the bytes decide, and a name only where they leave the format open
     assert found == expected, "bytes that prove a format must outrank a wrong label"
@@ -524,7 +524,7 @@ REFUSED = {
 
 def test_binary_or_damaged_content_refuses_before_conversion(monkeypatch, tmp_path):
     # GIVEN responses whose framing conflicts or whose bytes are neither text nor a supported document, and a converter that must not start
-    monkeypatch.setattr(htmlurl, "run", lambda *args, **options: pytest.fail("the converter must not start"))
+    monkeypatch.setattr(service, "run", lambda *args, **options: pytest.fail("the converter must not start"))
 
     def refuse(target, headers, build):
         """Return the refusal of one response and its requests."""
@@ -560,7 +560,7 @@ def test_many_gzip_members_decode_in_order():
     entity = b"".join(gzip.compress(body[start:start + 2]) for start in range(0, len(body), 2))
     assert len(entity) > 65536, "members must cross a read window"
     # WHEN the bounded reader decodes it
-    decoded = htmlurl._read_response(Response(entity, encoded("gzip")), float("inf"))
+    decoded = _urlnet._read_response(Response(entity, encoded("gzip")), float("inf"))
     # THEN every member joins at its place
     assert decoded == (entity, body), "member boundaries must neither lose nor repeat bytes"
 
@@ -573,7 +573,7 @@ def test_packed_page_whose_transfer_took_all_the_time_is_still_unpacked(monkeypa
     monkeypatch.setattr(htmlurl.time, "monotonic", lambda: clock[0])
     monkeypatch.setattr(response, "read1", lambda size: (clock.__setitem__(0, 111.0), read(size))[1])
     # WHEN the bounded reader takes it with a deadline of 110
-    found = htmlurl._read_response(response, 110.0, flaws=flaws)
+    found = _urlnet._read_response(response, 110.0, flaws=flaws)
     # THEN no second read starts, but what arrived is unpacked and the time limit is named
     assert (found, len(response.read_sizes), {name: type(flaw) for name, flaw in flaws.items()}) == (
         (packed, HTML), 1, {"page_cut": htmlurl.URLTimeoutError}), "a slow page must not lose the part that arrived"
@@ -613,7 +613,7 @@ def test_file_name_follows_one_rule_on_every_python():
     def named_by(header):
         """Return the file name of one value."""
         try:
-            return htmlurl._disposition_name(header)
+            return _urlmedia._disposition_name(header)
         except ValueError:
             return None
 
@@ -628,12 +628,12 @@ def test_file_name_settles_only_what_the_bytes_leave_open():
     package = b"PK\x03\x04[Content_Types].xml"
     names = {"r.docx": ".docx", "R.XLSM": ".xlsm", "folder/r.pptx": ".pptx", "..docx": None, "...xlsm": None, ".docx": None,
              "r.docx.": None, "r.pdf": None, "r": None}
-    assert htmlurl._package_suffix(package) is None, "the bytes alone must leave the format open"
+    assert _urlmedia._package_suffix(package) is None, "the bytes alone must leave the format open"
 
     def chosen(name):
         """Return the suffix that one name gives the package."""
         try:
-            return htmlurl._media_suffix(package, (OCTET, named(name)), HOST + "/a")[0]
+            return _urlmedia._media_suffix(package, (OCTET, named(name)), HOST + "/a")[0]
         except BrewdocError:
             return None
 

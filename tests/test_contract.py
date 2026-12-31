@@ -225,6 +225,40 @@ def test_public_names_and_call_signatures_change_only_on_purpose():
         list(signatures), signatures, importlib.metadata.version("brewdoc")), "the public API must not drift"
 
 
+# The modules of `--url` from the lowest to the highest. Each imports only those before it, also inside its functions.
+URL_MODULES = ("_urlpolicy", "_urlcheck", "_urlcookie", "_urlcss", "_urlrefusal", "_urlmedia", "_urlnet", "_urlfetch", "_urlpage", "_urlnotice",
+               "_urlchoice", "_urllead", "_urlreceipt", "_urlchain", "htmlurl")
+
+
+def imported_modules(path):
+    """Return the names of all modules that a file imports from the package, and those that only a type checker reads there."""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    typed = [node for block in ast.walk(tree) if isinstance(block, ast.If) and "TYPE_CHECKING" in ast.unparse(block.test)
+             for line in block.body for node in ast.walk(line)]
+    return modules_of([node for node in ast.walk(tree) if node not in typed]), modules_of(typed)
+
+
+def modules_of(found):
+    """Return the names of the package's modules in import statements."""
+    names = [alias.name for node in found if isinstance(node, ast.Import) for alias in node.names]
+    names += [".".join(filter(None, ("brewdoc" * bool(node.level), node.module, alias.name)))
+              for node in found if isinstance(node, ast.ImportFrom) for alias in node.names]
+    return {part for name in names if name.startswith("brewdoc.") for part in name.split(".")[1:2]}
+
+
+def test_modules_of_url_conversion_import_only_those_below_them():
+    # GIVEN every module of URL conversion, and above them the engine, the service and the command line, which only `htmlurl` may import
+    folder = Path(brewdoc.__file__).parent
+    found = {path.stem: imported_modules(path) for path in (*folder.glob("_url*.py"), folder / "htmlurl.py")}
+    above = {name: {"cli"} if name == "htmlurl" else {"htmljs", "service", "cli"} for name in URL_MODULES}
+    # WHEN its imports are compared with the fixed order
+    upward = {name: sorted(found[name][0] & {*URL_MODULES[place:], *above[name]}) for place, name in enumerate(URL_MODULES)}
+    typed = {name: sorted(types) for name, (_run, types) in found.items() if types}
+    # THEN each module has its place in that order, none imports one of its own height or above, and only `_urlnet` names a type from there
+    assert (sorted(found), upward, typed) == (sorted(URL_MODULES), {name: [] for name in URL_MODULES}, {"_urlnet": ["_urlfetch"]}), \
+        "an import against the order ties the modules together again"
+
+
 def test_the_package_root_offers_its_names_and_modules_before_any_reader_is_loaded():
     # GIVEN a fresh interpreter that imports only the package root
     code = """import json, sys, brewdoc

@@ -20,9 +20,9 @@ import pytest
 
 from brewdoc import htmljs
 from brewdoc._urljs import HEAP_LIMIT
+from brewdoc._urlpolicy import URLQuotaError
 from brewdoc.htmljs import OMISSIONS, render
 from brewdoc.common import BrewdocError
-from brewdoc.htmlurl import URLQuotaError
 from test_html_timeout import _replace_worker
 
 try:
@@ -40,20 +40,21 @@ IDLE = {'requests': 0, 'timers': 0, 'modules': 0, 'promises': 0, 'jobs': False}
 
 
 # Processor time stands still, so no step stops for time, except for one named step that has none left.
-# The second value moves the wall clock during that step.
+# The second value moves the wall clock during that step. `later snapshot` is each copy of the page after the first.
 CLOCKED_WORKER = """
 import os,sys,time
 from types import SimpleNamespace
 from brewdoc import htmljs
 from brewdoc._urljs import native
 slow_step,wall=%r,%r
-spent,slow,writing=[0],[False],[False]
+spent,slow,writing,copies=[0],[False],[False],[0]
 invoke,evaluate,snapshot=native.Context._invoke,native.Context.eval,native.Context.snapshot
 def step(self,name,arguments,**options):
     slow[0]=name==slow_step or writing[0]
     return invoke(self,name,arguments,**options)
 def write(self):
-    slow[0]=writing[0]=slow_step=='snapshot'
+    slow[0]=writing[0]=slow_step=='snapshot' or slow_step=='later snapshot' and copies[0]>0
+    copies[0]+=1
     try:
         return snapshot(self)
     finally:
@@ -140,15 +141,19 @@ def test_only_the_total_time_limits_the_load_of_the_dom_library(monkeypatch, wal
         'a page must not lose its scripts to the start of the engine'
 
 
-def test_page_that_a_slow_computer_cannot_write_keeps_its_original_text_as_partial(monkeypatch):
-    # GIVEN a page below the limit and a computer that cannot write it in time
-    source = '<html><body><p>article</p><script>document.body.append("x".repeat(4*1024*1024))</script></body></html>'
-    _replace_worker(monkeypatch, CLOCKED_WORKER % ('snapshot', 3600))
+@pytest.mark.parametrize('step,added,category', [
+    ('snapshot', '', 'initial_html_timeout_fallback'), ('later snapshot', 'x' * 4 * 1024 * 1024, 'capture_timeout'),
+], ids=['no-copy', 'only-the-first-copy'])
+def test_page_that_a_slow_computer_cannot_write_keeps_its_last_whole_text_as_partial(monkeypatch, step, added, category):
+    # GIVEN a page below the limit and a computer that cannot write it in time, at all or once it has a copy
+    source = '<html><body><p>article</p><script>document.querySelector("p").after("x".repeat(4*1024*1024))</script></body></html>'
+    _replace_worker(monkeypatch, CLOCKED_WORKER % (step, 3600))
     # WHEN the page is captured
     captured = render(source, 'https://fixture.test/', lambda request: None, time.monotonic() + 40, soft_window=12)
-    # THEN the text is whole and nothing claims that the scripts ran to the end
-    assert (captured['html'], captured['capture_status'], captured['snapshot_kind']) == (
-        source, 'partial', 'initial_html_timeout_fallback'), 'slowness must never publish cut text'
+    # THEN the text is whole and the receipt names the time as the reason
+    assert (captured['html'], captured['capture_status'], captured['errors']) == (
+        source.replace('</p>', '</p>' + added), 'partial', [{'category': category, 'resource_url': None}],
+    ), 'slowness must neither publish cut text nor hide that the time ran out'
 
 
 # The computer stands still for two seconds as soon as a page limit has stopped the page.
@@ -347,7 +352,7 @@ def test_inserted_script_and_imported_module_run_while_import_completion_stays_u
 
 
 def test_private_destination_fails_only_its_request():
-    from brewdoc.htmlurl import URLPolicyError
+    from brewdoc._urlpolicy import URLPolicyError
     # GIVEN a page that asks for a private address.
     source = '<html><body><p>article</p><script>fetch("http://127.0.0.1/").catch(error=>document.body.append(error.name))</script></body></html>'
     def refuse(request):

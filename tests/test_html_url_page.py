@@ -8,9 +8,10 @@ import time
 
 import pytest
 
-from brewdoc import _urlpage, htmltext, htmlurl
-from brewdoc._urlpage import (_client_redirect, _embedded_snapshot, _lacks_text, _no_text_refusal, _page_check, _page_parts,
-                              _script_gain, _script_redirect, _snapshot)
+from brewdoc import _urlreceipt, htmltext, htmlurl
+from brewdoc._urllead import _client_redirect, _script_redirect
+from brewdoc._urlpage import (_embedded_snapshot, _lacks_text, _no_text_refusal, _page_check, _page_parts, _script_gain,
+                              _snapshot)
 from brewdoc.common import BrewdocError
 from table_contract import outcomes
 from test_html import supported_html
@@ -865,10 +866,10 @@ def test_full_receipt_keeps_every_entry_about_the_whole_page():
     # GIVEN a full list of script errors that ends with the reason why the capture stopped
     script, stopped = ({"category": name, "resource_url": None} for name in ("script_resource_failed", "capture_timeout"))
     acquisition = {"capture_status": "partial", "error_count": 30, "errors": [script] * 15 + [stopped]}
-    assert len(acquisition["errors"]) == _urlpage._RECEIPT_ERROR_LIMIT, "the list must be full"
+    assert len(acquisition["errors"]) == _urlreceipt._RECEIPT_ERROR_LIMIT, "the list must be full"
     # WHEN two entries about the whole page follow
     for category in ("csp_policy_unsupported", "content_not_confirmed"):
-        _urlpage._record_partial(acquisition, category)
+        _urlreceipt._record_partial(acquisition, category)
     # THEN they replace entries about single scripts, never the reason
     assert ([error["category"] for error in acquisition["errors"]], acquisition["error_count"]) == (
         ["script_resource_failed"] * 13 + ["capture_timeout", "csp_policy_unsupported", "content_not_confirmed"], 32), \

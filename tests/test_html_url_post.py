@@ -15,7 +15,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from brewdoc import htmljs, htmlurl
+from brewdoc import _urlfetch, _urljs, _urlnet, _urlpolicy, _urlreceipt, htmljs, htmlurl
 from brewdoc._urlcookie import CookieJar
 from brewdoc.common import BrewdocError
 from inspection_contract import readable_markdown
@@ -337,8 +337,8 @@ def test_request_to_a_private_address_fails_alone_and_never_connects(monkeypatch
         with monkeypatch.context() as patch:
             server = Server(patch, {A + "/": page(request, AFTER, text=text), A + "/app.js": SCRIPT, A + "/led": hop("https://printer.local/d")},
                             {"inside.test": ("10.0.0.5",)})
-            connect = htmlurl._connect
-            patch.setattr(htmlurl, "_connect", lambda url, *rest: reached.append(url) or connect(url, *rest))
+            connect = _urlnet._connect
+            patch.setattr(_urlnet, "_connect", lambda url, *rest: reached.append(url) or connect(url, *rest))
             code, receipt, markdown = htmlurl._run_url(A + "/", render_js=render_js, body_only=True)
             assert server.finished(), "every connection must end with the capture"
         reached += [host for host in server.lookups if host.endswith(".local")]
@@ -356,7 +356,7 @@ SILENT = b"HTTP/1.1 100 Continue\r\nContent-Length: 0\r\n\r\n"  # The real answe
 @pytest.mark.parametrize("text,render_js,shown", [("", "implicit", ""), (FARES, "always", PLAIN_FARES + "\n\n")], ids=["empty-shell", "complete-page"])
 def test_post_without_an_answer_fails_alone(monkeypatch, text, render_js, shown):
     # GIVEN servers that never answer a POST or the question before it, and a page that repeats one and then loads its other content
-    monkeypatch.setattr(htmlurl, "_POST_SECONDS", 0.2)
+    monkeypatch.setattr(_urlfetch, "_POST_SECONDS", 0.2)
     requests = [post("/d", "a=1"), post(B + "/d", "{}", JSON), post(C + "/d", "a=1"), post("/d", "a=1"), AFTER]
     # WHEN it is rendered
     server, code, receipt, found = capture(monkeypatch, {
@@ -405,7 +405,7 @@ def test_posts_take_no_time_from_other_scripts_and_a_third_of_the_call_at_most(m
         fetch({"url": A + "/after", "kind": "api", "origin": A})
         return htmljs._initial_capture(source, 0.0)
 
-    monkeypatch.setattr(htmlurl, "_request", request)
+    monkeypatch.setattr(_urlnet, "_request", request)
     monkeypatch.setattr(htmljs, "render", render)
     # WHEN it is rendered
     for name, (timeout, needs, _expected) in WAITS.items():
@@ -447,7 +447,7 @@ def test_followed_page_shares_what_was_sent(monkeypatch):
     server, code, receipt, text = capture(monkeypatch, answers)
     # THEN the second page gets the remembered answer, and one receipt names both destinations
     assert (code, text.rpartition("\n")[2], requested(server), receipt["acquisition"]["post"]) == (0, "ok;ok;", [
-        sent(A + "/vote", b"a=1"), ("GET", A + "/next", {"accept": htmlurl._ACCEPT["html"]}, b""), sent(A + "/more", b"a=1")],
+        sent(A + "/vote", b"a=1"), ("GET", A + "/next", {"accept": _urlnet._ACCEPT["html"]}, b""), sent(A + "/more", b"a=1")],
         tally(2, 0, ("a.test", "/vote"), ("a.test", "/more"))), "leaving a page must neither repeat a POST nor hide it"
 
 
@@ -715,9 +715,9 @@ def test_kept_failure_holds_no_body(monkeypatch, markup):
         alive.append([body() for body in bodies])
         return found
 
-    server_reads = htmlurl._read_response
+    server_reads = _urlnet._read_response
     monkeypatch.setattr(htmljs, "render", rendered)
-    monkeypatch.setattr(htmlurl, "_read_response", lambda response, *args, **options: (
+    monkeypatch.setattr(_urlnet, "_read_response", lambda response, *args, **options: (
         broken if bodies or server.sent[-1][1] != A + "/" else server_reads)(response, *args, **options))
     server = Server(monkeypatch, {A + "/": html("<html><body>%s%s</body></html>" % (FARES, markup))})
     # WHEN it is rendered with POST allowed
@@ -761,8 +761,8 @@ def test_post_that_never_leaves_frees_its_body_at_once(monkeypatch):
 def test_kept_failure_says_the_same_again():
     # GIVEN every kind of refusal with all that a caller reads from it
     refusals = [htmlurl._error("URL %s", "bytes", kind, "x") for kind in (
-        htmlurl.BrewdocError, htmlurl.URLPolicyError, htmlurl.URLResourceError, htmlurl.URLPermissionError, htmlurl.URLTimeoutError)]
-    refusals.append(htmlurl.URLQuotaError("URL quota", "script_size"))
+        htmlurl.BrewdocError, htmlurl.URLPolicyError, htmlurl.URLResourceError, _urlpolicy.URLPermissionError, htmlurl.URLTimeoutError)]
+    refusals.append(_urlpolicy.URLQuotaError("URL quota", "script_size"))
     for refusal in refusals:
         refusal.resource_url = A
     # WHEN each is kept and raised again
@@ -781,8 +781,8 @@ def test_refused_post_costs_little_memory(monkeypatch):
                 *[post("/%d" % index) for index in range(75)], *[post("%s/more/%d" % (surplus, index)) for index in range(5)]]
 
     pages = {"short": attempts(8193, A), "long": attempts(1000000, A), "refused-port": attempts(8193, A + ":87")}
-    entries, found, count = [], {}, htmlurl._post_entry
-    monkeypatch.setattr(htmlurl, "_post_entry", lambda budget: entries.append(len(pickle.dumps(budget["posts"]))) or count(budget))
+    entries, found, count = [], {}, _urlreceipt._post_entry
+    monkeypatch.setattr(_urlreceipt, "_post_entry", lambda usage: entries.append(len(pickle.dumps(usage.posts))) or count(usage))
     _replace_worker(monkeypatch, STAND_IN)
     # WHEN each page is rendered with POST allowed
     for name, requests in pages.items():
@@ -861,13 +861,13 @@ LATE = answer(b"ok", "X-Test: late")
 
 def end_the_time_at_the_late_answer(monkeypatch):
     """Let the time of the page end while the marked answer is read, however fast the computer is."""
-    read = htmlurl._read_response
+    read = _urlnet._read_response
 
     def expire(*_args, **_options):
         """Fail as a read at the deadline does."""
         raise htmlurl._error("URL deadline exceeded", "timeout", htmlurl.URLTimeoutError)
 
-    monkeypatch.setattr(htmlurl, "_read_response", lambda response, *args, **options: (
+    monkeypatch.setattr(_urlnet, "_read_response", lambda response, *args, **options: (
         expire if response.getheader("X-Test") == "late" else read)(response, *args, **options))
 
 
@@ -946,21 +946,21 @@ def test_told_post_leaves_once_whatever_the_worker_asks_later(monkeypatch, reque
 
 def test_question_and_start_of_a_load_never_send_a_post_twice(monkeypatch):
     # GIVEN one place for loads, so that a second POST starts just when it is asked for
-    monkeypatch.setattr(htmlurl, "_LOAD_LIMIT", 1)
-    monkeypatch.setattr(htmlurl, "POST_REQUEST_LIMIT", 1000)
-    server, budget, jar = Server(monkeypatch, {}), htmlurl._new_budget(htmlurl._Connections()), CookieJar(A + "/")
+    monkeypatch.setattr(_urlfetch, "_LOAD_LIMIT", 1)
+    monkeypatch.setattr(_urlfetch, "POST_REQUEST_LIMIT", 1000)
+    server, usage, connections, jar = Server(monkeypatch, {}), _urlfetch.Usage(), _urlnet._Connections(), CookieJar(A + "/")
     urls = [A + "/%d" % index for index in range(400)]
     options = {"kind": "api", "method": "POST", "origin": A, "body": b"a"}
     # WHEN 200 pairs are told and asked for at once
-    with ahead_of(budget, 30) as ahead:
+    with ahead_of(usage, connections, 30) as ahead:
         for pair in zip(urls[::2], urls[1::2]):
             for url in pair:
                 ahead.hint(url, jar, **options)
             for url in pair:
                 ahead.fetch(url, jar, deadline=soon(), **options)
-    budget["connections"].close()
+    connections.close()
     # THEN each has left once, in the receipt in the order of the questions
-    assert (sorted(url for _, _, url, *_ in server.seen), budget["post_places"], budget["post_requests"], budget["unused_requests"]) == (
+    assert (sorted(url for _, _, url, *_ in server.seen), usage.post_places, usage.post_requests, usage.unused_requests) == (
         sorted(urls), [("a.test", url[14:]) for url in urls], 400, 0), "a second order or vote would be real"
 
 
@@ -973,17 +973,17 @@ AT_ONCE = {  # name: (addresses and content type of the POSTs, how many leave be
 @pytest.mark.parametrize("hosts,kind,expected", [pytest.param(*row, id=name) for name, row in AT_ONCE.items()])
 def test_told_post_takes_a_second_place_only_for_a_question(monkeypatch, hosts, kind, expected):
     # GIVEN a page that has sent 60 of its 75 POSTs, and room for any number of loads at once
-    monkeypatch.setattr(htmlurl, "_LOAD_LIMIT", 100)
-    monkeypatch.setattr(htmlurl, "_HOST_LOAD_LIMIT", 100)
+    monkeypatch.setattr(_urlfetch, "_LOAD_LIMIT", 100)
+    monkeypatch.setattr(_urlfetch, "_HOST_LOAD_LIMIT", 100)
     urls = ["%s/%d" % (hosts[index % len(hosts)], index) for index in range(20)]
     server = Server(monkeypatch, {("OPTIONS", url): allow("Content-Type") for url in urls})
-    budget, jar = htmlurl._new_budget(htmlurl._Connections()) | {"post_requests": 60}, CookieJar(A + "/")
+    usage, connections, jar = _urlfetch.Usage(post_requests=60), _urlnet._Connections(), CookieJar(A + "/")
     # WHEN it tells of 20 more
-    with ahead_of(budget) as ahead:
+    with ahead_of(usage, connections) as ahead:
         for url in urls:
             ahead.hint(url, jar, kind="api", method="POST", origin=A, body=b"{}", page_headers={"content-type": kind})
         idle(ahead)
-    budget["connections"].close()
+    connections.close()
     # THEN the first ones leave, as many as fit with the questions of browsers
     assert sorted(url for method, url, _ in server.sent if method == "POST") == sorted(urls[:expected]), \
         "a place that nobody needs must not make the other POSTs wait for each other"
@@ -991,7 +991,7 @@ def test_told_post_takes_a_second_place_only_for_a_question(monkeypatch, hosts, 
 
 def test_open_loads_keep_their_places(monkeypatch):
     # GIVEN room for four requests, and a POST that fails with credentials and leaves without them, beside another one
-    monkeypatch.setattr(htmlurl, "POST_REQUEST_LIMIT", 4)
+    monkeypatch.setattr(_urlfetch, "POST_REQUEST_LIMIT", 4)
     requests = [post(B + "/d", "{}", JSON, **INCLUDE), post(B + "/d", "{}", JSON), post(C + "/d", "{}", JSON)]
     questions = {("OPTIONS", host + "/d"): allow("Content-Type") for host in (B, C)}
     # WHEN the page is rendered
@@ -1004,12 +1004,12 @@ def test_open_loads_keep_their_places(monkeypatch):
 
 def test_refused_posts_never_start_later_and_free_their_places(monkeypatch):
     # GIVEN one load at a time, taken by a file, and as many POSTs behind it as may wait
-    monkeypatch.setattr(htmlurl, "_LOAD_LIMIT", 1)
-    gate, budget, jar = threading.Event(), htmlurl._new_budget(htmlurl._Connections()), CookieJar(A + "/")
+    monkeypatch.setattr(_urlfetch, "_LOAD_LIMIT", 1)
+    gate, usage, connections, jar = threading.Event(), _urlfetch.Usage(), _urlnet._Connections(), CookieJar(A + "/")
     server = Server(monkeypatch, {}, gates={A + "/late": gate})
     options = {"kind": "api", "method": "POST", "origin": A, "body": b"a"}
-    urls = [A + "/%d" % index for index in range(htmlurl.HINT_LIMIT - 1)]
-    with ahead_of(budget) as ahead:
+    urls = [A + "/%d" % index for index in range(_urljs.HINT_LIMIT - 1)]
+    with ahead_of(usage, connections) as ahead:
         ahead.hint(A + "/late", jar, kind="api")
         for url in urls:
             ahead.hint(url, jar, **options)
@@ -1021,18 +1021,18 @@ def test_refused_posts_never_start_later_and_free_their_places(monkeypatch):
         ahead.hint(A + "/more", jar, **options)
         gate.set()
         idle(ahead)
-    budget["connections"].close()
+    connections.close()
     # THEN only the last one leaves, and it keeps the one place that it used
-    assert ([url for _, _, url, *_ in server.seen], budget["post_places"], budget["post_held"], budget["unused_requests"]) == (
+    assert ([url for _, _, url, *_ in server.seen], usage.post_places, usage.post_held, usage.unused_requests) == (
         [A + "/late", A + "/more"], [("a.test", "/more")], 1, 2), "a refused POST must neither leave after all nor take room from others"
 
 
 def test_time_of_a_loaded_post_counts_from_its_start(monkeypatch):
     # GIVEN a POST that left thirty seconds ago and has no answer yet
-    gate, budget, jar = threading.Event(), htmlurl._new_budget(htmlurl._Connections()), CookieJar(A + "/")
+    gate, usage, connections, jar = threading.Event(), _urlfetch.Usage(), _urlnet._Connections(), CookieJar(A + "/")
     server = Server(monkeypatch, {}, gates={A + "/d": gate})
     options = {"kind": "api", "method": "POST", "origin": A, "body": b"a"}
-    with ahead_of(budget, 30) as ahead:
+    with ahead_of(usage, connections, 30) as ahead:
         ahead.hint(A + "/d", jar, **options)
         arrivals(server, 1)
         next(iter(ahead.loads.values())).began -= 30
@@ -1040,35 +1040,35 @@ def test_time_of_a_loaded_post_counts_from_its_start(monkeypatch):
         with pytest.raises(BrewdocError, match="^URL deadline exceeded$"):
             ahead.fetch(A + "/d", jar, deadline=soon(20), seconds=30, **options)
         gate.set()
-    budget["connections"].close()
+    connections.close()
     # THEN it fails at once and is named
-    assert (budget["post_places"], server.finished()) == ([OWN_D], True), "a load must not get its time twice"
+    assert (usage.post_places, server.finished()) == ([OWN_D], True), "a load must not get its time twice"
 
 
 def test_cut_load_counts_all_that_left_while_its_thread_still_runs(monkeypatch):
     # GIVEN a POST that left after its question, and a machine too busy to end its thread
-    monkeypatch.setattr(htmlurl, "_END_SECONDS", 0)
-    monkeypatch.setattr(htmlurl, "_interrupt_socket", lambda *_args, **_options: None)
-    gate, budget, jar = threading.Event(), htmlurl._new_budget(htmlurl._Connections()), CookieJar(A + "/")
+    monkeypatch.setattr(_urlfetch, "_END_SECONDS", 0)
+    monkeypatch.setattr(_urlnet, "_interrupt_socket", lambda *_args, **_options: None)
+    gate, usage, connections, jar = threading.Event(), _urlfetch.Usage(), _urlnet._Connections(), CookieJar(A + "/")
     waits = iter([lambda _seconds: None, gate.wait])  # Only the POST has no answer yet.
     server = Server(monkeypatch, {("OPTIONS", B + "/d"): allow("Content-Type")}, gates={B + "/d": SimpleNamespace(wait=lambda seconds: next(waits)(seconds))})
     options = {"kind": "api", "method": "POST", "origin": A, "body": b"{}", "page_headers": {"content-type": JSON}}
-    with ahead_of(budget) as ahead:
+    with ahead_of(usage, connections) as ahead:
         ahead.hint(B + "/d", jar, **options)
         arrivals(server, 2)
         # WHEN the time of its script is over
         with pytest.raises(BrewdocError, match="^URL deadline exceeded$"):
             ahead.fetch(B + "/d", jar, deadline=soon(0), **options)
         gate.set()
-    budget["connections"].close()
+    connections.close()
     # THEN both requests count
-    assert (server.finished(), [method for method, *_ in server.sent], budget["post_requests"], budget["post_held"], budget["post_places"]) == (
+    assert (server.finished(), [method for method, *_ in server.sent], usage.post_requests, usage.post_held, usage.post_places) == (
         True, ["OPTIONS", "POST"], 2, 0, [OTHER_D]), "a request that left must never free its place for another one"
 
 
 def test_answer_that_is_there_needs_no_time_for_posts(monkeypatch):
     # GIVEN a call that has waited for POSTs as long as it may, and a worker that asks for one that is complete and for a new one
-    complete, load, budget_of = threading.Event(), htmlurl._fetch, htmlurl._new_budget
+    complete, load, usage_of = threading.Event(), _urlfetch._fetch, _urlfetch.Usage
 
     def fetch(url, **options):
         """Tell when the POST is complete."""
@@ -1077,8 +1077,8 @@ def test_answer_that_is_there_needs_no_time_for_posts(monkeypatch):
         finally:
             {A + "/d": complete}.get(url, threading.Event()).set()
 
-    monkeypatch.setattr(htmlurl, "_fetch", fetch)
-    monkeypatch.setattr(htmlurl, "_new_budget", lambda *args, **options: budget_of(*args, **options) | {"post_seconds": 1000.0})
+    monkeypatch.setattr(_urlfetch, "_fetch", fetch)
+    monkeypatch.setattr(_urlfetch, "Usage", lambda: usage_of(post_seconds=1000.0))
     _replace_worker(monkeypatch, STAND_IN)
     requests = [{"url": "/late"}, post("/d", "a=1", told=True), post("/e", "a=1")]
     server = Server(monkeypatch, {A + "/": page(*requests, text=FARES)}, gates={A + "/late": complete})

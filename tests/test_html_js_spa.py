@@ -4,7 +4,7 @@
 
 import time
 
-from brewdoc import htmlurl
+from brewdoc import _urlfetch, htmlurl
 from brewdoc._urlpage import _page_check
 from brewdoc.htmljs import render
 from inspection_contract import readable_markdown
@@ -111,7 +111,7 @@ def test_every_tag_of_one_module_sees_its_own_fragment(monkeypatch):
     server = Server(monkeypatch, {SITE + "/": answer(page.encode()).replace(b"text/plain", b"text/html", 1)}
                     | {SITE + name: module for name in ("/a.js", "/b.js", "/c.js", "/d.js", "/e.js")}
                     | {SITE + start: hop(target) for start, target in redirects.items()}, gates=together(*files))
-    monkeypatch.setattr(htmlurl, "_HOST_LOAD_LIMIT", len(files))  # Else the last one waits for a place and may never leave.
+    monkeypatch.setattr(_urlfetch, "_HOST_LOAD_LIMIT", len(files))  # Else the last one waits for a place and may never leave.
     # WHEN the page runs them, and no file is answered before all that it names have been asked for
     status, receipt, markdown = htmlurl._run_url(SITE + "/", render_js="always", body_only=True)
     # THEN every named address and every redirect is asked once, two files so without need, and every tag reads its own address

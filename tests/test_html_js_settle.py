@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from brewdoc import htmljs, htmlurl
+from brewdoc import _urlchain, _urlfetch, _urljs, _urlnet, htmljs, htmlurl
 from brewdoc._urljs import HEAP_LIMIT
 from inspection_contract import readable_markdown, rendering_result
 from brewdoc.htmljs import render
@@ -423,15 +423,15 @@ def test_told_imports_change_neither_order_nor_output(monkeypatch, delay):
     answers = {A + path: answer(text.encode()).replace(b'text/plain', b'text/javascript', 1) for path, text in texts.items()} | {
         A + '/a.js': hop('/x/a.js'), A + '/x/b.js': hop('/x/y/b.js')}
     page = b'<main><p>Seats</p></main><script type=module src=/a.js></script><script type=module src=/r.js></script>'
-    fetch, load, hint = htmlurl._Ahead.fetch, htmlurl._fetch, htmlurl._Ahead.hint
+    fetch, load, hint = _urlfetch._Ahead.fetch, _urlfetch._fetch, _urlfetch._Ahead.hint
 
     def visited(told):
         """Return the requests of the engine in order, code, receipt and text, then what was looked up and sent."""
         asked, ahead = [], []
         with monkeypatch.context() as patch:
-            patch.setattr(htmlurl._Ahead, 'fetch', lambda self, url, *args, **options: asked.append(url) or fetch(self, url, *args, **options))
-            patch.setattr(htmlurl._Ahead, 'hint', lambda self, url, *args, **options: told and (ahead.append(url), hint(self, url, *args, **options)))
-            patch.setattr(htmlurl, '_fetch', lambda url, **options: time.sleep(delay) or load(url, **options))
+            patch.setattr(_urlfetch._Ahead, 'fetch', lambda self, url, *args, **options: asked.append(url) or fetch(self, url, *args, **options))
+            patch.setattr(_urlfetch._Ahead, 'hint', lambda self, url, *args, **options: told and (ahead.append(url), hint(self, url, *args, **options)))
+            patch.setattr(_urlfetch, '_fetch', lambda url, **options: time.sleep(delay) or load(url, **options))
             server = Server(patch, {A + '/': answer(page).replace(b'text/plain', b'text/html', 1)} | answers, {'inside.test': ('192.168.0.7',)})
             code, receipt, markdown = htmlurl._run_url(A + '/', render_js='always', body_only=True)
             assert server.finished(), 'every connection must end with the capture'
@@ -686,7 +686,7 @@ def test_receipt_names_the_cause_of_the_fallback_to_the_original_page(monkeypatc
                                    first_cause=cause('limit', 'dom'), errors=[{'category': label, 'resource_url': None}],
                                    pending=dict.fromkeys(('requests', 'timers', 'modules', 'promises', 'jobs')),
                                    counts={'requests': 1, 'promise_jobs': None, 'timer_callbacks': None})
-    monkeypatch.setattr(htmlurl, '_fetch', lambda url, *, kind='html', **options: _html_response(body, **options))
+    monkeypatch.setattr(_urlchain, '_open_page', lambda url, **options: _html_response(body, **options))
     assert local_code == 0, 'the canonical initial snapshot must convert as a local file'
     # WHEN the page is converted
     result = htmlurl._run_url(URL, render_js=True, timeout=10)
@@ -705,14 +705,8 @@ def _js_url(tmp_path, body, snapshot, timeout=10.0, kind='javascript_dom', **cha
 
 def _serve_through_policy(monkeypatch, body, lookup):
     """Serve the page itself and send its own requests through the real address checks and transport."""
-    original = htmlurl._fetch
-
-    def fetch(url, *, kind='html', **options):
-        """Select the recorded page or the real path."""
-        return {'html': lambda: _html_response(body, **options), 'api': lambda: original(url, kind=kind, **options)}[kind]()
-
-    monkeypatch.setattr(htmlurl, '_fetch', fetch)
-    monkeypatch.setattr(htmlurl, '_dns_lookup', lookup)
+    monkeypatch.setattr(_urlchain, '_open_page', lambda url, **options: _html_response(body, **options))
+    monkeypatch.setattr(_urlnet, '_dns_lookup', lookup)
 
 
 def test_failed_transport_of_page_requests_keeps_the_capture(monkeypatch, tmp_path):
@@ -739,7 +733,7 @@ def test_failed_transport_of_page_requests_keeps_the_capture(monkeypatch, tmp_pa
         raise next(connections)
 
     _serve_through_policy(monkeypatch, body, lookup)
-    monkeypatch.setattr(htmlurl, '_connect', connect)
+    monkeypatch.setattr(_urlnet, '_connect', connect)
     assert local_code == 0, 'the expected snapshot must convert as a local file'
     # WHEN the page is converted
     result = htmlurl._run_url(URL, render_js=True, timeout=10)
@@ -804,7 +798,7 @@ htmljs._worker_fd""")
 def test_stop_cause_survives_a_worker_stalled_after_its_timing_stop(monkeypatch, script, expected):
     # GIVEN a runaway script whose worker gets no processor time once it has reported timing.
     body = ('<html><body><p>Catalog</p><script>' + script + '</script></body></html>').encode()
-    monkeypatch.setattr(htmlurl, '_fetch', lambda url, **options: _html_response(body, **options))
+    monkeypatch.setattr(_urlchain, '_open_page', lambda url, **options: _html_response(body, **options))
     processes = _replace_worker(monkeypatch, _STALLED_AFTER_TIMING)
     assert processes == [], 'the stalled worker must belong to this capture'
     # WHEN the CPU limit interrupts the script.
@@ -832,7 +826,7 @@ _LOADED = (0, 'partial', None, 'Catalog\n')
 def test_result_sent_before_worker_exit_survives_a_paused_parent(monkeypatch, worker, expected):
     # GIVEN a parent that polls too early and resumes only after its worker has exited.
     body = b'<html><body><p>Catalog</p><script>document.querySelector("p").textContent="Iron"</script></body></html>'
-    monkeypatch.setattr(htmlurl, '_fetch', lambda url, **options: _html_response(body, **options))
+    monkeypatch.setattr(_urlchain, '_open_page', lambda url, **options: _html_response(body, **options))
     processes = _replace_worker(monkeypatch, worker)
     poll, polls = htmljs._poll, []
 
@@ -866,7 +860,7 @@ def cause(kind, name='other', host=None, line=None):
 def test_scripts_that_use_up_the_processor_time_leave_the_page(monkeypatch, limit, script, exit_code):
     # GIVEN a page that computes without end, and a worker with one second of processor time instead of 45 or 40
     body = ('<html><body><p>Catalog</p><script>%s</script></body></html>' % script).encode()
-    monkeypatch.setattr(htmlurl, '_fetch', lambda url, **options: _html_response(body, **options))
+    monkeypatch.setattr(_urlchain, '_open_page', lambda url, **options: _html_response(body, **options))
     processes = _replace_worker(monkeypatch, _PRODUCT_WORKER.replace(
         'htmljs._w', 'from brewdoc._urljs import native\n%s\nhtmljs._w' % limit))
     assert processes == [], 'the worker must belong to this capture'
@@ -1026,13 +1020,13 @@ def test_request_301_fails_alone(monkeypatch, hints, more):
     # GIVEN a page that asks for 300 addresses, so with its own for one more than allowed
     script = 'for(let i=0;i<300;i++)fetch("/data/"+i).catch(()=>{})'
     source, calls = ok((HTML_TYPE,), ('<html><body>%s<script>%s</script></body></html>' % (SHOP + more, script)).encode()), []
-    monkeypatch.setattr(htmlurl, '_request', lambda url, *args, **options: (calls.append(url), dict(source))[1])
-    monkeypatch.setattr(htmlurl, 'HINT_LIMIT', hints)
+    monkeypatch.setattr(_urlnet, '_request', lambda url, *args, **options: (calls.append(url), dict(source))[1])
+    monkeypatch.setattr(_urljs, 'HINT_LIMIT', hints)
     found = []
     # WHEN its scripts run with room for all of them, and with the real limit
-    for limit in (301, htmlurl._REQUEST_LIMIT):
+    for limit in (301, _urlfetch._REQUEST_LIMIT):
         with monkeypatch.context() as patch:
-            patch.setattr(htmlurl, '_REQUEST_LIMIT', limit)
+            patch.setattr(_urlfetch, '_REQUEST_LIMIT', limit)
             found.append(htmlurl._run_url(SITE, render_js='always', body_only=True))
     (_, whole, text), limited = found
     # THEN only the last one fails, never leaves, and the receipt differs in nothing else
@@ -1057,7 +1051,7 @@ def test_page_address_beyond_the_request_limit_stays_refused(monkeypatch, body, 
     # GIVEN a page whose script leads to another one, and no request left for that
     source = '<html><body>%s<script>location.href="/next"</script></body></html>' % body
     calls = serve(htmlurl, monkeypatch, {SITE: ok((HTML_TYPE,), source.encode())})
-    monkeypatch.setattr(htmlurl, '_REQUEST_LIMIT', 1)
+    monkeypatch.setattr(_urlfetch, '_REQUEST_LIMIT', 1)
     # WHEN it is converted
     code, receipt, _ = htmlurl._run_url(SITE, render_js='always', body_only=True)
     acquisition = receipt['acquisition']

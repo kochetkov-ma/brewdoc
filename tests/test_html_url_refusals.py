@@ -11,7 +11,7 @@ import time
 import zipfile
 from pathlib import Path
 
-from brewdoc import _urlrefusal, htmljs, htmlurl, output, selfcheck
+from brewdoc import _urlchain, _urlnet, _urlrefusal, htmljs, htmlurl, output, selfcheck
 from brewdoc.common import BrewdocError
 from brewdoc.service import LOCAL_ONLY
 from test_cli import encrypt
@@ -53,8 +53,8 @@ def test_refusal_before_any_connection_names_the_cause_and_a_next_step(monkeypat
     # GIVEN addresses and options that no server needs to judge, an existing output and an observable network
     out, contacts, results = tmp_path / "kept.md", [], {}
     out.write_bytes(b"previous output")
-    monkeypatch.setattr(htmlurl, "_dns_lookup", lambda *args: contacts.append(args))
-    monkeypatch.setattr(htmlurl, "_connect", lambda *args: contacts.append(args))
+    monkeypatch.setattr(_urlnet, "_dns_lookup", lambda *args: contacts.append(args))
+    monkeypatch.setattr(_urlnet, "_connect", lambda *args: contacts.append(args))
     # WHEN URL acquisition rejects each
     for name, (url, options, *_, step) in BEFORE_CONNECTING.items():
         code, receipt, markdown = htmlurl._run_url(url, out, **options)
@@ -113,8 +113,8 @@ def test_unreachable_server_is_named_after_ten_seconds_of_connecting(monkeypatch
             raise TimeoutError("synthetic silence")
 
     monkeypatch.setattr(htmlurl.time, "monotonic", lambda: clock[0])
-    monkeypatch.setattr(htmlurl, "_dns_lookup", lambda *args: ("93.184.216.34",))
-    monkeypatch.setattr(htmlurl.socket, "socket", lambda *args: Silent())
+    monkeypatch.setattr(_urlnet, "_dns_lookup", lambda *args: ("93.184.216.34",))
+    monkeypatch.setattr(_urlnet.socket, "socket", lambda *args: Silent())
     assert limits == [], "no attempt precedes the call"
     # WHEN the default 30 s acquisition connects
     code, receipt, _markdown = htmlurl._run_url("http://example.com/")
@@ -140,7 +140,7 @@ def test_text_outside_the_closed_list_never_reaches_the_receipt(monkeypatch):
     results = {}
     # WHEN each ends an acquisition
     for name, (make, _stage) in INTERNAL.items():
-        monkeypatch.setattr(htmlurl, "_fetch", failing(make))
+        monkeypatch.setattr(_urlchain, "_open_page", failing(make))
         code, receipt, _markdown = htmlurl._run_url(PAGE)
         results[name] = (code, receipt["reason"], receipt["acquisition"]["refusal_stage"], SECRET in json.dumps(receipt))
     # THEN only the stage is shown
@@ -355,8 +355,9 @@ def test_defect_of_our_own_stays_visible(monkeypatch):
 def test_every_reason_that_url_code_raises_is_in_the_closed_list():
     # GIVEN every literal message that the URL modules pass to an error, and every reason for an engine message
     raised = set()
-    for module in ("htmlurl", "_urlpage", "_urlpolicy"):
-        tree = ast.parse(Path(htmlurl.__file__).with_name(module + ".py").read_text(encoding="utf-8"))
+    package = Path(htmlurl.__file__).parent
+    for path in {package / "htmlurl.py", *package.glob("_url*.py")} - {package / "_urlrefusal.py"}:  # It holds the list itself.
+        tree = ast.parse(path.read_text(encoding="utf-8"))
         for call in (node for node in ast.walk(tree) if isinstance(node, ast.Call)):
             name = getattr(call.func, "id", "")
             if name == "_error" or name.startswith("URL") and name.endswith("Error") or name == "BrewdocError":

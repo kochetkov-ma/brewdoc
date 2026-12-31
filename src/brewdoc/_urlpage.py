@@ -13,52 +13,19 @@ from contextlib import suppress
 from dataclasses import dataclass, replace
 from html import escape
 from itertools import islice
-from urllib.parse import unquote, urlsplit
+from urllib.parse import urlsplit
 
 from brewdoc import htmltext
 from brewdoc._htmltree import _declared_state, _is_slide
+from brewdoc._urlcheck import _ASKING, _CAPTCHA_SERVICES, _CHALLENGE_CODE, _CHECK_CODE, _CHECKING
 from brewdoc._urlcss import apply_display, not_hidden_by_style
-from brewdoc._urlpolicy import (_BODY_LIMIT, _CONTENT_TAGS, _WRITES, URLPolicyError, URLResourceError,
-                                _browser_target, _error, _request_key, _script_kind, _stored_writes, _validate_url)
+from brewdoc._urlmedia import _ATTRIBUTES
+from brewdoc._urlpolicy import (_BODY_LIMIT, _CONTENT_TAGS, _REDIRECTS, _WRITES, URLPolicyError, URLResourceError,
+                                _error, _own_host, _request_key, _script_kind, _stored_writes, _validate_url)
 from brewdoc.common import BrewdocError, _joined_url, new_tally
 
-_RECEIPT_ERROR_LIMIT = 16
-_REDIRECTS = frozenset({301, 302, 303, 307, 308})
 # Weak challenge markers and shell evidence count only below this visible text length.
 _PAGE_TEXT_LIMIT = 1000
-# Marks in the scripts and addresses of a page that is a bot check. The check answers itself, so its scripts never run.
-_CHECK_CODE = {"/.well-known/ddos-guard/": "ddos-guard", "gokuprops": "aws-waf", "_cf_chl_opt": "cloudflare",
-               "__cf_chl_f_tk": "cloudflare"}
-# What such a page says while it works, and what a page says that waits for its visitor.
-_CHECKING = ("checking your browser", "проверка браузера", "проверяем браузер", "проверка вашего браузера")
-_ASKING = ("please enable cookies", "вы не робот", "are you a robot")
-# These count in the scripts and addresses of a page, never in its text.
-_CHALLENGE_CODE = (*_CHECK_CODE, "/cdn-cgi/challenge-platform/", "/_fs-ch-")
-# Captcha services by host and path. Their script alone is no check: it fills no page, but shops load it too.
-_CAPTCHA_SERVICES = (("token.awswaf.com/", "aws-waf"), ("hcaptcha.com/", "hcaptcha"), ("google.com/recaptcha/", "recaptcha"),
-                     ("recaptcha.net/recaptcha/", "recaptcha"), ("gstatic.com/recaptcha/", "recaptcha"),
-                     ("challenges.cloudflare.com/turnstile/", "cloudflare"), ("check.ddos-guard.net/", "ddos-guard"))
-# Hosts that serve only a check, and where other hosts take answers, by decoded path. BrewDoc answers no check, so nothing goes there.
-_CHECK_HOSTS = {
-    "aws-waf": r"(?:.*\.)?awswaf\.com", "hcaptcha": r"api\.hcaptcha\.com", "datadome": r"(?:.*\.)?captcha-delivery\.com",
-    "yandex-smartcaptcha": r"smartcaptcha\.(?:yandexcloud\.net|cloud\.yandex\.(?:ru|com))",
-    "friendlycaptcha": r"(?:.*\.)?frcapi\.com|(?:.*-)?api\.friendlycaptcha\.(?:com|eu)",
-    "arkose": r"(?:client-)?api\.(?:arkoselabs|funcaptcha)\.com"}
-_CHECK_ANSWERS = {
-    "hcaptcha": r"(?:[^/]*\.)?hcaptcha\.com\.?/(?:getcaptcha|checkcaptcha|checksiteconfig|siteverify)(?:/.*)?",
-    "recaptcha": r"(?:(?:www|recaptcha)\.)?(?:google\.com|recaptcha\.net)\.?/recaptcha/(?:api2|enterprise|api)/"
-                 r"(?:reload|userverify|replaceimage|clr|siteverify)",
-    "datadome": r"api-js\.datadome\.co\.?/js",
-    "cloudflare": r"[^/]*/cdn-cgi/challenge-platform/(?!(?:.*/)?(?:scripts|orchestrate)/).*",
-    "ddos-guard": r"[^/]*/\.well-known/ddos-guard/(?!.*\.js$).*",
-    "arkose": r"(?:[^/]*\.)?(?:arkoselabs|funcaptcha)\.com\.?/fc/(?![\w./-]*\.m?js$).*",
-    "akamai": r"[^/]*/_sec/(?:cp_challenge/)?verify(?:/.*)?",
-    "anubis": r"[^/]*/(?:.*/)?\.within\.website/x/cmd/anubis/api/.*",
-    "fastly": r"[^/]*/_fs-ch-[^/]*/fst-post-back",
-    "human": r"collector(?:-[^/]*)?\.perimeterx\.net\.?/api/.*"}
-_CHECK_HOST = re.compile("(?:" + "|".join("(%s)" % host for host in _CHECK_HOSTS.values()) + r")\.?")
-_CHECK_RESULTS = re.compile("(?:" + "|".join("(%s)" % place for place in _CHECK_ANSWERS.values()) + ")/*", re.DOTALL)
-_CHECK_SCRIPT = re.compile(r"[\w./-]+\.m?js", re.ASCII)
 # The box that a visitor must answer. Its script may come from another script, so any address on the page counts.
 _CAPTCHA_BOX = ".g-recaptcha, .h-captcha, .cf-turnstile, [data-sitekey]"
 _ROBOT_QUESTION = re.compile(r"not a robot|\bare (?:a )?human\b|\bverify (?:that )?you(?:r visit| are)\b|kein roboter|"
@@ -92,7 +59,7 @@ _WAITING_PARTS = ("loading", "wait", "cargando", "carrega", "lade", "lädt", "wa
 _NO_WAITING = frozenset(("button", "h1", "h2", "h3", "h4", "h5", "h6", "noscript", "script", "style", "template", "textarea"))
 # A page of fewer words and marks than this may be a mere shell.
 _FEW_PARTS = 10
-# No fixed label of an error or of loading has so many words, not even with the parts of a long host name.
+# Of the fixed labels of errors and loading only one that names a host of more than 40 parts has more words.
 _WORDY = 60
 # So many headings or application roots are read, because nested ones hold the same text again and again.
 _NODE_LIMIT = 20
@@ -127,51 +94,10 @@ _TEXT_FIELDS = ("headline", "name", "description", "articleBody", "text", "revie
 # Innermost text blocks only, so nested blocks never repeat their text.
 _NOSCRIPT_BLOCKS = ":is({0}):not(:has({0}))".format("h1, h2, h3, h4, p, li, dt, dd, blockquote")
 _NOSCRIPT_NOTES = (*_NO_JAVASCRIPT, "javascript is disabled")  # Noscript blocks holding these drop.
-# A page that forwards within 5 seconds and shows less text than this holds nothing but the forwarding.
-_FORWARD_TEXT_LIMIT = 300
 _LEADS_ON = re.compile(r"\b(?:redirect|weiterleit|weitergeleitet|redirig|redirecion|redireccion|перенаправ)", re.I)
 # The whole text of a page that only leads on. Any other word is content.
 _ONLY_LEADS_ON = re.compile(r"if you are not redirected(?: automatically)?,? (?:please )?(?:click|follow|use)(?: on)? "
                             r"(?:the|this) link(?: to example| below)? ?[.:!]?", re.I)
-_FORWARD = re.compile(r"""\s*0*[0-5](?:\.[\d.]*)?(?:\s*[;,]\s*|\s+)(?:url\s*=\s*)?(?:"([^"]*)|'([^']*)|(.*))""",
-                      re.ASCII | re.IGNORECASE | re.DOTALL)
-# The only whole scripts that set one literal cookie for the whole site and load the page again. Longer pages do more.
-_RELOAD_PAGE_LIMIT = 16384
-_COOKIE = r"""(?P<quote>["'])(?P<name>[\w!#-&*+.^`|~-]+)=(?P<value>[!#-&(-+\--:<-\[\]-~]+)"""
-_RELOAD = r"(?:window\.)?location(?:\.reload\((?:true)?\)|(?:\.href)?\s*=\s*(?:window\.)?location\.href)[\s;]*"
-# A year that is over or near would delete the cookie, so the date must lie far ahead whatever the clock says.
-_FAR_DATE = r"expires=[A-Z][a-z]{2}, \d\d[ -][A-Z][a-z]{2}[ -](?:20[3-9]|2[1-9]\d)\d \d\d:\d\d:\d\d GMT"
-_COOKIE_LITERAL = re.compile(
-    r"\s*document\.cookie\s*=\s*" + _COOKIE + r"""(?P=quote)\s*\+\s*(?P<rest>["']);\s*""" + _FAR_DATE +
-    r";\s*path=/(?P=rest)\s*;\s*" + _RELOAD, re.ASCII)
-# The cookie and its attributes in one text: the path must stand there. An end without a month counts as none.
-_COOKIE_TEXT = re.compile(
-    r"\s*document\.cookie\s*=\s*" + _COOKIE + r"""(?=;(?:[^"']*;)?\s*path=/)"""
-    r"""(?:;\s*(?:path=/|max-age=[1-9]\d*+|expires=[\d*]++|""" + _FAR_DATE + r"""))+(?P=quote)\s*;\s*""" + _RELOAD, re.ASCII)
-_COOKIE_HELPER = re.compile(
-    r"\s*function\s+(?P<helper>[A-Za-z_]\w*)\(\)\s*\{\s*var\s+(?P<date>[A-Za-z_]\w*)\s*=\s*new Date\(\)\s*;"
-    r"\s*var\s+(?P<time>[A-Za-z_]\w*)\s*=\s*(?P=date)\.getTime\(\)\s*;\s*(?P=time)\s*\+=\s*[1-9]\d*\s*\*\s*1000\s*;"
-    r"\s*(?P=date)\.setTime\((?P=time)\)\s*;\s*document\.cookie\s*=\s*" + _COOKIE +
-    r"""(?P=quote)\s*\+\s*(?P<lead>["']);\s*expires=(?P=lead)\s*\+\s*(?P=date)\.to(?:GMT|UTC)String\(\)\s*\+"""
-    r"""\s*(?P<rest>["']);\s*path=/(?P=rest)\s*;\s*\}\s*(?P=helper)\(\)\s*;\s*""" + _RELOAD, re.ASCII)
-# The only whole script that may do so on a page with content, unless its cookie is there or the address lacks a word.
-_GUARDED_RELOAD = re.compile(
-    r"""function\s+getCookie\(name\)\s*\{\s*var\s+value\s*=\s*"; "\s*\+\s*document\.cookie\s*;"""
-    r"""\s*var\s+parts\s*=\s*value\.split\("; "\s*\+\s*name\s*\+\s*"="\)\s*;"""
-    r"""\s*if\s*\(parts\.length\s*==\s*2\)\s*return parts\.pop\(\)\.split\(";"\)\.shift\(\)\s*;\s*\}"""
-    r"""\s*if\s*\(\s*window\.location\.href\.indexOf\("(?P<word>[\w=-]+)"\)\s*>=\s*0\s*\)\s*\{"""
-    r"""\s*if\s*\(!getCookie\('(?P<guard>[\w-]+)'\)\)\s*\{(?=\s*document\.cookie\s*=\s*["'](?P=guard)=)"""
-    + _COOKIE_TEXT.pattern + r"\}\s*\}", re.ASCII)
-# The function that Dreamweaver wrote into pages, and its call for one address. A line comment must end with its line.
-_ONLOAD_FUNCTION = re.compile(
-    r"\s*+(?:<!--[ \t]*+[\r\n]\s*+)?function\s+MM_goToURL\(\)\s*\{\s*//v3\.0[ \t]*+[\r\n]\s*var\s+i\s*,\s*args\s*=\s*MM_goToURL\.arguments\s*;"
-    r"\s*document\.MM_returnValue\s*=\s*false\s*;\s*for\s*\(i\s*=\s*0\s*;\s*i\s*<\s*\(args\.length\s*-\s*1\)\s*;\s*i\s*\+=\s*2\)"
-    r"""\s*eval\(args\[i\]\s*\+\s*"\.location='"\s*\+\s*args\[i\+1\]\s*\+\s*"'"\)\s*;\s*\}\s*(?://[ \t]*-->\s*)?""", re.ASCII)
-_ONLOAD_CALL = re.compile(r"\s*+MM_goToURL\('parent',\s*'([^'\\\r\n]+)'\)\s*;\s*return document\.MM_returnValue\s*+;?\s*", re.ASCII)
-# A `<noscript>` counts only without content: it may hold the only text of the page, which a failed reload would lose.
-_BLANK_PAGE = frozenset(("html", "head", "body", "meta", "title", "script", "noscript", "-comment"))
-_VOID_ELEMENTS = frozenset("area base br col embed hr img input link meta param source track wbr".split())
-_ATTRIBUTES = r"""(?:[^<>"'/]|"[^"]*"|'[^']*'|/(?!>))*+"""
 # What may stand in a head. The first anything else starts the body, and so many parts are read at most.
 # A comment without an end is no tag, else every one is searched to the end of the page.
 _HEAD_PARTS = 5000
@@ -180,10 +106,6 @@ _HEAD_PART = re.compile(r"\s+|<!--.*?-->|<(?:!(?!--)|\?)[^>]*>|<(?:/?html|head|m
 # Such a `<noscript>` stays in the head. Any other content breaks out of it and passes for text of the page.
 _HEAD_NOSCRIPT = re.compile(r"(?:\s+|<!--.*?-->|<(?:link|meta)(?=[\s/>])" + _ATTRIBUTES + "/?>"
                             r"|<style(?=[\s/>])" + _ATTRIBUTES + r">.*?</style\s*>)*+", re.DOTALL | re.I)
-# Comments, scripts and styles are matched to skip them; only CDATA and empty elements change.
-_XHTML = re.compile(r"<!--.*?(?:-->|\Z)|<(script|style)(?=[\s/>])" + _ATTRIBUTES + r">.*?(?:</\1\s*>|\Z)"
-                    r"|<!\[CDATA\[(?P<data>.*?)(?:\]\]>|\Z)"
-                    r"|<(?P<tag>[A-Za-z][\w:.-]*+)(?P<attributes>" + _ATTRIBUTES + ")/>", re.DOTALL)
 
 
 @dataclass(frozen=True)
@@ -426,149 +348,9 @@ def _sheet_url(base: str, href: str) -> tuple[str, str] | None:
         return None
 
 
-def _html_syntax(source: str) -> str:
-    """Rewrite XHTML empty elements and CDATA; an HTML parser would swallow the text after or inside them."""
-    def rewrite(match: re.Match) -> str:
-        """Close one empty element, or escape one CDATA section."""
-        if match["data"] is not None:
-            return escape(match["data"], quote=False)
-        if match["tag"] is None or match["tag"].lower() in _VOID_ELEMENTS:
-            return match[0]
-        return "<%s%s></%s>" % (match["tag"], match["attributes"], match["tag"])
-
-    return _XHTML.sub(rewrite, source)
-
-
-def _only_forwards(parser) -> bool:
-    """Tell whether a page that sends its reader on shows next to nothing itself; this drops its hidden parts."""
-    parser.strip_tags(["script", "style", "template", "noscript"])
-    for node in reversed(parser.css("body [hidden], body [aria-hidden], body [style]")):
-        if htmltext._hidden(node):
-            node.decompose()
-    return parser.body is None or len(" ".join(parser.body.text(separator=" ").split())) < _FORWARD_TEXT_LIMIT
-
-
 def _site_key(url: str) -> str:
     """Return scheme, host and port of a checked address; a leading `www.` names the same site."""
     return _request_key(url)[0].replace("://www.", "://", 1)
-
-
-def _script_redirect(pages: list[str], url: str, target: str) -> tuple[bool, frozenset[str]]:
-    """Tell whether to follow scripts to a checked address, and which words that leaves behind: a few, but none for another site.
-    Words count unless they say that something loads or that the page leads on."""
-    words = set()
-    for html in pages:
-        parser, labels, links = htmltext.LexborHTMLParser(_fallback_in_body(html)), {}, {}
-        if not _only_forwards(parser):
-            return False, frozenset()
-        nodes = list(_page_nodes(parser.body))
-        leads = any(node.tag == "-text" and _LEADS_ON.search(node.text()) for node in nodes)
-        said = [node.attributes.get("alt") or "" if node.tag == "img" else node.text() for node in nodes
-                if node.tag == "img" or node.tag == "-text" and node.text().strip() and not _is_waiting(node, labels)
-                and not (leads and (_LEADS_ON.search(node.text()) or _inherited(
-                    node.parent, links, lambda parent: parent.tag == "a" or None)))]
-        parts = _WORDS.findall(" ".join(said)) + ["<cell>"] * any(node.tag in ("td", "th") for node in nodes)
-        if not _says_little(parts):
-            return False, frozenset()
-        words.update(parts)
-    return not words or _site_key(target) == _site_key(url), frozenset(words)
-
-
-def _chosen_link(html: str, url: str, target: str) -> tuple[bool, frozenset[str]]:
-    """Tell whether to follow scripts from a page of links to its own site to one of them, and which words that leaves behind.
-    Beside its links it shows only a few words, and no number or table cell anywhere: a list of languages, not of prices."""
-    parser = htmltext.LexborHTMLParser(_fallback_in_body(html))
-    base, links, labels, said = _page_base(parser, url), set(), [], []
-    for node in _page_nodes(parser.body):
-        text = node.text() if node.tag == "-text" else node.attributes.get("alt") or "" if node.tag == "img" else ""
-        link = text.strip() and next((up for up in htmltext._ancestors(node) if up.tag == "a" and up.attributes.get("href")), None)
-        if link:
-            links.add(_sheet_url(base, link.attributes["href"]))
-            labels += _WORDS.findall(text)
-        else:
-            said += ["<cell>"] if node.tag in ("td", "th") else _WORDS.findall(text)
-    here, there = _request_key(url), _request_key(target)
-    if (there == here or there not in links or None in links or {_site_key(origin) for origin, _path in links} != {_site_key(url)}
-            or not _says_little(said) or any(map(str.isdigit, "".join(labels)))):
-        return False, frozenset()
-    return True, frozenset((*labels, *said))
-
-
-def _may_lead(html: str, url: str, headers: tuple[tuple[str, str], ...]) -> bool:
-    """Tell whether a page may lead on or load again: neither a login nor a page with a captcha or bot check."""
-    check = _page_check(html, url, headers)
-    return check.captcha is None and check.kind in (None, "shell")
-
-
-def _client_redirect(html: str, url: str, headers: tuple[tuple[str, str], ...]) -> str | None:
-    """Return where a page that only forwards sends its reader; reloads and challenge pages stay as they are."""
-    if not re.search("refresh", html, re.I):
-        return None
-    parser = htmltext.LexborHTMLParser(html)
-    forwards = (_FORWARD.match(node.attributes.get("content") or "") for node in parser.css("meta[http-equiv]")
-                if (node.attributes["http-equiv"] or "").strip().lower() == "refresh"
-                and not any(parent.tag == "noscript" for parent in htmltext._ancestors(node)))
-    target = _browser_target(next((next(filter(None, match.groups()), "") for match in forwards if match), ""))
-    if (not target or _sheet_url(base := _page_base(parser, url), target) == _request_key(url)
-            or not _only_forwards(parser) or not _may_lead(html, url, headers)):
-        return None
-    try:
-        return _joined_url(base, target)
-    except ValueError:
-        return target  # The caller refuses it with every other unusable target.
-
-
-def _blank_page_script(html: str, needed: str) -> tuple[str, str] | None:
-    """Return the code of the one inline script of an empty page, and the `onload` of its body."""
-    if len(html) > _RELOAD_PAGE_LIMIT or needed not in html:
-        return None
-    parser = htmltext.LexborHTMLParser(_fallback_in_body(html))
-    scripts = parser.css("script")
-    if len(scripts) != 1 or "src" in scripts[0].attributes or _script_kind(
-            scripts[0].attributes.get("type"), "nomodule" in scripts[0].attributes) != "script":
-        return None
-    for node in parser.root.traverse(include_text=True):
-        if (node.parent.tag not in ("script", "title") and node.text().strip() if node.tag == "-text" else
-                node.tag not in _BLANK_PAGE or node.parent is not None and node.parent.tag == "noscript"):
-            return None
-    return scripts[0].text(), parser.body.attributes.get("onload") or "" if parser.body is not None else ""
-
-
-def _reload_cookie(html: str, url: str, headers: tuple[tuple[str, str], ...]) -> tuple[str, str] | None:
-    """Return name and value of the one literal cookie that an empty page sets before it loads itself again."""
-    code, _onload = _blank_page_script(html, "document.cookie") or ("", "")
-    match = _COOKIE_LITERAL.fullmatch(code) or _COOKIE_TEXT.fullmatch(code) or _COOKIE_HELPER.fullmatch(code)
-    if match is None:
-        return None
-    return (match["name"], match["value"]) if _may_lead(html, url, headers) else None
-
-
-def _onload_target(html: str, url: str, headers: tuple[tuple[str, str], ...]) -> str | None:
-    """Return the address of the same site that an empty page opens by the `MM_goToURL` of Dreamweaver."""
-    code, onload = _blank_page_script(html, "MM_goToURL") or ("", "")
-    match = _ONLOAD_FUNCTION.fullmatch(code) and _ONLOAD_CALL.fullmatch(onload)
-    if not match:
-        return None
-    try:
-        target = _validate_url(_joined_url(url, _browser_target(match[1])))
-    except (BrewdocError, ValueError):
-        return None
-    return target if _site_key(target) == _site_key(url) and _may_lead(html, url, headers) else None
-
-
-def _guarded_reload(html: str, url: str, shown: str) -> tuple[str, str] | None:
-    """Return name and value of the literal cookie that a page with content sets before it loads itself again.
-    `shown` is what its scripts read as `document.cookie`."""
-    if not _GUARDED_RELOAD.search(html):
-        return None
-    for node in htmltext.LexborHTMLParser(_fallback_in_body(html)).css("script"):
-        match = _GUARDED_RELOAD.fullmatch(node.text().strip())
-        if (match and "src" not in node.attributes and match["word"] in url
-                and _script_kind(node.attributes.get("type"), "nomodule" in node.attributes) == "script"
-                and not any(parent.tag == "noscript" for parent in htmltext._ancestors(node))
-                and match["name"] not in (pair.partition("=")[0] for pair in shown.split("; "))):
-            return match["name"], match["value"]
-    return None
 
 
 # A place that a script fills, with the zero before a counter.
@@ -728,40 +510,6 @@ def _no_text_refusal(html: str, *, rendered: bool) -> BrewdocError:
                   else "URL page has no readable text", "no_readable_text")
 
 
-def _acquisition(render_js: bool) -> dict:
-    """Create the fixed URL receipt envelope before any acquisition can fail."""
-    return {"mode": "javascript" if render_js else "static", "requested_url": None,
-            "final_url": None, "effective_base_url": None, "url_sha256": None,
-            "response": {"entity_bytes": None, "entity_sha256": None,
-                         "body_bytes": None, "body_sha256": None},
-            "snapshot": {"kind": None, "bytes": None, "sha256": None},
-            "engine": ({"name": "quickjs-ng", "version": None,
-                        "dom_name": "linkedom", "dom_version": None} if render_js else None),
-            "capture_status": "refused", "first_cause": None, "errors": [], "error_count": 0,
-            "pending": {"requests": None, "timers": None, "modules": None, "promises": None, "jobs": None},
-            "counts": {"requests": 0, "promise_jobs": 0, "timer_callbacks": 0},
-            "unsupported_resources": (["stylesheets", "images", "subframes", "media",
-                                       "service_workers", "websockets", "web_rtc", "navigation",
-                                       "layout", "canvas", "closed_shadow_roots", "browser_state",
-                                       "parser_blocking_order", "async_script_order"] if render_js else
-                                      ["scripts", "stylesheets", "images", "subframes", "media", "browser_state"]),
-            "refusal_stage": None, "soft_window_seconds": None,
-            "soft_window_origin": None, "timeout_seconds": None, "http_status": None, "redirect_count": 0,
-            "challenge": None, "charset": None, "charset_source": None, "render_js": None}
-
-
-def _record_partial(acquisition: dict, category: str, resource_url: str | None = None) -> None:
-    """Count one diagnostic about the whole page once. In a full list it replaces one about a single script."""
-    acquisition["capture_status"] = "partial"
-    entry = {"category": category, "resource_url": resource_url}
-    if entry in acquisition["errors"]:
-        return
-    acquisition["error_count"] += 1
-    if len(acquisition["errors"]) == _RECEIPT_ERROR_LIMIT:
-        del acquisition["errors"][_RECEIPT_ERROR_LIMIT // 2]  # The few about the whole page stand at the end.
-    acquisition["errors"].append(entry)
-
-
 def _runnable_scripts(html: str) -> bool:
     """Tell whether a page has at least one script that the engine would run."""
     return any(_script_kind(node.attributes.get("type"), "nomodule" in node.attributes)
@@ -794,12 +542,12 @@ def _shows_loading(snapshot: bytes, *, short: bool = False) -> bool:
                             if node.tag == "-text") < _PAGE_TEXT_LIMIT
 
 
-def _quiet(acquisition: dict) -> bool:
+def _quiet(first_cause: dict | None, pending: dict, errors: list[dict]) -> bool:
     """Tell whether scripts ended by themselves; notes about style, storage or policy leave nothing open."""
     notes = {"csp_policy_unsupported", "ephemeral_storage_only", "inline_style_only"}
-    return ((acquisition["first_cause"] or {}).get("kind") != "limit"
-            and all(type(count) in (int, bool) and not count for count in acquisition["pending"].values())
-            and all(error["category"] in notes for error in acquisition["errors"]))
+    return ((first_cause or {}).get("kind") != "limit"
+            and all(type(count) in (int, bool) and not count for count in pending.values())
+            and all(error["category"] in notes for error in errors))
 
 
 def _loading_only(text: str) -> bool:
@@ -946,11 +694,6 @@ def _module_preload(node) -> bool:
             and bool((attrs.get("href") or "").strip()))
 
 
-def _own_host(host: str, own: frozenset) -> bool:
-    """Tell whether a host is one of the page's own or below one of them."""
-    return any(host == name or host.endswith("." + name) for name in own)
-
-
 def _tracked(source: str, own: frozenset) -> bool:
     """Tell whether a script source names a known tracker; the page's own hosts name none."""
     host = _SOURCE_HOST.match(source)
@@ -1065,12 +808,11 @@ def _linked_alternative(parser) -> tuple | None:
     return href, head, hashlib.sha256(body.html.encode("utf-8")).digest()
 
 
-def _failed_startup(acquisition: dict, before: PageCheck, after: PageCheck) -> bool:
+def _failed_startup(partial: bool, errors: list[dict], before: PageCheck, after: PageCheck) -> bool:
     """Restore a linked alternative only when a failed script left the original page unchanged."""
     failures = {"script_resource_failed", "script_execution_failed", "unhandled_promise_rejection"}
     return (before.linked_view is not None and before.linked_view == after.linked_view
-            and acquisition["capture_status"] == "partial"
-            and any(error["category"] in failures for error in acquisition["errors"]))
+            and partial and any(error["category"] in failures for error in errors))
 
 
 def _primary_context(html: str, *, rendered: bool) -> bytes | None:
@@ -1094,17 +836,6 @@ def _primary_collapsed(before: PageCheck, after: PageCheck, original: str, rende
         return False
     context = _primary_context(rendered, rendered=True)
     return context is not None and context == _primary_context(original, rendered=False)
-
-
-def _answers_check(url: str, kind: str | None = None) -> str | None:
-    """Name the known check that a request to this valid address may answer, however it is written.
-    Of a host that serves only a check, a page may load a script file: `kind` "script" or "module"."""
-    parts = urlsplit(url)
-    path = re.sub("//+", "/", unquote(parts.path))
-    if not (kind in ("script", "module") and _CHECK_SCRIPT.fullmatch(path)) and (host := _CHECK_HOST.fullmatch(parts.hostname)):
-        return tuple(_CHECK_HOSTS)[host.lastindex - 1]
-    found = _CHECK_RESULTS.fullmatch(parts.hostname + path)
-    return tuple(_CHECK_ANSWERS)[found.lastindex - 1] if found else None
 
 
 def _loaded_captcha(parser, page) -> tuple[str | None, bool]:

@@ -9,7 +9,7 @@ import time
 
 import pytest
 
-from brewdoc import htmljs, htmlurl
+from brewdoc import _urlfetch, _urlnet, htmljs, htmlurl
 
 
 DOCUMENT = "https://site.test/"
@@ -64,12 +64,12 @@ def test_post_redirect_is_refused_before_reading_a_truncated_entity(monkeypatch)
         return owned
 
     monkeypatch.setattr(response, "read1", read)
-    monkeypatch.setattr(htmlurl, "_resolve", lambda *arguments: ["93.184.216.34"])
-    monkeypatch.setattr(htmlurl, "_connect", lambda *arguments: RedirectConnection())
+    monkeypatch.setattr(_urlnet, "_resolve", lambda *arguments: ["93.184.216.34"])
+    monkeypatch.setattr(_urlnet, "_connect", lambda *arguments: RedirectConnection())
     monkeypatch.setattr(htmlurl.threading, "Timer", timer)
     # WHEN the guarded HTTP boundary receives a POST redirect with a truncated entity.
     with pytest.raises(htmlurl.URLPolicyError) as refused:
-        htmlurl._request("https://fixture.test/search", time.monotonic() + 10,
+        _urlnet._request("https://fixture.test/search", time.monotonic() + 10,
                          "*/*", method="POST", body=b"original query")
     # THEN known redirect policy wins without body reads, replay or leaked ownership.
     assert type(refused.value) is htmlurl.URLPolicyError, "a body-framing fault must not replace the known refusal of the redirect"
@@ -95,11 +95,11 @@ REFUSED_OPTIONS = {
 def test_request_outside_the_rules_is_refused_before_any_connection(monkeypatch):
     # GIVEN a request that a page may send, each time with one option outside the rules
     calls, found = [], {}
-    monkeypatch.setattr(htmlurl, "_request", lambda *args, **options: calls.append(args))
+    monkeypatch.setattr(_urlnet, "_request", lambda *args, **options: calls.append(args))
     # WHEN the parent is asked to send each
     for name, (changes, _reason) in REFUSED_OPTIONS.items():
         with pytest.raises(htmlurl.URLPolicyError) as refused:
-            htmlurl._fetch(OTHER, **{"kind": "api", "origin": DOCUMENT, **changes})
+            _urlfetch._fetch(OTHER, **{"kind": "api", "origin": DOCUMENT, **changes})
         found[name] = (str(refused.value), refused.value.acquisition_stage)
     # THEN each names its own rule at the url stage, and nothing is sent
     assert (found, calls) == ({name: (reason, "url") for name, (_changes, reason) in REFUSED_OPTIONS.items()}, []), \

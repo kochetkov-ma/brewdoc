@@ -12,7 +12,7 @@ import pytest
 from inspection_contract import rendering_bytes, rendering_result, rendering_stdout
 
 import brewdoc
-from brewdoc import _htmltree, cli, htmljs, htmltext, htmlurl
+from brewdoc import _htmltree, _urlchain, cli, htmljs, htmltext
 from test_contract import refused_receipt, zero_tally
 from test_html import (ARTICLE_OMISSION, HTML_OMISSIONS, LINKS_OMISSION, expected_document, expected_receipt,
                        expected_refusal, supported_html)
@@ -533,16 +533,14 @@ def frozen_url(monkeypatch, source, render_js):
     body = payloads[render_js]
     calls = []
 
-    def fetch(url, *, budget, **options):
+    def fetch(url, *, usage, **options):
         """Record one successful guarded acquisition at the external I/O seam."""
         calls.append(url)
-        budget["accepted_requests"] += 1
+        usage.accepted_requests += 1
         return {"status": 200, "redirects": (), "final_url": url, "body": body, "entity": body,
-                "headers": (("Content-Type", "text/html"),),
-                "body_sha256": hashlib.sha256(body).hexdigest(),
-                "entity_sha256": hashlib.sha256(body).hexdigest()}
+                "headers": (("Content-Type", "text/html"),)}
 
-    monkeypatch.setattr(htmlurl, "_fetch", fetch)
+    monkeypatch.setattr(_urlchain, "_open_page", fetch)
     monkeypatch.setattr(htmljs, "_check_runtime", lambda **options: None)
     monkeypatch.setattr(htmljs, "render", lambda *args, **options: {
         "html": source, "capture_status": "partial", "errors": [{"category": "script", "resource_url": None}],

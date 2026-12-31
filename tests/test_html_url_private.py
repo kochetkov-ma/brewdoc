@@ -8,7 +8,7 @@ import threading
 
 import pytest
 
-from brewdoc import htmlurl
+from brewdoc import _urlnet, htmlurl
 from test_html_js_content import native_supported
 
 TEXT = "The ferry leaves at 9.\n"
@@ -72,8 +72,8 @@ def web(monkeypatch):
             """Return the address that was asked for."""
             return getattr(self, "public", None) or super().getpeername()
 
-    monkeypatch.setattr(htmlurl, "_dns_lookup", lambda host, *_rest: HOSTS[host])
-    monkeypatch.setattr(htmlurl.socket, "socket", Routed)
+    monkeypatch.setattr(_urlnet, "_dns_lookup", lambda host, *_rest: HOSTS[host])
+    monkeypatch.setattr(_urlnet.socket, "socket", Routed)
     yield first, seen
     for server in servers:
         server.shutdown()
@@ -116,8 +116,8 @@ def test_only_the_typed_host_may_be_private_and_only_with_the_switch(web):
 
 def test_only_the_private_addresses_of_a_mixed_name_are_dialled(web, monkeypatch):
     # GIVEN a typed name with a public, a scoped and a private address
-    dialled, real = [], htmlurl._connect
-    monkeypatch.setattr(htmlurl, "_connect", lambda url, address, *rest, **options: (
+    dialled, real = [], _urlnet._connect
+    monkeypatch.setattr(_urlnet, "_connect", lambda url, address, *rest, **options: (
         dialled.append(address), real(url, "127.0.0.1", *rest, **options))[1])
     # WHEN it is read with the switch
     result = read(web, "nas.local", "/", allow_private=True)
@@ -167,6 +167,6 @@ def test_address_where_a_cloud_gives_out_keys_must_be_typed():
     rows = {("169.254.169.254", "169.254.169.254"): True, ("169.254.169.254", "nas.local"): False, ("fd00:ec2::254", "fd00:ec2::254"): True,
             ("fd00:ec2::254", "nas.local"): False, ("169.254.42.42", "nas.local"): False, ("fd00:42::42", "nas.local"): False, ("169.254.7.7", "nas.local"): True, ("224.0.0.1", "224.0.0.1"): False}
     # WHEN each is judged
-    found = {row: htmlurl._private_address(*row) for row in rows}
+    found = {row: _urlnet._private_address(*row) for row in rows}
     # THEN only the typed number opens it
     assert found == rows, "a name must not lead to the keys of a cloud"

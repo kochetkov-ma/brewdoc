@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from email.utils import mktime_tz, parsedate_tz
 from urllib.parse import urlsplit
 
+from brewdoc._urlcheck import _PROOF
 from brewdoc._urljs import COOKIE_BYTES, COOKIE_LIMIT, TRACKER_COOKIES
 from brewdoc._urlpolicy import _request_target
 
@@ -18,10 +19,6 @@ from brewdoc._urlpolicy import _request_target
 MODES = {"html": "include", "script": "include", "module": "same-origin", "css": "same-origin"}
 _ATTRIBUTE_BYTES = 1024  # Browsers ignore a longer attribute.
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
-# Cookies that prove a passed bot check: Cloudflare, AWS, DataDome, Fastly, Anubis, Akamai, Kasada, HUMAN, Imperva,
-# Sucuri, Yandex, Vercel.
-_PROOF = re.compile(r"cf_clearance|aws-waf-token|datadome|_fs_ch_.*|techaro\.lol-anubis-.*|_abck|KP_UIDz.*|_px.*|reese84|"
-                    r"sucuri_cloudproxy_uuid_.*|spravka|_vcrcs")
 _TRACKER = re.compile(TRACKER_COOKIES)
 _now = time.time  # A replay replaces this name, so call it only as `_now()`.
 
