@@ -44,8 +44,9 @@ _OUTGROWN, _BARRIER = 20, 400
 # Labels beside unfilled templates count as at least so many words, else one new word would replace them.
 _LABELS = 5
 # The whole text of a page that failed or still loads, also as a heading. Any other word may be content.
-_LABEL = re.compile(r"(?:#+ )?(?:something went wrong|an error occurred|application error: a client-side exception has occurred"
-                    r"(?: \(see the browser console for more information\))?"
+_LABEL = re.compile(r"(?:#+ )?(?:something went wrong|an error occurred|application error: a (?:client|server)-side exception has occurred"
+                    r"(?: while loading [\w-]+(?:\.[\w-]+)+)?(?: \(see the (?:browser console|server logs) for more information\))?"
+                    r"(?:\. digest: \d+(?:@e\d+)?)?"
                     r"|loading|please wait) ?(?:\.{1,3}|\u2026)?", re.I)
 _CODE = frozenset({"code", "pre"})
 # Beside an error message, a title or a part of the program is no content.

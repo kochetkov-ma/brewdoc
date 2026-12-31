@@ -179,6 +179,8 @@ def test_page_shows_what_its_scripts_left(monkeypatch):
     shell, earlier = '<div id="app"></div><script src="/boot.js"></script>', {"fullest": {"html": offer % "<p>Pear 8 EUR</p><p>Fig 5 EUR</p>"}}
     plain, stood = {"mode": "implicit"} | earlier, (0, "partial", "javascript_dom", ["content_not_confirmed"], "Pear 8 EUR\n\nFig 5 EUR\n")
     crash = "Application error: a client-side exception has occurred (see the browser console for more information)."
+    server = ("<h2>Application error: a server<!-- -->-side exception has occurred while loading <!-- -->shop-9.example.com<!-- --> (see the"
+              "<!-- --> <!-- -->server logs<!-- --> for more information).</h2><p>Digest: 2938475610</p>")
     data = '<script type="application/ld+json">{"@type":"Article","articleBody":"%s"}</script>' % OFFICE
     table = {
         "emptied": (CATALOG, offer % "", {}, (0, "partial", FALLBACK, [FALLBACK], "Pear 8 EUR\n")),
@@ -202,6 +204,12 @@ def test_page_shows_what_its_scripts_left(monkeypatch):
             0, "partial", "embedded_data", ["javascript_required"], OFFICE.strip() + "\n")),
         "program error after the text of a shell": (shell, offer % crash, plain, (0, "settled", "javascript_dom", [], crash + "\n")),
         "program error": (CATALOG, offer % crash, {}, (0, "partial", FALLBACK, [FALLBACK], "Pear 8 EUR\n")),
+        "program error of a host": (CATALOG, offer % crash.replace(" (see", " while loading shop-9.example.com (see"), {}, (
+            0, "partial", FALLBACK, [FALLBACK], "Pear 8 EUR\n")),
+        "server error with its number": (CATALOG, offer % server, {}, (0, "partial", FALLBACK, [FALLBACK], "Pear 8 EUR\n")),
+        "server error beside a price": (CATALOG, offer % (server + "<p>Fig 5 EUR</p>"), {}, (0, "settled", "javascript_dom", [], (
+            "# Application error: a server-side exception has occurred while loading shop-9.example.com (see the server logs for more information).\n\n"
+            "Digest: 2938475610\n\nFig 5 EUR\n"))),
         "error in a heading": (CATALOG, offer % "<h1>An error occurred.</h1>", {}, (0, "partial", FALLBACK, [FALLBACK], "Pear 8 EUR\n")),
         "waiting": (CATALOG, offer % "<p>Please wait</p>", {}, (0, "partial", FALLBACK, [FALLBACK], "Pear 8 EUR\n")),
         "error beside data": (data + CATALOG, data + offer % "Something went wrong", {}, (0, "partial", FALLBACK, [FALLBACK], "Pear 8 EUR\n")),
