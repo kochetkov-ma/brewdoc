@@ -298,31 +298,24 @@ class Context:
         self.handles['_typeError'] = self.lib.JS_Eval(self.context, _TYPE_ERROR, len(_TYPE_ERROR), b'bootstrap', 0)
         self.handles['_useUp'] = self.lib.JS_Eval(self.context, _USE_UP, len(_USE_UP), b'bootstrap', 0)
 
-    def _allocate(self, size, pointer=None, clear=False):
-        """Enforce requested native bytes and remember every allocation denial."""
-        previous = self.allocations.get(pointer, 0)
-        if self.allocated_bytes - previous + size > HEAP_LIMIT:
+    # The engine calls these for every object that it makes, so each repeats the few lines instead of sharing them.
+    # Every byte is counted as requested, and `heap_exhausted` remembers each denial.
+    def _calloc(self, opaque, count, size):
+        size *= count
+        if self.allocated_bytes + size > HEAP_LIMIT or not (allocated := self.allocator.calloc(1, size)):
             self.heap_exhausted = True
             return None
-        if pointer:
-            allocated = self.allocator.realloc(pointer, size)
-        elif clear:
-            allocated = self.allocator.calloc(1, size)
-        else:
-            allocated = self.allocator.malloc(size)
-        if not allocated:
-            self.heap_exhausted = True
-            return None
-        self.allocations.pop(pointer, None)
         self.allocations[allocated] = size
-        self.allocated_bytes += size - previous
+        self.allocated_bytes += size
         return allocated
 
-    def _calloc(self, opaque, count, size):
-        return self._allocate(count * size, clear=True)
-
     def _malloc(self, opaque, size):
-        return self._allocate(size)
+        if self.allocated_bytes + size > HEAP_LIMIT or not (allocated := self.allocator.malloc(size)):
+            self.heap_exhausted = True
+            return None
+        self.allocations[allocated] = size
+        self.allocated_bytes += size
+        return allocated
 
     def _free(self, opaque, pointer):
         self.allocated_bytes -= self.allocations.pop(pointer, 0)
@@ -332,7 +325,15 @@ class Context:
         if size == 0:
             self._free(opaque, pointer)
             return None
-        return self._allocate(size, pointer)
+        previous = self.allocations.get(pointer, 0)
+        if self.allocated_bytes - previous + size > HEAP_LIMIT or not (allocated := self.allocator.realloc(pointer, size)):
+            self.heap_exhausted = True
+            return None
+        if allocated != pointer:
+            self.allocations.pop(pointer, None)
+        self.allocations[allocated] = size
+        self.allocated_bytes += size - previous
+        return allocated
 
     def _usable(self, pointer):
         return self.allocations.get(pointer, 0)
