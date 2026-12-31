@@ -24,7 +24,6 @@ classifiers = [
     "Topic :: Text Processing :: Markup :: Markdown",
 ]
 dependencies = [
-    "cryptography>=51.0.1",
     "python-calamine==0.11.0",
     "quickjs-ng==0.18.0.2; python_version < '3.16' and platform_python_implementation == 'CPython' and ((sys_platform == 'darwin' and platform_machine == 'arm64') or (sys_platform == 'linux' and (platform_machine == 'x86_64' or platform_machine == 'aarch64')))",
     "selectolax==1.0.2; python_version < '3.16' and platform_python_implementation == 'CPython'",
@@ -43,7 +42,7 @@ Issues = "https://github.com/kochetkov-ma/brewdoc/issues"
 brewdoc = "brewdoc.cli:main"
 
 [dependency-groups]
-dev = ["pillow==13.0.0", "pypdfium2==5.16.0", "pytest==9.2.0", "pytest-randomly==5.1.0", "pytest-xdist==3.9.0"]
+dev = ["cryptography==51.0.1", "pillow==13.0.0", "pypdfium2==5.16.0", "pytest==9.2.0", "pytest-randomly==5.1.0", "pytest-xdist==3.9.0"]
 standalone = [
     "pyinstaller==6.22.3; python_version < '3.16'",
     "pyinstaller-hooks-contrib==2026.11; python_version < '3.16'",

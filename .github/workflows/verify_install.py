@@ -43,7 +43,7 @@ SDIST_MARKDOWN = {"FORMATS.md", "INSTALL.md", "README.md"}
 PACKAGE_LIMITS = {".whl": 2_210_000, ".gz": 2_130_000}
 # Checks of `brewdoc --self-check`: every installer compares this exact count.
 SELF_CHECKS = 39
-URL_RUNTIME_LIMIT, INSTALLED_LIMIT = 10_000_000, 31_000_000
+URL_RUNTIME_LIMIT, INSTALLED_LIMIT = 10_000_000, 17_270_000
 UNICODE_ROUTES = {"html", "epub", "sheet", "text", "odt", "odp", "eml"}
 EPUB_INPUTS = {"tests/fixtures/epub/epubcheck-minimal.epub",
                "tests/fixtures/epub/standardebooks-herland.epub"}
