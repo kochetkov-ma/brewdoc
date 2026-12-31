@@ -19,7 +19,7 @@ from brewdoc import _urlpage, htmltext
 from brewdoc._htmltree import _BREAKS
 from brewdoc._urlnotice import (_AGREE, _AMOUNT, _CONSENT_NAMES, _COOKIES, _DIALOGS, _NOTICE_WORDS, _count_words, _far_from_cookies,
                                  _read_notice, _text_of, holds_content)
-from brewdoc._urlpage import (_EMBEDDED_TEXT_LIMIT, _OLD_BROWSER, _SPARSE_TEXT_LIMIT, _UNFILLED, _WORDS, _fallback_in_body, _inherited,
+from brewdoc._urlpage import (_EMBEDDED_TEXT_LIMIT, _OLD_BROWSER, _SPARSE_TEXT_LIMIT, _UNFILLED, _WORDS, PageCheck, _fallback_in_body, _inherited,
                               _lacks_text, _main_area, _page_body, _page_check, _page_nodes, _page_parts, _page_units, _says_little, _unscripted)
 from brewdoc.common import BrewdocError, new_tally
 
@@ -162,21 +162,21 @@ def _lost(old: list[tuple[str, ...]], new: list[tuple[str, ...]]) -> bool:
                               or any(word.isdecimal() or word in ("<tr>", "<cell>") for word in missing))
 
 
-def _scripts_lost_text(static: str, scripted: str, final_url: str, route_url: str, before_styles, styles, *, strict: bool = False) -> bool:
+def _scripts_lost_text(old: View, new: View, *, strict: bool = False) -> bool:
     """Tell whether scripts took words, links, table cells or numbers from a main section with substantial text,
     or if `strict` from anywhere in a page of any size."""
-    def read(html: str, sheets, route: str | None):
+    def read(view: View):
         """Return the body that conversion would read, its main section and the address of links to nowhere."""
-        page, base = _urlpage._snapshot(html, final_url, sheets=sheets and sheets.copy(), scripting=True, route_url=route)
+        page, base = view.snapshot()
         body = _page_body(page)
         return body, body and _main_area(body), base.partition("#")[0]
-    body, area, base = read(static, before_styles, None)
+    body, area, base = read(old)
     area = None if strict else area
     before = _page_units(area or body, base)[0]
     if not strict and sum(len(word) + 1 for unit in before for word in unit) < _SPARSE_TEXT_LIMIT:
         return False
     try:
-        body, section, base = read(scripted, styles, route_url)
+        body, section, base = read(new)
     except BrewdocError:
         return True
     return _lost(before, _page_units(area and section or body, base)[0])
@@ -233,6 +233,74 @@ class State:
             return "labels" if self.labels() else ""
         except BrewdocError:
             return ""
+
+
+class View:
+    """One state of a page while the choice reads it. No snapshot or conversion of it is made twice, and none before somebody asks."""
+
+    def __init__(self, html: str, url: str, route: str, styles: dict | None, *, check: PageCheck | None = None,
+                 before: PageCheck | None = None, strict: bool = False) -> None:
+        """`styles` are those of the page as loaded. Its `check` is known, a later state is judged against it as `before`."""
+        self.html, self.url, self.route, self.before, self.strict = html, url, route, before, strict
+        self.styles = styles and styles.copy()  # A state with another sheet empties it.
+        self._snapshots, self._contents = {}, {}
+        if check is not None:
+            self.check = check
+
+    @cached_property
+    def check(self) -> PageCheck:
+        """Judge a state that the scripts left."""
+        return _page_check(self.html, self.url, (), before=self.before, sheets=self.styles, scripting=True,
+                           route_url=self.route, require_content=self.strict)
+
+    def snapshot(self, *, scripting: bool = True, uncover: bool = False) -> tuple[bytes, str]:
+        """Return the page as conversion reads it and its base. Only printing uncovers what an open dialog covers."""
+        if (scripting, uncover) not in self._snapshots:
+            self._snapshots[scripting, uncover] = _urlpage._snapshot(
+                self.html, self.url, sheets=self.styles, scripting=scripting, route_url=self.route if scripting else None, uncover=uncover)
+        return self._snapshots[scripting, uncover]
+
+    @property
+    def shown(self) -> bytes:
+        """Return the page as comparisons read it."""
+        return self.snapshot()[0]
+
+    def content(self, snapshot: bytes) -> tuple[str, list, dict]:
+        """Convert a snapshot of this state: title, blocks and tally."""
+        if snapshot not in self._contents:
+            tally = new_tally()
+            self._contents[snapshot] = *htmltext._html_content(snapshot.decode("utf-8"), tally), tally
+        return self._contents[snapshot]
+
+    def known(self, snapshot: bytes) -> tuple[str, list, dict] | None:
+        """Return the same only if somebody asked for it before."""
+        return self._contents.get(snapshot)
+
+    @cached_property
+    def holds(self) -> bool:
+        """Tell whether it shows something to read."""
+        return holds_content(self.shown, self.route)
+
+    @cached_property
+    def converts(self) -> bool:
+        """Tell whether conversion succeeds and finds something to read."""
+        try:
+            self.content(self.shown)
+        except BrewdocError:
+            return False
+        return not _lacks_text(self.shown)
+
+    @cached_property
+    def is_label(self) -> bool:
+        """Tell whether all that it prints is a fixed label."""
+        try:
+            page = self.snapshot(uncover=True)[0]
+            if len(readable_words(page)) > _BARRIER:  # Spares long pages the conversion.
+                return False
+            blocks = self.content(page)[1]
+        except BrewdocError:
+            return False  # Printing meets the same limit and names it.
+        return bool(_LABEL.fullmatch(" ".join(str(line) for _kind, lines, _prefix in blocks for line in lines or ())))
 
 
 _DATA = re.compile("application|<noscript", re.I)
@@ -364,24 +432,24 @@ def _unfilled(text: str) -> bool:
     return count > 0 and not any(map(str.isdigit, rest)) and len(_WORDS.findall(rest)) <= count
 
 
-def outgrown(static: str, scripted: str, final_url: str, route_url: str, before_styles, styles) -> bool:
+def outgrown(old: View, new: View) -> bool:
     """Tell whether scripts put content in place of a page of a few words, such as a breadcrumb that they translate."""
-    page, base = _urlpage._snapshot(scripted, final_url, sheets=styles and styles.copy(), scripting=True, route_url=route_url)
-    old, start = _urlpage._snapshot(_fallback_in_body(static), final_url, sheets=before_styles and before_styles.copy())
-    had = [part for unit in _page_units(_page_body(old), start.partition("#")[0], skip=_unfilled)[0] for part in unit]
-    least = len(had) if len(had) == len(_page_parts(old, start)[0]) else max(len(had), _LABELS)
+    page, base = new.snapshot()
+    first, start = _urlpage._snapshot(_fallback_in_body(old.html), old.url, sheets=old.styles and old.styles.copy())
+    had = [part for unit in _page_units(_page_body(first), start.partition("#")[0], skip=_unfilled)[0] for part in unit]
+    least = len(had) if len(had) == len(_page_parts(first, start)[0]) else max(len(had), _LABELS)
     return (_says_little(had) and len(_page_parts(page, base)[0]) >= _OUTGROWN * least
-            and not shows_barrier(page, route_url))
+            and not shows_barrier(page, new.route))
 
 
-def enriched(static: str, scripted: str, final_url: str, route_url: str, before_styles, styles) -> bool:
+def enriched(loaded: View, scripted: View) -> bool:
     """Tell whether scripts kept all text of a thin page and added some that is no notice, error, login, dialog or button."""
     # Style sheets may ask for scripts, so both views of the static page count: `first` with them, `old` without.
-    first = _urlpage._snapshot(static, final_url, sheets=before_styles and before_styles.copy(), scripting=True)
-    if not _converts(scripted, final_url, route_url, styles):
+    first = loaded.snapshot()
+    if not scripted.converts:
         return False
-    last = _urlpage._snapshot(scripted, final_url, sheets=styles and styles.copy(), scripting=True, route_url=route_url)
-    page, old = last[0], _urlpage._snapshot(static, final_url, sheets=before_styles and before_styles.copy())[0]
+    last, route_url = scripted.snapshot(), scripted.route
+    page, old = last[0], loaded.snapshot(scripting=False)[0]
     if (_lost(*(_page_units(_page_body(state), base.partition("#")[0])[0] for state, base in (first, last)))
             or _loses_value(_page_body(old), _page_body(page))):
         return False

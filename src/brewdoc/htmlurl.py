@@ -23,7 +23,7 @@ from urllib.parse import urlsplit, urlunsplit
 from brewdoc import _urlchain, _urlchoice, _urlfetch, _urlnet, _urlpage, _urlpolicy, _urlreceipt, htmltext, service
 from brewdoc._htmldepth import _certain_end, _flat_text, _shallow
 from brewdoc._urlchain import Chain, PageRecord, _blocked, _bounded, _check_target, _no_parser, _stylesheets, _unprintable, _wrote
-from brewdoc._urlchoice import (Printable, State, _converts, _scripts_lost_text, _shell_content, _stands_for, enriched, may_replace,
+from brewdoc._urlchoice import (Printable, State, View, _converts, _scripts_lost_text, _shell_content, _stands_for, enriched, may_replace,
                                 only_label, outgrown, readable_words, text_before)
 from brewdoc._urlcookie import CookieJar
 from brewdoc._urlfetch import PageRequests, Usage, _Ahead, _next_hop, _succeeded
@@ -592,7 +592,8 @@ def _follow(call: Call, arrival: Arrival, loaded: Loaded, ran: Ran, record: Page
             if check.thin and not check.few or not follow:
                 # A page with little text is what the reader asked for, unless it only offers what the script takes.
                 follow, words = _chosen_link(static, final_url, target)
-                if follow and enriched(static, capture["html"], final_url, capture.get("route_url", final_url), styles, styles):
+                if follow and enriched(View(static, final_url, final_url, styles),
+                                       View(capture["html"], final_url, capture.get("route_url", final_url), styles)):
                     follow = False  # Its scripts wrote content beside the links.
             visits, here, there = chain.visits, _request_key(final_url), _request_key(target)
             # Scripts open only new addresses or reload their own page once, as cookies may change with every answer.
@@ -691,6 +692,10 @@ def _after_scripts(call: Call, loaded: Loaded, ran: Ran, followed: Followed, set
             source, final_url, (), before=check, sheets=rendered_styles, scripting=True, route_url=route_url,
             require_content=implicit and snapshot_kind in ("initial_html_timeout_fallback", "initial_html_content_fallback",
                                                            *QUOTA_LABELS.values()))
+        def views() -> tuple[View, View]:
+            """Return the page as loaded and the state that stands now."""
+            return View(static, final_url, final_url, styles), View(source, final_url, route_url, rendered_styles)
+
         def shows_content(html: str, route: str) -> bool:
             """Tell whether a state of the page after its scripts holds something to read."""
             return holds_content(_snapshot(html, final_url, sheets=styles and styles.copy(), scripting=True,
@@ -727,21 +732,19 @@ def _after_scripts(call: Call, loaded: Loaded, ran: Ran, followed: Followed, set
             acquisition["challenge"] = check.captcha or (check.kind if check.kind != "shell" else None)
             doubt = gain is False or bool(check.captcha) or loading or unanswered or repeated or gain is None and not _quiet(
                 acquisition["first_cause"], acquisition["pending"], acquisition["errors"])
-            if not gain and not (gain is False and check.kind is None and not check.asks and outgrown(
-                    static, source, final_url, route_url, styles, rendered_styles)):
+            if not gain and not (gain is False and check.kind is None and not check.asks and outgrown(*views())):
                 source, check, snapshot_kind = static, before, "static_html"
             if doubt:
                 _record_partial(acquisition, "content_not_confirmed", acquisition["final_url"])
             elif not gain:
                 acquisition.update(capture_status="static", errors=[], error_count=0, first_cause=None)
         elif before.thin and (check.kind or time.monotonic() >= call.deadline  # The comparison itself takes seconds.
-                              or not enriched(static, source, final_url, route_url, styles, rendered_styles)):
+                              or not enriched(*views())):
             acquisition["challenge"] = check.captcha or (check.kind if check.kind != "shell" else None)
             source, check, snapshot_kind, stands = static, before, "static_html", True
             acquisition["capture_status"] = "static"
         elif ignored_timers and before.kind is None and snapshot_kind == "javascript_dom" and (
-                check.kind not in (None, "shell") or _scripts_lost_text(
-                    static, source, final_url, route_url, styles, rendered_styles, strict=True)):
+                check.kind not in (None, "shell") or _scripts_lost_text(*views(), strict=True)):
             # A timer that never ran could have shown the text again.
             acquisition["challenge"] = check.captcha
             source, check, snapshot_kind, rendered_styles = static, before, "initial_html_content_fallback", styles
@@ -758,8 +761,7 @@ def _after_scripts(call: Call, loaded: Loaded, ran: Ran, followed: Followed, set
                      or check.kind is None and _failed_startup(
                          acquisition["capture_status"] == "partial", acquisition["errors"], before, check))
                 or before.kind is None and not (before.sparse or before.thin)
-                and (revealed and not enriched(static, source, final_url, route_url, styles, rendered_styles)
-                     or _scripts_lost_text(static, source, final_url, route_url, styles, rendered_styles))):
+                and (revealed and not enriched(*views()) or _scripts_lost_text(*views()))):
             acquisition["challenge"] = check.captcha
             source, check, snapshot_kind = static, replace(before, kind=None), "initial_html_content_fallback"
             _record_partial(acquisition, snapshot_kind)
