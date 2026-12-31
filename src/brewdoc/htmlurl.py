@@ -41,9 +41,10 @@ from brewdoc._html_encoding import (_CONTROL, _ENCODINGS, _REFUSED_LABELS, _code
                                      _label, _shifted, _utf16_text)
 from brewdoc._inspection_common import InspectionContext
 from brewdoc._ole import embedded_document_name
+from brewdoc._urlcheck import _answers_check
 from brewdoc._urlcookie import MODES, Cookie, CookieJar
 from brewdoc._urlcss import MAX_CSS, stylesheet_hrefs
-from brewdoc._urlpage import (_EMBEDDED_TEXT_LIMIT, _RECEIPT_ERROR_LIMIT, _TRACKERS, _acquisition, _answers_check, _captcha_refusal, _chosen_link,
+from brewdoc._urlpage import (_EMBEDDED_TEXT_LIMIT, _RECEIPT_ERROR_LIMIT, _TRACKERS, _acquisition, _captcha_refusal, _chosen_link,
                               _client_redirect, _failed_startup, _fallback_in_body, _guarded_reload, _html_syntax, _lacks_text,
                               _no_text_refusal, _onload_target, _own_host, _page_base, _page_check, _page_parts, _page_refusal,
                               _primary_collapsed, _quiet, _REDIRECTS, _record_partial, _reload_cookie, _runnable_scripts, _says_little,
