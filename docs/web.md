@@ -52,7 +52,7 @@ BrewDoc follows up to 10 redirects, script steps and reloads included: by the se
 - an address it does not read
 - a repeated address, unless the server has since changed its cookies and no page forwarded in between
 
-You get the page before it, `partial` with `redirect_stopped`, or without one an error. `errors` names the address. A redirect's own text counts only if it names no web address.
+You get the page before it, `partial` with `redirect_stopped`, or without one an error. `errors` names the address. A redirect's own text counts only if it leads to no web page.
 
 **A script opens another address** (`location.href = …`). BrewDoc follows if the page then shows only one of:
 

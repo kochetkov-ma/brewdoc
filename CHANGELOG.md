@@ -3,15 +3,15 @@
 
 Changes for users, newest first. Versions link to notes and downloads.
 
-## 0.18.0 (draft, not released)
+## [0.18.0](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.18.0) (2026-12-31)
 
-**Changed:** `--url` prints every page that shows something. Errors such as 404, captchas, logins, pages with only a menu, and pages that are cut, still loading at the time limit, very deeply nested or lead to a refused address ended with exit code 1. Now they end with 0, marked `partial`, and replace an existing `--out` file. **If your script checks only the exit code, also read `acquisition.capture_status` in the receipt.** The cause is in `acquisition.errors`, a captcha in `acquisition.challenge`. BrewDoc still never answers a captcha. Exit code 1 stays, for example for [pages without any text, binary data and failed connections](docs/web.md#what-is-still-an-error).
+**Changed:** `--url` prints every page that shows something. Errors such as 404, captchas, logins, pages with only a menu, and pages that are cut, still loading at the time limit, very deeply nested or forward in their HTML to a refused address ended with exit code 1. Now they end with 0, marked `partial`, and replace an existing `--out` file. **If your script checks only the exit code, also read `acquisition.capture_status` in the receipt.** The cause is in `acquisition.errors`, a captcha in `acquisition.challenge`. BrewDoc still never answers a captcha. Exit code 1 stays, for example for [pages without any text, binary data and failed connections](docs/web.md#what-is-still-an-error).
 
 **Changed:** Page scripts may send their own `Authorization` header, to another site only if it names this header in its permission. So a key in the page or its address can reach an API.
 
 **Limit:** Word and PowerPoint files whose tables need more than 4,194,304 added empty cells are refused.
 
-**Limit:** Pages that need no scripts take 3 to 4% more processor time (7 saved pages, local server).
+**Limit:** Pages that need no scripts take 3 to 4% more processor time (7 small saved pages, local server).
 
 **Added:**
 
