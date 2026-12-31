@@ -130,10 +130,10 @@ while python3 benchmarks/websites/replay.py run --store "$store" --source . --js
 
 [select.mjs](sealed-script-pages/select.mjs) and [page.js](sealed-script-pages/page.js) draw the
 [sealed script pages](sealed-script-pages.md) and pick their facts. The second, third and fourth set use the same two
-files, byte for byte those of the second set's archive. The rules on that page are those of the fourth set, which is not
-drawn yet. `round.json` and `STRIKES.tsv` beside the program still belong to the third set. Its
-[rules](https://github.com/kochetkov-ma/brewdoc/blob/v0.17.0/benchmarks/websites/sealed-script-pages.md)
-are in version 0.17.0.
+files, byte for byte those of the second set's archive. The rules on that page and `round.json` and
+`STRIKES.tsv` beside the program are those of the fourth set, which is sealed and not opened yet. The
+[rules](https://github.com/kochetkov-ma/brewdoc/blob/v0.17.0/benchmarks/websites/sealed-script-pages.md), round and
+strikes of the third set are in version 0.17.0.
 
 The results of the [first](../results/0.13.0/sealed-script-pages/README.md),
 [second](../results/0.14.0/sealed-script-pages/README.md) and

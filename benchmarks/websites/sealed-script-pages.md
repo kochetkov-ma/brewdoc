@@ -9,12 +9,59 @@ use. Compared with the third set only the list of known hosts in it is new.
 
 ## Result
 
-Not drawn yet.
+Drawn and sealed, not opened yet.
 
 ## The sealed set
 
-Not drawn yet. After the sealing this section names the commit of the rules, its time `T`, its `ci` run, the drand
-round, the SHA-256 of the encrypted archive, the pages per class and the number of hosts left out per rule.
+| Item | Value |
+|---|---|
+| Commit of the rules | `eadda38df591432169865152a7e2b0da314fea74` |
+| Time `T` | 2026-12-30 18:55:04 UTC |
+| Its `ci` run | [52817902717](https://github.com/kochetkov-ma/brewdoc/actions/runs/52817902717), created at 18:55:32 UTC |
+| drand quicknet round | 35285714, published at 19:55:06 UTC |
+| Draw | first loads from 19:56 to 21:42 UTC, second loads until 22:42 UTC, with pauses |
+| Extra draw | first loads from 22:47 to 22:57 UTC, second loads until 23:57 UTC |
+| SHA-256 of `result.tgz.enc` | `7fbfd962255f6378a10e6ea830ffa97bc4899c72ae810bf7638594a1a68b878e` |
+
+| Class | Pages 1 to 60 | Reserves 61 to 75 |
+|---|---:|---:|
+| React | 20 | 6 |
+| Other | 17 | 4 |
+| Vue | 13 | 2 |
+| Angular | 10 | 3 |
+| All | 60 | 15 |
+| Facts | 295 | 74 |
+
+The first 16,352 hosts of the draw were examined. 201 pages passed the first load, 188 of them also the second. After
+the first 156 pages two reserves were missing, so the draw went on as rule 7 says.
+
+32 single facts were struck: 1 advertisement, 2 lines about cookies, consent or browser storage and 29 lines about private
+people, doubtful ones included. Six pages kept fewer than four facts and were replaced. Reading the raw HTML found 21
+pages with a check. One of them had also failed the second load and counts there. Nobody had seen a result of BrewDoc
+for the drawn pages when these decisions were made.
+
+| Hosts left out, by reason | Rule | Count |
+|---|---:|---:|
+| Raw HTML has more than 60 words | 3 | 5,326 |
+| Known to us | 1 | 4,625 |
+| No answer | 2 | 2,244 |
+| `robots.txt` refuses | 2 | 1,237 |
+| Status other than 200 | 2 | 1,049 |
+| Leads to another site | 2 | 985 |
+| Few words in the browser | 3 | 208 |
+| No script | 3 | 144 |
+| Check page, found by the program | 2 | 133 |
+| Limits | 7 | 76 |
+| Login | 2 | 63 |
+| Few candidate lines | 6 | 50 |
+| Adult content | 2 | 42 |
+| Not HTML | 2 | 42 |
+| Check page, found by reading | 2 | 20 |
+| Unknown program | 8 | 11 |
+| Browser failed | 2 | 8 |
+| Few lines in both loads | 6 | 8 |
+| Fewer than four facts after the strikes | 6 | 6 |
+| All | | 16,277 |
 
 ## What is compared
 
@@ -35,7 +82,7 @@ The first three are used up. In the first two a gain is not proved, in the third
 | First, 2026-12-27 | candidate of 0.13.0 with 0.12.1 | 30 | 9 | 2 | 68 and 32 of 150 | [result](../results/0.13.0/sealed-script-pages/README.md) |
 | Second, 2026-12-28 | candidate of 0.14.0 with 0.13.0 | 60 | 3 | 0 | 128 and 113 of 300 | [result](../results/0.14.0/sealed-script-pages/README.md) |
 | Third, 2026-12-30 | candidate of 0.16.0 with 0.15.1 | 60 | 8 | 0 | 187 and 155 of 297 | [result](../results/0.16.0/sealed-script-pages/README.md), [rules and seal](https://github.com/kochetkov-ma/brewdoc/blob/v0.17.0/benchmarks/websites/sealed-script-pages.md) |
-| Fourth | candidate of 0.18.0 with 0.17.0 | 60 | | | | not drawn yet, rules on this page |
+| Fourth | candidate of 0.18.0 with 0.17.0 | 60 | | | | sealed, rules and seal on this page |
 
 The rules and seals of the first two were in the versions 0.13.0 and 0.14.0, which were withdrawn. The sets taught us
 what to change:
@@ -152,8 +199,7 @@ The archive holds the list, facts, browser text and a recording of each page. Th
 developers of the web engine see only totals until the opening is complete.
 
 The files [round.json](sealed-script-pages/round.json) and [STRIKES.tsv](sealed-script-pages/STRIKES.tsv) beside the selection
-program still belong to the third set. After the sealing those of the fourth set replace them, byte for byte as in the
-archive. Those of the third set stay in [version 0.17.0](https://github.com/kochetkov-ma/brewdoc/tree/v0.17.0/benchmarks/websites/sealed-script-pages).
+program belong to this set, byte for byte as in the archive. Those of the third set stay in [version 0.17.0](https://github.com/kochetkov-ma/brewdoc/tree/v0.17.0/benchmarks/websites/sealed-script-pages).
 
 Each line of `STRIKES.tsv` is the place of a host in the draw, counted from 0, and the number of a fact. It holds no text.
 The selection program has no step for check pages found by reading and for rule 8. So the file lists all five facts of
