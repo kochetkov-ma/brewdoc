@@ -2221,11 +2221,10 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                             _bounded(capture["html"])
                         except BrewdocError:  # An earlier state may stand for it.
                             page["states"].append(replace(page["states"][0], html=capture["html"], scripted=True))
-                            if not capture.get("fullest"):
-                                raise
-                            _bounded(capture["fullest"]["html"])
-                            capture = htmljs._initial_capture(source, soft_window, label="conversion") | {
-                                "fullest": capture["fullest"], "left": capture.get("left"), "first_cause": cause("limit", "dom")}
+                            capture = htmljs._initial_capture(source, soft_window, label="content_not_confirmed") | {
+                                "snapshot_kind": "initial_html_content_fallback",
+                                "fullest": capture.get("fullest"), "left": capture.get("left"), "first_cause": cause("limit", "dom")}
+                            capture["errors"][-1]["resource_url"] = final_url
                     except URLTimeoutError:
                         capture = htmljs._initial_capture(source, soft_window)
                     except (BrewdocError, OSError, ValueError) as exc:
@@ -2345,8 +2344,9 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                         source, route_url, rendered_styles = fullest["html"], earlier_route, earlier_styles
                         check = replace(earlier, captcha=earlier.captcha or check.captcha)  # The check still stands on the last one.
                         if snapshot_kind != "javascript_dom":  # The note that the original page is used is no longer true.
+                            listed = len(acquisition["errors"])
                             acquisition["errors"] = [error for error in acquisition["errors"] if error["category"] != snapshot_kind]
-                            acquisition["error_count"] -= 1
+                            acquisition["error_count"] -= listed - len(acquisition["errors"])
                             snapshot_kind = "javascript_dom"
                         _record_partial(acquisition, "content_not_confirmed", acquisition["final_url"])
                 revealed = None if before.captcha else check.captcha  # A check that only the scripts brought.

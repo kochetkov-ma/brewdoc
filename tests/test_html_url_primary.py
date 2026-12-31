@@ -423,7 +423,7 @@ NOTICE_LEFT = (0, "partial", "javascript_dom", ["content_not_confirmed"], "We us
     pytest.param(TRIPS + "<p>Port 11</p>", "root.innerHTML='<p>Loading</p>'",
                  (*EARLIER[:4], EARLIER[4] + "\nPort 11\n"), id="label-later"),
     pytest.param(TRIPS, "root.innerHTML=''" + NEST, EARLIER, id="too-deep-later"),
-    pytest.param(CONSENT, "root.innerHTML=''" + NEST, (*NOTICE_LEFT[:3], ["conversion", *NOTICE_LEFT[3]], NOTICE_LEFT[4]), id="too-deep-after-a-cookie-notice"),
+    pytest.param(CONSENT, "root.innerHTML=''" + NEST, NOTICE_LEFT, id="too-deep-after-a-cookie-notice"),
     pytest.param(TRIPS, "root.innerHTML+='<p>Port 11</p>'", (0, "settled", "javascript_dom", [], "# Trips\n\nPort 7\n\nPort 9\n\nPort 11\n"),
                  id="more-later"),
     pytest.param(CONSENT, TRAM, SETTLED, id="page-after-a-cookie-notice"),

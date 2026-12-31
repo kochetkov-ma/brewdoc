@@ -171,6 +171,9 @@ def test_text_of_scripts_stays_when_all_answers_together_are_too_large(monkeypat
 FILLED = "document.getElementById('root').innerHTML='%s'.repeat(600)+'<p>%s</p>';" % ("%s", " ".join([TEXT] * 8))
 DEEP = {  # name: (HTML before the empty element, scripts, first cause, errors)
     "ends at a limit": ("", FILLED % "<div>" + "setTimeout(()=>{%s},50)" % LIMITS["jobs"], "jobs", [LABELS["jobs"], "content_not_confirmed"]),
+    "ends by itself": ("", FILLED % "<div>", "dom", ["content_not_confirmed"]),
+    "page with few words": ("<p>Welcome</p>", FILLED % "<div>", "dom", ["content_not_confirmed"]),
+    "text before was readable": ("", FILLED % "" + "setTimeout(()=>{document.getElementById('root').innerHTML='<b>'.repeat(600)+'x'},50)", "dom", ["content_not_confirmed"]),
 }
 
 
