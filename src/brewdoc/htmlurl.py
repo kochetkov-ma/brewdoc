@@ -2256,7 +2256,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                             followed = lead(target, words.union(unscripted), unsure or bool(words), least)
                             if not followed[0]:
                                 return followed
-                            leads_to_check = leads_to_check or budget["check"]
+                            asked_there = followed[1]["acquisition"]["challenge"]
+                            leads_to_check = leads_to_check or budget["check"] or (asked_there if asked_there != "login" else None)
                             withheld = leads_to_check or withheld
                             own_words = {word.lower() for word in _script_redirect([static], final_url, target)[1]}
                             if (own_words and check.kind == "shell" and not check.old_browser and "javascript" not in own_words

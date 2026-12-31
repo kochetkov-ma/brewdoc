@@ -153,7 +153,7 @@ def test_chain_prints_the_page_that_says_most_about_its_end(monkeypatch, tmp_pat
                 ("an error", dict(page_hop("<p>No such page</p>"), status=404), "redirect_stopped", NEXT, None),
                 ("an empty page", empty, "content_not_confirmed", START, None),
                 ("a captcha", dict(page_hop("<p>Verify</p>"), status=403, headers=(("Content-Type", "text/html"), ("cf-mitigated", "challenge"))),
-                 "redirect_stopped", NEXT, None),
+                 "redirect_stopped", NEXT, "cloudflare"),
                 ("a picture", ok((("Content-Type", "image/png"),), b"\x89PNG"), "redirect_stopped", NEXT, None))},
         "data before a port": ({START: stub("0; url=https://site.test:25/", "", data)}, None, (
             "Kettles\n\nKettles from Lisbon since 1920\n", [("redirect_stopped", "https://site.test:25/")], None)),
@@ -172,6 +172,45 @@ def test_chain_prints_the_page_that_says_most_about_its_end(monkeypatch, tmp_pat
     found, expected = outcomes(table, follow)
     # THEN an earlier page stands only for one without a word, and the receipt names the end
     assert found == expected, "a chain must print what a reader can see of it"
+
+
+def test_check_behind_a_page_with_text_is_named_as_the_cause(monkeypatch):
+    # GIVEN pages with text that lead by markup or by a script to a bot check that answers 403
+    check = dict(page_hop("<p>Verify</p>"), status=403, headers=(("Content-Type", "text/html"), ("cf-mitigated", "challenge")))
+    ways = {"markup": stub("0; url=next", STORY), "script": page_hop(STORY + "<script>location.href='next'</script>")}
+
+    def follow(first):
+        """Return the printed text and what the receipt says about the check."""
+        with monkeypatch.context() as patch:
+            wire(patch, {START: first, NEXT: check})
+            code, receipt, markdown = htmlurl._run_url(START, render_js="always", body_only=True)
+        acquisition = receipt["acquisition"]
+        return code, readable_markdown(markdown), acquisition["capture_status"], acquisition["challenge"], acquisition["first_cause"]
+
+    # WHEN URL acquisition follows each
+    found = {name: follow(first) for name, first in ways.items()}
+    # THEN the text stays and the receipt names the check
+    assert found == dict.fromkeys(ways, (0, TEXT, "partial", "cloudflare", {
+        "kind": "captcha", "name": "cloudflare", "script_host": None, "script_line": None})), \
+        "a check behind a page must not be told as a mere error status"
+
+
+def test_pages_that_led_on_are_measured_once_and_not_all_tried_after_the_deadline(monkeypatch):
+    # GIVEN three pages that lead on to an empty one, the last of them without a word
+    places = [START, NEXT, THIRD, SITE + "/docs/end"]
+    texts = ["<p>One page with a few more words</p>", "<p>Two</p>", "<form><input></form>"]
+    pages = {place: stub("0; url=" + after, text) for place, after, text in zip(places, places[1:], texts)}
+    wire(monkeypatch, pages | {places[-1]: page_hop("<div></div>")})
+    measured, real, listed, best = [], htmltext._check_depth, [], htmlurl.printable_states
+    monkeypatch.setattr(htmltext, "_check_depth", lambda html: measured.append(html) or real(html))
+    # The time is over when the earlier pages are asked for their text.
+    monkeypatch.setattr(htmlurl, "printable_states", lambda states, deadline: listed.append(deadline) or best(states, 0.0))
+    # WHEN URL acquisition ends at the empty page
+    code, _receipt, markdown = htmlurl._run_url(START, body_only=True)
+    # THEN the newest page with text is printed, and no page that led on was measured twice before its conversion
+    led = [sum("url=" + after in html for html in measured) for after in places[1:]]
+    assert (code, readable_markdown(markdown), len(listed), led) == (0, "Two\n", 1, [1, 2, 1]), \
+        "earlier pages must neither cost the time limit nor be lost by it"
 
 
 def test_captcha_page_leads_nowhere_and_keeps_the_output(monkeypatch, tmp_path):
