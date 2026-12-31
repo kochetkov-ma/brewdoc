@@ -86,6 +86,13 @@ After publication, read back the exact public body and verify the rendered
 navigation, documentation links and downloads. Static checks alone do not prove
 rendered anchor behavior or consumer availability.
 
+## Security reports on copied code
+
+BrewDoc contains copies of pdfminer.six, pdfplumber, LinkeDOM and QuickJS-ng, so users get their security fixes only with a
+new BrewDoc version. Every Monday the workflow `upstream` asks [OSV](https://osv.dev/) for reports on the pinned versions and
+fails if there are any. A confirmed hit, one that BrewDoc can reach, means a patch release. To ask at any time:
+`gh workflow run upstream.yml -R kochetkov-ma/brewdoc`.
+
 ## Channels and publisher setup
 
 | Channel | Targets | Required public proof |
