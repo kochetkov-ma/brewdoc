@@ -900,15 +900,15 @@ def test_upgrade_of_a_copy_writes_everything_or_names_what_needs_a_hand(tmp_path
     moved = core.replace("import part\n", "import part\nfrom pdfminer.part import x\n")
     hand = "sample 1 -> 2: nothing written, this needs a hand\n- %s\nPins: %s\nIt needs Python >=3.12; codec>=1"
     gone = "pdfminer/core.py holds 0 times instead of 1:     return old\n  nearest lines, from 4:\n    return cold"
+    others = "license or character maps of pdfminer are other ones, read them: %s"
     terms, twice = "pdfminer/%s has other lines on copyright or license", "pdfminer/core.py holds 2 times instead of 1:     return old"
     # Changed files of version 2, facts of PyPI, then what a person must decide.
     table = {
         "edit without a place": ({"pdfminer/core.py": core.replace("old", "cold")}, {}, gone),
         "edit with two places": ({"pdfminer/core.py": core + "    return old\n"}, {}, twice),
-        "other license": ({"LICENSE": "GPL"}, {}, "pdfminer/LICENSE is another one: read its terms and content"),
+        "other license": ({"LICENSE": "GPL"}, {}, others % "LICENSE"),
         "other terms of one file": ({"pdfminer/part.py": first["pdfminer/part.py"].replace("A", "B")}, {}, terms % "part.py"),
-        "other character map": ({"pdfminer/cmap/H.json.gz": "{ }"}, {}, "\n- ".join(
-            f"pdfminer/cmap/{file} is another one: read its terms and content" for file in ("index.json", "japanese-regional.xz"))),
+        "other character map": ({"pdfminer/cmap/H.json.gz": "{ }"}, {}, others % "cmap/index.json, cmap/japanese-regional.xz"),
         "new modules": ({"pdfminer/core.py": moved.replace("part import x", "fresh import x").replace("\n\n", "\nimport codec, json\n\n")}, {},
                         "brewdoc._vendor.pdfminer.fresh is imported, but not in the copies\n- codec is imported, but not in the copies"),
         "function that BrewDoc needs": ({"pdfminer/core.py": core.replace("read", "load")}, {},

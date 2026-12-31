@@ -361,10 +361,11 @@ def upgrade(name: str, version: str | None) -> str:
                           (f"Source: {package.source}\n", f"Source: {source}\n"),
                           (f"Archive SHA256: {package.source_sha256}\n", f"Archive SHA256: {source_sha256}\n")):
         notice = replaced(notices.name, notice, Edit(notices.name, before, after), problems)
-    for file in sorted({file for file, _data in old.items() ^ files.items()}):
-        if file == package.license or file.startswith("cmap/"):
-            problems.append(f"{name}/{file} is another one: read its terms and content")
-        elif file in old and file in files:
+    changed = sorted({file for file, _data in old.items() ^ files.items()})
+    if others := [file for file in changed if file == package.license or file.startswith("cmap/")]:
+        problems.append(f"license or character maps of {name} are other ones, read them: {', '.join(others)}")
+    for file in changed:
+        if file not in others and file in old and file in files:
             before, after = ([line for line in data.splitlines() if re.search(rb"(?i)copyright|licen[cs]e", line)]
                              for data in (old[file], files[file]))
             if before != after:
@@ -404,8 +405,8 @@ def main() -> None:
             raise SystemExit(str(error)) from None
         pinned = PACKAGES[projects[arguments.upgrade]].version
         if f"-{pinned}.tar.gz" not in PINS.read_text(encoding="utf-8"):
-            print("Other lines with the old version, if any:", flush=True)
-            subprocess.run(["git", "-C", VENDOR, "grep", "-nFw", pinned, "--", ":/", ":!/benchmarks"])
+            stated = subprocess.run(["git", "-C", VENDOR, "grep", "-nFw", pinned, "--", ":/", ":!/benchmarks"], stdout=subprocess.PIPE, text=True)
+            print("Other lines with the old version: " + (stated.stdout.strip() or "none"))
     else:
         for name, package in PACKAGES.items():
             check(name, package, arguments.write)
