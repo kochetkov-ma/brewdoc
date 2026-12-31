@@ -202,7 +202,7 @@ def test_mark_of_a_check_costs_no_page_its_scripts_or_text(monkeypatch):
         "button and a box whose script leads to an empty page": (("<button>Kettles</button>" + BOX["recaptcha"] + root, leads), {"shop": "<div></div>"}, (
             0, "partial", "recaptcha", ("Kettles",))),
         "words that lead to a question": ((PLAIN + "<p>Kettles from Lisbon</p>", leads), {"shop": QUESTION}, (
-            0, "partial", None, ("Kettles",))),
+            0, "partial", "recaptcha", ("Kettles",))),
         "words that lead to a page with a box": ((PLAIN + "<p>Kettles from Lisbon</p>", leads), {
             "shop": SHORT + "<p>We send from Porto.</p>" + BOX["recaptcha"]}, (0, "partial", "recaptcha", (*both, "Porto"))),
         "few words outgrown by a question": (("<main><p>Kettles</p><div id=x></div></main><script src=/app.js></script>",

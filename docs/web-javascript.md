@@ -39,7 +39,7 @@ A captcha page is read like any other: `partial`, named in `challenge`. The capt
 
 - Under 1,000 characters a box such as `.g-recaptcha` or a frame of a captcha service counts. Its script alone counts only if after its scripts the page has under 200 or asks if you are a robot.
 - Scripts of a mere bot check do not run: they would answer it.
-- Pages and scripts may not request or open known checks, except script files. A server redirect from the address you typed is followed.
+- Pages and scripts may load only script files of known checks. A redirect of your address is followed.
 
 Articles or footers about enabling JavaScript make no page empty.
 
@@ -96,19 +96,19 @@ After 12 seconds of real time from the start of the call, or half of `--timeout`
 - `request_headers_unsupported`: A request had a refused header
 - `resource_encoding_unsupported`: A loaded file is binary, or not UTF-8 without a header that names its encoding
 - `csp_policy_unsupported`: BrewDoc ignores the page's `Content-Security-Policy`
-- `ephemeral_storage_only`: Browser storage was used
+- `ephemeral_storage_only`: Browser storage used
 - `browser_function_unavailable`: A script used a `Worker`, `indexedDB` or `FontFace`, not just tested for it. These always fail. `first_cause` names it if nothing else failed
 - `inline_style_only`: Only an element's own styles are known
 - `page_redirect_not_followed`: A script opened an address and BrewDoc [stayed](web.md#redirects)
-- `scroll_loading_limited`: An endless list stopped after five more parts
+- `scroll_loading_limited`: Endless list stopped after five more parts
 - `format_language_unsupported`, `format_time_zone_unsupported`, `format_option_unsupported`: BrewDoc lacks [a format](web-script-reference.md#other-languages) that a script used
 - `content_not_confirmed`: May be the wrong text. Scripts of a short page failed or removed text, a part of it is still `aria-busy`, all text is for screen readers, or an empty page lost its text again. Or the page was nested too deeply, [replaced readable words](web.md#redirects), or led to a worse one
-- `capture_timeout`: Time over
-- `page_cut`: The page broke off, was too large or lost long `data:` addresses
+- `capture_timeout`: Timeout
+- `page_cut`: Broken off, too large, or long `data:` addresses cut
 - `stylesheet_unavailable`: `--fetch-css` failed
-- `javascript_unavailable`, `engine_stopped`: The engine is missing or failed
-- `login_page`, `notice_only`, `captcha`, `labels_only`, `plain_text_only`: All that the page shows
-- `redirect_stopped`: The redirect failed
+- `javascript_unavailable`, `engine_stopped`: Engine missing or failed
+- `login_page`, `notice_only`, `captcha`, `labels_only`, `plain_text_only`: All the page shows
+- `redirect_stopped`: Redirect failed
 - `http_status_error`, `charset_guessed`, `headers_contradict`, `option_not_applied`: Error status, uncertain charset, wrong headers, option ignored
 - `javascript_required`: Only the summary for search engines
 - `initial_html_…_fallback`: The original page was converted. [Names](#what-happens-when-something-fails) say why

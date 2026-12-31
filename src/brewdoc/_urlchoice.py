@@ -15,6 +15,7 @@ from functools import cached_property
 from itertools import pairwise
 
 from brewdoc import htmltext
+from brewdoc._htmldepth import _flat_text
 from brewdoc._htmltree import _BREAKS
 from brewdoc._urlnotice import (_AGREE, _AMOUNT, _CONSENT_NAMES, _COOKIES, _DIALOGS, _NOTICE_WORDS, _WORD, _far_from_cookies,
                                  _read_notice, _text_of, holds_content)
@@ -201,6 +202,14 @@ class State:
             return True
 
 
+_LABELLED = re.compile(r"<(?:button|script|title)|(?:value|placeholder|alt|label|title|description)[\"']?\s*[=>]", re.I)
+
+
+def _may_show(state: State) -> bool:
+    """Tell in one pass without a tree whether a page may hold text, a label or data."""
+    return _LABELLED.search(state.html) is not None or bool(_flat_text(state.html, state.scripted).strip())
+
+
 def _shows_anything(state: State) -> bool:
     """Tell whether the body of a page shows any text or label. Its title and description do not count."""
     try:
@@ -222,8 +231,8 @@ def printable_states(states: list[State], deadline: float = math.inf) -> Iterato
     for same in groups:
         found = []
         for place, state in reversed([*enumerate(same)]):
-            if found and time.monotonic() >= deadline:
-                break
+            if time.monotonic() >= deadline and (found or not _may_show(state)):
+                continue
             try:
                 page, base = _snapshot(state.html, state.url, sheets=state.sheets(), scripting=state.scripted,
                                        route_url=state.route, uncover=True)
@@ -242,6 +251,8 @@ def printable_states(states: list[State], deadline: float = math.inf) -> Iterato
         for _clear, _words_held, place, page, base, kind in sorted(found, key=lambda item: item[:3], reverse=True):
             yield same[place], page, base, kind, False
         for state in reversed(same):
+            if time.monotonic() >= deadline and not _may_show(state):
+                continue
             try:
                 if labels := _labels_snapshot(state.html, state.url, state.sheets(), state.scripted):
                     yield state, *_snapshot(labels, state.url), "javascript_dom" if state.scripted else "static_html", True

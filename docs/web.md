@@ -73,7 +73,7 @@ A page with little text needs the last, or the second and an inline script openi
 
 ## What is still an error
 
-BrewDoc prints every page that shows something. A login, captcha, error status, notice, cut page or stopped script gives exit code 0, `partial` and the cause in `errors`, a captcha in `challenge`. With an error status scripts run only at 404. Exit code 1 means nothing can be printed. `hint` in the receipt names the next step. Common reasons:
+BrewDoc prints every page that shows something. A login, captcha, error status, notice, cut page or stopped script gives exit code 0, `partial` and the cause in `errors`, a captcha in `challenge`. With an error status scripts run only at 404. Exit code 1: nothing can be printed. `hint` names the next step. Reasons:
 
 | `reason` starts with | Cause | What to do |
 |---|---|---|

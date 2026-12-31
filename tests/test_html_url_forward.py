@@ -177,7 +177,9 @@ def test_chain_prints_the_page_that_says_most_about_its_end(monkeypatch, tmp_pat
 def test_check_behind_a_page_with_text_is_named_as_the_cause(monkeypatch):
     # GIVEN pages with text that lead by markup or by a script to a bot check that answers 403
     check = dict(page_hop("<p>Verify</p>"), status=403, headers=(("Content-Type", "text/html"), ("cf-mitigated", "challenge")))
-    ways = {"markup": stub("0; url=next", STORY), "script": page_hop(STORY + "<script>location.href='next'</script>")}
+    ways = {"markup": stub("0; url=next", STORY), "script": page_hop(
+        '<p>Please enable JavaScript</p><div id="root"></div><script>location.href="next"</script>')}
+    texts = {"markup": TEXT, "script": "Please enable JavaScript\n"}
 
     def follow(first):
         """Return the printed text and what the receipt says about the check."""
@@ -190,8 +192,8 @@ def test_check_behind_a_page_with_text_is_named_as_the_cause(monkeypatch):
     # WHEN URL acquisition follows each
     found = {name: follow(first) for name, first in ways.items()}
     # THEN the text stays and the receipt names the check
-    assert found == dict.fromkeys(ways, (0, TEXT, "partial", "cloudflare", {
-        "kind": "captcha", "name": "cloudflare", "script_host": None, "script_line": None})), \
+    assert found == {name: (0, text, "partial", "cloudflare", {
+        "kind": "captcha", "name": "cloudflare", "script_host": None, "script_line": None}) for name, text in texts.items()}, \
         "a check behind a page must not be told as a mere error status"
 
 
@@ -204,12 +206,12 @@ def test_pages_that_led_on_are_measured_once_and_not_all_tried_after_the_deadlin
     measured, real, listed, best = [], htmltext._check_depth, [], htmlurl.printable_states
     monkeypatch.setattr(htmltext, "_check_depth", lambda html: measured.append(html) or real(html))
     # The time is over when the earlier pages are asked for their text.
-    monkeypatch.setattr(htmlurl, "printable_states", lambda states, deadline: listed.append(deadline) or best(states, 0.0))
+    monkeypatch.setattr(htmlurl, "printable_states", lambda states, *_deadline: listed.append([*measured]) or best(states, 0.0))
     # WHEN URL acquisition ends at the empty page
     code, _receipt, markdown = htmlurl._run_url(START, body_only=True)
-    # THEN the newest page with text is printed, and no page that led on was measured twice before its conversion
-    led = [sum("url=" + after in html for html in measured) for after in places[1:]]
-    assert (code, readable_markdown(markdown), len(listed), led) == (0, "Two\n", 1, [1, 2, 1]), \
+    # THEN the newest page with text is printed, and no page that led on was measured twice before that
+    led = [[sum("url=" + after in html for html in before) for after in places[1:]] for before in listed]
+    assert (code, readable_markdown(markdown), led) == (0, "Two\n", [[1, 1, 1]]), \
         "earlier pages must neither cost the time limit nor be lost by it"
 
 
