@@ -238,11 +238,26 @@ def printable_states(states: list[State], deadline: float = math.inf) -> Iterato
     """Yield what can be printed, best first: state, page or else embedded data, base, snapshot kind, and whether only labels are left.
     More words win, but no barrier over other text. A page that led on comes last. After the deadline the newest text wins."""
     # Where scripts ended with a page that shows anything, an older one stands for it only if nothing of it can be printed.
-    groups = []
+    # Other titles and labels stand only where no page of the call has text.
+    texts, labelled = [], []  # Groups of states, and whether their labels are asked for.
     for step in (False, True):
         same = [state for state in states if state.step == step]
-        groups += [same[-1:], same[:-1]] if same and same[-1].scripted and _shows_anything(same[-1]) else [same]
-    for same in groups:
+        if same and same[-1].scripted and _shows_anything(same[-1]):
+            texts += [(same[-1:], False), (same[-1:], True)]
+            same = same[:-1]
+        texts.append((same, False))
+        labelled.append((same, True))
+    for same, labels_only in (*texts, *labelled):
+        if labels_only:
+            for state in reversed(same):
+                if time.monotonic() >= deadline and state.step and not state.holds:
+                    continue
+                try:
+                    if labels := state.labels():
+                        yield state, *_snapshot(labels, state.url), "javascript_dom" if state.scripted else "static_html", True
+                except BrewdocError:
+                    continue
+            continue
         found = []
         for place, state in reversed([*enumerate(same)]):
             if time.monotonic() >= deadline and (found or state.step and state.holds != "text"):
@@ -263,15 +278,6 @@ def printable_states(states: list[State], deadline: float = math.inf) -> Iterato
             found.append((clear, len(readable_words(page)), place, page, base, kind))
         for _clear, _words_held, place, page, base, kind in sorted(found, key=lambda item: item[:3], reverse=True):
             yield same[place], page, base, kind, False
-    for same in groups:  # A title or label stands only where no page of the call has text.
-        for state in reversed(same):
-            if time.monotonic() >= deadline and state.step and not state.holds:
-                continue
-            try:
-                if labels := state.labels():
-                    yield state, *_snapshot(labels, state.url), "javascript_dom" if state.scripted else "static_html", True
-            except BrewdocError:
-                continue
 
 
 def _converts(html: str, final_url: str, route_url: str, sheets) -> bool:
