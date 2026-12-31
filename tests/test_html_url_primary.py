@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from brewdoc import htmljs, htmlurl, service
+from brewdoc import _urlchoice, htmljs, htmlurl, service
 from brewdoc._urljs.causes import cause
 from inspection_contract import readable_markdown, rendering_result
 from table_contract import outcomes
@@ -236,6 +236,7 @@ def test_page_shows_what_its_scripts_left(monkeypatch):
         "field on a page without a title": (CATALOG, '<input readonly value="SECRET">', {}, withdrawn),
         "ten times the words, timers ignored": (CATALOG, offer % ("Fig 5 EUR " * 20), {"ignored_timers": 1}, (
             0, "partial", FALLBACK, [FALLBACK], "Pear 8 EUR\n")),
+        "many words": (CATALOG, offer % ("Fig 5 EUR " * 30), {}, (0, "settled", "javascript_dom", [], ("Fig 5 EUR " * 30).strip() + "\n")),
         "loading label, timers ignored": (offer % "Loading the story...", offer % ("Fig 5 EUR " * 20), {"ignored_timers": 1}, (
             0, "settled", "javascript_dom", [], ("Fig 5 EUR " * 20).strip() + "\n")),
         "long error, timers ignored": (CATALOG, "<h1>Something went wrong</h1><p>%s</p>" % ("Please try again later. " * 9), {"ignored_timers": 1}, (
@@ -255,10 +256,15 @@ def test_page_shows_what_its_scripts_left(monkeypatch):
         "frame": (CATALOG, offer % '<iframe src="/ad"></iframe>', {}, withdrawn),
         "notice in noscript": (
             notice % "", notice % "Bus 5", {}, (0, "settled", "javascript_dom", [], "Bus 5\n"))}
+    read, snapshot = [], _urlchoice._snapshot
+    monkeypatch.setattr(_urlchoice, "_snapshot", lambda html, *args, **options: (
+        read.append((html, options.get("uncover", False))), snapshot(html, *args, **options))[1])
     # WHEN each is converted
     found, expected = outcomes(table, lambda body, after, capture: shown(monkeypatch, body, after, **capture))
     # THEN a page without text or with a mere error or loading label gives the page as loaded, and never as complete
     assert found == expected, "text that the scripts replaced by nothing better must be printed in doubt"
+    assert {name: read.count((table[name][1], True)) for name in ("new price", "many words")} == {
+        "new price": 1, "many words": 0}, "a page of many words needs no other snapshot to be no label"
 
 
 def test_auto_preserves_noscript_link_only_after_failed_startup(monkeypatch):

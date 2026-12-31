@@ -2437,8 +2437,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                                          notice)
                         del shown
                     # Of all that would be printed now, only a mere label gives way to earlier text.
-                    if render_js == "always" and only_label(source, final_url, route_url, rendered_styles) and not (
-                            check.kind and loaded_content()):
+                    if render_js == "always" and not check.wordy and only_label(
+                            source, final_url, route_url, rendered_styles) and not (check.kind and loaded_content()):
                         if not (fullest and restore_fullest()) and shows_content(static, final_url):
                             acquisition["challenge"] = check.captcha
                             source, check, rendered_styles = static, replace(before, kind=None), styles
