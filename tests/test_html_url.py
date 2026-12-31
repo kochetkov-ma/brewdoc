@@ -870,7 +870,7 @@ def test_main_document_fetch_accepts_a_document_body_over_the_page_cap(htmlurl, 
     captured = _urlchain._open_page("https://example.com/report")
     # THEN the post-read check uses the document cap for the main document
     assert captured == dict(hop, headers=(("Content-Type", "application/pdf"), ("Content-Length", "100")),
-                            final_url="https://example.com/report", redirects=(),
+                            final_url="https://example.com/report", redirects=(), notes=set(),
                             hops=(_urlfetch._Hop("https://example.com/report", False, size=100),)), \
         "the main document must not be refused by the 8 MiB page cap"
 
@@ -1197,11 +1197,11 @@ def test_connect_slice_bounds_only_tcp_connect_while_tls_keeps_the_remaining_dea
 SCRIPT_ACCEPT = "text/javascript, application/javascript, */*;q=0.1"
 
 
-@pytest.mark.parametrize("load,media,body,accept", [
-    (_urlchain._open_page, HTML_TYPE, b"<p>public</p>", "text/html,application/xhtml+xml,*/*;q=0.8"),
-    (lambda url: _urlfetch._fetch(url, kind="script"), ("Content-Type", "text/javascript"), b"say('public')", SCRIPT_ACCEPT),
-    (lambda url: _urlfetch._fetch(url, kind="module"), ("Content-Type", "text/javascript"), b"say('public')", SCRIPT_ACCEPT)], ids=["html", "script", "module"])
-def test_request_offers_browser_accept_and_gzip_then_decodes_the_body(monkeypatch, load, media, body, accept):
+@pytest.mark.parametrize("load,media,body,accept,more", [
+    (_urlchain._open_page, HTML_TYPE, b"<p>public</p>", "text/html,application/xhtml+xml,*/*;q=0.8", {"notes": set()}),
+    (lambda url: _urlfetch._fetch(url, kind="script"), ("Content-Type", "text/javascript"), b"say('public')", SCRIPT_ACCEPT, {}),
+    (lambda url: _urlfetch._fetch(url, kind="module"), ("Content-Type", "text/javascript"), b"say('public')", SCRIPT_ACCEPT, {})], ids=["html", "script", "module"])
+def test_request_offers_browser_accept_and_gzip_then_decodes_the_body(monkeypatch, load, media, body, accept, more):
     # GIVEN a gzip-compressed response behind one public address
     entity = gzip.compress(body, mtime=0)
     connection = served(entity, (media, ("Content-Encoding", "gzip"), ("Content-Length", str(len(entity)))))
@@ -1217,7 +1217,7 @@ def test_request_offers_browser_accept_and_gzip_then_decodes_the_body(monkeypatc
                            "Accept-Encoding": "gzip", "Connection": "close"})],
         {"status": 200, "headers": (media, ("Content-Length", "13")), "entity": entity, "body": body,
          "final_url": "https://example.com/page", "redirects": (),
-         "hops": (_urlfetch._Hop("https://example.com/page", False, size=33),)},
+         "hops": (_urlfetch._Hop("https://example.com/page", False, size=33),)} | more,
     ), "each request must negotiate types and gzip like a browser"
 
 

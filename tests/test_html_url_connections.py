@@ -211,11 +211,11 @@ def test_page_with_repeated_framing_headers_neither_waits_nor_shares_its_connect
     for name, (framing, body) in answers.items():
         raw = "\r\n".join(["HTTP/1.1 200 OK", "Content-Type: text/html", *framing, "", ""]).encode() + body
         server = Server(monkeypatch, {A + "/": raw})
-        usage, connections, chain, started = _urlfetch.Usage(), _urlnet._Connections(), _urlchain.Chain(), time.monotonic()
-        text = _urlchain._open_page(A + "/", deadline=started + 10, usage=usage, connections=connections, chain=chain)["body"]
+        usage, connections, started = _urlfetch.Usage(), _urlnet._Connections(), time.monotonic()
+        page_answer = _urlchain._open_page(A + "/", deadline=started + 10, usage=usage, connections=connections)
         quick = time.monotonic() - started < 5
         _urlfetch._fetch(A + "/1", deadline=started + 10, usage=usage, connections=connections, kind="api")
-        results[name] = (text, quick, sorted(note for note, _url in chain.notes), [number for number, *_ in server.seen])
+        results[name] = (page_answer["body"], quick, sorted(page_answer["notes"]), [number for number, *_ in server.seen])
         connections.close()
     # THEN the text arrives long before the time limit, and doubtful bytes reach no other answer
     assert results == {"same length": (page, True, [], [1, 2]), "chunks": (page, True, ["headers_contradict"], [1, 2]),
@@ -239,16 +239,17 @@ def test_page_that_is_still_loading_at_the_time_limit_prints_what_came(monkeypat
         over.clear()
         raw = "\r\n".join(["HTTP/1.1 200 OK", "Content-Type: text/html", *framing, "", ""]).encode() + body
         server = Server(monkeypatch, {A + "/": raw})
-        server.pieces, connections, chain = halting, _urlnet._Connections(), _urlchain.Chain()
+        server.pieces, connections = halting, _urlnet._Connections()
         try:
-            results[name] = (_urlchain._open_page(A + "/", deadline=time.monotonic() + 0.5, connections=connections, chain=chain)["body"], *chain.notes)
+            came = _urlchain._open_page(A + "/", deadline=time.monotonic() + 0.5, connections=connections)
+            results[name] = (came["body"], *came["notes"])
         except BrewdocError as exc:
             results[name] = str(exc)
         over.set()
         connections.close()
     # THEN the way in which the server marks the end of a page does not matter
     assert results == {"nothing yet": "URL deadline exceeded", **dict.fromkeys(
-        ("no length", "length", "chunks"), (part, ("page_cut", A + "/")))}, "a page that is only slow must print the part that came"
+        ("no length", "length", "chunks"), (part, "page_cut"))}, "a page that is only slow must print the part that came"
 
 
 def test_page_with_an_unknown_packing_is_awaited_to_its_end(monkeypatch):
@@ -262,13 +263,13 @@ def test_page_with_an_unknown_packing_is_awaited_to_its_end(monkeypatch):
         threading.Event().wait(0.3)
         yield page[12:]
 
-    server.pieces, connections, chain = pausing, _urlnet._Connections(), _urlchain.Chain()
+    server.pieces, connections = pausing, _urlnet._Connections()
     monkeypatch.setattr(_urlnet, "_QUIET_SECONDS", 0.01)
     # WHEN URL acquisition reads it
-    body = _urlchain._open_page(A + "/", connections=connections, chain=chain)["body"]
+    came = _urlchain._open_page(A + "/", connections=connections)
     connections.close()
     # THEN the name puts no doubt on where the page ends
-    assert (body, chain.notes) == (page, {("headers_contradict", A + "/")}), "silence must not end a page that only names a wrong packing"
+    assert (came["body"], came["notes"]) == (page, {"headers_contradict"}), "silence must not end a page that only names a wrong packing"
 
 
 HINTS = b"HTTP/1.1 103 Early Hints\r\nLink: </a.css>; rel=preload\r\nContent-Length: 0\r\n\r\n"

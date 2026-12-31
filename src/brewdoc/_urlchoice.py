@@ -10,7 +10,7 @@ import time
 from bisect import bisect_left
 from collections import Counter
 from collections.abc import Iterable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import cached_property
 from itertools import pairwise
 from typing import NamedTuple
@@ -187,7 +187,7 @@ class Printable(NamedTuple):
     snapshot: bytes
     kind: str
     suffix: str
-    address: str
+    notes: set[str]  # Of its answer, as in `State`.
     content: tuple[str, list, dict] | None = None  # Title, blocks and tally, if the choice has read this snapshot already.
 
 
@@ -201,6 +201,7 @@ class State:
     styles: dict | None = None
     scripted: bool = False
     step: bool = False
+    notes: set[str] = field(default_factory=set)  # What was wrong with the labels of its answer. All states of a page share them.
 
     @cached_property
     def sheets(self) -> dict | None:

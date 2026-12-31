@@ -145,7 +145,7 @@ class Loaded(NamedTuple):
     status: int
     headers: tuple[tuple[str, str], ...]
     redirects: tuple[str, ...]
-    uncertain: bool  # Whether its charset is a guess.
+    notes: set[str]  # Of its answer, as in `State`.
     own: frozenset[str]  # The hosts on the way to it.
     render_js: str | None  # None also where its scripts must not run.
     implicit: bool
@@ -222,9 +222,9 @@ def _convert(call: Call, acquisition: dict, known: Evidence, printable: Printabl
     acquisition["snapshot"] = {"kind": printable.kind, "bytes": len(printable.snapshot),
                                "sha256": hashlib.sha256(printable.snapshot).hexdigest()}
     acquisition["counts"]["requests"] = call.usage.accepted_requests
-    marked_up = printable.suffix == ".html"
+    marked_up, notes = printable.suffix == ".html", {*printable.notes}
     if not marked_up and (options.article or not options.links):
-        call.chain.notes.add(("option_not_applied", printable.address))
+        notes.add("option_not_applied")
     with temporary_folder("brewdoc-url-") as folder:
         path = Path(folder) / ("url-%s%s" % (acquisition["url_sha256"][:16], printable.suffix))
         path.write_bytes(printable.snapshot)
@@ -239,8 +239,7 @@ def _convert(call: Call, acquisition: dict, known: Evidence, printable: Printabl
                            refusal_stage="output" if receipt["reason"].startswith("output ") else "conversion")
         receipt.update(reason=str(refusal), hint=refusal.hint)
         return code, receipt, markdown
-    # The receipt shortens addresses, so that two pages may look like one.
-    found = [category for category, noted in sorted(call.chain.notes) if noted == printable.address]
+    found = sorted(notes)
     if not _succeeded(acquisition["http_status"]):
         found.append("redirect_stopped" if acquisition["http_status"] in _REDIRECTS else "http_status_error")
         receipt["reason"] += ". HTTP status %d" % acquisition["http_status"]
@@ -313,7 +312,7 @@ def rescue(call: Call, acquisition: dict, known: Evidence, stage: str, reason: s
             lacks.append(("page_cut", address))
         styled = None if lack == "plain_text_only" else _styled(state.sheets)
         try:
-            result = _convert(call, acquisition, known, Printable(snapshot, kind, suffix, state.url),
+            result = _convert(call, acquisition, known, Printable(snapshot, kind, suffix, state.notes),
                               Rescued(tuple(lacks), owner.challenge or pages[-1].challenge, styled))
         except (BrewdocError, OSError):
             continue
@@ -413,11 +412,11 @@ def _document(call: Call, left: Left, response: dict, suffix: str, label: str | 
     if call.options.render_js == "always":
         known.status = "not_applied"
     if uncertain:
-        call.chain.notes.add(("charset_guessed", response["final_url"]))
-    return Printable(snapshot, "document", suffix, response["final_url"])
+        response["notes"].add("charset_guessed")
+    return Printable(snapshot, "document", suffix, response["notes"])
 
 
-def _judge(call: Call, record: PageRecord, response: dict, source: str, uncertain: bool, acquisition: dict) -> Loaded:
+def _judge(call: Call, record: PageRecord, response: dict, source: str, acquisition: dict) -> Loaded:
     """Judge a page as it arrived."""
     final_url, redirects, headers = response["final_url"], response["redirects"], response["headers"]
     render_js, implicit = call.options.render_js, call.options.implicit
@@ -428,7 +427,7 @@ def _judge(call: Call, record: PageRecord, response: dict, source: str, uncertai
         acquisition.update(_inert_fields())
     check = _urlpage._page_check(source, final_url, headers, render_js=render_js, own=own, scripting=render_js == "always", blocked=blocked)
     record.captcha = check.captcha
-    return Loaded(source, final_url, response["status"], headers, redirects, uncertain, own, render_js, implicit, check)
+    return Loaded(source, final_url, response["status"], headers, redirects, response["notes"], own, render_js, implicit, check)
 
 
 def _load_again(call: Call, arrival: Arrival, loaded: Loaded, jar: CookieJar) -> Outcome | None:
@@ -717,10 +716,8 @@ def _page_printable(call: Call, left: Left, loaded: Loaded, ran: Ran, followed: 
     known.waits = (scripted or picked.ending == "withdrawn" and check.thin or known.idle) and _shows_loading(snapshot, short=not scripted)
     known.styled = _styled(view.styles)
     acquisition["effective_base_url"] = _display_url(base)
-    if loaded.uncertain:
-        call.chain.notes.add(("charset_guessed", loaded.url))
     # The rows convert without options, so their conversion is another one than that with --article or --no-links.
-    return Printable(snapshot, picked.kind, ".html", loaded.url, view.known(snapshot) if call.options.links and not article else None)
+    return Printable(snapshot, picked.kind, ".html", loaded.notes, view.known(snapshot) if call.options.links and not article else None)
 
 
 def _read_page(call: Call, arrival: Arrival) -> Outcome:
@@ -731,7 +728,7 @@ def _read_page(call: Call, arrival: Arrival) -> Outcome:
     final_url = record = ran = other = None  # `other`: the failure of the page to which this one led.
     try:
         response = _arrive(call, arrival)
-        final_url = response["final_url"]
+        final_url, notes = response["final_url"], response.setdefault("notes", set())
         jar = jar.copy(final_url)  # Of this document with its files and scripts. A page that follows does not get it.
         acquisition.update(_facts(response, final_url, response["redirects"]))
         known.address = acquisition["final_url"]
@@ -739,7 +736,7 @@ def _read_page(call: Call, arrival: Arrival) -> Outcome:
             _refuse_error_page(call, arrival, response)
         suffix, label = _media_suffix(response["body"], response["headers"], final_url)
         if _MEDIA.get(_media_type(response["headers"])) not in (None, *_TEXT, suffix):
-            chain.notes.add(("headers_contradict", final_url))
+            notes.add("headers_contradict")
         if suffix != ".html":
             printable = _document(call, arrival.left, response, suffix, label, known)
             del response
@@ -750,11 +747,13 @@ def _read_page(call: Call, arrival: Arrival) -> Outcome:
             call.stage = "encoding"
             source, acquisition["charset"], acquisition["charset_source"], uncertain = _page_source(
                 response["body"], response["headers"])
+            if uncertain:
+                notes.add("charset_guessed")
             call.stage = "challenge"
-            record = PageRecord([State(source, final_url, final_url, {name: acquisition[name] for name in _FACTS})], known)
+            record = PageRecord([State(source, final_url, final_url, {name: acquisition[name] for name in _FACTS}, notes=notes)], known)
             chain.pages.append(record)
             _bounded(source)
-            loaded = _judge(call, record, response, source, uncertain, acquisition)
+            loaded = _judge(call, record, response, source, acquisition)
             other = _load_again(call, arrival, loaded, jar)
             if other:
                 if not other[0]:

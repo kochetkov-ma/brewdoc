@@ -98,7 +98,6 @@ class Chain:
     cookies: CookieJar = field(default_factory=CookieJar)
     visits: dict[tuple, set[str]] = field(default_factory=dict)  # The values of `Cookie` sent to each address.
     check: str | None = None  # The check that the last page asked for would have answered by leading on.
-    notes: set[tuple[str, str]] = field(default_factory=set)  # (category, whole address) of what was wrong with the labels of a page.
     pages: list[PageRecord] = field(default_factory=list)
 
 
@@ -162,8 +161,8 @@ def _open_page(url: str, *, deadline: float | None = None, usage: Usage | None =
             flaws = response.pop("flaws", {})
             if "page_cut" in flaws:
                 response["body"] = _kept_part(response["body"], response["headers"], current, flaws["page_cut"])
-            chain.notes.update((flaw, current) for flaw in (
-                *flaws, *(["headers_contradict"] if contradiction else [])))
+            notes = response.setdefault("notes", set())  # They stay with this answer: the next one of its address may be another.
+            notes.update(flaws, ["headers_contradict"] if contradiction else [])
             if not chain.check:
                 try:
                     page = _validate_media(response["body"], response["headers"], "html", current)
@@ -173,7 +172,7 @@ def _open_page(url: str, *, deadline: float | None = None, usage: Usage | None =
                     raise _unprintable(response, current) from None
                 if not succeeded and not response["body"].strip():
                     raise _unprintable(response, current)
-                state = page and State(page, current, current, {}, step=True)
+                state = page and State(page, current, current, {}, step=True, notes=notes)
                 if page and (_no_parser() or state.too_deep):
                     page = None  # It is printed as plain text or refused, and no parser may look for where it leads.
                 runs = page and succeeded and _runs_scripts(response["headers"])
@@ -188,7 +187,7 @@ def _open_page(url: str, *, deadline: float | None = None, usage: Usage | None =
                     behind = response, current, [*trip.redirects]
                     _html, charset, origin_of_name, uncertain = _page_source(response["body"], response["headers"])
                     if uncertain:
-                        chain.notes.add(("charset_guessed", current))
+                        notes.add("charset_guessed")
                     state.facts.update(_facts(response, current, trip.redirects), charset=charset, charset_source=origin_of_name)
                     chain.pages.append(PageRecord([state]))
                     _ = state.holds  # Asked within the time limit, so that no page is read for it after the end.

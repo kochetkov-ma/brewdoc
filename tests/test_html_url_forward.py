@@ -1376,6 +1376,33 @@ def test_page_with_content_loads_again_once_after_its_guard_cookie_and_one_of_th
     assert found == expected, "a page to read must change its language, never give way to a check, a login or an error"
 
 
+def test_note_about_an_address_loaded_twice_belongs_to_the_answer_that_is_printed(monkeypatch):
+    # GIVEN pages that ask for their own address again, where only one of both answers has a wrong header or an unnamed charset
+    wrong, page = "Content-Encoding: utf8", START + "?lang=pt"
+    guessed = answer('<meta http-equiv=refresh content="0; url=next"><p>Bilhete a 25 €</p>'.encode("cp1252"), SEEN).replace(b"text/plain", b"text/html", 1)
+    back, long = markup('<meta http-equiv=refresh content="0; url=/docs/">'), "The ferry leaves at 9. " * 20
+    guard = GUARDED % ("<p>%s</p>" % long)
+    table = {
+        "step back to it, which is never taken": (START, {START: guessed, NEXT: back}, (
+            "partial", ["redirect_stopped", "charset_guessed"], "Bilhete a 25 €\n")),
+        "cookie of an empty page": (START, {START: markup(LITERAL, wrong), (START, COOKIE): markup("<p>Tea 5 €</p>")}, ("static", [], "Tea 5 €\n")),
+        "cookie of a page with text": (page, {page: markup(guard, SETS.replace("gate", "tongue"), wrong), (page, "tongue=open7; gate=open7"): markup(
+            "<p>%s</p>" % long)}, ("static", [], long.strip() + "\n")),
+        "cookie of a page with text, worse answer": (page, {page: markup(guard, SETS.replace("gate", "tongue")), (
+            page, "tongue=open7; gate=open7"): markup("<p>Back soon</p>", wrong)}, ("partial", ["content_not_confirmed"], long.strip() + "\n"))}
+
+    def noted(start, answers):
+        """Return state, categories and text of one page."""
+        Server(monkeypatch, answers)
+        _code, receipt, markdown = htmlurl._run_url(start, render_js="implicit", body_only=True)
+        return receipt["acquisition"]["capture_status"], [error["category"] for error in receipt["acquisition"]["errors"]], readable_markdown(markdown)
+
+    # WHEN plain URL conversion reads each
+    found, expected = outcomes(table, noted)
+    # THEN only what is wrong with the printed bytes is named
+    assert found == expected, "two answers of one address have nothing but the address in common"
+
+
 def test_first_page_uses_its_open_connection_after_a_failed_second_answer(monkeypatch):
     # GIVEN a readable page with a style sheet whose second answer is an error
     page, style = START + "?lang=pt", SITE + "/page.css"
