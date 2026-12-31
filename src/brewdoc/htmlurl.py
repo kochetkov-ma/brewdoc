@@ -43,7 +43,7 @@ from brewdoc._inspection_common import InspectionContext
 from brewdoc._ole import embedded_document_name
 from brewdoc._urlcookie import MODES, Cookie, CookieJar
 from brewdoc._urlcss import MAX_CSS, stylesheet_hrefs
-from brewdoc._urlpage import (_RECEIPT_ERROR_LIMIT, _TRACKERS, _acquisition, _answers_check, _captcha_refusal, _chosen_link,
+from brewdoc._urlpage import (_EMBEDDED_TEXT_LIMIT, _RECEIPT_ERROR_LIMIT, _TRACKERS, _acquisition, _answers_check, _captcha_refusal, _chosen_link,
                               _client_redirect, _failed_startup, _fallback_in_body, _guarded_reload, _html_syntax, _lacks_text,
                               _no_text_refusal, _onload_target, _own_host, _page_base, _page_check, _page_parts, _page_refusal,
                               _primary_collapsed, _quiet, _REDIRECTS, _record_partial, _reload_cookie, _runnable_scripts, _says_little,
@@ -2457,8 +2457,9 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                 raise opened or _no_text_refusal(source, rendered=acquisition["engine"] is not None)
             if words_before and check.asks:  # A check takes the place of no words.
                 raise _captcha_refusal(check.captcha)
-            # Data alone gives way to any page but a check, a login or a few words of a barrier.
-            if words_before != {""} or check.captcha or check.kind == "login" or _says_little(_page_parts(covered)[0]):
+            # Data gives way to any page but a check, a login or a barrier with less text than data must have.
+            if (words_before != {""} or check.captcha or check.kind == "login"
+                    or len("".join(readable_words(covered))) < _EMBEDDED_TEXT_LIMIT):
                 compare(covered, route_url)
             del covered
             if scripted and _shows_loading(snapshot):

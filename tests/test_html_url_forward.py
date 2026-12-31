@@ -167,7 +167,7 @@ def test_chain_prints_the_page_that_says_most_about_its_end(monkeypatch, tmp_pat
             '<script>location.href="next"</script>' % (known, more)), NEXT: target}, None, (text, marks, check))
             for name, more, target, text, marks, check in (
                 ("a check", "", page_hop("<p>Checking your browser before accessing</p>"), "Pan\n\n%s\n" % known, unfollowed, "generic"),
-                ("a login", "", page_hop("<p>Sign in to continue</p>" + password), "Pan\n\n%s\n" % known, unfollowed, None),
+                ("a login", "", page_hop("<h1>Sign in</h1><p>Sign in to see your orders and prices of 2026.</p>" + password), "Pan\n\n%s\n" % known, unfollowed, None),
                 ("a lamp with a login", "", page_hop("<p>%s</p>%s" % (lamp, password)), lamp + "\n", [], None),
                 ("a short page", "", page_hop("<p>Basil 3</p>"), "Basil 3\n", [], None),
                 ("a full page", "", page_hop("<p>%s</p>" % full), full + "\n", [], None),
