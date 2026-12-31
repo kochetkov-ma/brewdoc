@@ -505,7 +505,7 @@ def test_get_uses_one_dns_result_original_host_and_no_fragment_or_ambient_creden
     # THEN numeric pinning and request identity exclude the fragment, proxies, cookies and authorization
     assert (resolutions, connects, connection.requests, captured, connection.sock.closed) == (
         [("example.com", 443)], [("https://example.com/a?token=secret#local", "93.184.216.34")],
-        [("GET", "/a?token=secret", {"Host": "example.com", "User-Agent": htmlurl._USER_AGENT,
+        [("GET", "/a?token=secret", {"Host": "example.com", "User-Agent": _urlpolicy._USER_AGENT,
           "Accept": "text/html", "Accept-Encoding": "gzip", "Connection": "close"})],
         {"status": 200, "headers": (("Content-Type", "text/html"),),
          "entity": b"<p>public</p>", "body": b"<p>public</p>"}, True
@@ -1215,7 +1215,7 @@ def test_request_offers_browser_accept_and_gzip_then_decodes_the_body(htmlurl, m
     captured = htmlurl._fetch("https://example.com/page", kind=kind)
     # THEN the GET offers a browser-like Accept and gzip, and the body is decoded
     assert (connection.requests, captured) == (
-        [("GET", "/page", {"Host": "example.com", "User-Agent": htmlurl._USER_AGENT,
+        [("GET", "/page", {"Host": "example.com", "User-Agent": _urlpolicy._USER_AGENT,
                            "Accept": accept,
                            "Accept-Encoding": "gzip", "Connection": "close"})],
         {"status": 200, "headers": (media, ("Content-Length", "13")), "entity": entity, "body": body,

@@ -355,8 +355,8 @@ def test_defect_of_our_own_stays_visible(monkeypatch):
 def test_every_reason_that_url_code_raises_is_in_the_closed_list():
     # GIVEN every literal message that the URL modules pass to an error, and every reason for an engine message
     raised = set()
-    for module in ("htmlurl", "_urlpage", "_urlpolicy"):
-        tree = ast.parse(Path(htmlurl.__file__).with_name(module + ".py").read_text(encoding="utf-8"))
+    for path in (Path(htmlurl.__file__), *Path(htmlurl.__file__).parent.glob("_url*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
         for call in (node for node in ast.walk(tree) if isinstance(node, ast.Call)):
             name = getattr(call.func, "id", "")
             if name == "_error" or name.startswith("URL") and name.endswith("Error") or name == "BrewdocError":

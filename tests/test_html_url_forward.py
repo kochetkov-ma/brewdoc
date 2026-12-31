@@ -492,7 +492,7 @@ def test_bare_text_of_hostile_markup_takes_linear_time():
 
 DEEP_PAGES = """
 import pathlib, sys, tempfile
-from brewdoc import htmlurl, service
+from brewdoc import _urlnet, htmlurl, service
 
 out = pathlib.Path(tempfile.mkdtemp(dir=sys.argv[1])) / "page.html"
 for unit in sys.argv[2:]:

@@ -84,7 +84,7 @@ def test_page_quota_keeps_only_acquired_html_that_has_content(monkeypatch, runti
 
 SUB_REQUESTS = {
     "module-answered-as-html": (SCRIPT, "module", {SCRIPT: ok((HTML_TYPE,), b"x=1")}, {}, "engine_stopped"),
-    "total-bytes": (SCRIPT, "script", {SCRIPT: script(b"x" * 900)}, {(htmlurl, "_AGGREGATE_LIMIT"): 1000}, LABELS["bytes"]),
+    "total-bytes": (SCRIPT, "script", {SCRIPT: script(b"x" * 900)}, {(_urlnet, "_AGGREGATE_LIMIT"): 1000}, LABELS["bytes"]),
     "api-size": (SCRIPT, "api", {SCRIPT: ok((HTML_TYPE,), b"x" * 900)}, {(_urlpolicy, "_BODY_LIMIT"): 800}, "engine_stopped"),
 }
 

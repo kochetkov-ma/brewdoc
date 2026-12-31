@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from brewdoc import _urlnet, htmljs, htmlurl
+from brewdoc import _urlnet, _urlpolicy, htmljs, htmlurl
 from brewdoc.common import BrewdocError
 from table_contract import outcomes
 
@@ -237,7 +237,7 @@ def test_transport_emits_only_exact_host_controlled_xhr_marker(monkeypatch, orig
     captured = _urlnet._request('https://fixture.test/data', time.monotonic() + 10, '*/*', origin, requested_with=True)
     # THEN the marker exists only for the actual matching origin.
     assert connection.requests == [('GET', '/data', {
-        'Host': 'fixture.test', 'User-Agent': htmlurl._USER_AGENT, 'Accept': '*/*',
+        'Host': 'fixture.test', 'User-Agent': _urlpolicy._USER_AGENT, 'Accept': '*/*',
         'Accept-Encoding': 'gzip', 'Connection': 'close', **expected,
     })], 'The transport must emit only fixed controlled header values.'
     assert captured['body'] == b'{}', 'The existing bounded response body contract must remain intact.'
