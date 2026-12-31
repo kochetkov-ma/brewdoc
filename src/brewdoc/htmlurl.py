@@ -21,11 +21,12 @@ from urllib.parse import urlsplit, urlunsplit
 
 from brewdoc import _urlchain, _urlchoice, _urlfetch, _urlnet, _urlpage, _urlpolicy, htmltext, service
 from brewdoc._htmldepth import _certain_end, _flat_text, _shallow
-from brewdoc._urlchain import _FACTS, Chain, PageRecord, _blocked, _bounded, _facts, _no_parser, _stylesheets, _unprintable
+from brewdoc._urlchain import (_FACTS, Chain, PageRecord, _blocked, _bounded, _check_target, _facts, _no_parser, _stylesheets,
+                               _unprintable, _wrote)
 from brewdoc._urlchoice import (State, _converts, _scripts_lost_text, _shell_content, _stands_for, enriched, may_replace,
                                 only_label, outgrown, readable_words, text_before)
 from brewdoc._urlcookie import CookieJar
-from brewdoc._urlfetch import PageRequests, Usage, _Ahead, _check_target, _next_hop, _succeeded, _wrote
+from brewdoc._urlfetch import PageRequests, Usage, _Ahead, _next_hop, _succeeded
 from brewdoc._urljs.causes import cause, spent_budget
 from brewdoc._urllead import _chosen_link, _guarded_reload, _script_redirect
 from brewdoc._urlmedia import _BLANKS, _MEDIA, _TEXT, _media_suffix, _media_type, _page_source, _plain_text, _runs_scripts

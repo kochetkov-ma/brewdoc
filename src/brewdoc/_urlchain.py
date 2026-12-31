@@ -12,18 +12,40 @@ from urllib.parse import urlsplit
 
 from brewdoc import _urlpage, htmltext
 from brewdoc._urlchoice import State
+from brewdoc._urlcheck import _answers_check
 from brewdoc._urlcookie import CookieJar
 from brewdoc._urlcss import stylesheet_hrefs
-from brewdoc._urlfetch import (_REDIRECT_LIMIT, Usage, _arrived, _ask, _broken_off, _check_target, _go_on, _leads_nowhere,
-                               _start_trip, _store_cookies, _succeeded, _wrote)
+from brewdoc._urlfetch import _REDIRECT_LIMIT, Usage, _arrived, _ask, _broken_off, _go_on, _start_trip, _store_cookies, _succeeded
 from brewdoc._urllead import _client_redirect, _onload_target, _reload_cookie
 from brewdoc._urlmedia import _kept_part, _page_headers, _page_source, _runs_scripts, _validate_media
 from brewdoc._urlnet import _Connections
 from brewdoc._urlpage import _captcha_refusal, _page_base, _sheet_url, _status_refusal
-from brewdoc._urlpolicy import URLPolicyError, _display_url, _error, _request_key
+from brewdoc._urlpolicy import URLPolicyError, _display_url, _error, _request_key, _validate_url
 from brewdoc.common import BrewdocError, _joined_url
 
 _FACTS = ("final_url", "http_status", "redirect_count", "response", "charset", "charset_source")  # Of one answer in a receipt
+
+
+def _check_target(current: str, location: str) -> str | None:
+    """Name the check that a page answers by leading on to this address. Such an address is never asked."""
+    try:
+        return _answers_check(_validate_url(_joined_url(current, location)))
+    except (BrewdocError, ValueError):  # Refused where it is followed.
+        return None
+
+
+def _leads_nowhere(current: str, location: str) -> bool:
+    """Tell whether a browser could not open the target of a redirect either: there is none, or it is no web address."""
+    try:
+        return not location or urlsplit(_joined_url(current, location)).scheme not in ("http", "https")
+    except (BrewdocError, ValueError):
+        return False
+
+
+def _wrote(jar: CookieJar, cookie: tuple[str, str], url: str) -> bool:
+    """Write the literal cookie of a page. The jar refuses a proof of a bot check and one that the server hides."""
+    jar.write("%s=%s; path=/" % cookie, url)
+    return "=".join(cookie) in jar.header(url, "include").split("; ")
 
 
 def _bounded(html: str) -> str:

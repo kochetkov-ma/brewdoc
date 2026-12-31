@@ -64,22 +64,6 @@ def _withheld(url: str, kind: str, connections: _Connections | _Load | None) -> 
     return None
 
 
-def _check_target(current: str, location: str) -> str | None:
-    """Name the check that a page answers by leading on to this address. Such an address is never asked."""
-    try:
-        return _answers_check(_validate_url(_joined_url(current, location)))
-    except (BrewdocError, ValueError):  # Refused where it is followed.
-        return None
-
-
-def _leads_nowhere(current: str, location: str) -> bool:
-    """Tell whether a browser could not open the target of a redirect either: there is none, or it is no web address."""
-    try:
-        return not location or urlsplit(_joined_url(current, location)).scheme not in ("http", "https")
-    except (BrewdocError, ValueError):
-        return False
-
-
 def _next_hop(current: str, location: str, redirects: list[str], status: int, cookies: CookieJar, mode: str,
               visits: dict[tuple, set[str]], page: bool = True) -> str:
     """Validate one HTTP or client redirect. Only a `page` may go on by HTTP, as in browsers, and its refusal names the target.
@@ -115,12 +99,6 @@ def _next_hop(current: str, location: str, redirects: list[str], status: int, co
         if value in visits.get(key, {value}):
             raise refusal("URL redirect repeated")
     return target
-
-
-def _wrote(jar: CookieJar, cookie: tuple[str, str], url: str) -> bool:
-    """Write the literal cookie of a page. The jar refuses a proof of a bot check and one that the server hides."""
-    jar.write("%s=%s; path=/" % cookie, url)
-    return "=".join(cookie) in jar.header(url, "include").split("; ")
 
 
 @dataclass(slots=True)
