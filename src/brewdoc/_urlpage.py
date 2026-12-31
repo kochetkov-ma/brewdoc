@@ -1368,7 +1368,9 @@ def _json_ld_texts(value: object) -> Iterator[str]:
         if any(str(kind) in _SITE_TYPES for kind in (types if isinstance(types, list) else [types])):
             return
         if "@type" in value:
-            yield from (_plain(value[key]) for key in _TEXT_FIELDS if isinstance(value.get(key), str))
+            for text in (value[key] for key in _TEXT_FIELDS if isinstance(value.get(key), str)):
+                with suppress(BrewdocError):  # Markup too deep for a parser costs only its own value.
+                    yield _plain(text)
         for item in value.values():
             yield from _json_ld_texts(item)
 
