@@ -635,7 +635,7 @@ def copy_notices(checkout: Path, destination: Path) -> None:
 
 
 def capture_native_sources(binaries: list, scripts: list, environment: Path, tool_versions: dict) -> dict:
-    """Capture hook identities before EXE and refuse libraries of the build machine, which have no retained notice."""
+    """Capture hook identities before EXE; refuse hooks of other tools and libraries of the build machine, which have no notice."""
     owned = [Path(folder).resolve() for folder in (environment, sys.base_prefix)]
     foreign = [name for name, source, _kind in binaries
                if not any(Path(source).resolve().is_relative_to(folder) for folder in owned)]
@@ -653,18 +653,15 @@ def capture_native_sources(binaries: list, scripts: list, environment: Path, too
                 or source.is_symlink() or not source.is_file() or not source.resolve().is_relative_to(environment.resolve())
                 or not 0 < source.stat().st_size <= 256 * 1024):
             raise ValueError('Runtime hook Analysis source is missing, duplicated or outside its environment')
-        owners = [name for name, package in packages.items() if any(
-            Path(package.locate_file(item)).resolve() == source.resolve() for item in package.files or [])]
-        if len(owners) != 1:
-            raise ValueError('Runtime hook has no unique installed build-tool owner')
-        prefix = {'pyinstaller': ('PyInstaller', 'hooks', 'rthooks'),
-                  'pyinstaller-hooks-contrib': ('_pyinstaller_hooks_contrib', 'rthooks')}[owners[0]]
+        owner, prefix = packages['pyinstaller'], ('PyInstaller', 'hooks', 'rthooks')
+        if not any(Path(owner.locate_file(item)).resolve() == source.resolve() for item in owner.files or []):
+            raise ValueError('Runtime hook does not belong to PyInstaller')
         parts = source.resolve().relative_to(environment.resolve()).parts
         if not any(parts[index:index + len(prefix)] == prefix for index in range(len(parts))):
             raise ValueError('Runtime hook source is outside the installed runtime-hook directory')
         seen.add(source.name)
         hooks.append({'name': source.name, 'source': str(source), 'bytes': source.stat().st_size,
-                      'sha256': digest(source), 'component': owners[0], 'version': packages[owners[0]].version})
+                      'sha256': digest(source), 'component': 'pyinstaller', 'version': owner.version})
     if not hooks:
         raise ValueError('Runtime hook Analysis evidence is empty')
     return {'hooks': sorted(hooks, key=lambda row: row['name'])}
