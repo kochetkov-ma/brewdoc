@@ -74,7 +74,8 @@ def choose(page: View, last: View | None, fullest: View | None, run: Run | None,
     if run is not None:
         new = last
         if unseen:  # Row 1: a state that does not convert is nothing better.
-            fullest = fullest if fullest and fullest.converts else None
+            if fullest and not fullest.converts:
+                fullest = None
             if not new.converts:
                 new = View(page.html, page.url, page.url, page.styles, before=before, strict=new.strict)
         check, settled = new.check, run.settled
@@ -91,7 +92,7 @@ def choose(page: View, last: View | None, fullest: View | None, run: Run | None,
                 return as_loaded("withdrawn", check.captcha or login, doubt=doubt)
         if before.thin and (check.kind or late() or not enriched(page, new)):  # Row 4. The comparison itself takes seconds.
             return as_loaded("withdrawn", check.captcha or login)
-        waited = plain and run.timers_ignored and rendered and (login or _scripts_lost_text(page, new, strict=True))
+        waited = plain and run.timers_ignored and (login or _scripts_lost_text(page, new, strict=True))
         if waited:  # Row 5: a timer that never ran could have shown the text again. A mere label still gives way in row 10a.
             new, kind, dropped, check = page, "initial_html_content_fallback", check.captcha, before
             login = rendered = None
@@ -122,7 +123,10 @@ def choose(page: View, last: View | None, fullest: View | None, run: Run | None,
     @cache
     def offered() -> tuple[str, str] | None:
         """Return what the page holds without its scripts. Beside a check its text counts too, however short."""
-        return data() or (text() if run and (check.captcha or dropped or withheld) else None)
+        offer = data()
+        if not offer and run and (check.captcha or withheld):
+            offer = text()
+        return offer
 
     if run and always and not check.wordy and new.is_label and not (check.kind and offered()):  # Row 10a
         if fullest and stands(fullest):

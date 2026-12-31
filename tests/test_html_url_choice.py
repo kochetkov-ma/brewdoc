@@ -176,6 +176,7 @@ THIN = "<main><p>Pear 8 EUR each</p></main>" + BOOT
 WHOLE = "<main>%s</main>" % FARES + BOOT
 WAITING = "<main><p>Loading\u2026</p></main>" + BOOT
 FAULT = "<main><p>An error occurred</p></main>" + BOOT
+ROBOT = "<noscript><p>Ferry line 7 costs 12 EUR. %s</p></noscript></head>" % PROSE + HCAPTCHA + "<p>Are you a robot</p>"
 LINKED = '<p>Fares</p><noscript>JavaScript must be enabled. <a href="/plain">Plain version</a></noscript><div id="x"></div>' + BOOT
 TRIP = "<main><h1>Trip</h1><p>%s</p></main>" % ("Fig 5 EUR and plum 7 EUR today. " * 20)
 EARLY = "<main><p>Early bird 4</p></main>"
@@ -203,6 +204,7 @@ ROWS = {
     "2 last state without content": (SHELL, COOKIES, EARLY, ENDED, {}, ("fullest", "javascript_dom", "scripts", True, False, None, None)),
     "2 fullest state is a login": (SHELL, SHELL, SIGN_IN, ENDED, {}, ("refused", "shell", None, None, False, None)),
     "2 no shell": (WHOLE, WHOLE, EARLY, ENDED, {}, ("loaded", "javascript_dom", "scripts", False, False, None, None)),
+    "2 few words of the fullest state": (STORY, SHELL, "<main><p>Station nine</p></main>", ENDED, {}, ("offer", "embedded_data", "offer", True, False, None, None)),
     "3 text added": (SPARSE, SPARSE + "<p>Fig 5 EUR</p>", None, ENDED, {}, ("last", "javascript_dom", "scripts", False, False, None, None)),
     "3 text added, an answer is missing": (
         SPARSE, SPARSE + "<p>Fig 5 EUR</p>", None, ENDED._replace(unanswered=True), {}, ("last", "javascript_dom", "scripts", False, True, None, None)),
@@ -226,9 +228,11 @@ ROWS = {
     "7 main section emptied": (WHOLE, "<main></main>" + BOOT, None, ENDED, {}, ("loaded", FALLBACK, "restored", False, False, None, None)),
     "7 failed start beside a link": (LINKED, LINKED, None, BROKEN, {"always": True}, ("loaded", FALLBACK, "restored", False, False, None, None)),
     "7 the same at another address": (LINKED, LINKED, None, BROKEN, {"always": True, "route": URL + "/deep"}, ("loaded", "javascript_dom", "scripts", False, False, None, None)),
+    "7 page given back": (LINKED, LINKED, None, BROKEN._replace(fallback=CUT.fallback), {"always": True}, ("loaded", CUT.fallback, "scripts", False, False, None, None)),
     "8 text gone": (WHOLE, TRIP, None, ENDED, {}, ("loaded", FALLBACK, "restored", False, False, None, None)),
     "8 captcha in its place": (WHOLE, CHECKING, None, ENDED, {}, ("loaded", FALLBACK, "restored", False, False, None, "hcaptcha")),
     "8 page given back": (WHOLE, WHOLE, None, CUT, {}, ("loaded", CUT.fallback, "scripts", False, False, None, None)),
+    "8 page given back with a captcha": (ROBOT, ROBOT, None, CUT, {}, ("loaded", CUT.fallback, "scripts", False, False, "hcaptcha", None)),
     "9 only a notice": (STORY, WRONG, None, ENDED, {}, ("offer", "embedded_data", "offer", False, False, None, None)),
     "9 few words of an unsettled page": (STORY, "<main><p>Station nine</p></main>", None, BROKEN, {}, ("offer", "embedded_data", "offer", False, False, None, None)),
     "9 few words of a settled page": (STORY, "<main><p>Station nine</p></main>", None, ENDED, {}, ("last", "javascript_dom", "scripts", False, False, None, None)),
@@ -280,19 +284,22 @@ def test_each_row_of_the_table_names_the_state_to_print():
 
 
 def test_a_conversion_that_the_table_has_read_is_printed_only_for_the_same_text(monkeypatch, tmp_path):
-    # GIVEN short pages, two of them with a template that names another charset, which the reader of a file follows
+    # GIVEN a page and what its scripts left: twice a template that names another charset, as the reader of a file follows, and
+    # once a dialog that covers a text until both are printed
     label = '<template><meta charset="%s"></template></head>'
-    pages = {"no label": THIN, "label of the wrong charset": label % "windows-1251" + THIN.replace("Pear", "Груша"),
-             "label that fits the bytes": label % "iso-8859-7" + THIN.replace("Pear", "Crème")}
+    cyrillic, accent = label % "windows-1251" + THIN.replace("Pear", "Груша"), label % "iso-8859-7" + THIN.replace("Pear", "Crème")
+    dialog = '<div role="dialog" aria-modal="true"><p>Station 9 sells maps</p></div><main aria-hidden="true"><p>Covered 5 boats</p></main>'
+    pages = {"no label": (THIN, THIN, "always", 1), "label of the wrong charset": (cyrillic, cyrillic, "always", 1),
+             "label that fits the bytes": (accent, accent, "always", 2), "dialog over text": (OUT_OF_SIGHT, dialog, "auto", 2)}
     snapshots, read, texts = record_snapshots(htmlurl, monkeypatch), htmltext._html_content, []
     monkeypatch.setattr(htmltext, "_html_content", lambda text, *args, **options: (texts.append(text), read(text, *args, **options))[1])
 
-    def convert(page):
+    def convert(loaded, after, mode):
         """Return text and charset note of a page after its scripts, and how often it was converted."""
         texts.clear()
-        serve(htmlurl, monkeypatch, {URL: page_hop(page)})
-        played(monkeypatch, page)
-        _code, receipt, text = htmlurl._run_url(URL, render_js="always", body_only=True)
+        serve(htmlurl, monkeypatch, {URL: page_hop(loaded)})
+        played(monkeypatch, after)
+        _code, receipt, text = htmlurl._run_url(URL, render_js=mode, body_only=True)
         return text, receipt.get("charset_fallback"), len(texts)
 
     def alone(count):
@@ -302,8 +309,8 @@ def test_a_conversion_that_the_table_has_read_is_printed_only_for_the_same_text(
         _code, receipt, text = service.run(path, body_only=True)
         return text, receipt.get("charset_fallback"), count
 
-    # WHEN each is printed after the table has converted it to look for a mere label
-    found = {name: (convert(page), alone(count)) for (name, page), count in zip(pages.items(), (1, 1, 2))}
+    # WHEN each is printed after the table has converted it to look for a mere label or for anything to read
+    found = {name: (convert(*page), alone(count)) for name, (*page, count) in pages.items()}
     # THEN one conversion serves both, unless the reader takes another text from the same bytes
     assert {name: pair[0] for name, pair in found.items()} == {name: pair[1] for name, pair in found.items()}, (
         "a shared conversion may save work, but never change text or receipt")
