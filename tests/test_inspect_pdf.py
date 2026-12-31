@@ -18,11 +18,11 @@ from brewdoc import selfcheck, service
 from brewdoc.inspection import _inspect_document, inspect_document, read_document_artifact
 from brewdoc._inspection_common import InspectionContext, InspectionLimit
 from brewdoc._inspection_pdf import _decode_stream
+from brewdoc._pdf_cipher import Arcfour
 from brewdoc._pdf_content import iter_content
 from brewdoc.common import BrewdocError
 from brewdoc._vendor.pdfminer.pdftypes import PDFStream
 from brewdoc._vendor.pdfminer.psparser import LIT
-from brewdoc._vendor.pdfminer.arcfour import Arcfour
 from brewdoc._vendor.pdfminer.pdfdocument import PDFDocument, PDFStandardSecurityHandler
 from brewdoc._vendor.pdfminer.pdfparser import PDFParser
 from test_extraction_regressions import _image_button_pdf

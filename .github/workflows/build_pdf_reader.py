@@ -59,6 +59,19 @@ MAP_LOADER = (
             data[key] = cls._convert_code2cid_keys(data[key])
         return type(str(name), (), data)
 '''))
+# BrewDoc decrypts with the standard library. The slow key of revision 6 is computed once per file, not once per opening, and
+# from the 48 bytes that U has in the standard: a longer one would take minutes.
+OWN_CIPHER = (
+    Edit("pdfdocument.py", "from cryptography.hazmat.backends import default_backend\n"
+         "from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes\n\n",
+         "from brewdoc._pdf_cipher import Arcfour, Cipher, algorithms, default_backend, modes\n"),
+    Edit("pdfdocument.py", "from brewdoc._vendor.pdfminer.arcfour import Arcfour\n", ""),
+    Edit("pdfdocument.py", "from hashlib import md5,", "from functools import lru_cache\nfrom hashlib import md5,"),
+    Edit("pdfdocument.py", "self._r6_password(password, salt[0:8], vector)", "self._r6_password(password, salt[0:8], vector and vector[:48])"),
+    Edit("pdfdocument.py", "    def _r6_password(\n        self,", "    @classmethod\n    @lru_cache(maxsize=16)\n    def _r6_password(\n        cls,"),
+    Edit("pdfdocument.py", "e = self._aes_cbc_encrypt(", "e = cls._aes_cbc_encrypt("),
+    Edit("pdfdocument.py", "hashes[self._bytes_mod_3(", "hashes[cls._bytes_mod_3("),
+    Edit("pdfdocument.py", "    def _aes_cbc_encrypt(self, ", "    @staticmethod\n    def _aes_cbc_encrypt("))
 # Only HTMLConverter and TagExtractor of pdfminer guess the charset of bytes, and BrewDoc uses neither.
 NO_CHARSET_GUESS = (
     Edit("utils.py", "import charset_normalizer  # For str encoding detection\n\n", ""),
@@ -107,14 +120,14 @@ PACKAGES = {
     "pdfminer": Package(
         "https://files.pythonhosted.org/packages/34/a4/5cec1112009f0439a5ca6afa8ace321f0ab2f48da3255b7a1c8953014670/"
         "pdfminer_six-20260107.tar.gz", "96bfd431e3577a55a0efd25676968ca4ce8fd5b53f14565f85716ff363889602",
-        """__init__ _saslprep arcfour ascii85 casting ccitt cmapdb converter data_structures encodingdb fontmetrics glyphlist image
+        """__init__ _saslprep ascii85 casting ccitt cmapdb converter data_structures encodingdb fontmetrics glyphlist image
         jbig2 latin_enc layout lzw pdfcolor pdfdevice pdfdocument pdfexceptions pdffont pdfinterp pdfpage pdfparser pdftypes
         psexceptions psparser runlength settings utils""".split(), "LICENSE",
         (FIXED_VERSION, CHANGE_NOTE, *NO_CHARSET_GUESS, *imports({
             "_saslprep": 1, "casting": 1, "ccitt": 1, "cmapdb": 5, "converter": 11, "data_structures": 4, "encodingdb": 4, "image": 5,
             "jbig2": 1, "layout": 6, "lzw": 1, "pdfcolor": 1, "pdfdevice": 8, "pdfdocument": 11, "pdfexceptions": 1, "pdffont": 11,
-            "pdfinterp": 12, "pdfpage": 7, "pdfparser": 7, "pdftypes": 9, "psparser": 2, "utils": 2}), *MAP_LOADER),
-        "d1eaa5506c1a81654824f711cdc6f161d22135eff2c337e74a736e02998127ae"),
+            "pdfinterp": 12, "pdfpage": 7, "pdfparser": 7, "pdftypes": 9, "psparser": 2, "utils": 2}), *MAP_LOADER, *OWN_CIPHER),
+        "b857df4a14525530dcc0c26b4b92120f6e1e93b49cbb330e0a15dde2ea6621bd"),
 }
 
 
