@@ -120,7 +120,8 @@ def _attribute(name, value):
 
 
 def _library() -> ctypes.CDLL:
-    """Load the pinned library, not any system QuickJS. `htmljs._check_runtime` has compared the package version before."""
+    """Load the pinned library, not any system QuickJS.
+    `htmljs._check_runtime` compares only the package version that the parent finds on its own path."""
     machine = platform.machine().lower()
     if sys.platform == 'win32':
         import hashlib
