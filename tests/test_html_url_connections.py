@@ -252,12 +252,41 @@ def test_page_that_is_still_loading_at_the_time_limit_prints_what_came(monkeypat
 
 
 HINTS = b"HTTP/1.1 103 Early Hints\r\nLink: </a.css>; rel=preload\r\nContent-Length: 0\r\n\r\n"
+SWITCHED = b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: h2c\r\n\r\n"
+
+
+def test_answer_is_read_behind_interim_answers_and_with_any_header_block_below_its_limit(monkeypatch):
+    # GIVEN servers that send interim answers first, many headers or very long ones
+    def padded(size):
+        """Return an answer whose header block has this many bytes with its empty line."""
+        return answer(b"ok", "X-Pad: " + "a" * (size - len(answer(b"", "X-Pad: ", "Content-Length: 2", length=False).partition(b"\r\n")[2])),
+                      "Content-Length: 2", length=False)
+
+    slices = {"block of %d" % size: (padded(size), "ok", [1, 1]) for size in (65535, 65536, 65537, 65538, 65539, 131072, 131074)}
+    assert [len(raw.partition(b"\r\n")[2]) - 2 for raw, *_rest in slices.values()] == [int(name.split()[2]) for name in slices], \
+        "each block must have the size of its name"
+    many, long = ["X-%d: 1" % number for number in range(150)], "X-Long: " + "a" * 70000
+    table = {"hints": (HINTS + answer(), "ok", [1, 1]),
+             "several": (b"HTTP/1.1 102 Processing\r\n\r\nHTTP/1.1 100 Continue\r\n\r\n" + HINTS + answer(), "ok", [1, 1]),
+             "large hints": (HINTS.replace(b"Content-Length: 0", "\r\n".join([*many, long]).encode()) + answer(), "ok", [1, 1]),
+             "many headers": (answer(b"ok", *many), "ok", [1, 1]), "long header": (answer(b"ok", long), "ok", [1, 1]), **slices,
+             "only hints": (HINTS.replace(b"Content-Length: 0\r\n", b""), FAILED, [1, 2]),
+             "endless hints": (HINTS * 100 + answer(), "URL response framing refused", [1, 2]),
+             "endless headers": (answer(b"ok", *["X-Long: " + "a" * 60000] * 5), "URL response byte limit exceeded: 262144", [1, 2])}
+    found = {}
+    # WHEN one capture asks each for a file and then for another one
+    for name, (raw, *_expected) in table.items():
+        server = Server(monkeypatch, {A + "/1": raw})
+        body, after = asked(server, [A + "/1", A + "/2"])
+        found[name] = (body, [number for number, *_ in server.seen]) if after == "ok" else after
+    # THEN only the final answer counts, and what never ends is bounded
+    assert found == {name: tuple(expected) for name, (_raw, *expected) in table.items()}, "headers must neither hide nor cut an answer"
 
 
 @pytest.mark.parametrize("first,late,tls,body", [
-    (HINTS, answer(b"window.first=1"), False, ""),
+    (SWITCHED, answer(b"window.first=1"), False, ""),
     (answer() + b"x" * 12000, b"", True, "ok"),
-], ids=["early-hints", "unasked-bytes-inside-the-tls-layer"])
+], ids=["switched-protocol", "unasked-bytes-inside-the-tls-layer"])
 def test_a_file_never_gets_the_bytes_of_an_earlier_answer(monkeypatch, first, late, tls, body):
     # GIVEN a server that has more to say about the first address than its first answer
     # Python 3.14 reads whole TLS records at once; the smaller read of 3.12 leaves the rest in the TLS layer.

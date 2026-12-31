@@ -329,9 +329,15 @@ class _Lines(io.BufferedReader):
     """Bound all that http.client reads line by line: interim answers, headers, chunk sizes and trailers."""
 
     size = 0
+    block = None  # A header block that was read already.
 
     def readline(self, size: int = -1) -> bytes:
-        """Read one line and count it."""
+        """Read one line and count it, or give a piece of the block: http.client takes 100 lines of 64 KiB, but joins them."""
+        if self.block is not None:
+            piece, self.block = self.block[:65536], self.block[65536:]
+            if piece in (b"\r\n", b"\n", b""):  # Here http.client stops.
+                self.block = None
+            return piece
         line = super().readline(size)
         self.size += len(line)
         if self.size > _LINE_LIMIT:
@@ -349,6 +355,18 @@ class _Response(http.client.HTTPResponse):
         if load:
             raw.readinto = functools.partial(_in_slices, stream, load.ahead.deadline, load, stream.recv_into)
         self.fp = _Lines(raw, io.DEFAULT_BUFFER_SIZE)
+
+    def _read_status(self) -> tuple[str, int, str]:
+        """Return the status of the final answer behind interim ones, as browsers do. Its header block then waits in `fp`."""
+        for _ in range(100):
+            answer = super()._read_status()
+            lines = [self.fp.readline(_LINE_LIMIT + 1)]
+            while lines[-1] not in (b"\r\n", b"\n", b""):
+                lines.append(self.fp.readline(_LINE_LIMIT + 1))
+            if answer[1] == 101 or answer[1] >= 200:
+                self.fp.block = b"".join(lines)
+                return answer
+        raise _error("URL response framing refused", "bytes", URLPolicyError)
 
     def _read_next_chunk_size(self) -> int:
         """Refuse signs and underscores. `_read_response` bounds memory even if Python stops calling this."""
