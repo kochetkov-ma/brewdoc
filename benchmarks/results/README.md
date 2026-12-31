@@ -8,6 +8,9 @@ scenarios, 120 live pages, seven historical controls and a repeat of the
 55-document comparison. It reports provisional development scores separately
 from the independent sample. See the [offline capture instructions](../websites/README.md).
 
+The [0.18.0 live test](0.18.0/README.md) shows 25 script pages with missing facts, five to ten loads each. An earlier build of 0.18.0 finds
+66 of 122 facts, 0.17.0 finds 12. We know all these pages, so no general rate follows.
+
 The [0.16.0 live test](0.16.0/README.md) compares 0.16.0 with 0.15.1 on 142 live pages, five loads each or more. On the 48 that were
 incomplete before it finds 150 of 244 facts, 0.15.1 finds 50. By our rule no page lost a fact. We know all these pages, so no general rate follows.
 
@@ -18,8 +21,10 @@ The [0.14.0 live pages](0.14.0/competitors/README.md) hold the scores of BrewDoc
 60 public pages that we know. 0.14.0 finds the same as 0.13.0. The [run before](0.13.0/competitors/README.md) compared 0.13.0
 with 0.12.1. All other comparisons with other tools are still those of 0.12.0.
 
-The sealed script pages were drawn by lot. [0.16.0 against 0.15.1](0.16.0/sealed-script-pages/README.md) on 60 pages proves a gain: 8 pages
-are better, none is worse, with 187 and 155 of 297 facts. On 20 pages 0.16.0 finds none. In the two sets before a gain is not proved:
+The sealed script pages were drawn by lot. [A 0.18.0 candidate against 0.17.0](0.18.0/sealed-script-pages/README.md) on 60 pages does not prove a gain: 3 pages
+are better, one is worse, with 222 and 213 of 295 facts. On 11 pages the candidate finds none.
+[0.16.0 against 0.15.1](0.16.0/sealed-script-pages/README.md) on 60 other pages proves one: 8 pages
+are better, none is worse, with 187 and 155 of 297 facts. On 20 pages 0.16.0 finds none. In the first two sets a gain is not proved:
 [0.14.0 against 0.13.0](0.14.0/sealed-script-pages/README.md) on 60 other pages,
 [0.13.0 against 0.12.1](0.13.0/sealed-script-pages/README.md) on 30 others.
 

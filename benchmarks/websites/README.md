@@ -131,13 +131,14 @@ while python3 benchmarks/websites/replay.py run --store "$store" --source . --js
 [select.mjs](sealed-script-pages/select.mjs) and [page.js](sealed-script-pages/page.js) draw the
 [sealed script pages](sealed-script-pages.md) and pick their facts. The second, third and fourth set use the same two
 files, byte for byte those of the second set's archive. The rules on that page and `round.json` and
-`STRIKES.tsv` beside the program are those of the fourth set, which is sealed and not opened yet. The
+`STRIKES.tsv` beside the program are those of the fourth set. The
 [rules](https://github.com/kochetkov-ma/brewdoc/blob/v0.17.0/benchmarks/websites/sealed-script-pages.md), round and
 strikes of the third set are in version 0.17.0.
 
 The results of the [first](../results/0.13.0/sealed-script-pages/README.md),
-[second](../results/0.14.0/sealed-script-pages/README.md) and
-[third set](../results/0.16.0/sealed-script-pages/README.md) are public. The rules, round, strikes and numbers of the first
+[second](../results/0.14.0/sealed-script-pages/README.md),
+[third](../results/0.16.0/sealed-script-pages/README.md) and
+[fourth set](../results/0.18.0/sealed-script-pages/README.md) are public. The rules, round, strikes and numbers of the first
 two were in versions 0.13.0 and 0.14.0, which were withdrawn.
 
 The program expects four more files in its folder:
@@ -147,8 +148,8 @@ The program expects four more files in its folder:
 - `round.json`: the answer of drand for the round that the rules name.
 - `tranco/49PKX.csv`: the Tranco list named in the rules.
 - `known-hosts.txt`: the hosts that we knew. We do not publish this list. It is checked against its SHA-256, so the
-  program stops without it. The [second](../results/0.14.0/sealed-script-pages/left-out.json) and the
-  [third](../results/0.16.0/sealed-script-pages/left-out.json) `left-out.json` name the 971 and 2,092 hosts that it removed.
+  program stops without it. The `left-out.json` of the [second](../results/0.14.0/sealed-script-pages/left-out.json),
+  [third](../results/0.16.0/sealed-script-pages/left-out.json) and [fourth set](../results/0.18.0/sealed-script-pages/left-out.json) name the 971, 2,092 and 4,625 hosts that it removed.
 
 `npm ci` installs its three packages. `node select.mjs --more 150` makes the first load until 150 more pages have passed
 it, `--second-pass` makes the second one and `--pack FOLDER STRIKES.tsv` writes the set. Run the two passes one after the

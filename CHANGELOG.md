@@ -16,7 +16,7 @@ Changes for users, newest first. Versions link to notes and downloads.
 **Added:**
 
 - More pages built by scripts can be read, also with modules in `data:` addresses or AES-CBC decryption. A script may have 24 MiB (before 8), a page 800 timers (before 600). A page that scripts fill keeps its text when all answers pass 32 MiB.
-- TODO: result on live script pages, 0.18.0 against 0.17.0.
+- On 25 script pages with missing facts that we developed with, an earlier 0.18.0 build (`982bbb2`, five to ten live loads per page) finds [66 of 122 facts](benchmarks/results/0.18.0/README.md), 0.17.0 finds 12. On [60 pages drawn by lot](benchmarks/results/0.18.0/sealed-script-pages/README.md) a later candidate (`c61c16d`) finds 222 of 295 facts, 0.17.0 finds 213. A gain is not proved: three pages better, one worse.
 - `--insecure` (`-k`) reads a site with an invalid certificate. Others on the way can then read and change everything: only for sites you know.
 - `--allow-private` reads the site you type inside your own network.
 - `--url` also opens other ports, such as `:8443`, host names with an underscore, and redirects to `http`. JSON and other text print as they are. `103 Early Hints` or `Content-Encoding: utf8` no longer stop a page.
