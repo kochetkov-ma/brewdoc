@@ -12,7 +12,7 @@ import pytest
 
 import brewdoc
 from brewdoc import _inspection_common, _inspection_mail, _inspection_workbook
-from brewdoc import _pdf_columns, _pdf_filters, _pdf_forms, _pdf_tables
+from brewdoc import _pdf_columns, _pdf_filters, _pdf_forms, _pdf_tables, _pdf_xref
 from brewdoc import _urlcookie, _urlcss, _urljs, _urlpolicy, common, eml, epub, htmljs, htmltext
 from brewdoc import htmlurl, odf, pdf, sheets
 from brewdoc._urljs import native
@@ -138,7 +138,7 @@ LIMITS = {
                 size(htmljs.BYTE_LIMIT), size(_urljs.HEAP_LIMIT), size(_urljs.PROCESS_LIMIT), size(_urljs.SCRIPT_STACK),
                 number(native.JOB_LIMIT), number(_urljs.TIMER_CALLBACK_LIMIT), number(_urljs.WAITING_TIMER_LIMIT), "200", size(_urljs.STORAGE_LIMIT)],
     "Inspection report": [size(REPORT["source_bytes"]), size(REPORT["decoded_bytes"]), number(REPORT["records"]),
-                          number(REPORT["documents"]), number(REPORT["nesting"]), size(REPORT["report_bytes"])],
+                          number(REPORT["documents"]), number(REPORT["nesting"]), size(REPORT["report_bytes"]), number(_pdf_xref.MAX_KEYS)],
 }
 
 

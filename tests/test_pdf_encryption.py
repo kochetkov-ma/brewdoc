@@ -3,8 +3,10 @@
 """Encrypted PDFs that open without a password: exact text, findings and refusals for each cipher and damaged size."""
 
 import hashlib
+import re
+from collections import Counter
 
-from brewdoc import service
+from brewdoc import _pdf_cipher, service
 from brewdoc.inspection import _inspect_document
 from table_contract import refusal
 from test_contract import NOT_APPLICABLE, PDF_NOT_CARRIED, PDF_OMISSIONS, SCHEMA_TWO, zero_tally
@@ -82,20 +84,28 @@ def _revision_6(password, salt, user=b""):
     return value[:32]
 
 
-def aes_256_security(key=bytes(range(32, 63)) + b"\1", stored=32, user=b"", owner=None):
-    """Revision 6: the cipher and its dictionary, which stores that many bytes of the hidden key for each password.
-    The usual key ends like padding, which only the data of an object has."""
+def _revision_5(password, salt, user=b""):
+    """The quick hash of revision 5."""
+    return hashlib.sha256(password + salt + user).digest()
+
+
+def aes_256_security(key=bytes(range(32, 63)) + b"\1", stored=32, user=b"", owner=None, rest=b"", revision=6, salts=SALTS):
+    """Revision 5 or 6: the cipher and its dictionary, which stores that many bytes of the hidden key for each password, and `rest`
+    behind the user entry. The usual key ends like padding, which only the data of an object has."""
+    digest = _revision_6 if revision == 6 else _revision_5
+
     def entries(password, covered=b""):
         """What proves a password, and the key that it hides."""
-        return (_revision_6(password, SALTS[0], covered) + b"".join(SALTS),
-                _aes(_revision_6(password, SALTS[1], covered), bytes(16), key.ljust(48, b"\0"))[:stored])
+        return (digest(password, salts[0], covered) + b"".join(salts),
+                _aes(digest(password, salts[1], covered), bytes(16), key.ljust(64, b"\0"))[:stored])
 
     opened = entries(user)
     owned = (bytes(48), bytes(32)) if owner is None else entries(owner, opened[0])
     rights = _aes(key, bytes(16), b"\xfc" + b"\xff" * 7 + b"Tadbrest")
     return lambda data, number, _generation=0: _padded(key, data, number), (
-        b"<< /Filter /Standard /P -4 /Length 256 /V 5 /R 6 /O <%s> /OE <%s> /U <%s> /UE <%s> /Perms <%s> "
-        b"/StmF /C /StrF /C /CF << /C << /CFM /AESV3 >> >> >>" % tuple(value.hex().encode() for value in (*owned, *opened, rights)))
+        b"<< /Filter /Standard /P -4 /Length 256 /V 5 /R %d /O <%s> /OE <%s> /U <%s> /UE <%s> /Perms <%s> "
+        b"/StmF /C /StrF /C /CF << /C << /CFM /AESV3 >> >> >>" % (revision, *(
+            value.hex().encode() for value in (*owned, opened[0] + rest, opened[1], rights))))
 
 
 def encrypted(path, security, cut=None, size=None, revised=False):
@@ -122,6 +132,17 @@ def encrypted(path, security, cut=None, size=None, revised=False):
     path.write_bytes(data.replace(b"\n6 0 obj\n", b"\n6 %d obj\n" % generation)
                      .replace(b"\n%010d 00000 n" % link, b"\n%010d %05d n" % (link, generation)))
     return parts["picture"]
+
+
+def updated(path, dictionaries):
+    """Append one revision for each security dictionary."""
+    data = path.read_bytes()
+    trailer = re.search(rb"trailer\s*<< (.*?) >>\s*startxref", data, re.S)[1]
+    for dictionary in dictionaries:
+        previous, start = int(re.findall(rb"startxref\s+(\d+)", data)[-1]), len(data)
+        data += b"8 0 obj\n%s\nendobj\n" % dictionary
+        data += b"xref\n8 1\n%010d 00000 n \ntrailer\n<< %s /Prev %d >>\nstartxref\n%d\n%%%%EOF\n" % (start, trailer, previous, len(data))
+    path.write_bytes(data)
 
 
 def reading(path, stored):
@@ -300,6 +321,12 @@ DAMAGED = {
     "aes-256-key-of-one-block-and-a-half": (aes_256_security(bytes(range(32, 48)), stored=24), None, None, printed({}, LINKED, PICTURED)),
     "aes-256-key-of-two-blocks-and-a-half": (aes_256_security(stored=40), None, None, printed({}, LINKED, PICTURED)),
     "aes-256-key-of-three-blocks": (aes_256_security(stored=48), None, None, without_key("Invalid key size (384) for AES.")),
+    "aes-256-key-of-four-blocks": (aes_256_security(stored=64), None, None, without_key(
+        "Only 128, 192, and 256 bit keys are allowed for this AES mode")),
+    # Some programs fill the user entry to 127 bytes; the standard gives it 48.
+    "aes-256-long-user-entry": (aes_256_security(rest=bytes(79)), None, None, printed({}, LINKED, PICTURED)),
+    "aes-256-long-user-entry-by-the-owner-entry": (aes_256_security(user=b"harvest", owner=b"", rest=bytes(79)), None, None,
+                                                   printed({}, LINKED, PICTURED)),
     "aes-256-that-needs-a-password": (aes_256_security(user=b"harvest", owner=b"seed"), None, None, (
         1, "pdf unreadable: %s: PDFPasswordIncorrect", PROTECTED, refused, ([], [], [], {
             ("unavailable", "PDF revision unreadable: PDFPasswordIncorrect: ; PDF source object was not semantically inspected"): EVERY}))),
@@ -341,3 +368,46 @@ def test_keys_and_encrypted_data_of_a_wrong_size_keep_their_message_and_exit_cod
         expected[name] = exit_code, reason, hint, document(path), findings
     # THEN what can be decrypted is read, a last block that is not whole is left out, and the rest is named
     assert actual == expected, "messages, exit codes and gaps of damaged encryption must stay"
+
+
+def changed(count):
+    """Dictionaries of revision 5 that hide the same key under other salts."""
+    return [aes_256_security(revision=5, salts=(b"%08d" % number, b"key-salt")) for number in range(count)]
+
+
+RC4, AES_128, AES_256 = md5_security(), md5_security(b"AESV2"), aes_256_security(revision=5)
+UNREAD = ("PDF revision unreadable: PDFSourceError: PDF has more than 4 encryption keys: this older revision was not read; "
+          "PDF source object was not semantically inspected")
+# How often data of each size is decrypted: a page and its link by the conversion and two inspections, a picture only by these.
+RC4_WORK, AES_WORK = {len(CONTENT): 3, len(PICTURE): 2}, {len(CONTENT) + 9: 3, len(LINK) + 16: 3, len(PICTURE) + 12: 2}
+# The security of each revision from the oldest on, the gaps and the work.
+REVISED = {
+    "rc4": ([RC4], {}, RC4_WORK), "rc4-seven-revisions": ([RC4] * 7, {}, RC4_WORK),
+    "aes-128": ([AES_128], {}, AES_WORK), "aes-128-seven-revisions": ([AES_128] * 7, {}, AES_WORK),
+    "aes-256": ([AES_256], {}, AES_WORK), "aes-256-seven-revisions": ([AES_256] * 7, {}, AES_WORK),
+    "aes-256-four-dictionaries": (changed(4), {}, AES_WORK),
+    "aes-256-seven-dictionaries": (changed(7), gaps(UNREAD, "inventory", "scripts", "forms", "attachments", "hidden_structures", partly=(
+        "text", "links", "actions", "images", "external_references")), AES_WORK),
+}
+
+
+def test_revisions_decrypt_the_source_once_and_only_four_keys_are_computed(tmp_path, monkeypatch):
+    # GIVEN one page whose later revisions repeat or change the security dictionary, and ciphers that note the size of long data
+    path, sizes, actual = tmp_path / "revised.pdf", Counter(), {}
+
+    def noted(cipher):
+        """The entries of a dictionary have at most 32 bytes."""
+        return lambda *given: (sizes.update([len(given[-1])] * (len(given[-1]) > 32)), cipher(*given))[1]
+
+    for name in "_decrypted", "_rc4":
+        monkeypatch.setattr(_pdf_cipher, name, noted(getattr(_pdf_cipher, name)))
+    for name, (securities, _gaps, _sizes) in REVISED.items():
+        stored = encrypted(path, securities[0])
+        updated(path, [dictionary for _encrypt, dictionary in securities[1:]])
+        sizes.clear()
+        # WHEN the file is converted and inspected
+        code, _receipt, markdown, (links, pictures, texts, missing) = reading(path, stored)
+        actual[name] = (code, PAGE in markdown, set(links), {given for _place, given in pictures}, set(texts), missing), dict(sizes)
+    # THEN the current page is read, a revision with a fifth key is a gap, and more revisions decrypt nothing more
+    assert actual == {name: ((0, True, {LINK.decode()}, {"picture"}, {PAGE}, missing), work) for name, (_, missing, work) in REVISED.items()}, (
+        "decrypted data must be kept for older revisions, and keys must stay few")
