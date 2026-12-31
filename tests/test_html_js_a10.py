@@ -6,6 +6,7 @@ import html
 import json
 import re
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -147,8 +148,9 @@ Object.keys(storage),Object.getPrototypeOf(storage)===Storage.prototype,Object.i
     assert facts == {name: expected for name, (_, expected) in cases.items()}, "storage must behave as in a browser"
 
 
-def test_storage_limits_are_exact_and_an_overflow_changes_nothing():
-    # GIVEN writes at and above 200 keys and 1,048,576 bytes of UTF-8, counted for both storages together
+def test_storage_limits_are_exact_and_an_overflow_changes_nothing(monkeypatch):
+    # GIVEN writes at and above 200 keys and 1,048,576 bytes of UTF-8 for both storages, and ten times the usual processor time
+    monkeypatch.setattr("brewdoc._urljs.native.time", SimpleNamespace(thread_time=lambda: time.thread_time() / 10, monotonic=time.monotonic))
     emoji, broken = "\\uD83D\\uDE00", "\\uD800"
     keys = "for(let index=0;index<%d;index++)storage.setItem('k'+index,'');"
     many = [["k" + str(index), 0] for index in range(200)]

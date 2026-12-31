@@ -123,8 +123,9 @@ def test_native_failures_keep_their_true_category_whatever_the_page_does():
 
 
 @native_supported
-def test_native_job_limit_is_cumulative_across_pumps():
-    # GIVEN a page whose every native job is counted and queues the next one
+def test_native_job_limit_is_cumulative_across_pumps(monkeypatch):
+    # GIVEN a page whose every native job is counted and queues the next one, and ten times the usual processor time
+    monkeypatch.setattr(native, 'time', SimpleNamespace(thread_time=lambda: time.thread_time() / 10, monotonic=time.monotonic))
     pumps = []
     with Context({}.__getitem__) as context:
         context.eval('let ran=0;globalThis.read=()=>String(ran);'

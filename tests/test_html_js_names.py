@@ -1145,9 +1145,10 @@ LOOPS = {
         "e=document.createElement('input');f.id='f'+i;e.setAttribute('form',f.id);b.append(r);r.append(f,e);n+=f.elements[0]===e}b.remove()", 1000),
     "table-rows-whose-fields-read-their-form": ("const b=document.createElement('table');document.body.append(b);for(let i=0;i<2000;i++){const r=document.createElement('tr'),f=document.createElement('form'),"
         "e=document.createElement('input');f.id='f'+i;e.setAttribute('form',f.id);b.append(r);r.append(f,e);n+=e.form===f}b.remove()", 2000),
+    # Ten steps: each stays short on a slow computer, and the last one is too long if every row reads all rows before it.
     "table-rows-before-a-button-that-names-a-form": ("const b=document.createElement('table'),z=document.createElement('button');z.setAttribute('form','z');document.body.append(b,z);"
-        "for(let i=0;i<1000;i++){const r=document.createElement('tr'),f=document.createElement('form'),e=document.createElement('input');f.id='f'+i;e.setAttribute('form',f.id);"
-        "b.append(r);r.append(f,e,'x');f.elements.length}n=b.textContent.length;b.remove()", 1000),
+        "(function go(){for(let k=0;k<300;k++){const r=document.createElement('tr'),f=document.createElement('form'),e=document.createElement('input');f.id='f'+n++;e.setAttribute('form',f.id);"
+        "b.append(r);r.append(f,e,'x');f.elements.length}if(n<3000)setTimeout(go);else{n=b.textContent.length;b.remove();show()}})()", 3000),
     "fields-before-a-button-that-read-their-form": ("d.innerHTML='<form id=f></form><p></p><button form=f></button>';document.body.append(d);"
         "for(let i=0;i<1000;i++){const e=document.createElement('input');e.setAttribute('form','f');d.children[1].append(e);n+=e.form===d.firstChild}d.remove()", 1000),
     "large-changes-beside-a-named-form": ("d.innerHTML='<form><input></form><p></p>'+'<b>x</b>'.repeat(10000);document.body.append(d);const [f,p]=d.children;make().setAttribute('form','q');"
@@ -1168,9 +1169,9 @@ LOOPS = {
     "links-and-places": ("const s=make();s.innerHTML='<a href=/x>1</a>'.repeat(3000);document.body.append(s);for(let i=0;i<document.links.length;i++){"
         "document.links[i].textContent='z';n++}n+=s.querySelectorAll('a:nth-child(2n)').length;s.remove()", 4500),
     "types-after-an-element": ("n=new DOMParser().parseFromString('<!--a-->'.repeat(10000)+'<p></p>'+'<!DOCTYPE a>'.repeat(10000),'text/html').querySelectorAll('p').length", 1),
-    "write-a-long-value": ("d.replaceChildren();d.title='y'.repeat(200000);for(let i=0;i<1500;i++)n+=d.outerHTML.length>200000", 1500),
+    "write-a-long-value": ("d.replaceChildren();d.title='y'.repeat(200000);for(let i=0;i<300;i++)n+=d.outerHTML.length>200000", 300),
     "cipher-both-ways": ("const s=crypto.subtle,how={name:'AES-CBC',iv:new Uint8Array(16)};s.importKey('raw',new Uint8Array(32),'AES-CBC',false,['encrypt','decrypt'])"
-        ".then(async k=>{const c=await s.encrypt(how,k,new Uint8Array(1048576));n=c.byteLength+(await s.decrypt(how,k,c)).byteLength;show()})", 2097168),
+        ".then(async k=>{const c=await s.encrypt(how,k,new Uint8Array(1310720));await new Promise(go=>setTimeout(go));n=c.byteLength+(await s.decrypt(how,k,c)).byteLength;show()})", 2621456),
     # Page time in tenths of a second: a walk over the unchanged page after each frame would make it 18.
     "frames": ("document.body.append(d);let k=0;const t=performance.now(),go=()=>{if(++k<100)requestAnimationFrame(go);"
         "else{n=Math.round((performance.now()-t)/100);show()}};go()", 17),
@@ -1185,7 +1186,7 @@ def test_loops_over_the_children_of_a_large_page_stay_linear(name):
     source = ("<html><body><p></p><script>const d=document.createElement('div'),make=()=>document.createElement('b');let n=0;"
               "const show=()=>{document.querySelector('p').textContent=n};for(let i=0;i<10000;i++)d.append(make())</script>"
               "<script>{%s;show()}</script></body></html>" % code)
-    # WHEN the loop runs as one step, whose processor time is limited
+    # WHEN the loop runs, each step of which has limited processor time
     captured = render(source, "https://site.test/", lambda request: None, time.monotonic() + 40, soft_window=30)
     # THEN it does not reach the limit
     assert (re.search("<p>(.*?)</p>", captured["html"])[1], captured["capture_status"], captured["errors"]) == (

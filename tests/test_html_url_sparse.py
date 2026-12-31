@@ -352,7 +352,7 @@ def test_page_with_little_text_needs_no_engine(monkeypatch):
 @native_supported
 @pytest.mark.parametrize("script,category", [
     ("document.querySelector('p').remove();for(;;);", "capture_timeout"),
-    ("let a=[];for(;;)a.push('x'.repeat(1e6)+a.length)", "initial_html_heap_fallback"),
+    ("let a=[];for(;;)a.push('x'.repeat(1e3).repeat(1e3)+a.length)", "initial_html_heap_fallback"),
     ("document.querySelector('main').innerHTML='';(function f(){Promise.resolve().then(f)})()", "initial_html_job_fallback"),
     ("document.querySelector('p').remove();for(const key of Object.getOwnPropertySymbols(document.body))"
      "if(key.description==='next')document.body[key]=new Proxy({},{})", "initial_html_dom_fallback"),

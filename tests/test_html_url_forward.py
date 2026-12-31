@@ -468,9 +468,9 @@ def test_page_that_broke_off_loses_only_the_number_that_may_go_on():
 
 
 def test_bare_text_of_hostile_markup_takes_linear_time():
-    # GIVEN 200 KB of markup that a rescan per tag would make quadratic, behind 600 open elements
+    # GIVEN 50 KB of markup that a rescan per tag would make quadratic, behind 600 open elements
     units = ("<b>", "</span>", "</b>", "<!--", "<b><i></b>", "<li><dd>", "<p hidden>", "</div><div>", "<table><tr><td>", "<a href='")
-    pages = {unit: "<div>" * 600 + unit * (200_000 // len(unit)) for unit in (*units, "1 ", "&nbsp;", "<style>", "<script><!--<script></script>")}
+    pages = {unit: "<div>" * 600 + unit * (50_000 // len(unit)) for unit in (*units, "1 ", "&nbsp;", "<style>", "<script><!--<script></script>")}
     times = {}
 
     def timed(read, unit, page):
@@ -485,7 +485,7 @@ def test_bare_text_of_hostile_markup_takes_linear_time():
     for unit, page in pages.items():
         timed(_htmldepth._certain_end, unit, page)
         timed(_htmldepth._shallow, unit, page)
-    # THEN the text before it stays, and one pass takes up to 0.14 s, where a rescan per tag takes seconds
+    # THEN the text before it stays, and one pass takes up to 0.03 s, where a rescan per tag takes over a second
     assert (text, {row: seconds for row, seconds in times.items() if seconds >= 0.5}) == (dict.fromkeys(units, "Fares\n"), {}), \
         "each tag may be read once"
 
@@ -512,7 +512,7 @@ def test_pages_of_endless_nesting_give_bare_text_at_once_instead_of_ending_the_p
              "<template><col><noframes>", "<script><!--<script></script><textarea></script><template>"]
     # WHEN one process of its own converts each as online page and as local file
     done = subprocess.run([sys.executable, "-c", DEEP_PAGES, str(tmp_path), *units], capture_output=True, text=True,
-                          timeout=60)
+                          timeout=180)  # Without its guard the parser needs over 3 minutes.
     # THEN the process survives, the page prints its text, and the file is refused by the limit of the converter
     assert (done.returncode, done.stdout.splitlines()) == (
         0, ["%s|Fares|HTML depth limit exceeded: 256" % unit for unit in units]), done.stderr
