@@ -640,13 +640,13 @@ def serve(htmlurl, monkeypatch, hops):
 def record_snapshots(htmlurl, monkeypatch):
     """Record the frozen snapshot name and bytes handed to local conversion."""
     snapshots = []
-    convert = service.run
+    convert = service._run
 
     def spy(path, out=None, **options):
         snapshots.append((path.name, path.read_bytes()))
         return convert(path, out, **options)
 
-    monkeypatch.setattr(service, "run", spy)
+    monkeypatch.setattr(service, "_run", spy)
     return snapshots
 
 

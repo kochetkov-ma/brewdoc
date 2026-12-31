@@ -399,7 +399,7 @@ def test_every_route_record_agrees_with_the_table_and_with_its_renderer():
     # THEN no suffix is lost or claimed twice, every option fits and only web pages and workbooks have public ones
     assert (claimed, accepted, public) == (
         [(suffix, route.name) for suffix, route in service.ROUTES.items()], declared,
-        {"html": ("article", "links"), "sheet": ("sheets", "_zip_budget")}), (
+        {"html": ("article", "links", "_content"), "sheet": ("sheets", "_zip_budget")}), (
         "a wrong record would refuse or crash a conversion")
 
 

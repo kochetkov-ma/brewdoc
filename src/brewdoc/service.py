@@ -242,6 +242,13 @@ def run(path, out=None, *, sheets=None, artifact_outputs=None, article: bool = F
         _inspection_source: dict | None = None) -> tuple[int, dict, str]:
     """(exit code, receipt, Markdown); every path returns a receipt, a refusal names what and where.
     Body-only derives its Markdown from the full rendering, so limits and receipts stay the same."""
+    return _run(path, out, sheets=sheets, artifact_outputs=artifact_outputs, article=article, body_only=body_only, links=links,
+                _inspection_source=_inspection_source)
+
+
+def _run(path, out=None, *, sheets=None, artifact_outputs=None, article: bool = False, body_only: bool = False, links: bool = True,
+         _inspection_source: dict | None = None, _content: tuple | None = None) -> tuple[int, dict, str]:
+    """Convert as `run` does. `_content`: title, blocks and tally of a web page, if the caller has read this file already."""
     asked, path = os.fspath(path), Path(path)
     route = NO_ROUTE
     inspection = None
@@ -268,7 +275,7 @@ def run(path, out=None, *, sheets=None, artifact_outputs=None, article: bool = F
         inspection = inspection_summary(report)
         report["components"] = []                 # already serialized and counted; not read again
         zip_budget = _ZipBudget()
-        keywords = {"article": article, "links": links, "_html_content": _html_content, "_zip_budget": zip_budget}
+        keywords = {"article": article, "links": links, "_html_content": _html_content, "_zip_budget": zip_budget, "_content": _content}
         rendered_references: tuple[ArtifactRef, ...] = ()
         render_error = None
         try:

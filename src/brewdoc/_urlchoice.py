@@ -188,6 +188,7 @@ class Printable(NamedTuple):
     kind: str
     suffix: str
     address: str
+    content: tuple[str, list, dict] | None = None  # Title, blocks and tally, if the choice has read this snapshot already.
 
 
 @dataclass(frozen=True)
@@ -362,16 +363,6 @@ def printable_states(states: list[State], deadline: float = math.inf) -> Iterato
             yield same[place], page, base, kind, False
 
 
-def _converts(html: str, final_url: str, route_url: str, sheets) -> bool:
-    """Tell whether conversion of a page after its scripts succeeds and finds something to read."""
-    try:
-        page = _urlpage._snapshot(html, final_url, sheets=sheets and sheets.copy(), scripting=True, route_url=route_url)[0]
-        htmltext._html_content(page.decode("utf-8"), new_tally())
-    except BrewdocError:
-        return False
-    return not _lacks_text(page)
-
-
 def _shell_content(static: str, unseen: bool = False) -> tuple[str, str] | None:
     """Return what a shell offers without its scripts, and the snapshot kind of that: content that React sends hidden,
     or the embedded data. The page itself stands if it has `unseen` text and the data has fewer words."""
@@ -539,18 +530,6 @@ def _stands_for(scripted: bytes, url: str, content: str, settled: bool) -> bool:
     return bool(rest) and (settled or any(
         word.isdecimal() and word not in held for node in rest if not _inside(node, _CODE)
         for word in _PARTS.findall(_text_of(node))))
-
-
-def only_label(scripted: str, final_url: str, route_url: str, styles) -> bool:
-    """Tell whether all that a page prints after its scripts is a fixed label."""
-    try:
-        page = _urlpage._snapshot(scripted, final_url, sheets=styles and styles.copy(), scripting=True, route_url=route_url, uncover=True)[0]
-        if len(readable_words(page)) > _BARRIER:  # Spares long pages the conversion.
-            return False
-        blocks = htmltext._html_content(page.decode("utf-8"), new_tally())[1]
-    except BrewdocError:
-        return False  # Printing meets the same limit and names it.
-    return bool(_LABEL.fullmatch(" ".join(str(line) for _kind, lines, _prefix in blocks for line in lines or ())))
 
 
 def _inside(node, tags: frozenset) -> bool:

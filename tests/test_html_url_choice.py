@@ -4,12 +4,12 @@
 
 import pytest
 
-from brewdoc import _urlpage, htmlurl
+from brewdoc import _urlpage, htmltext, htmlurl, service
 from brewdoc._urlchoice import View
 from brewdoc._urldecision import Refusal, Run, choose
 from table_contract import outcomes
 from test_html import supported_html
-from test_html_url import page_hop, serve
+from test_html_url import page_hop, played, record_snapshots, serve
 from test_html_url_primary import FALLBACK, URL, shown
 
 pytestmark = supported_html
@@ -277,3 +277,33 @@ def test_each_row_of_the_table_names_the_state_to_print():
     found, expected = outcomes(ROWS, decided)
     # THEN the first row that matches says which state is printed or why none is, and what the receipt says of the others
     assert found == expected, "one order of rows decides, so that a new row cannot change another one unseen"
+
+
+def test_a_conversion_that_the_table_has_read_is_printed_only_for_the_same_text(monkeypatch, tmp_path):
+    # GIVEN short pages, two of them with a template that names another charset, which the reader of a file follows
+    label = '<template><meta charset="%s"></template></head>'
+    pages = {"no label": THIN, "label of the wrong charset": label % "windows-1251" + THIN.replace("Pear", "Груша"),
+             "label that fits the bytes": label % "iso-8859-7" + THIN.replace("Pear", "Crème")}
+    snapshots, read, texts = record_snapshots(htmlurl, monkeypatch), htmltext._html_content, []
+    monkeypatch.setattr(htmltext, "_html_content", lambda text, *args, **options: (texts.append(text), read(text, *args, **options))[1])
+
+    def convert(page):
+        """Return text and charset note of a page after its scripts, and how often it was converted."""
+        texts.clear()
+        serve(htmlurl, monkeypatch, {URL: page_hop(page)})
+        played(monkeypatch, page)
+        _code, receipt, text = htmlurl._run_url(URL, render_js="always", body_only=True)
+        return text, receipt.get("charset_fallback"), len(texts)
+
+    def alone(count):
+        """Convert the last snapshot from a file, and note the expected count of conversions."""
+        path = tmp_path / "page.html"
+        path.write_bytes(snapshots[-1][1])
+        _code, receipt, text = service.run(path, body_only=True)
+        return text, receipt.get("charset_fallback"), count
+
+    # WHEN each is printed after the table has converted it to look for a mere label
+    found = {name: (convert(page), alone(count)) for (name, page), count in zip(pages.items(), (1, 1, 2))}
+    # THEN one conversion serves both, unless the reader takes another text from the same bytes
+    assert {name: pair[0] for name, pair in found.items()} == {name: pair[1] for name, pair in found.items()}, (
+        "a shared conversion may save work, but never change text or receipt")
