@@ -109,12 +109,13 @@ checkout, runs the PDF tests and fails with a summary. It changes nothing in the
 or the same with `pdfplumber`, and with a version behind the name if it should not be the newest. The command takes address and
 hash of the source from PyPI, writes the copy, its pins in `build_pdf_reader.json` and its entry in `THIRD_PARTY_NOTICES.txt`,
 and prints what the package needs (pdfplumber names the pdfminer.six version that it was made for) and other lines with the old
-version. Then run the tests and
-compare converted PDFs with the released version. Without `--upgrade` the script compares both copies with their pins.
+version. Then run the tests and compare converted PDFs with the released version. Without `--upgrade` the script compares both
+copies with their pins.
 
 The command writes nothing, ends with 1 and names every point that needs a hand:
 
-- An edit has no place any more, or two: change it in `build_pdf_reader.py` with the help of the lines shown.
+- An edit has no place any more, or two: change it in `build_pdf_reader.py` with the help of the lines shown, and
+  what `THIRD_PARTY_NOTICES.txt` says about it.
 - A copied module is gone, nothing imports it any more, or an import leads to something that the copies lack: change the list
   of modules there, remove the import with an edit, or change the module of BrewDoc that needs it.
 - The license, a line on copyright or the character maps are other ones: read them, change `THIRD_PARTY_NOTICES.txt`, put the
