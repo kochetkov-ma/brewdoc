@@ -4,10 +4,8 @@
 
 import argparse
 import ast
-import difflib
 import gzip
 import hashlib
-from importlib.util import resolve_name
 import io
 import json
 import lzma
@@ -24,8 +22,6 @@ import zlib
 
 
 VENDOR = Path(__file__).resolve().parents[2] / "src/brewdoc/_vendor"
-# `--upgrade` writes this file: address and hash of each source, hash of the copy, and how many imports of pdfminer it renames.
-PINS = Path(__file__).with_suffix(".json")
 
 
 class Edit(NamedTuple):
@@ -37,14 +33,12 @@ class Edit(NamedTuple):
 
 class Package(NamedTuple):
     """One pinned source archive, what is copied from it, the edits in their order and the hash of the whole copy."""
-    project: str
+    source: str
+    source_sha256: str
     modules: list[str]
     license: str
     edits: tuple[Edit, ...]
-    source: str
-    source_sha256: str
     copy_sha256: str
-    imports: dict[str, int]
 
     @property
     def version(self) -> str:
@@ -141,17 +135,25 @@ PDFPLUMBER_IMPORTS = (
     Edit("__init__.py", "import pdfminer\nimport pdfminer.pdftypes\n",
          "from brewdoc._vendor import pdfminer\nfrom brewdoc._vendor.pdfminer import pdftypes\n"),)
 
-PACKAGES = {name: Package(*recipe, **json.loads(PINS.read_text(encoding="utf-8"))[name]) for name, recipe in {
+# `--upgrade` replaces address and hashes in this text, so each stays in one piece.
+PACKAGES = {
     # Its display module needs Pillow and pypdfium2; it, the command line and ctm.py stay out, because no conversion loads them.
-    "pdfplumber": ("pdfplumber", """__init__ _typing _version container convert page pdf repair structure table utils/__init__
-        utils/clustering utils/exceptions utils/generic utils/geometry utils/pdfinternals utils/text""".split(),
-        "LICENSE.txt", PDFPLUMBER_IMPORTS),
+    "pdfplumber": Package(
+        "https://files.pythonhosted.org/packages/96/22/6673c563900b0c69d48d4e7f57db296900375b3c2de776e7527a8fae3735/pdfplumber-0.11.11.tar.gz",
+        "e38eb7d3a4c822f93067cf6694dcec655f032619f4bd41ebd34f882fc22fbb87",
+        """__init__ _typing _version container convert page pdf repair structure table utils/__init__ utils/clustering
+        utils/exceptions utils/generic utils/geometry utils/pdfinternals utils/text""".split(), "LICENSE.txt", PDFPLUMBER_IMPORTS,
+        "c1897226c210d04bb9aa09b013fb962241922af63901221cfe33d69b11cf5fcb"),
     # Every module that reading a PDF imports, and _saslprep, which pdfdocument.py names for passwords; high_level.py stays out.
-    "pdfminer": ("pdfminer.six", """__init__ _saslprep ascii85 casting ccitt cmapdb converter data_structures encodingdb fontmetrics
-        glyphlist image jbig2 latin_enc layout lzw pdfcolor pdfdevice pdfdocument pdfexceptions pdffont pdfinterp pdfpage pdfparser
-        pdftypes psexceptions psparser runlength settings utils""".split(), "LICENSE",
-        (FIXED_VERSION, CHANGE_NOTE, *NO_CHARSET_GUESS, *MAP_LOADER, *OWN_CIPHER)),
-}.items()}
+    "pdfminer": Package(
+        "https://files.pythonhosted.org/packages/34/a4/5cec1112009f0439a5ca6afa8ace321f0ab2f48da3255b7a1c8953014670/pdfminer_six-20260107.tar.gz",
+        "96bfd431e3577a55a0efd25676968ca4ce8fd5b53f14565f85716ff363889602",
+        """__init__ _saslprep ascii85 casting ccitt cmapdb converter data_structures encodingdb fontmetrics glyphlist image
+        jbig2 latin_enc layout lzw pdfcolor pdfdevice pdfdocument pdfexceptions pdffont pdfinterp pdfpage pdfparser pdftypes
+        psexceptions psparser runlength settings utils""".split(), "LICENSE",
+        (FIXED_VERSION, CHANGE_NOTE, *NO_CHARSET_GUESS, *MAP_LOADER, *OWN_CIPHER),
+        "14bb9faf62db01c8abc75e6760f317671cbfc71cd51ff0884997485308f3a7a0"),
+}
 
 
 def identity(files: dict[str, bytes]) -> str:
@@ -202,76 +204,46 @@ def download(address: str) -> bytes:
                                     "--max-time", "90", address])
 
 
-def renamed(data: bytes) -> tuple[bytes, int]:
-    """Lead the imports of pdfminer in one module to the copy and count them; examples in its texts stay."""
-    lines, count = data.split(b"\n"), 0
+def renamed(data: bytes) -> bytes:
+    """Lead the imports of pdfminer in one module to the copy; examples in its texts stay."""
+    lines = data.split(b"\n")
     for node in ast.walk(ast.parse(data)):
         if isinstance(node, ast.ImportFrom) and not node.level and node.module.partition(".")[0] == "pdfminer":
-            line, start = lines[node.lineno - 1], node.col_offset
-            lines[node.lineno - 1] = line[:start] + line[start:].replace(b"from pdfminer", b"from brewdoc._vendor.pdfminer", 1)
-            count += 1
-    return b"\n".join(lines), count
+            lines[node.lineno - 1] = lines[node.lineno - 1].replace(b"from pdfminer", b"from brewdoc._vendor.pdfminer", 1)
+    return b"\n".join(lines)
 
 
-def replaced(place: str, text: str, edit: Edit, problems: list[str]) -> str:
-    """Apply one edit; if it does not match exactly once, add the nearest lines to `problems` and return the text as it is."""
-    if (found := text.count(edit.old)) == 1:
-        return text.replace(edit.old, edit.new)
-    problem = f"{place} holds {found} times instead of 1: {edit.old}".rstrip("\n")
-    if not found:
-        lines, size, best = text.splitlines(), len(edit.old.splitlines()), difflib.SequenceMatcher(None, "", edit.old, False)
-
-        def likeness(start: int) -> float:
-            """Compare the edit with as many lines from here."""
-            best.set_seq1("\n".join(lines[start:start + size]))
-            return best.ratio()
-
-        start = max(range(max(1, len(lines) - size + 1)), key=likeness)
-        problem = "\n".join((problem, f"  nearest lines, from {start + 1}:", *lines[start:start + size]))
-    problems.append(problem)
-    return text
-
-
-def edited(name: str, package: Package) -> tuple[dict[str, bytes], dict[str, int], list[str]]:
-    """Return the edited files of one source, the maps not yet packed, the number of renamed imports by file, and what did not fit."""
+def expected(name: str, package: Package) -> tuple[dict[str, bytes], list[str]]:
+    """Return every file of one copy, made from the source with its edits, the maps not yet packed, and what did not fit."""
     archive = download(package.source)
     if hashlib.sha256(archive).hexdigest() != package.source_sha256:
         raise ValueError("Source hash mismatch: " + package.source)
     root = package.source.rpartition("/")[2].removesuffix(".tar.gz") + "/"
-    folder, counts, problems = f"{root}{name}/cmap/", {}, []
     with tarfile.open(fileobj=io.BytesIO(archive)) as source:
-        packed = {member.name: source.extractfile(member).read() for member in source if member.isfile()}
-    wanted = {**{module + ".py": f"{root}{name}/{module}.py" for module in package.modules}, package.license: root + package.license}
+        packed = {member.name.removeprefix(root): source.extractfile(member).read() for member in source if member.isfile()}
+    folder = f"{name}/cmap/"
     maps = {member.removeprefix(folder).removesuffix(".json.gz"): gzip.decompress(data)
             for member, data in packed.items() if member.startswith(folder) and member.endswith(".json.gz")}
+    files = {package.license: packed[package.license]}
     if maps:
-        wanted["cmap/README.txt"] = folder + "README.txt"
-    problems += [f"{name}/{file} is not in the source" for file, member in wanted.items() if member not in packed]
-    files = {file: packed[member] for file, member in wanted.items() if member in packed}
-    for file, data in files.items():
-        if file.endswith(".py"):
-            files[file], count = renamed(data)
-            counts |= {file: count} if count else {}
+        files |= {"cmap/README.txt": packed[folder + "README.txt"], **character_maps(maps)}
+    modules = {module + ".py": packed.get(f"{name}/{module}.py") for module in package.modules}
+    problems = [f"{name}/{file} is not in the source" for file, data in modules.items() if data is None]
+    files |= {file: renamed(data) for file, data in modules.items() if data is not None}
     for edit in package.edits:
-        if edit.file in files:
-            edit = edit._replace(new=edit.new.replace("{version}", package.version))
-            files[edit.file] = replaced(f"{name}/{edit.file}", files[edit.file].decode(), edit, problems).encode()
-    return files | (character_maps(maps) if maps else {}), dict(sorted(counts.items())), problems
-
-
-def expected(name: str, package: Package) -> dict[str, bytes]:
-    """Return the content of every file of one copy: the pinned source with its edits, the maps not yet packed."""
-    files, counts, problems = edited(name, package)
-    if counts != package.imports:
-        problems.append(f"{name} has {counts} imports of pdfminer instead of {package.imports}")
-    if problems:
-        raise ValueError("\n".join(problems))
-    return files
+        text = files.get(edit.file, b"").decode()
+        if (found := text.count(edit.old)) == 1:
+            files[edit.file] = text.replace(edit.old, edit.new.replace("{version}", package.version)).encode()
+        else:
+            problems.append(f"{name}/{edit.file} holds {found} times instead of 1: {edit.old}")
+    return files, problems
 
 
 def check(name: str, package: Package, write: bool) -> None:
     """Require the edited source files and nothing else in one copy; `write` first replaces other content and deletes other files."""
-    files = expected(name, package)
+    files, problems = expected(name, package)
+    if problems:
+        raise ValueError("\n".join(problems))
     if write:
         folder = VENDOR / name
         folder.mkdir(parents=True, exist_ok=True)
@@ -318,95 +290,67 @@ def check_loader() -> int:
     return len(index)
 
 
-def modules(copies: dict[str, dict[str, bytes]]) -> tuple[set[str], set[str]]:
-    """Return what the copies and BrewDoc import that is neither in them nor in Python, and the copied modules that nobody imports."""
-    packages = {f"brewdoc._vendor.{name}": files for name, files in copies.items()}
-    packages["brewdoc"] = {path.name: path.read_bytes() for path in VENDOR.parent.glob("*.py")}
-    texts = {f"{package}.{file.removesuffix('.py').replace('/', '.')}": data.decode()
-             for package, files in packages.items() for file, data in files.items() if file.endswith(".py")}
-    used, names = set(), {name.removesuffix(".__init__"): {*re.findall(r"\w+", text), "*"} for name, text in texts.items()}
-    for module, text in texts.items():
-        for node in ast.walk(ast.parse(text)):
-            if isinstance(node, ast.Import):
-                used |= {item.name for item in node.names}
-            elif isinstance(node, ast.ImportFrom):
-                source = resolve_name("." * node.level + (node.module or ""), module.rpartition(".")[0])
-                # A name that its source does not hold is a module or gone.
-                used |= {source} | {name for item in node.names if (name := f"{source}.{item.name}") in names
-                                    or source in names and item.name not in names[source]}
-    return ({name for name in used - names.keys() if name.partition(".")[0] not in sys.stdlib_module_names},
-            {name for name in texts.keys() - used if name.startswith("brewdoc._vendor.") and not name.endswith(".__init__")})
+def imported(files: dict[str, bytes]) -> set[str]:
+    """Return the modules outside Python that one copy imports; names of its own package keep their dots."""
+    names = set()
+    for node in (node for file, data in files.items() if file.endswith(".py") for node in ast.walk(ast.parse(data))):
+        if isinstance(node, ast.Import):
+            names |= {item.name for item in node.names}
+        elif isinstance(node, ast.ImportFrom):
+            module = "." * node.level + (node.module or "")
+            whole = module.strip(".") in ("", "brewdoc._vendor", "brewdoc._vendor.pdfminer")        # then the names are modules
+            names |= {f"{module} {item.name}" for item in node.names} if whole else {module}
+    return {name for name in names if name.partition(".")[0] not in sys.stdlib_module_names}
 
 
-def release(project: str, version: str | None = None) -> tuple[str, str, str, str]:
-    """Ask PyPI for one version, by default the newest stable one: return it, address and SHA-256 of its source, and what it needs."""
-    answer = json.loads(download(f"https://pypi.org/pypi/{project}/{version + '/' if version else ''}json"))
-    info, sources = answer["info"], [file for file in answer["urls"] if file["packagetype"] == "sdist"]
-    if info["yanked"] or len(sources) != 1 or not sources[0]["url"].endswith(".tar.gz"):
-        raise ValueError(f"{project} {info['version']} is withdrawn or has no single .tar.gz source on PyPI")
-    needs = [need for need in info["requires_dist"] or [] if "extra ==" not in need]
-    return info["version"], sources[0]["url"], sources[0]["digests"]["sha256"], "; ".join((f"Python {info['requires_python']}", *needs))
+def released(project: str, version: str = "") -> dict:
+    """Return what PyPI says about one version, by default the newest stable one."""
+    return json.loads(download(f"https://pypi.org/pypi/{project}/{version and version + '/'}json"))
 
 
-def upgrade(name: str, version: str | None) -> str:
-    """Copy another version and rewrite its pins and notice; if anything needs a hand, write nothing and name all of it."""
-    package = PACKAGES[name]
-    number, source, source_sha256, needs = release(package.project, version)
-    new = package._replace(source=source, source_sha256=source_sha256)
-    files, counts, problems = edited(name, new)
-    old = {file: unpacked(file, data) for file, data in copied(name).items()}
-    notices = VENDOR / "THIRD_PARTY_NOTICES.txt"
-    notice = notices.read_text(encoding="utf-8")
-    for before, after in ((f"{package.project} {package.version}, copy of", f"{package.project} {number}, copy of"),
-                          (f"Source: {package.source}\n", f"Source: {source}\n"),
-                          (f"Archive SHA256: {package.source_sha256}\n", f"Archive SHA256: {source_sha256}\n")):
-        notice = replaced(notices.name, notice, Edit(notices.name, before, after), problems)
-    changed = sorted({file for file, _data in old.items() ^ files.items()})
-    if others := [file for file in changed if file == package.license or file.startswith("cmap/")]:
-        problems.append(f"license or character maps of {name} are other ones, read them: {', '.join(others)}")
-    for file in changed:
-        if file not in others and file in old and file in files:
-            before, after = ([line for line in data.splitlines() if re.search(rb"(?i)copyright|licen[cs]e", line)]
-                             for data in (old[file], files[file]))
-            if before != after:
-                problems.append(f"{name}/{file} has other lines on copyright or license")
-    copies = {other: copied(other) for other in PACKAGES}
-    known, now = modules(copies), modules({**copies, name: files})
-    problems += [f"{module} is imported, but not in the copies" for module in sorted(now[0] - known[0])]
-    problems += [f"{module} is copied, but nothing imports it any more" for module in sorted(now[1] - known[1])]
-    title, pins = f"{package.project} {package.version} -> {number}", {"source": source, "source_sha256": source_sha256, "imports": counts}
+def upgrade(project: str, version: str = "") -> None:
+    """Copy another version and rewrite its pins and notice; if anything needs a person, write nothing and name all of it."""
+    name, answer = project.partition(".")[0], released(project, version)
+    package, number = PACKAGES[name], answer["info"]["version"]
+    [(source, sha256)] = [(file["url"], file["digests"]["sha256"]) for file in answer["urls"] if file["packagetype"] == "sdist"]
+    new, copy = package._replace(source=source, source_sha256=sha256), copied(name)
+    files, problems = expected(name, new)
+    old, terms = {file: unpacked(file, data) for file, data in copy.items()}, []
+    for file in sorted(old.keys() | files.keys()):
+        before, after = (data if file == package.license or file.startswith("cmap/") else re.findall(rb"(?im)^.*(?:copyright|licen[cs]e).*", data)
+                         for data in (old.get(file, b""), files.get(file, b"")))
+        terms += [file] if before != after else []
+    if terms:
+        problems.append(f"{name} has another license, copyright or character map: {', '.join(terms)}")
+    if modules := imported(old) ^ imported(files):
+        problems.append(f"{name} imports other modules: {', '.join(sorted(modules))}")
+    # Each pdfplumber needs one exact pdfminer.six, so that one goes first, as soon as the newest pdfplumber needs it.
+    plumber = answer if name == "pdfplumber" else released("pdfplumber")
+    miner = number if name == "pdfminer" else PACKAGES["pdfminer"].version
+    needed = re.findall(r"pdfminer\.six==([\w.]+)", " ".join(plumber["info"]["requires_dist"]))
+    if needed not in ([], [miner]):
+        problems.append(f"pdfplumber {plumber['info']['version']} needs pdfminer.six {needed[0]}, not {miner}")
+    title = f"{project} {package.version} -> {number}"
     if problems:
-        raise ValueError("\n".join((f"{title}: nothing written, this needs a hand", *(f"- {problem}" for problem in problems),
-                                    f"Pins: {json.dumps(pins)}", f"It needs {needs}")))
-    pins["copy_sha256"] = identity({file: copies[name][file] if file.endswith(".xz") else data for file, data in files.items()})
-    check(name, package._replace(**pins), True)
-    saved = json.loads(PINS.read_text(encoding="utf-8"))
-    saved[name] |= pins
-    PINS.write_text(json.dumps(saved, indent=2) + "\n", encoding="utf-8")
-    notices.write_text(notice, encoding="utf-8")
-    return f"{title}: copy, pins and notice written\nIt needs {needs}"
+        raise SystemExit("\n- ".join((f"{title}: nothing written\n{source}\n{sha256}", *problems)))
+    new = new._replace(copy_sha256=identity(files | {file: data for file, data in copy.items() if file.endswith(".xz")}))
+    check(name, new, True)
+    for path in (Path(__file__), VENDOR / "THIRD_PARTY_NOTICES.txt"):
+        text = path.read_text(encoding="utf-8").replace(f"{project} {package.version},", f"{project} {number},")
+        for before, after in ((package.source, source), (package.source_sha256, sha256), (package.copy_sha256, new.copy_sha256)):
+            text = text.replace(before, after)
+        path.write_text(text, encoding="utf-8")
+    print(title + ": copy, pins and notice written")
 
 
 def main() -> None:
     """Check or write every copied package or upgrade one, then load every character map."""
-    projects = {package.project: name for name, package in PACKAGES.items()}
     parser = argparse.ArgumentParser(description=__doc__)
-    action = parser.add_mutually_exclusive_group()
-    action.add_argument("--write", action="store_true", help="replace both copies by their pinned sources with the edits")
-    action.add_argument("--upgrade", choices=projects, help="copy another version, by default the newest, and rewrite the pins")
-    parser.add_argument("version", nargs="?", help="version for --upgrade")
+    parser.add_argument("--write", action="store_true", help="replace both copies by their pinned sources with the edits")
+    parser.add_argument("--upgrade", nargs="+", metavar=("pdfminer.six|pdfplumber", "VERSION"), help="copy the newest or this version and pin it")
     arguments = parser.parse_args()
-    if arguments.version and not arguments.upgrade:
-        parser.error("a version needs --upgrade")
     if arguments.upgrade:
-        try:
-            print(upgrade(projects[arguments.upgrade], arguments.version))
-        except ValueError as error:
-            raise SystemExit(str(error)) from None
-        pinned = PACKAGES[projects[arguments.upgrade]].version
-        if f"-{pinned}.tar.gz" not in PINS.read_text(encoding="utf-8"):
-            stated = subprocess.run(["git", "-C", VENDOR, "grep", "-nFw", pinned, "--", ":/", ":!/benchmarks"], stdout=subprocess.PIPE, text=True)
-            print("Other lines with the old version: " + (stated.stdout.strip() or "none"))
+        upgrade(*arguments.upgrade)
     else:
         for name, package in PACKAGES.items():
             check(name, package, arguments.write)

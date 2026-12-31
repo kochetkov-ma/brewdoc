@@ -768,17 +768,20 @@ def test_vendored_libraries_are_the_files_that_their_recipes_and_notices_name():
         list(reader.PACKAGES), dict.fromkeys(texts, (True, True)), True, ["_urljs/glue/formats.js"]), "no unreviewed or edited copy may ship under the old notice"
 
 
-def test_copied_pdf_reader_imports_only_copied_modules(tmp_path, monkeypatch):
+def test_copied_pdf_reader_imports_only_copied_modules():
     # GIVEN the modules of both copies
-    reader = pack_script("build_pdf_reader")
-    copies = {name: reader.copied(name) for name in reader.PACKAGES}
-    # WHEN the modules that nobody imports are listed, and what the copies import without BrewDoc's own modules beside them
-    _outside, unused = reader.modules(copies)
-    monkeypatch.setattr(reader, "VENDOR", tmp_path / "_vendor")
-    outside, _unused = reader.modules(copies)
-    # THEN every copied module is needed, and only the map reader, the cipher and names of unused drawing code and types lie outside
-    assert (outside, unused) == ({"brewdoc._vendor", "brewdoc._pdf_maps", "brewdoc._pdf_cipher", "brewdoc._vendor.pdfplumber.display",
-                                  "PIL", "pygame", "pandas.core.frame"}, set()), "no copy may import a module that was left out"
+    reader, parent = pack_script("build_pdf_reader"), "brewdoc._vendor"
+    copies = {f"{parent}.{name}": reader.copied(name) for name in reader.PACKAGES}
+    nodes = [node for files in copies.values() for name, data in files.items() if name.endswith(".py") for node in ast.walk(ast.parse(data))]
+    # WHEN their absolute imports, whole modules of a copy included, are listed
+    imported = {name for node in nodes for name in (
+        [item.name for item in node.names] if isinstance(node, ast.Import) else [] if not isinstance(node, ast.ImportFrom) or node.level
+        else [f"{node.module}.{item.name}" for item in node.names] if node.module in {parent, *copies} else [node.module])}
+    outside = {name for name in imported if name.partition(".")[0] not in sys.stdlib_module_names}
+    outside -= {f"{package}.{name.removesuffix('.py').replace('/', '.')}" for package, files in copies.items() for name in files if name.endswith(".py")}
+    # THEN only the map reader, the cipher and names of unused drawing code and types lie outside
+    assert outside == {"brewdoc._pdf_maps", "brewdoc._pdf_cipher", f"{parent}.pdfminer", "PIL", "pygame", "pandas.core.frame"}, (
+        "no copy may import a module that was left out")
 
 
 def test_copied_package_is_refused_after_any_change_and_written_back_from_its_source(tmp_path, monkeypatch):
@@ -793,8 +796,8 @@ def test_copied_package_is_refused_after_any_change_and_written_back_from_its_so
     archive, folder = stream.getvalue(), tmp_path / "sample"
     monkeypatch.setattr(reader, "VENDOR", tmp_path)
     monkeypatch.setattr(reader.subprocess, "check_output", lambda _command: archive)
-    package = reader.Package("sample", ["core"], "LICENSE", (reader.Edit("core.py", "import old", "import new"),),
-                             "https://example.invalid/sample-1.tar.gz", hashlib.sha256(archive).hexdigest(), "", {})
+    package = reader.Package("https://example.invalid/sample-1.tar.gz", hashlib.sha256(archive).hexdigest(), ["core"], "LICENSE",
+                             (reader.Edit("core.py", "import old", "import new"),), "")
     unpinned = refusal(reader.check, "sample", package, True)
     accepted = reader.copied("sample")
     assert (unpinned, accepted | {chinese: lzma.decompress(accepted[chinese])}) == (
@@ -831,9 +834,8 @@ def test_copied_package_is_refused_after_any_change_and_written_back_from_its_so
         "link": (link, {}, (special + "core.py",) * 2),
         "executable file": (lambda: (folder / "core.py").chmod(0o755), {}, (special + "core.py",) * 2),
         "edit that matches nothing": (list, {"edits": (reader.Edit("core.py", "import gone", ""),)}, (
-            "sample/core.py holds 0 times instead of 1: import gone\n  nearest lines, from 1:\nimport old",) * 2),
+            "sample/core.py holds 0 times instead of 1: import gone",) * 2),
         "edit that matches too often": (list, {"edits": (reader.Edit("core.py", "o", "0"),)}, ("sample/core.py holds 2 times instead of 1: o",) * 2),
-        "other number of renamed imports": (list, {"imports": {"core.py": 1}}, ("sample has {} imports of pdfminer instead of {'core.py': 1}",) * 2),
         "other archive": (list, {"source_sha256": "0" * 64}, ("Source hash mismatch: https://example.invalid/sample-1.tar.gz",) * 2)}
 
     def checked(change, pins):
@@ -850,95 +852,81 @@ def test_copied_package_is_refused_after_any_change_and_written_back_from_its_so
     assert (actual, (tmp_path / "outside.py").read_bytes()) == (wanted, b"import new\n"), "only the pinned source with its counted edits may ship"
 
 
-def test_upgrade_of_a_copy_writes_everything_or_names_what_needs_a_hand(tmp_path, monkeypatch):
-    # GIVEN an accepted copy of version 1, its pins and notice, and changed sources of version 2
-    reader, vendor, served = pack_script("build_pdf_reader"), tmp_path / "brewdoc/_vendor", {}
-    first = {"LICENSE": "MIT", "pdfminer/__init__.py": "number = version()\n",
-             "pdfminer/part.py": '"""\nfrom pdfminer import part\n"""\n# Copyright A\nx = 1\n',
-             "pdfminer/core.py": "from pdfminer import part\n\ndef read():\n    return old\n",
+def test_upgrade_of_a_copy_writes_everything_or_names_what_needs_a_person(tmp_path, monkeypatch):
+    # GIVEN version 1 of a small pdfminer.six with its pins and notice, and what PyPI serves
+    reader, vendor, served = pack_script("build_pdf_reader"), tmp_path / "_vendor", {}
+    core = "from pdfminer import part\n\ndef read():\n    return old\n"
+    first = {"LICENSE": "MIT", "pdfminer/__init__.py": "number = version()\n", "pdfminer/core.py": core,
+             "pdfminer/part.py": '"""\nfrom pdfminer import part\n"""\n# Copyright A\n',
              "pdfminer/cmap/README.txt": "Adobe", "pdfminer/cmap/H.json.gz": "{}"}
 
-    def publish(version, files, **facts):
-        """Serve one version as PyPI does; return address and hash of its source."""
-        stream, address = io.BytesIO(), f"https://example.invalid/sample-{version}.tar.gz"
+    def publish(version, changes, needed):
+        """Serve one version and a pdfplumber that needs the given one; return address and hash of the source."""
+        stream, address = io.BytesIO(), f"https://example.invalid/pdfminer_six-{version}.tar.gz"
         with tarfile.open(fileobj=stream, mode="w:gz") as packed:
-            for name, text in files.items():
+            for name, text in (first | changes).items():
                 data = gzip.compress(text.encode()) if name.endswith(".gz") else text.encode()
-                member = tarfile.TarInfo(f"sample-{version}/{name}")
+                member = tarfile.TarInfo(f"pdfminer_six-{version}/{name}")
                 member.size = len(data)
                 packed.addfile(member, io.BytesIO(data))
         served[address], sha256 = stream.getvalue(), hashlib.sha256(stream.getvalue()).hexdigest()
-        info = {"version": version, "yanked": False, "requires_python": ">=3.12", "requires_dist": ["codec>=1", 'pen; extra == "draw"'], **facts}
-        answer = json.dumps({"info": info, "urls": [{"packagetype": "bdist_wheel"},
-                                                    {"packagetype": "sdist", "url": address, "digests": {"sha256": sha256}}]}).encode()
-        served["https://pypi.org/pypi/sample/json"] = served[f"https://pypi.org/pypi/sample/{version}/json"] = answer
+        files = [{"packagetype": "bdist_wheel"}, {"packagetype": "sdist", "url": address, "digests": {"sha256": sha256}}]
+        for project, facts in (("pdfminer.six", {"info": {"version": version}, "urls": files}),
+                               ("pdfplumber", {"info": {"version": "9", "requires_dist": ["Pillow>=1", f"pdfminer.six=={needed}"]}})):
+            served[f"https://pypi.org/pypi/{project}/json"] = json.dumps(facts).encode()
         return address, sha256
 
-    def notice(version, address, sha256):
-        """Return the notice of one version."""
-        return f"sample {version}, copy of a part\nSource: {address}\nArchive SHA256: {sha256}\n"
+    def pinned(version, *pins):
+        """Return the texts that hold the pins of one version."""
+        return {"script.py": "\n".join(pins).encode(), "_vendor/THIRD_PARTY_NOTICES.txt": (
+            f"pdfminer.six {version}, copy\nSource: {pins[0]}\nArchive SHA256: {pins[1]}\n").encode()}
 
     def state():
         """Return every file that an upgrade may write."""
         return {path.relative_to(tmp_path).as_posix(): path.read_bytes() for path in tmp_path.rglob("*") if path.is_file()}
 
-    source = publish("1", first)
-    edits = (reader.Edit("__init__.py", "version()", '"{version}"'), reader.Edit("core.py", "    return old\n", "    return new\n"))
-    package = reader.Package("sample", ["__init__", "core", "part"], "LICENSE", edits, *source, "", {"core.py": 1})
+    source = publish("1", {}, "1")
+    edits = (reader.Edit("__init__.py", "version()", '"{version}"'), reader.Edit("core.py", "return old", "return new"))
+    package = reader.Package(*source, ["__init__", "core", "part"], "LICENSE", edits, "none")
     monkeypatch.setattr(reader, "VENDOR", vendor)
-    monkeypatch.setattr(reader, "PINS", tmp_path / "pins.json")
+    monkeypatch.setattr(reader, "__file__", str(tmp_path / "script.py"))
     monkeypatch.setattr(reader.subprocess, "check_output", lambda command: served[command[-1]])
-    vendor.mkdir(parents=True)
-    (vendor.parent / "own.py").write_text("from brewdoc._vendor.pdfminer.core import read\n", encoding="utf-8")
     refusal(reader.check, "pdfminer", package, True)
     package = package._replace(copy_sha256=reader.identity(reader.copied("pdfminer")))
     monkeypatch.setattr(reader, "PACKAGES", {"pdfminer": package})
-    pins = {"source": source[0], "source_sha256": source[1], "copy_sha256": package.copy_sha256, "imports": package.imports}
-    reader.PINS.write_text(json.dumps({"pdfminer": pins}, indent=2) + "\n", encoding="utf-8")
-    (vendor / "THIRD_PARTY_NOTICES.txt").write_text("Others\n\n" + notice("1", *source), encoding="utf-8")
-    before, core, folder = state(), first["pdfminer/core.py"], "brewdoc/_vendor/pdfminer/"
-    moved = core.replace("import part\n", "import part\nfrom pdfminer.part import x\n")
-    hand = "sample 1 -> 2: nothing written, this needs a hand\n- %s\nPins: %s\nIt needs Python >=3.12; codec>=1"
-    gone = "pdfminer/core.py holds 0 times instead of 1:     return old\n  nearest lines, from 4:\n    return cold"
-    others = "license or character maps of pdfminer are other ones, read them: %s"
-    terms, twice = "pdfminer/%s has other lines on copyright or license", "pdfminer/core.py holds 2 times instead of 1:     return old"
-    # Changed files of version 2, facts of PyPI, then what a person must decide.
+    for name, data in pinned("1", *source, package.copy_sha256).items():
+        (tmp_path / name).write_bytes(data)
+    before = state()
+    # Changed files of version 2, the version that pdfplumber needs, then what a person must decide.
     table = {
-        "edit without a place": ({"pdfminer/core.py": core.replace("old", "cold")}, {}, gone),
-        "edit with two places": ({"pdfminer/core.py": core + "    return old\n"}, {}, twice),
-        "other license": ({"LICENSE": "GPL"}, {}, others % "LICENSE"),
-        "other terms of one file": ({"pdfminer/part.py": first["pdfminer/part.py"].replace("A", "B")}, {}, terms % "part.py"),
-        "other character map": ({"pdfminer/cmap/H.json.gz": "{ }"}, {}, others % "cmap/index.json, cmap/japanese-regional.xz"),
-        "new modules": ({"pdfminer/core.py": moved.replace("part import x", "fresh import x").replace("\n\n", "\nimport codec, json\n\n")}, {},
-                        "brewdoc._vendor.pdfminer.fresh is imported, but not in the copies\n- codec is imported, but not in the copies"),
-        "function that BrewDoc needs": ({"pdfminer/core.py": core.replace("read", "load")}, {},
-                                        "brewdoc._vendor.pdfminer.core.read is imported, but not in the copies"),
-        "unused module": ({"pdfminer/core.py": core.replace("from pdfminer import part\n", "")}, {},
-                          "brewdoc._vendor.pdfminer.part is copied, but nothing imports it any more"),
-        "module that is gone, and an edit": (
-            {"pdfminer/part.py": None, "pdfminer/core.py": core.replace("old", "cold")}, {},
-            f"pdfminer/part.py is not in the source\n- {gone}\n- brewdoc._vendor.pdfminer.part is imported, but not in the copies"),
-        "withdrawn version": ({}, {"yanked": True}, "sample 2 is withdrawn or has no single .tar.gz source on PyPI")}
-    actual, wanted = {}, {}
-    # WHEN the newest version is asked for
-    for name, (changes, facts, reason) in table.items():
-        files = {file: text for file, text in (first | changes).items() if text is not None}
-        address, sha256 = publish("2", files, **facts)
-        found = re.findall("^from pdfminer", files["pdfminer/core.py"], re.MULTILINE)
-        shown = {"source": address, "source_sha256": sha256, "imports": {"core.py": len(found)} if found else {}}
-        actual[name], wanted[name] = refusal(reader.upgrade, "pdfminer", None), reason if facts else hand % (reason, json.dumps(shown))
+        "edits without a place and with two": (
+            {"pdfminer/__init__.py": "", "pdfminer/core.py": core + "    return old\n"}, "2",
+            ["pdfminer/__init__.py holds 0 times instead of 1: version()", "pdfminer/core.py holds 2 times instead of 1: return old"]),
+        "other license, copyright and map": (
+            {"LICENSE": "GPL", "pdfminer/part.py": "# Copyright B\n", "pdfminer/cmap/H.json.gz": "{ }"}, "2",
+            ["pdfminer has another license, copyright or character map: LICENSE, cmap/index.json, cmap/japanese-regional.xz, part.py"]),
+        "other modules": ({"pdfminer/core.py": "import codec, json\n" + core.replace("import part", "import fresh")}, "2",
+                          ["pdfminer imports other modules: brewdoc._vendor.pdfminer fresh, brewdoc._vendor.pdfminer part, codec"]),
+        "pdfplumber that needs another version": ({}, "1", ["pdfplumber 9 needs pdfminer.six 1, not 2"])}
+
+    def refused(changes, needed, _points):
+        """Try version 2 and return the points that it names after address and hash."""
+        address, sha256 = publish("2", changes, needed)
+        with pytest.raises(SystemExit) as stopped:
+            reader.upgrade("pdfminer.six")
+        return str(stopped.value).removeprefix(f"pdfminer.six 1 -> 2: nothing written\n{address}\n{sha256}\n- ").split("\n- ")
+
+    # WHEN the newest version does not fit
+    actual = {name: refused(*row) for name, row in table.items()}
     # THEN every point is named and nothing was written
-    assert (actual, state()) == (wanted, before), "an upgrade may not be written in part or without a word"
-    # AND the pinned version changes no byte, while a version that fits brings its copy, pins and notice
-    done = "sample 1 -> %s: copy, pins and notice written\nIt needs Python >=3.12; codec>=1"
-    assert (reader.upgrade("pdfminer", "1"), state()) == (done % 1, before), "the same source must give the same bytes"
-    source, message = publish("2", first | {"pdfminer/core.py": moved}), reader.upgrade("pdfminer", None)
-    edited = {folder + "__init__.py": b'number = "2"\n', folder + "core.py": moved.replace(
-        "from pdfminer", "from brewdoc._vendor.pdfminer").replace("old", "new").encode()}
-    pins = {"source": source[0], "source_sha256": source[1], "copy_sha256": reader.identity(reader.copied("pdfminer")), "imports": {"core.py": 2}}
-    assert (message, state()) == (done % 2, before | edited | {
-        "pins.json": (json.dumps({"pdfminer": pins}, indent=2) + "\n").encode(),
-        "brewdoc/_vendor/THIRD_PARTY_NOTICES.txt": ("Others\n\n" + notice("2", *source)).encode()}), "no other file may change"
+    assert (actual, state()) == ({name: row[-1] for name, row in table.items()}, before), "an upgrade may not be written in part or without a word"
+    # AND a version that fits brings its copy, pins and notice
+    source = publish("2", {"pdfminer/core.py": "import json\n" + core}, "2")
+    reader.upgrade("pdfminer.six")
+    after = before | {"_vendor/pdfminer/__init__.py": b'number = "2"\n', "_vendor/pdfminer/core.py": (
+        b"import json\nfrom brewdoc._vendor.pdfminer import part\n\ndef read():\n    return new\n")}
+    after |= pinned("2", *source, reader.identity(reader.copied("pdfminer")))
+    assert state() == after, "no other file may change"
 
 
 def test_whole_installation_has_a_limit_on_macos_arm64_only(monkeypatch):

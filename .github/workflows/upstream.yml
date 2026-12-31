@@ -30,7 +30,7 @@ jobs:
 
   # The failed run is the message: it may write nothing to the repository.
   upgrades:
-    name: newer versions of copied code
+    name: newer versions of the copied PDF reader
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     steps:
@@ -42,5 +42,11 @@ jobs:
           version: "0.14.0"
           python-version: "3.12.16"
           enable-cache: false
-      - name: Try the newest version of each copied PDF package
-        run: uv run --locked --python 3.12.16 python .github/workflows/check_upgrades.py
+      - name: Try the newest pdfminer.six
+        run: uv run --no-project --python 3.12.16 python .github/workflows/build_pdf_reader.py --upgrade pdfminer.six
+      - name: Try the newest pdfplumber
+        if: ${{ !cancelled() }}
+        run: uv run --no-project --python 3.12.16 python .github/workflows/build_pdf_reader.py --upgrade pdfplumber
+      - name: Test what was upgraded, then fail
+        if: ${{ !cancelled() }}
+        run: git diff --exit-code --stat || { uv run --locked pytest -q -n auto; exit 1; }
