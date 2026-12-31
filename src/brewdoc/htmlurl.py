@@ -2328,9 +2328,9 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                                           for error in htmljs._capture_errors(errors, _RECEIPT_ERROR_LIMIT)]
                 acquisition["pending"] = capture["pending"]
                 acquisition["counts"].update(capture["counts"])
-                # A policy that the engine cannot apply marks the page, but says nothing about how its scripts ended.
-                settled = acquisition["capture_status"] == "settled" or not repeated and _quiet(acquisition) and all(
-                    error["category"] == "csp_policy_unsupported" for error in acquisition["errors"])
+                # A policy that the engine cannot apply marks the page, but alone it says nothing about how its scripts ended.
+                settled = acquisition["capture_status"] == "settled" or acquisition["first_cause"] is None and _quiet(acquisition) and (
+                    {error["category"] for error in acquisition["errors"]} == {"csp_policy_unsupported"})
                 if csp:
                     _record_partial(acquisition, "csp_policy_unsupported")
                 ignored_timers = capture.get("ignored_timers")
@@ -2436,10 +2436,10 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                             raise _error("URL page shows only %s after its scripts", "no_readable_text", BrewdocError,
                                          notice)
                         del shown
-                    # Of all that would be printed now, only a mere label gives way to earlier text. A login is none.
-                    if render_js == "always" and not (before.sparse or before.thin) and acquisition["challenge"] != "login" and only_label(
-                            source, final_url, route_url, rendered_styles) and not (check.kind and loaded_content()):
-                        if not (fullest and restore_fullest()) and before.kind is None and shows_content(static, final_url):
+                    # Of all that would be printed now, only a mere label gives way to earlier text.
+                    if render_js == "always" and only_label(source, final_url, route_url, rendered_styles) and not (
+                            check.kind and loaded_content()):
+                        if not (fullest and restore_fullest()) and shows_content(static, final_url):
                             acquisition["challenge"] = check.captcha
                             source, check, rendered_styles = static, replace(before, kind=None), styles
                             snapshot_kind = "initial_html_content_fallback"
