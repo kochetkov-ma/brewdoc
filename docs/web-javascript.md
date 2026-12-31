@@ -200,7 +200,7 @@ With neither you get what scripts show. Otherwise:
 - Half of the summary's words, or twice as many: the scripted page wins.
 - Less than a tenth of a summary with more than 100 words: the summary wins.
 - Less, and a text starts with a request to sign in: the summary wins.
-- Less, but new text beside an error message: the scripted page wins. Titles, code, lines about the problem or cookies do not count.
+- Less, but new text beside an error: the scripted page wins. Titles, code and lines about the problem or cookies do not count.
 - Less, and no error message: the scripted page wins if it shows a new number or is `settled`, a policy aside. A mere `Loading…` or up to three buttons never win.
 
 Some hold only text for screen readers. The longer of it and the summary stays if the scripts show a login, error, cookie notice or demand for another browser of up to 400 words, or under 300 characters and not all of its words. Chinese and Japanese signs count double.
