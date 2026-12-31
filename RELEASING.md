@@ -17,7 +17,8 @@ to 10,000 bytes.
 `build_standalone.py` stops above `archive_limit` in
 `.github/distribution.json`: the measured archive plus 5 percent, rounded up to 100,000 bytes. Take the
 sizes from a run of `ci`, which builds every target: `gh run download RUN -p 'ci-native-target-*' -D sizes`, then
-`jq -r '[.target, .archive.bytes] | @tsv' sizes/*/manifest.json`. An npm package may be 1,100,000 bytes larger than its archive.
+`jq -r '[.target, .archive.bytes] | @tsv' sizes/*/manifest.json`. A local archive can be larger, because uv keeps an
+older build of the same Python until `uv python install --reinstall 3.12.16`. An npm package may be 1,100,000 bytes larger than its archive.
 
 ## Release format
 
