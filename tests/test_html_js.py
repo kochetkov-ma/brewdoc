@@ -652,7 +652,7 @@ def test_native_fault_handler_exits_child_normally_without_unhandled_signal():
     numbers = [signal.SIGSEGV, signal.SIGBUS, signal.SIGABRT, signal.SIGILL, signal.SIGFPE]
     script = '''import ctypes,sys
 from brewdoc import htmljs
-htmljs._CHILD_ONLY=True
+htmljs.guard._CHILD_ONLY=True
 def deliver():
     library=ctypes.CDLL(None)
     library.pthread_self.restype=ctypes.c_void_p

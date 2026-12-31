@@ -111,7 +111,7 @@ def main(argv: list[str] | None = None) -> int:
         if operation == "dns":
             _dns_worker(*operands)
         elif operation == "signal":
-            from brewdoc.htmljs import _signal_preflight
+            from brewdoc._urljs.guard import _signal_preflight
             _signal_preflight()
         else:
             from brewdoc.htmljs import _worker_fd

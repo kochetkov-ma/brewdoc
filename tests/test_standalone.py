@@ -8,11 +8,14 @@ import json
 import os
 import queue
 import shutil
+import signal
 import socket
 import struct
 import subprocess
 import sys
 import threading
+import time
+from multiprocessing.connection import Connection
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -20,6 +23,7 @@ import pytest
 
 from brewdoc import _standalone, cli, htmljs, htmlurl
 from table_contract import refusal
+from test_html_js_content import native_supported
 
 
 def test_child_command_selects_the_bundle_or_the_isolated_interpreter(tmp_path, monkeypatch):
@@ -117,10 +121,10 @@ def test_entry_starts_only_exact_private_requests_and_forwards_the_rest(monkeypa
     # GIVEN observable workers and CLI
     calls = []
     monkeypatch.setattr(_standalone, "_dns_worker", lambda *operands: calls.append(("dns", *operands)))
-    monkeypatch.setattr(htmljs, "_signal_preflight", lambda: calls.append(("signal",)))
-    monkeypatch.setattr(htmljs, "_CHILD_ONLY", False)
+    monkeypatch.setattr(htmljs.guard, "_signal_preflight", lambda: calls.append(("signal",)))
+    monkeypatch.setattr(htmljs.guard, "_CHILD_ONLY", False)
     monkeypatch.setattr(htmljs, "Connection", lambda descriptor: ("channel", descriptor))
-    monkeypatch.setattr(htmljs, "_worker", lambda channel, parent: calls.append(("js", channel, parent, htmljs._CHILD_ONLY)))
+    monkeypatch.setattr(htmljs, "_worker", lambda channel, parent: calls.append(("js", channel, parent, htmljs.guard._CHILD_ONLY)))
     monkeypatch.setattr(cli, "main", lambda arguments: calls.append(("cli", *arguments)) or 1)
     private = "--brewdoc-internal"
     expected = {
@@ -138,6 +142,37 @@ def test_entry_starts_only_exact_private_requests_and_forwards_the_rest(monkeypa
         actual[arguments] = (_standalone.main(list(arguments)), calls[:])
     # THEN a malformed request ends silently with exit 2 before any worker starts
     assert (actual, capsys.readouterr()) == (expected, ("", "")), "only three fixed operations exist"
+
+
+@native_supported
+def test_each_child_loads_only_the_modules_of_its_own_task():
+    # GIVEN the three real child commands, which also list their imports, and a page for the script worker
+    def loaded(operation, *operands, record=None, **options):
+        """Return the exit code of a child, and its BrewDoc modules and slow standard ones."""
+        python, *command = _standalone.child_command(operation, *operands)
+        with subprocess.Popen([python, "-X", "importtime", *command], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                              text=True, **options) as child:
+            if record is not None:
+                parent.send_bytes(json.dumps(record).encode())
+            names = {line.rpartition("|")[2].strip() for line in child.communicate(timeout=60)[1].splitlines()}
+        return child.returncode, {name for name in names if name.split(".")[0] == "brewdoc" or name in slow}
+
+    slow = {"importlib.metadata", "email", "zipfile", "xml.etree.ElementTree"}
+    owner, ours, theirs = str(os.getpid()), *socket.socketpair()
+    parent, descriptor = Connection(ours.detach()), theirs.fileno()
+    page = {"source": "<p>a</p><script>1</script>", "url": "https://fixture.test/", "soft_window": 5, "deadline": time.monotonic() + 30}
+    # WHEN each child does its task
+    with parent, theirs:
+        actual = {"dns": loaded("dns", "127.0.0.1", "443", owner), "signal": loaded("signal"),
+                  "js": loaded("js", str(descriptor), owner, record=page, pass_fds=(descriptor,))}
+        answer = json.loads(parent.recv_bytes())["kind"]
+    # THEN no child pays for modules that only the parent needs
+    guard = {"brewdoc", "brewdoc._urljs", "brewdoc._urljs.guard"}
+    worker = {"brewdoc." + name for name in ("_html_encoding", "_standalone", "_urljs.causes", "_urljs.importmap", "_urljs.native",
+                                             "_urlpolicy", "common", "htmljs")}
+    assert (answer, actual) == ("result", {
+        "dns": (0, set()), "signal": (int(signal.SIGUSR1), guard),
+        "js": (0, guard | worker | slow)}), "each module here costs time on every page"
 
 
 def test_isolated_source_dns_script_works_without_the_package_or_python_environment(tmp_path):

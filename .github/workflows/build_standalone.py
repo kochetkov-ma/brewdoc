@@ -55,7 +55,7 @@ def foreign_modules(system: str) -> dict[str, list[str]]:
     """Name the modules that only another system runs, each with its reviewed importers, which check the system first."""
     # The collected list of all brewdoc modules counts as an import of _standalone.py.
     rows = {'truststore._macos': ('Darwin', ['truststore._api']), 'truststore._windows': ('Windows', ['truststore._api']),
-            'brewdoc._urljs.windows': ('Windows', ['_standalone.py', 'brewdoc._urljs.native', 'brewdoc.htmljs'])}
+            'brewdoc._urljs.windows': ('Windows', ['_standalone.py', 'brewdoc._urljs.guard', 'brewdoc._urljs.native', 'brewdoc.htmljs'])}
     return {name: importers for name, (owner, importers) in rows.items() if owner != system}
 
 

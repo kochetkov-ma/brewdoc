@@ -55,7 +55,7 @@ htmljs._worker_fd(int(sys.argv[1]),os.getppid())
 # `copy_cost` per field of a copy, `processor` per script, only of processor time. Only a page that `may_sleep` waits, for its timers.
 PAGES_WORKER = SIMULATED_CLOCK.rpartition("htmljs._worker_fd")[0] + """
 import json
-htmljs._CHILD_ONLY=True
+htmljs.guard._CHILD_ONLY=True
 invoke,ask,run_script=Context._invoke,Context.call,Context.eval
 def capture(page):
     def step(self,name,arguments,**options):
