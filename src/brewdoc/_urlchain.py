@@ -69,7 +69,8 @@ class PageRecord:
     """What is left of a web page that arrived, for the case that no page of the call can be printed as usual."""
     states: list[State]
     causes: list[tuple[str, str | None]] = field(default_factory=list)  # Why it was not enough: category and address.
-    challenge: str | None = None  # Its login or check.
+    challenge: str | None = None  # Its login or check, once it failed.
+    captcha: str | None = None  # The check on the state that would be printed now.
 
 
 @dataclass(slots=True)
