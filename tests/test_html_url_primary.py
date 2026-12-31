@@ -6,12 +6,13 @@ import json
 
 import pytest
 
-from brewdoc import htmljs, htmlurl, service
+from brewdoc import _urlchoice, htmljs, htmlurl, service
 from brewdoc._urljs.causes import cause
 from inspection_contract import readable_markdown, rendering_result
 from table_contract import outcomes
 from test_html import supported_html
 from test_html_js_content import native_supported
+from test_html_js_host import LOAD, OWN
 from test_html_timeout import URL
 from test_html_url import ok, page_hop, played, serve, sha256
 
@@ -22,13 +23,13 @@ FALLBACK = "initial_html_content_fallback"
 FAILED = {"errors": ["unhandled_promise_rejection"]}
 
 
-def shown(monkeypatch, body, after, mode="always", **capture):
+def shown(monkeypatch, body, after, mode="always", sheets=(), **capture):
     """Convert a page whose scripts turned `body` into `after`; return state, snapshot, errors, text and requests."""
-    calls = serve(htmlurl, monkeypatch, {URL: page_hop(body)})
+    calls = serve(htmlurl, monkeypatch, {URL: page_hop(body), **dict(sheets)})
     played(monkeypatch, after, **capture)
-    code, receipt, markdown = rendering_result(htmlurl._run_url(URL, render_js=mode, body_only=True))
+    code, receipt, markdown = rendering_result(htmlurl._run_url(URL, render_js=mode, fetch_css=bool(sheets), body_only=True))
     acquisition = receipt["acquisition"]
-    assert calls == [URL], "a second request must not decide which text stands"
+    assert calls == [URL, *dict(sheets)], "a second request must not decide which text stands"
     return code, acquisition["capture_status"], acquisition["snapshot"]["kind"], [
         error["category"] for error in acquisition["errors"]], markdown or receipt["reason"]
 
@@ -139,6 +140,35 @@ def test_engine_learns_which_places_await_content(monkeypatch):
     assert (code, seen) == (0, [("#rows",)]), "late content must not be cut off"
 
 
+OFFICE = "The harbour office describes boats. " * 9
+POLICY = '<meta http-equiv="Content-Security-Policy" content="default-src \'self\'">'
+OPEN_TODAY = "document.getElementById('root').textContent='The harbour is open today.';"
+
+
+@native_supported
+@pytest.mark.parametrize("policy,code,kind,errors,text", [
+    ("", OPEN_TODAY + "new WebSocket('wss://fixture.test/live')", "embedded_data", ["javascript_required"], OFFICE),
+    (POLICY, OPEN_TODAY + "new WebSocket('wss://fixture.test/live')", "embedded_data", ["csp_policy_unsupported", "javascript_required"], OFFICE),
+    (POLICY, OPEN_TODAY + OWN + LOAD % "()=>{}", "embedded_data", ["csp_policy_unsupported", "promise_completion_unobservable", "javascript_required"], OFFICE),
+    (POLICY, OPEN_TODAY + "setInterval(()=>{},1000)", "embedded_data", ["csp_policy_unsupported", "javascript_required"], OFFICE),
+    (POLICY, OPEN_TODAY + "localStorage.setItem('seen','1')", "embedded_data", ["csp_policy_unsupported", "ephemeral_storage_only", "javascript_required"], OFFICE),
+    ("", OPEN_TODAY + "setTimeout(()=>{document.getElementById('root').textContent=''},50)", "embedded_data", ["content_not_confirmed", "javascript_required"], OFFICE),
+    (POLICY, OPEN_TODAY, "javascript_dom", ["csp_policy_unsupported"], "The harbour is open today."),
+], ids=["live-connection", "live-connection-below-a-policy", "own-promise-below-a-policy", "timer-below-a-policy", "storage-below-a-policy",
+        "sentence-taken-back", "policy-alone"])
+def test_data_of_a_shell_stays_while_an_answer_is_missing(monkeypatch, policy, code, kind, errors, text):
+    # GIVEN a shell with data whose script prints one sentence, and may still wait, use storage or take it back, with or without a policy
+    page = ('<html><head>%s<script type="application/ld+json">{"@type":"Article","articleBody":"%s"}</script></head><body>'
+            '<div id="root"></div><script>%s</script></body></html>') % (policy, OFFICE, code)
+    serve(htmlurl, monkeypatch, {URL: page_hop(page), "https://fixture.test/data": ok((), b"") | {"status": 500}})
+    # WHEN plain `--url` converts it in the real engine
+    result, receipt, markdown = rendering_result(htmlurl._run_url(URL, render_js="implicit", body_only=True))
+    acquisition = receipt["acquisition"]
+    # THEN a policy alone is no missing answer, and hides none
+    assert (result, acquisition["capture_status"], acquisition["snapshot"]["kind"], [error["category"] for error in acquisition["errors"]], markdown) == (
+        0, "partial", kind, errors, text.strip() + "\n"), "one short sentence must not cost the data of a page that still waits"
+
+
 def test_page_shows_what_its_scripts_left(monkeypatch):
     # GIVEN pages before and after their scripts
     offer = "<main>%s</main>"
@@ -146,10 +176,56 @@ def test_page_shows_what_its_scripts_left(monkeypatch):
     notice = '<body><noscript>Please enable JavaScript.</noscript><main id="root">%s</main><script></script></body>'
     withdrawn = (0, "partial", "static_html", ["content_not_confirmed"], "Pear 8 EUR\n")
     outdated, advice = "<h1>Your browser is unsupported, sorry.</h1>", offer % "<p>Update your browser: how to do it.</p><p>%s</p>"
+    shell, earlier = '<div id="app"></div><script src="/boot.js"></script>', {"fullest": {"html": offer % "<p>Pear 8 EUR</p><p>Fig 5 EUR</p>"}}
+    plain, stood = {"mode": "implicit"} | earlier, (0, "partial", "javascript_dom", ["content_not_confirmed"], "Pear 8 EUR\n\nFig 5 EUR\n")
+    crash = "Application error: a client-side exception has occurred (see the browser console for more information)."
+    server = ("<h2>Application error: a server<!-- -->-side exception has occurred while loading <!-- -->shop-9.example.com<!-- --> (see the"
+              "<!-- --> <!-- -->server logs<!-- --> for more information).</h2><p>Digest: 2938475610</p>")
+    data = '<script type="application/ld+json">{"@type":"Article","articleBody":"%s"}</script>' % OFFICE
     table = {
         "emptied": (CATALOG, offer % "", {}, (0, "partial", FALLBACK, [FALLBACK], "Pear 8 EUR\n")),
         "loading": (CATALOG, offer % "Loading…", {}, (0, "partial", FALLBACK, [FALLBACK], "Pear 8 EUR\n")),
         "old browser": (CATALOG, outdated, {}, (0, "partial", FALLBACK, [FALLBACK], "Pear 8 EUR\n")),
+        "error": (CATALOG, offer % "<p>Something went wrong</p>", {}, (0, "partial", FALLBACK, [FALLBACK], "Pear 8 EUR\n")),
+        "error of many more words": (
+            CATALOG, offer % "<p>Something went wrong. Please try again later. Unable to load the prices. Please refresh the page.</p>", {}, (
+                0, "settled", "javascript_dom", [],
+                "Something went wrong. Please try again later. Unable to load the prices. Please refresh the page.\n")),
+        "error after more text": (CATALOG, offer % "<p>Something went wrong</p>", earlier, stood),
+        "loading after more text, over a section": (CATALOG + "<script></script>", "<main>Loading…</main><script></script>", earlier, (
+            0, "partial", FALLBACK, [FALLBACK], "Pear 8 EUR\n")),
+        "login after more text": (CATALOG, "<title>Login</title><p>Members only</p><form><input type=password></form>", earlier, (
+            0, "partial", "javascript_dom", ["login_page"], "Members only\n")),
+        "price in a heading beside an error": (CATALOG, offer % "<p>Something went wrong</p><h2>Fig 5 EUR</h2>", {}, (
+            0, "settled", "javascript_dom", [], "Something went wrong\n\n# Fig 5 EUR\n")),
+        "loading beside an empty place": ('<p>Pear 8 EUR</p>' + shell, '<p>Loading…</p>' + shell, {}, (
+            0, "partial", FALLBACK, [FALLBACK], "Pear 8 EUR\n")),
+        "loading beside data": (data + CATALOG + shell, '<p>Loading…</p>' + shell, {}, (
+            0, "partial", "embedded_data", ["javascript_required"], OFFICE.strip() + "\n")),
+        "program error after the text of a shell": (shell, offer % crash, plain, (0, "settled", "javascript_dom", [], crash + "\n")),
+        "program error": (CATALOG, offer % crash, {}, (0, "partial", FALLBACK, [FALLBACK], "Pear 8 EUR\n")),
+        "program error of a host": (CATALOG, offer % crash.replace(" (see", " while loading shop-9.example.com (see"), {}, (
+            0, "partial", FALLBACK, [FALLBACK], "Pear 8 EUR\n")),
+        "server error with its number": (CATALOG, offer % server, {}, (0, "partial", FALLBACK, [FALLBACK], "Pear 8 EUR\n")),
+        "server error beside a price": (CATALOG, offer % (server + "<p>Fig 5 EUR</p>"), {}, (0, "settled", "javascript_dom", [], (
+            "# Application error: a server-side exception has occurred while loading shop-9.example.com (see the server logs for more information).\n\n"
+            "Digest: 2938475610\n\nFig 5 EUR\n"))),
+        "error in a heading": (CATALOG, offer % "<h1>An error occurred.</h1>", {}, (0, "partial", FALLBACK, [FALLBACK], "Pear 8 EUR\n")),
+        "waiting": (CATALOG, offer % "<p>Please wait</p>", {}, (0, "partial", FALLBACK, [FALLBACK], "Pear 8 EUR\n")),
+        "error beside data": (data + CATALOG, data + offer % "Something went wrong", {}, (0, "partial", FALLBACK, [FALLBACK], "Pear 8 EUR\n")),
+        "error under another style sheet": (
+            '<link rel="stylesheet" href="/old.css"><p class="old">Pear 7 EUR</p>' + CATALOG,
+            '<link rel="stylesheet" href="/new.css">' + offer % "<p>Something went wrong</p>",
+            {"sheets": [("https://fixture.test/old.css", ok((("Content-Type", "text/css"),), b".old{display:none}"))]}, (
+                0, "partial", FALLBACK, [FALLBACK], "Pear 8 EUR\n")),
+        "loading in a paragraph": (CATALOG, offer % "<p>Loading…</p>", {}, (0, "partial", FALLBACK, [FALLBACK], "Pear 8 EUR\n")),
+        "error over a loading label": (offer % "Loading…", offer % "<p>Something went wrong</p>", {}, (
+            0, "settled", "javascript_dom", [], "Something went wrong\n")),
+        "new price beside an error": (CATALOG, offer % "<p>Something went wrong</p><p>Pear 9 EUR</p>", {}, (
+            0, "settled", "javascript_dom", [], "Something went wrong\n\nPear 9 EUR\n")),
+        "new price behind an open error": (
+            CATALOG, '<main aria-hidden="true"><p>Pear 9 EUR</p></main><div role="dialog"><p>Something went wrong</p></div>', {}, (
+                0, "settled", "javascript_dom", [], "Pear 9 EUR\n\nSomething went wrong\n")),
         "old browser, nothing before": ("<div id=app></div><script></script>", outdated, {}, (
             0, "partial", "javascript_dom", ["content_not_confirmed"], "# Your browser is unsupported, sorry.\n")),
         "page about browsers": (advice % "", advice % "Step 1", {}, (
@@ -168,6 +244,7 @@ def test_page_shows_what_its_scripts_left(monkeypatch):
         "field on a page without a title": (CATALOG, '<input readonly value="SECRET">', {}, withdrawn),
         "ten times the words, timers ignored": (CATALOG, offer % ("Fig 5 EUR " * 20), {"ignored_timers": 1}, (
             0, "partial", FALLBACK, [FALLBACK], "Pear 8 EUR\n")),
+        "many words": (CATALOG, offer % ("Fig 5 EUR " * 30), {}, (0, "settled", "javascript_dom", [], ("Fig 5 EUR " * 30).strip() + "\n")),
         "loading label, timers ignored": (offer % "Loading the story...", offer % ("Fig 5 EUR " * 20), {"ignored_timers": 1}, (
             0, "settled", "javascript_dom", [], ("Fig 5 EUR " * 20).strip() + "\n")),
         "long error, timers ignored": (CATALOG, "<h1>Something went wrong</h1><p>%s</p>" % ("Please try again later. " * 9), {"ignored_timers": 1}, (
@@ -187,10 +264,15 @@ def test_page_shows_what_its_scripts_left(monkeypatch):
         "frame": (CATALOG, offer % '<iframe src="/ad"></iframe>', {}, withdrawn),
         "notice in noscript": (
             notice % "", notice % "Bus 5", {}, (0, "settled", "javascript_dom", [], "Bus 5\n"))}
+    read, snapshot = [], _urlchoice._snapshot
+    monkeypatch.setattr(_urlchoice, "_snapshot", lambda html, *args, **options: (
+        read.append((html, options.get("uncover", False))), snapshot(html, *args, **options))[1])
     # WHEN each is converted
     found, expected = outcomes(table, lambda body, after, capture: shown(monkeypatch, body, after, **capture))
-    # THEN a page without text gives the page as loaded, and never as complete
-    assert found == expected, "a page that its scripts emptied must be printed in doubt"
+    # THEN a page without text or with a mere error or loading label gives the page as loaded, and never as complete
+    assert found == expected, "text that the scripts replaced by nothing better must be printed in doubt"
+    assert {name: read.count((table[name][1], True)) for name in ("new price", "many words")} == {
+        "new price": 1, "many words": 0}, "a page of many words needs no other snapshot to be no label"
 
 
 def test_auto_preserves_noscript_link_only_after_failed_startup(monkeypatch):
@@ -241,6 +323,9 @@ def test_login_or_unusable_base_after_the_scripts_costs_no_text(monkeypatch):
         "login": ("<title>Sign in</title>" + form, before),
         "login with a label": ("<title>Sign in</title>" + form.replace("<input", "<label>Password</label><input"), (
             0, "partial", "javascript_dom", ["login_page"], "Password\n")),
+        "login with content in its labels": ("<title>Login</title>" + form.replace("<input", (
+            "<label><input type=radio>Pear 9 EUR</label><p><label>The ferry to Porto is cancelled until 3 May.</label></p><input")), (
+            0, "partial", "javascript_dom", ["login_page"], "Pear 9 EUR\n\nThe ferry to Porto is cancelled until 3 May.\n")),
         "login with a text": ("<title>Sign in</title><p>Members only</p>" + form, (
             0, "partial", "javascript_dom", ["login_page"], "Members only\n")),
         "login in a document": ("<html><head><title>Sign in</title></head><body>%s</body></html>" % form, before),

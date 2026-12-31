@@ -7,6 +7,7 @@ import gzip
 import hashlib
 import http.client
 import io
+import json
 import platform
 import re
 import socket
@@ -190,17 +191,27 @@ def test_duplicate_cors_headers_reach_the_js_policy_owner_unchanged(htmlurl, mon
     ), "Transport must preserve duplicate CORS fields for the owning JS policy."
 
 
-def test_js_main_response_csp_presence_marks_valid_dom_partial(htmlurl, monkeypatch, tmp_path):
-    # GIVEN a page whose response carries an empty content security policy
-    body = b"<html><head></head><body><p>article</p></body></html>"
-    _, (code, receipt, markdown) = converted(tmp_path, PAGE, ".html", body)
-    acquisition = js_page(PAGE, body, body, "always") | {
+HARBOUR_SHELL = (
+    '<html><head><script type="application/ld+json">{"@type": "Article", "articleBody": "%s"}</script></head><body>'
+    '<div id="root"></div><script src="/boot.js"></script></body></html>' % ("The harbour office describes boats and crews here. " * 8))
+HARBOUR = ("<html><head></head><body><main><h1>Harbour</h1><p>Welcome aboard, choose a pier and a boat for your trip today.</p>"
+           "</main></body></html>")
+
+
+@pytest.mark.parametrize("before,after", [
+    ("<html><head></head><body><p>article</p></body></html>",) * 2, (HARBOUR_SHELL, HARBOUR),
+], ids=["unchanged-page", "filled-shell-with-embedded-data"])
+def test_js_main_response_csp_presence_marks_valid_dom_partial(htmlurl, monkeypatch, tmp_path, before, after):
+    # GIVEN a page whose response carries an empty content security policy, and what its scripts make of it
+    body, rendered = before.encode(), after.encode()
+    _, (code, receipt, markdown) = converted(tmp_path, PAGE, ".html", rendered)
+    acquisition = js_page(PAGE, body, rendered, "always") | {
         "capture_status": "partial", "errors": [{"category": "csp_policy_unsupported", "resource_url": None}], "error_count": 1}
-    scripted(htmlurl, monkeypatch, {PAGE: page_hop(body.decode(), ("Content-Security-Policy", ""))}, body.decode())
+    scripted(htmlurl, monkeypatch, {PAGE: page_hop(before, ("Content-Security-Policy", ""))}, after)
     assert code == 0, "the captured document must convert locally"
     # WHEN URL acquisition converts the settled DOM
     result = htmlurl._run_url(PAGE, render_js=True)
-    # THEN the policy that the engine cannot apply marks the page
+    # THEN the policy that the engine cannot apply marks the page, and changes nothing of its text
     assert rendering_result(result) == (0, expected_url_success(receipt, acquisition), markdown), \
         "a settled capture must not claim the policy of a browser"
 
@@ -1668,11 +1679,27 @@ def test_auto_shows_the_notice_of_a_shell_that_the_engine_did_not_fill(htmlurl, 
         "an empty JS capture must not pass for a page with content"
 
 
-def test_static_shell_with_embedded_page_text_converts_a_partial_embedded_data_snapshot(htmlurl, monkeypatch, tmp_path):
-    # GIVEN a static shell whose JSON-LD carries the text of the page
-    body, snapshot = AIRBNB_SHELL.encode(), AIRBNB_DATA.encode()
+FERRY_TEXT = "The ferry runs 9 times a day. " * 12
+DEEP_VALUE = "<b>" * 5000 + "x"  # No parser may read markup that is nested so deep.
+FERRY_SHELL = '<html><head><title>%s</title></head><body>%s<div id="root"></div><script src="/boot.js"></script></body></html>'
+FERRY_DATA = "<html><head><title>%s</title></head><body>%s<p>" + FERRY_TEXT.strip() + "</p></body></html>"
+
+
+def article_data(**fields):
+    """Return one JSON-LD block of an article."""
+    return '<script type="application/ld+json">%s</script>' % json.dumps({"@type": "Article"} | fields)
+
+
+@pytest.mark.parametrize("shell,data", [
+    (AIRBNB_SHELL, AIRBNB_DATA),
+    (FERRY_SHELL % ("", article_data(articleBody=FERRY_TEXT) + article_data(articleBody=DEEP_VALUE)), FERRY_DATA % ("", "")),
+    (FERRY_SHELL % ("Ferry", article_data(description=FERRY_TEXT, articleBody=DEEP_VALUE)), FERRY_DATA % ("Ferry", "<h1>Ferry</h1>")),
+], ids=["listing", "too-deep-value-in-the-next-block-of-an-untitled-page", "too-deep-value-in-the-same-block"])
+def test_static_shell_with_embedded_page_text_converts_a_partial_embedded_data_snapshot(htmlurl, monkeypatch, tmp_path, shell, data):
+    # GIVEN a static shell whose JSON-LD carries the text of the page, also beside a value that cannot be read
+    body, snapshot = shell.encode(), data.encode()
     _, (code, receipt, markdown) = converted(tmp_path, PAGE, ".html", snapshot)
-    calls = serve(htmlurl, monkeypatch, {PAGE: page_hop(AIRBNB_SHELL)})
+    calls = serve(htmlurl, monkeypatch, {PAGE: page_hop(shell)})
     assert code == 0, "the embedded-data snapshot must convert as a local file"
     # WHEN static URL acquisition checks the decoded page
     result = htmlurl._run_url(PAGE)

@@ -423,16 +423,23 @@ def test_scripts_run_only_in_what_a_browser_shows_as_a_page(monkeypatch):
         "a label must neither refuse a page nor start scripts that no browser starts"
 
 
-def test_page_that_leads_on_keeps_the_doubt_about_its_charset(monkeypatch):
-    # GIVEN a page in an unnamed charset that forwards to an address without an answer to print
-    answer(monkeypatch, {HOST + "/a": ((HTML_TYPE,), markup('<meta http-equiv=refresh content="0;url=/b">' + FARE, "cp1251")(None)),
-                         HOST + "/b": ((HTML_TYPE,), b"")}, {HOST + "/b": 404})
+@pytest.mark.parametrize("target,body,status,expected", [
+    ("/b", b"", 404, (0, "partial", FARE, [("redirect_stopped", HOST + "/b"), ("charset_guessed", HOST + "/a?step=[redacted]")])),
+    ("/b?step=2", b"<p>Porto 25</p>", 200, (0, "static", "Porto 25", [])),
+    ("/a?step=2", b"<p>Porto 25</p>", 200, (0, "static", "Porto 25", [])),
+], ids=["nothing-to-print", "another-path", "another-query"])
+def test_only_the_printed_page_keeps_the_doubt_about_its_charset(monkeypatch, target, body, status, expected):
+    # GIVEN a page in an unnamed charset that forwards to an address with or without an answer to print
+    start = HOST + "/a?step=1"
+    answer(monkeypatch, {start: ((HTML_TYPE,), markup('<meta http-equiv=refresh content="0;url=%s">' % target + FARE, "cp1251")(None)),
+                         HOST + target: ((HTML_TYPE,), body)}, {HOST + target: status})
     # WHEN URL acquisition follows it
-    code, receipt, markdown = htmlurl._run_url(HOST + "/a", render_js="implicit")
-    # THEN the page with the guess prints and the receipt names the guess
-    assert (code, FARE in markdown, [error["category"] for error in receipt["acquisition"]["errors"]]) == (
-        0, True, ["redirect_stopped", "charset_guessed"]), \
-        "a guess on the way must stay in the receipt"
+    code, receipt, markdown = htmlurl._run_url(start, render_js="implicit", body_only=True)
+    acquisition = receipt["acquisition"]
+    # THEN the receipt names the guess only beside the text that was guessed
+    assert (code, acquisition["capture_status"], readable_markdown(markdown).strip(),
+            [(error["category"], error["resource_url"]) for error in acquisition["errors"]]) == expected, \
+        "a guess belongs to the page that it was made for"
 
 
 ZSTD = b"\x28\xb5\x2f\xfd\x04\x58\x79\x00\x00<p>Porto 25</p>\xca\xfb\x88\x01"

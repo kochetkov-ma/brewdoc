@@ -12,6 +12,7 @@ from collections.abc import Iterator
 from contextlib import suppress
 from dataclasses import dataclass, replace
 from html import escape
+from itertools import islice
 from urllib.parse import unquote, urlsplit
 
 from brewdoc import htmltext
@@ -91,6 +92,8 @@ _WAITING_PARTS = ("loading", "wait", "cargando", "carrega", "lade", "lädt", "wa
 _NO_WAITING = frozenset(("button", "h1", "h2", "h3", "h4", "h5", "h6", "noscript", "script", "style", "template", "textarea"))
 # A page of fewer words and marks than this may be a mere shell.
 _FEW_PARTS = 10
+# No fixed label of an error or of loading has so many words, not even with the parts of a long host name.
+_WORDY = 60
 # So many headings or application roots are read, because nested ones hold the same text again and again.
 _NODE_LIMIT = 20
 # A busy control, menu, header or footer says nothing about the content.
@@ -202,6 +205,7 @@ class PageCheck:
     captcha: str | None = None  # The captcha or bot check that the page shows. It refuses no page.
     solving: bool = False  # Whether the page is a check that answers itself, so that its scripts must not run.
     asks: bool = False  # Whether the page says that it checks its visitor. Such words never replace other text.
+    wordy: bool = False  # Whether the page after its scripts surely says more than a fixed label.
 
 
 def _fallback_in_body(html: str) -> str:
@@ -1193,7 +1197,7 @@ def _decide_page(html: str, url: str, headers: tuple[tuple[str, str], ...], *, b
                    if _script_kind(script.attributes.get("type"), "nomodule" in script.attributes)]
     writes, targets, deferred = False, [], False
     shell_text = primary_empty = linked_view = None
-    sparse = empty = old_browser = unseen = thin = few = False
+    sparse = empty = old_browser = unseen = thin = few = wordy = False
     note = ()
 
     @functools.cache
@@ -1204,7 +1208,7 @@ def _decide_page(html: str, url: str, headers: tuple[tuple[str, str], ...], *, b
     def decided(kind: str | None) -> PageCheck:
         """Return this decision with the evidence collected so far."""
         return PageCheck(kind, tuple(targets), shell_text, primary_empty, linked_view, sparse, empty, old_browser, unseen,
-                         thin, few, note, captcha, solving, asks)
+                         thin, few, note, captcha, solving, asks, wordy)
 
     if scripts and render_js is not None:
         writes, targets, deferred = _content_writes(parser, scripts)
@@ -1239,6 +1243,9 @@ def _decide_page(html: str, url: str, headers: tuple[tuple[str, str], ...], *, b
         parser.strip_tags(["noscript"])
     text = " ".join(body.text(separator=" ").split()) if shown else ""
     visible = len(text)
+    if before is not None and shown:  # Stops at the first words, so a long page costs no more.
+        words = (word for node in _page_nodes(body) if node.tag == "-text" for word in _WORDS.finditer(node.text()))
+        wordy = next(islice(words, _WORDY, None), None) is not None
     roots = parser.css(_APP_ROOTS)[:_NODE_LIMIT] if scripts and visible < _SHELL_TEXT_LIMIT else []
     # `targets`, `deferred` and `external` need `render_js`, so `compared` stands for them.
     sections = (parser.css("main") or parser.css("article")) if shown and (roots or compared or require_content) else []
@@ -1368,7 +1375,9 @@ def _json_ld_texts(value: object) -> Iterator[str]:
         if any(str(kind) in _SITE_TYPES for kind in (types if isinstance(types, list) else [types])):
             return
         if "@type" in value:
-            yield from (_plain(value[key]) for key in _TEXT_FIELDS if isinstance(value.get(key), str))
+            for text in (value[key] for key in _TEXT_FIELDS if isinstance(value.get(key), str)):
+                with suppress(BrewdocError):  # Markup too deep for a parser costs only its own value.
+                    yield _plain(text)
         for item in value.values():
             yield from _json_ld_texts(item)
 

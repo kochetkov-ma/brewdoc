@@ -896,7 +896,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
         announce(response['body'], response['url'])
         return response['body'], response['url']
     native = Context(module_source, guarded_stack=True, loading_deadline=deadline)
-    booted = False
+    booted, policy = False, 0
     measured, asked_at, unanswered = 0, None, False  # Text size now and before the first request; one had no good answer.
     unmeasured = False  # Callbacks ran since the text was measured.
     fullest, most = None, 0  # The state of the page that showed the most text so far, and its size.
@@ -1065,6 +1065,8 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
                 emptied = most > 0  # Too late or too large to measure, so the reader of the capture decides.
             if emptied and len(final['html']) + len(fullest['html']) < BYTE_LIMIT:
                 final['fullest'] = fullest  # The page was nearly emptied after it had shown its content.
+            if policy:  # Only now, because it says nothing about work that is missing.
+                recorded.insert(0, {'category': 'csp_policy_unsupported', 'resource_url': None})
             if any([state.pop('cut', False) for state in (final, final.get('fullest', {}))]):
                 recorded.insert(0, _PAGE_CUT)  # First, so that the list always holds it.
             left = call('Left')
@@ -1086,8 +1088,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
         call('Boot', url, json.dumps(location), json.dumps(targets), _WRITES.pattern, user_agent, int(allow_post))
         booted = True
         native.steps = 0  # Our own start costs the page START_MS, however much work it is.
-        if int(call('Policy')):
-            errors.append({'category': 'csp_policy_unsupported', 'resource_url': None})
+        policy = int(call('Policy'))
         original_base = call('Base')
         base = ''
         if original_base:

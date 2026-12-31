@@ -1193,6 +1193,35 @@ def test_loops_over_the_children_of_a_large_page_stay_linear(name):
         str(last), "settled", []), "a list built again after each change, or a value read character by character, needs too much time"
 
 
+# Rules that LinkeDOM refuses first: start, repeated part, end.
+FAULTY_RULES = {
+    "second-colons": ("a{", "b:c:d;", "}"),
+    "strings-in-open-brackets": ("a{a:", "url(;;a:'):url('", ""),
+}
+
+
+@native_supported
+def test_repair_of_a_faulty_style_rule_costs_work_in_proportion_to_its_length():
+    # GIVEN faulty rules of 10,000 and 20,000 characters
+    def work(start, part, end, size):
+        """Return the engine's own count of its work, which is equal on every computer."""
+        with page_context() as native:
+            native.eval("globalThis.sheet=document.head.appendChild(document.createElement('style')).sheet", "sheet")
+            before = native.steps
+            native.eval("try{sheet.insertRule(%s)}catch(e){}" % json.dumps(start + part * (size // len(part)) + end), "rule", budget=60)
+            return native.steps - before
+
+    # WHEN each is inserted
+    found = {}
+    for name, rule in FAULTY_RULES.items():
+        small, large = work(*rule, 10000), work(*rule, 20000)
+        # Twice the rule is twice the work, a pattern that starts again at each part takes four times: 3 tells them apart.
+        # The count comes in whole steps, so a few of them prove nothing.
+        found[name] = "linear" if large <= 3 * small + 5 else "%d -> %d steps" % (small, large)
+    # THEN the work doubles too
+    assert found == dict.fromkeys(FAULTY_RULES, "linear"), "a made-up rule must not stop the scripts of a page"
+
+
 def test_every_kind_of_change_reaches_the_checks_that_skip_an_unchanged_page():
     # GIVEN a page and each way to change what it shows or loads, in turn
     steps = {

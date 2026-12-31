@@ -43,6 +43,11 @@ _WHOLE = 100
 _OUTGROWN, _BARRIER = 20, 400
 # Labels beside unfilled templates count as at least so many words, else one new word would replace them.
 _LABELS = 5
+# The whole text of a page that failed or still loads, also as a heading. Any other word may be content.
+_LABEL = re.compile(r"(?:#+ )?(?:something went wrong|an error occurred|application error: a (?:client|server)-side exception has occurred"
+                    r"(?: while loading [\w-]+(?:\.[\w-]+)+)?(?: \(see the (?:browser console|server logs) for more information\))?"
+                    r"(?:\. digest: \d+(?:@e\d+)?)?"
+                    r"|loading|please wait) ?(?:\.{1,3}|\u2026)?", re.I)
 _CODE = frozenset({"code", "pre"})
 # Beside an error message, a title or a part of the program is no content.
 _ASIDE = _CODE | {"h1", "h2", "h3", "h4", "h5", "h6"}
@@ -457,6 +462,18 @@ def _stands_for(scripted: bytes, url: str, content: str, settled: bool) -> bool:
     return bool(rest) and (settled or any(
         word.isdecimal() and word not in held for node in rest if not _inside(node, _CODE)
         for word in _PARTS.findall(_text_of(node))))
+
+
+def only_label(scripted: str, final_url: str, route_url: str, styles) -> bool:
+    """Tell whether all that a page prints after its scripts is a fixed label."""
+    try:
+        page = _snapshot(scripted, final_url, sheets=styles and styles.copy(), scripting=True, route_url=route_url, uncover=True)[0]
+        if len(readable_words(page)) > _BARRIER:  # Spares long pages the conversion.
+            return False
+        blocks = htmltext._html_content(page.decode("utf-8"), new_tally())[1]
+    except BrewdocError:
+        return False  # Printing meets the same limit and names it.
+    return bool(_LABEL.fullmatch(" ".join(str(line) for _kind, lines, _prefix in blocks for line in lines or ())))
 
 
 def _inside(node, tags: frozenset) -> bool:
