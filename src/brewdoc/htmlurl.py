@@ -451,6 +451,8 @@ def _connect(url: str, address: str, deadline: float, connect_deadline: float | 
 class _Connections:
     """The client name, DNS answers and idle connections per scheme and host of one capture, for all its threads."""
 
+    load = None  # These belong to the whole page. A `_Load` names itself here.
+
     def __init__(self):
         self.user_agent, self.addresses, self.idle = _USER_AGENT, {}, {}
         self.lock, self.lookups, self.closed = threading.Lock(), {}, False
@@ -695,7 +697,7 @@ def _candidates(addresses: tuple[str, ...]) -> list[str]:
 def _request(url: str, deadline: float, accept: str, origin: str | None = None, requested_with: bool = False,
              connections: _Connections | _Load | None = None, **options) -> dict:
     """Do `_request_once`. If the system gives no thread or process, wait for the end of loads, which hold some."""
-    load = connections if isinstance(connections, _Load) else None
+    load = connections.load if connections else None
     until = min(deadline, time.monotonic() + _CONNECT_LIMIT)
     while True:
         try:
@@ -717,7 +719,7 @@ def _request_once(url: str, deadline: float, accept: str, origin: str | None = N
     It never sends bytes twice, so a request on a kept connection that ends early fails."""
     parts = urlsplit(url)
     kept = None if method == "POST" else connections  # A POST always gets a connection of its own.
-    load = connections if isinstance(connections, _Load) else None
+    load = connections.load if connections else None
     candidates = _candidates(_resolve(parts.hostname, _port(parts.scheme, parts.port), deadline, connections))
     connection = kept and kept.take(parts[:2])
     watchdog = None
@@ -1517,6 +1519,11 @@ class _Load:
         self.held = self.result = None  # `held` is the stream or DNS child that `end` cuts.
         self.begun = self.sent = self.received = 0  # `begun` also has a request that is about to leave.
         self.began: float | None = None  # When its thread started.
+
+    @property
+    def load(self) -> _Load:
+        """Tell `_request` that a load asks. A stored reference to itself would keep its body alive."""
+        return self
 
     def hold(self, held: socket.socket | subprocess.Popen | None = None, sending: bool = False) -> None:
         """Name what a cut has to end now, and count a request that leaves. Refuse once the load is over."""
