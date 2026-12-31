@@ -718,7 +718,7 @@ def _request_once(url: str, deadline: float, accept: str, origin: str | None = N
     kept = None if method == "POST" else connections  # A POST always gets a connection of its own.
     load = connections if isinstance(connections, _Load) else None
     candidates = _candidates(_resolve(parts.hostname, _port(parts.scheme, parts.port), deadline, connections))
-    connection = kept and not fresh and kept.take(parts[:2])
+    connection = kept.take(parts[:2]) if kept and not fresh else None
     watchdog = None
     stage = "connect"
     connect_end = min(deadline, time.monotonic() + _CONNECT_LIMIT)
