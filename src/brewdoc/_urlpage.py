@@ -16,7 +16,7 @@ from urllib.parse import unquote, urlsplit
 
 from brewdoc import htmltext
 from brewdoc._htmltree import _declared_state, _is_slide
-from brewdoc._urlcss import apply_display
+from brewdoc._urlcss import apply_display, not_hidden_by_style
 from brewdoc._urlpolicy import (_BODY_LIMIT, _CONTENT_TAGS, _WRITES, URLPolicyError, URLResourceError,
                                 _browser_target, _error, _request_key, _script_kind, _stored_writes, _validate_url)
 from brewdoc.common import BrewdocError, _joined_url, new_tally
@@ -608,11 +608,11 @@ def _holds_page_text(area) -> bool:
     return False
 
 
-def _uncover(body) -> None:
+def _uncover(parser) -> None:
     """Show the direct children of a body that `aria-hidden` hides only because an open dialog covers the page.
     Another shown child means that it covers nothing, except frames, videos, pictures without `alt` and short live regions."""
     covered, opened = [], False
-    for node in htmltext._children(body):
+    for node in htmltext._children(parser.body):
         if node.tag == "-text" and _WORDS.search(node.text()):
             return
         if node.tag in _NO_PLACE or node.tag == "img" and not node.attributes.get("alt") or (
@@ -628,7 +628,7 @@ def _uncover(body) -> None:
             opened = True
         elif inside or not node.attributes.get("aria-live") or not _says_little(outside):
             return
-    for node in covered if opened else ():
+    for node in not_hidden_by_style(parser, covered) if opened else ():
         del node.attrs["aria-hidden"]
         node.attrs["data-aria-hidden"] = "true"  # `_aria_hidden` reads the order of both.
         node.attrs["aria-hidden"] = "true"
@@ -644,7 +644,7 @@ def _url_visibility(parser, html: str, *, checking: bool = False, sheets=None, b
         apply_display(parser, scripting=scripting)
     if (uncover and parser.body is not None
             and re.search("aria-hidden", html, re.I) and re.search("dialog|aria-modal", html, re.I)):
-        _uncover(parser.body)
+        _uncover(parser)
     if not any(marker in html for marker in ("adsbygoogle", "WPAdBlock", "onetrust-banner-sdk")):
         return False
     slots = parser.css('ins.adsbygoogle[data-ad-client][data-ad-slot],'

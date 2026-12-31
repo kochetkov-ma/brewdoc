@@ -738,6 +738,12 @@ COVERED = {  # Body, and the body of its snapshot where that differs.
     "menu-beside-header": (HIDDEN_MENU + "<header>Shop</header>" + COOKIES,),
     "menu-beside-bare-text": (HIDDEN_MENU + "Hall 7" + COOKIES,),
     "menu-beside-empty-app": (HIDDEN_MENU + '<div id="root"></div>' + COOKIES,),
+    "hidden-by-a-rule-too": ("<style>[aria-hidden=true]{display:none}</style>" + HALL + OFFER,),
+    "hidden-by-its-class-too": ("<style>@media screen{p,.off{visibility:hidden}}</style>" + HALL.replace("<div", '<div class="off"', 1) + OFFER,),
+    "hidden-by-opacity-too": (HALL.replace("<div", '<div style="opacity:0"', 1) + OFFER,),
+    "rules-that-do-not-hide-it": tuple(
+        '<style>@media print{#app{display:none}}.on{opacity:1}div{opacity:0}/*}*/.x .on{display:none}.on:empty{display:none}</style>'
+        + app.replace("<div", '<div class="on"', 1) + OFFER for app in (HALL, SHOWN_HALL)),
     "nested-aria-hidden": ("<main>" + HALL + "</main>" + OFFER,),
     "links-beside-frame": (LINKS + '<iframe src="/x"></iframe>' + COOKIES,),
     "loading-label-beside-video": ('<div aria-hidden="true"><p>Loading…</p><p>0%</p></div><video src="a.mp4"></video>' + COOKIES,),
