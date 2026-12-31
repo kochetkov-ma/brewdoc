@@ -54,7 +54,7 @@ BrewDoc follows up to 10 redirects, script steps and reloads included: by the se
 
 You get the page before it, `partial` with `redirect_stopped`, or without one an error. `errors` names the address. A redirect's own text counts only if it names no web address.
 
-**A script opens another address** (`location.href = …`). BrewDoc follows if the page shows only one of:
+**A script opens another address** (`location.href = …`). BrewDoc follows if the page then shows only one of:
 
 - a loading text or a note that it leads on
 - under ten words, no number, if the host (`www.` aside) and scheme stay the same

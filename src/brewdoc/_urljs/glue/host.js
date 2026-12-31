@@ -162,7 +162,7 @@
     return +(waiting && !concealed(area));
   });
   // Characters that the page shows now, without menus, footers and side notes. Reading `body` would add a missing head.
-  globalThis.__smallShown = oncePerChange(() => {
+  const shownText = globalThis.__smallShown = oncePerChange(() => {
     let size = 0;
     for (let node = pageDocument[NEXT]; node && node !== pageDocument[END]; node = node[NEXT]) {
       if (node.nodeType === 3) size += trimText(node[VALUE]).length;

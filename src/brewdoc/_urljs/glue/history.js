@@ -68,6 +68,7 @@
     };
     // A page that leaves for another document keeps running here: only the host can tell whether it held something to read.
     let left = false;
+    const loadedText = shownText();
     const withoutHash = address => {
       const at = indexOfText(address, '#');
       return at < 0 ? address : sliceText(address, 0, at);
@@ -88,6 +89,8 @@
         left = true;
         leftFor = next && utf8Bytes(next.href) <= 8192 ? next.href : '';
         errors.push({ category: 'page_redirect_not_followed' });
+        // The blank tells the host that no script had shown text yet: a browser never shows what comes later.
+        if (leftFor && shownText() <= loadedText) leftFor = ' ' + leftFor;
       }
     };
     const moveTo = (hash, push) => {

@@ -2249,6 +2249,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                             capture["fullest"] = None
                         del earlier, deep
                 left = capture.get("left") or ""
+                early, left = left.startswith(" "), left.strip()  # Whether the page left before its scripts showed text.
                 answered = left and _check_target(final_url, left)
                 leads_to_check = leads_to_check or answered
                 withheld = leads_to_check or withheld
@@ -2258,6 +2259,10 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                         target = _next_hop(final_url, left, [*redirects], acquisition["http_status"],
                                            budget["cookies"], "include", budget["visits"])
                         follow, words = _script_redirect(states, final_url, target)
+                        if early and not follow and _site_key(target) == _site_key(final_url):
+                            follow, words = _script_redirect([static], final_url, target)
+                            # No login, notice or short page may replace what the scripts wrote after that.
+                            words = words.union(readable_words(_snapshot(states[-1], final_url, scripting=True)[0]))
                         if _site_key(target) != _site_key(final_url) and _shell_content(static):
                             follow = False  # The data of the page says more than another site may.
                         words = words.union(check.note)  # A login or a few words must not take the place of a longer note.

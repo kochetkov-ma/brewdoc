@@ -645,6 +645,7 @@ def test_script_that_leaves_a_nearly_empty_page_is_followed_inside_its_site(monk
     story = page_hop(STORY)
     gone = {"status": 404, "headers": (("Content-Type", "text/html"),), "entity": b"gone", "body": b"gone"}
     note = "<main><p>One moment</p><div id=more></div></main>"
+    ferry = page_hop("<p>%s</p>" % ("The ferry leaves at 9 from the old pier. " * 9))
     long = "<main><p>%s</p><p>Loading...</p></main>" % ("word " * 60)
     article = '<script type="application/ld+json">{"@type":"Article","headline":"Ferry","articleBody":"%s"}</script>' % ("The ferry leaves at 9. " * 20)
     stubs = {"%s/%d" % (SITE, index): leaving("location='/%d'" % (index + 1), note) for index in range(10)}
@@ -658,6 +659,13 @@ def test_script_that_leaves_a_nearly_empty_page_is_followed_inside_its_site(monk
                                   (0, None, CONVERTED, 1, [START, APP, NEXT])),
         "stopped at a limit": ({START: leaving("go();(function f(){setTimeout(f)})()"), NEXT: story},
                                (0, None, CONVERTED, 1, [START, APP, NEXT])),
+        **{"%s, with text of scripts" % name: ({START: leaving(code % ("document.body.innerHTML='<p>%s</p>'" % ("Boats and prices. " * 30))),
+                                                NEXT: target, "https://other.test/a": target}, (0, None, CONVERTED + PARTIAL, len(asked) // 3, [START, APP, *asked[:1]]))
+           for name, code, target, asked in (
+               ("left before it", "go();onload=()=>{%s}", ferry, [NEXT, 1, 1]),
+               ("left before it for a login", "go();onload=()=>{%s}", SIGN_IN, [NEXT]),
+               ("left before it for another site", "location='https://other.test/a';onload=()=>{%s}", ferry, []),
+               ("left after it", "onload=()=>{%s;go()}", ferry, []))},
         "twice": ({START: leaving("go()"), NEXT: leaving("location='/docs/third'"), THIRD: story},
                   (0, None, CONVERTED, 2, [START, APP, NEXT, APP, THIRD])),
         "twice, from a few words over an empty page": (
