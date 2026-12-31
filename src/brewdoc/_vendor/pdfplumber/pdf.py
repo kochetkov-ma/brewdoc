@@ -5,11 +5,11 @@ from io import BufferedReader, BytesIO
 from types import TracebackType
 from typing import Any, Dict, Generator, List, Literal, Optional, Tuple, Type, Union
 
-from pdfminer.layout import LAParams
-from pdfminer.pdfdocument import PDFDocument
-from pdfminer.pdfinterp import PDFResourceManager
-from pdfminer.pdfpage import PDFPage
-from pdfminer.pdfparser import PDFParser
+from brewdoc._vendor.pdfminer.layout import LAParams
+from brewdoc._vendor.pdfminer.pdfdocument import PDFDocument
+from brewdoc._vendor.pdfminer.pdfinterp import PDFResourceManager
+from brewdoc._vendor.pdfminer.pdfpage import PDFPage
+from brewdoc._vendor.pdfminer.pdfparser import PDFParser
 
 from ._typing import T_num, T_obj_list
 from .container import Container

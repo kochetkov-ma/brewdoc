@@ -7,10 +7,10 @@ from __future__ import annotations
 import unicodedata
 from collections import defaultdict
 
-from pdfminer.pdftypes import PDFObjRef, PDFStream
-from pdfminer.psexceptions import PSException
-from pdfminer.psparser import PSLiteral
-from pdfminer.utils import apply_matrix_pt, decode_text
+from brewdoc._vendor.pdfminer.pdftypes import PDFObjRef, PDFStream
+from brewdoc._vendor.pdfminer.psexceptions import PSException
+from brewdoc._vendor.pdfminer.psparser import PSLiteral
+from brewdoc._vendor.pdfminer.utils import apply_matrix_pt, decode_text
 
 MAX_ANNOTATIONS = 20_000     # entries of one page that are looked at
 MAX_FIELDS = 3000            # values and boxes that one page prints

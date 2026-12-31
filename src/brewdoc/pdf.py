@@ -24,9 +24,9 @@ def _from_header(path: Path):
 
 def _outline(document) -> list[tuple[int, str]]:
     """The bookmark list as (level, title) from level 1; pdfminer's own walk recurses once per entry."""
-    from pdfminer.pdftypes import PDFObjRef
-    from pdfminer.psexceptions import PSException
-    from pdfminer.utils import decode_text
+    from brewdoc._vendor.pdfminer.pdftypes import PDFObjRef
+    from brewdoc._vendor.pdfminer.psexceptions import PSException
+    from brewdoc._vendor.pdfminer.utils import decode_text
     from brewdoc._pdf_forms import _resolved
 
     waiting, seen, found = [(document.catalog.get("Outlines"), 0)], set(), []
@@ -53,7 +53,7 @@ def _render_pdf(path: Path, _sheets=None, *, preserve_unicode: bool = True) -> R
     # Imported per call so other routes and JavaScript workers never load pdfplumber.
     try:
         from brewdoc._vendor import pdfplumber
-        from pdfminer.pdftypes import resolve1
+        from brewdoc._vendor.pdfminer.pdftypes import resolve1
         from brewdoc._pdf_filters import page_limit
         from brewdoc._pdf_layout import (PAGE_NUMBER_RE, _inline_layout, _late_trailers, _named_codes, _turned, furniture,
                                          kept_lines, render_page)

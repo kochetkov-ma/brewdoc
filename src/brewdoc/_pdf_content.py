@@ -10,8 +10,8 @@ import re
 import zlib
 from binascii import unhexlify
 
-from pdfminer.ccitt import CCITTG4Parser
-from pdfminer.psparser import KWD, LIT, PSBaseParser, PSEOF, PSException, PSKeyword, PSLiteral, literal_name
+from brewdoc._vendor.pdfminer.ccitt import CCITTG4Parser
+from brewdoc._vendor.pdfminer.psparser import KWD, LIT, PSBaseParser, PSEOF, PSException, PSKeyword, PSLiteral, literal_name
 
 from brewdoc.common import BrewdocError
 

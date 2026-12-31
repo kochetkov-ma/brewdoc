@@ -6,7 +6,7 @@ import base64
 import zlib
 
 import pytest
-from pdfminer.psparser import LIT
+from brewdoc._vendor.pdfminer.psparser import LIT
 
 from brewdoc import _pdf_content
 from brewdoc._inspection_common import InspectionContext, InspectionLimit

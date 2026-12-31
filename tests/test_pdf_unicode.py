@@ -11,8 +11,6 @@ import sys
 from importlib import import_module
 from itertools import accumulate
 
-from pdfminer import pdffont
-
 from brewdoc import _pdf_layout, _pdf_lines, _pdf_maps, pdf, selfcheck, service
 from brewdoc._vendor.pdfminer.cmapdb import CMapDB
 from brewdoc.cli import main
@@ -400,10 +398,9 @@ def test_predefined_character_maps_give_the_letters_of_east_asian_text(tmp_path,
 
 
 def test_only_text_that_needs_a_packed_character_map_is_refused_without_it(tmp_path, monkeypatch):
-    # GIVEN the packed maps in place of the files of pdfminer, some of them damaged or without the module that unpacks them
+    # GIVEN the packed maps, some of them damaged or without the module that unpacks them
     path, folder, installed = tmp_path / "sample.pdf", tmp_path / "cmap", _pdf_maps.FOLDER
     monkeypatch.setenv("CMAP_PATH", str(tmp_path / "absent"))
-    monkeypatch.setattr(pdffont, "CMapDB", CMapDB)
     korean = east_asian_pdf("Korea1", "KSCms-UHC-H", "cp949", KOREAN, ACROSS)
     other = lzma.compress(lzma.decompress((installed / "korean-regional.xz").read_bytes()).replace(b"1", b"2"))
 

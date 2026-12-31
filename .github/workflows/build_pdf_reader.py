@@ -85,7 +85,7 @@ except PackageNotFoundError:
     # package is not installed, return default
     __version__ = "0.0"
 ''', '__version__ = "20260107"\n')
-# Part c makes these the edits of pdfplumber together with the imports of BrewDoc: two pdfminers in one run share no classes.
+# Two pdfminers in one run would share no classes, so pdfplumber and BrewDoc import the same copy.
 PDFPLUMBER_IMPORTS = (
     Edit("__init__.py", "import pdfminer\nimport pdfminer.pdftypes\n",
          "from brewdoc._vendor import pdfminer\nfrom brewdoc._vendor.pdfminer import pdftypes\n"),
@@ -97,8 +97,8 @@ PACKAGES = {
         "https://files.pythonhosted.org/packages/96/22/6673c563900b0c69d48d4e7f57db296900375b3c2de776e7527a8fae3735/"
         "pdfplumber-0.11.11.tar.gz", "e38eb7d3a4c822f93067cf6694dcec655f032619f4bd41ebd34f882fc22fbb87",
         """__init__ _typing _version container convert page pdf repair structure table utils/__init__ utils/clustering
-        utils/exceptions utils/generic utils/geometry utils/pdfinternals utils/text""".split(), "LICENSE.txt", (),
-        "3333abdcf1e3b4a38d7f4bdaab7e801cd63f83ce54109b430065313b8e02ca4e"),
+        utils/exceptions utils/generic utils/geometry utils/pdfinternals utils/text""".split(), "LICENSE.txt", PDFPLUMBER_IMPORTS,
+        "c1897226c210d04bb9aa09b013fb962241922af63901221cfe33d69b11cf5fcb"),
     # Every module that reading a PDF imports, and _saslprep, which pdfdocument.py names for passwords; high_level.py stays out.
     "pdfminer": Package(
         "https://files.pythonhosted.org/packages/34/a4/5cec1112009f0439a5ca6afa8ace321f0ab2f48da3255b7a1c8953014670/"

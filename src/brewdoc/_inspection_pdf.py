@@ -11,13 +11,13 @@ import re
 import xml.etree.ElementTree as ET
 import zlib
 
-from pdfminer.pdfdevice import PDFTextDevice
-from pdfminer.pdffont import PDFUnicodeNotDefined
-from pdfminer.pdfinterp import PDFPageInterpreter, PDFResourceManager
-from pdfminer.pdfpage import PDFPage
-from pdfminer.pdftypes import PDFObjRef, PDFStream, stream_value
-from pdfminer.psparser import PSKeyword, PSLiteral
-from pdfminer.utils import decode_text
+from brewdoc._vendor.pdfminer.pdfdevice import PDFTextDevice
+from brewdoc._vendor.pdfminer.pdffont import PDFUnicodeNotDefined
+from brewdoc._vendor.pdfminer.pdfinterp import PDFPageInterpreter, PDFResourceManager
+from brewdoc._vendor.pdfminer.pdfpage import PDFPage
+from brewdoc._vendor.pdfminer.pdftypes import PDFObjRef, PDFStream, stream_value
+from brewdoc._vendor.pdfminer.psparser import PSKeyword, PSLiteral
+from brewdoc._vendor.pdfminer.utils import decode_text
 
 from brewdoc._inspection_common import InspectionLimit, json_bytes
 from brewdoc._pdf_content import ContentError, iter_content
@@ -1173,7 +1173,7 @@ class _TextInterpreter(PDFPageInterpreter):
         known, used, created = manager.replays.get(key), device.context.consumed.copy(), len(manager.font_sources)
         if known is not None and device.context.admit(*known[0]):
             return device.fragments.append(known[1])
-        logger = logging.getLogger("pdfminer.pdfinterp")
+        logger = logging.getLogger("brewdoc._vendor.pdfminer.pdfinterp")
         logger.addFilter(device.warned)
         try:
             super().execute(streams)

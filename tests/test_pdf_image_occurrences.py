@@ -5,7 +5,7 @@
 import zlib
 
 import pytest
-from pdfminer.pdftypes import PDFStream
+from brewdoc._vendor.pdfminer.pdftypes import PDFStream
 
 from brewdoc._inspection_common import InspectionContext, InspectionLimit
 from brewdoc._inspection_pdf import _decode_stream, _image_occurrences, _pages

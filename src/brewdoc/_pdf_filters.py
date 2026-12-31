@@ -14,11 +14,11 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 
-from pdfminer.ascii85 import asciihexdecode, end_re, start_re
-from pdfminer.lzw import LZWDecoder
-from pdfminer.pdftypes import PDFObjRef, PDFStream, int_value
-from pdfminer.psparser import PSKeyword, PSLiteral
-from pdfminer.utils import apply_png_predictor, apply_tiff_predictor
+from brewdoc._vendor.pdfminer.ascii85 import asciihexdecode, end_re, start_re
+from brewdoc._vendor.pdfminer.lzw import LZWDecoder
+from brewdoc._vendor.pdfminer.pdftypes import PDFObjRef, PDFStream, int_value
+from brewdoc._vendor.pdfminer.psparser import PSKeyword, PSLiteral
+from brewdoc._vendor.pdfminer.utils import apply_png_predictor, apply_tiff_predictor
 
 from brewdoc.common import BrewdocError
 
@@ -319,7 +319,7 @@ def _page_flate(data: bytes, limit: int) -> bytes:
                 raise _StreamLimit("PDF decoded stream exceeds its remaining byte allowance")
     except zlib.error:
         if parts:
-            logging.getLogger("pdfminer.pdftypes").warning("Data-loss while decompressing corrupted data")
+            logging.getLogger("brewdoc._vendor.pdfminer.pdftypes").warning("Data-loss while decompressing corrupted data")
     return b"".join(parts)
 
 

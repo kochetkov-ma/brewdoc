@@ -8,8 +8,8 @@ import re
 from pathlib import Path
 
 import pytest
-from pdfminer import pdfdocument
-from pdfminer.arcfour import Arcfour
+from brewdoc._vendor.pdfminer import pdfdocument
+from brewdoc._vendor.pdfminer.arcfour import Arcfour
 
 from brewdoc import _pdf_xref
 from brewdoc._inspection_common import InspectionContext
@@ -97,7 +97,7 @@ def test_guarded_bootstrap_rejects_cyclic_and_out_of_range_prev_without_native_f
     def forbidden(*_args, **_kwargs):
         pytest.fail("native fallback scanning must not run after a guarded source failure")
 
-    monkeypatch.setattr("pdfminer.pdfdocument.PDFXRefFallback.load", forbidden)
+    monkeypatch.setattr("brewdoc._vendor.pdfminer.pdfdocument.PDFXRefFallback.load", forbidden)
     # WHEN the reader follows the sections
     problems = {name: [(item["location"]["xref_section_offset"], re.search("cycle|range", item["reason"])[0]) for item in _source(data)[0].problems]
                 for name, (data, _) in files.items()}

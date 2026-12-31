@@ -13,12 +13,12 @@ from copy import copy
 from itertools import accumulate, groupby, pairwise, zip_longest
 from operator import attrgetter, itemgetter
 
-from pdfminer.encodingdb import name2unicode
-from pdfminer.layout import LTChar
-from pdfminer.pdfinterp import PDFPageInterpreter
-from pdfminer.pdftypes import PDFStream, dict_value, list_value, resolve1, stream_value
-from pdfminer.psparser import KWD, LIT, PSException, PSLiteral
-from pdfminer.utils import apply_matrix_pt, get_bound
+from brewdoc._vendor.pdfminer.encodingdb import name2unicode
+from brewdoc._vendor.pdfminer.layout import LTChar
+from brewdoc._vendor.pdfminer.pdfinterp import PDFPageInterpreter
+from brewdoc._vendor.pdfminer.pdftypes import PDFStream, dict_value, list_value, resolve1, stream_value
+from brewdoc._vendor.pdfminer.psparser import KWD, LIT, PSException, PSLiteral
+from brewdoc._vendor.pdfminer.utils import apply_matrix_pt, get_bound
 from brewdoc._vendor.pdfplumber.page import Page, PDFPageAggregatorWithMarkedContent
 from brewdoc._vendor.pdfplumber.utils import extract_text, extract_words, get_bbox_overlap, resolve_and_decode
 from brewdoc._vendor.pdfplumber.utils.exceptions import PdfminerException
