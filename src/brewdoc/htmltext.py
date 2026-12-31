@@ -1405,7 +1405,7 @@ def _render_html(path: Path, _sheets=None, *, article: bool = False, links: bool
         text, charset, source = _decode_html(raw)
         if source == "fallback":
             tally["charset_fallback"] = charset
-        if _content and text.encode("utf-8") == raw:  # A label inside the page can make another text of the same bytes.
+        if _content:
             title, blocks, counted = _content
             tally.update(counted)
         else:

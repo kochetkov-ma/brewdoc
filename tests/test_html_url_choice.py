@@ -285,13 +285,13 @@ def test_each_row_of_the_table_names_the_state_to_print():
 
 
 def test_a_conversion_that_the_table_has_read_is_printed_only_for_the_same_text(monkeypatch, tmp_path):
-    # GIVEN a page and what its scripts left: twice a template that names another charset, as the reader of a file follows, and
-    # once a dialog that covers a text until both are printed
+    # GIVEN a page and what its scripts left: twice a template that names another charset, and once a dialog that covers a text
+    # until both are printed
     label = '<template><meta charset="%s"></template></head>'
     cyrillic, accent = label % "windows-1251" + THIN.replace("Pear", "Груша"), label % "iso-8859-7" + THIN.replace("Pear", "Crème")
     dialog = '<div role="dialog" aria-modal="true"><p>Station 9 sells maps</p></div><main aria-hidden="true"><p>Covered 5 boats</p></main>'
     pages = {"no label": (THIN, THIN, "always", 1), "label of the wrong charset": (cyrillic, cyrillic, "always", 1),
-             "label that fits the bytes": (accent, accent, "always", 2), "dialog over text": (OUT_OF_SIGHT, dialog, "auto", 2)}
+             "label that fits the bytes": (accent, accent, "always", 1), "dialog over text": (OUT_OF_SIGHT, dialog, "auto", 2)}
     snapshots, read, texts = record_snapshots(htmlurl, monkeypatch), htmltext._html_content, []
     monkeypatch.setattr(htmltext, "_html_content", lambda text, *args, **options: (texts.append(text), read(text, *args, **options))[1])
 
@@ -312,6 +312,6 @@ def test_a_conversion_that_the_table_has_read_is_printed_only_for_the_same_text(
 
     # WHEN each is printed after the table has converted it to look for a mere label or for anything to read
     found = {name: (convert(*page), alone(count)) for name, (*page, count) in pages.items()}
-    # THEN one conversion serves both, unless the reader takes another text from the same bytes
+    # THEN one conversion serves both, and only another snapshot is converted again
     assert {name: pair[0] for name, pair in found.items()} == {name: pair[1] for name, pair in found.items()}, (
         "a shared conversion may save work, but never change text or receipt")

@@ -476,7 +476,7 @@ def _snapshot(html: str, final_url: str, *, sheets=None, scripting=False, route_
     for node in parser.css("meta[charset]"):
         node.attrs["charset"] = "utf-8"
     for node in parser.css("meta[http-equiv]"):
-        if (node.attributes.get("http-equiv") or "").lower() == "content-type":
+        if (node.attributes.get("http-equiv") or "").strip().lower() == "content-type":  # As its reader does.
             node.attrs["content"] = "text/html; charset=utf-8"
     for selector, attribute in (("a[href]", "href"), ("img[src]", "src")):
         for node in parser.css(selector):
