@@ -83,6 +83,18 @@ OWN_CIPHER = (
     Edit("pdfdocument.py", "from hashlib import md5,", "from functools import lru_cache\nfrom hashlib import md5,"),
     Edit("pdfdocument.py", "        self.o_hash = self.o[:32]\n",
          "        self.o, self.u = self.o[:48], self.u[:48]\n        self.o_hash = self.o[:32]\n"),
+    # A small file can unpack to entries of many MiB: only so much is decrypted as can hold a password or shows a wrong key size.
+    Edit("pdfdocument.py", """        if self.r == 2:
+            user_password = Arcfour(key).decrypt(self.o)
+        else:
+            user_password = self.o
+""", """        user_password = self.o[:32]
+        if self.r == 2:
+            user_password = Arcfour(key).decrypt(user_password)
+        else:
+"""),
+    Edit("pdfdocument.py", 'str_value(self.param["OE"])', 'str_value(self.param["OE"])[:80]'),
+    Edit("pdfdocument.py", 'str_value(self.param["UE"])', 'str_value(self.param["UE"])[:80]'),
     Edit("pdfdocument.py", "    def _r6_password(\n        self,", "    @classmethod\n    @lru_cache(maxsize=16)\n    def _r6_password(\n        cls,"),
     Edit("pdfdocument.py", "e = self._aes_cbc_encrypt(", "e = cls._aes_cbc_encrypt("),
     Edit("pdfdocument.py", "hashes[self._bytes_mod_3(", "hashes[cls._bytes_mod_3("),
@@ -142,7 +154,7 @@ PACKAGES = {
             "_saslprep": 1, "casting": 1, "ccitt": 1, "cmapdb": 5, "converter": 11, "data_structures": 4, "encodingdb": 4, "image": 5,
             "jbig2": 1, "layout": 6, "lzw": 1, "pdfcolor": 1, "pdfdevice": 8, "pdfdocument": 11, "pdfexceptions": 1, "pdffont": 11,
             "pdfinterp": 12, "pdfpage": 7, "pdfparser": 7, "pdftypes": 9, "psparser": 2, "utils": 2}), *MAP_LOADER, *OWN_CIPHER),
-        "48dc8f698ca970322d66f219262984777cb71cbbed85c44762dd3038821ebd58"),
+        "14bb9faf62db01c8abc75e6760f317671cbfc71cd51ff0884997485308f3a7a0"),
 }
 
 

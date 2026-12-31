@@ -34,14 +34,15 @@ def _padded(key, data, number):
     return start + _aes(key, start, data + bytes([size]) * size)
 
 
-def md5_security(method=None, bits=128, stated=None, user=b"", metadata=True):
+def md5_security(method=None, bits=128, stated=None, user=b"", metadata=True, rest=b""):
     """Revision 3 with RC4 or 4 with the method of a crypt filter: the cipher and its dictionary, whose `Length` may be `stated`.
-    The owner password is empty; only a file with a `user` password needs it. `metadata` says whether that is encrypted too."""
+    The owner password is empty; only a file with a `user` password needs it. `metadata` says whether that is encrypted
+    too, and `rest` stands behind the owner entry."""
     size, owner = bits // 8, hashlib.md5(PADDING).digest()
     for _ in range(50):
         owner = hashlib.md5(owner).digest()
     password = (user + PADDING)[:32]
-    owner = _twenty_times(owner[:size], password)
+    owner = _twenty_times(owner[:size], password) + rest
     key = hashlib.md5(password + owner + b"\xfc\xff\xff\xff" + IDENTIFIER + (b"" if metadata else b"\xff" * 4)).digest()
     for _ in range(50):
         key = hashlib.md5(key[:size]).digest()
@@ -82,7 +83,7 @@ def aes_256_security(key=bytes(range(32, 63)) + b"\1", stored=32, user=b"", owne
     def entries(password, covered=b""):
         """What proves a password, and the key that it hides."""
         return (digest(password, salts[0], covered) + b"".join(salts),
-                _aes(digest(password, salts[1], covered), bytes(16), key.ljust(64, b"\0"))[:stored])
+                _aes(digest(password, salts[1], covered), bytes(16), key.ljust(max(64, stored), b"\0"))[:stored])
 
     opened = entries(user)
     owned = (bytes(48), bytes(32)) if owner is None else entries(owner, opened[0])
@@ -329,6 +330,10 @@ DAMAGED = {
     "aes-256-key-of-three-blocks": (aes_256_security(stored=48), None, None, without_key("Invalid key size (384) for AES.")),
     "aes-256-key-of-four-blocks": (aes_256_security(stored=64), None, None, without_key(
         "Only 128, 192, and 256 bit keys are allowed for this AES mode")),
+    # Of a longer one a reader decrypts only as much as proves that no cipher takes it.
+    "aes-256-key-of-256-blocks": (aes_256_security(stored=4096), None, None, without_key("Invalid key size (640) for AES.")),
+    "aes-256-key-of-256-blocks-by-the-owner-entry": (aes_256_security(user=b"harvest", owner=b"", stored=4096), None, None, without_key(
+        "Invalid key size (640) for AES.")),
     # Some programs fill the user entry to 127 bytes; the standard gives it 48.
     "aes-256-long-user-entry": (aes_256_security(rest=bytes(79)), None, None, printed({}, LINKED, PICTURED)),
     "aes-256-long-user-entry-by-the-owner-entry": (aes_256_security(user=b"harvest", owner=b"", rest=bytes(79)), None, None,
@@ -425,6 +430,8 @@ REVISED = {
     "aes-256-seven-dictionaries": ((AES_256, changed(6)), half_read(UNREAD), AES_WORK, FOUND),
     # Only the key of the trailer with the catalog counts: that of the others would cost a small file minutes.
     "aes-256-seven-trailers-without-catalog": ((AES_256, changed(7, number=0)), {}, AES_WORK, FOUND),
+    # Only 32 bytes of the owner entry can hold the user password, so the rest of a long one is never decrypted.
+    "rc4-long-owner-entry": (same(md5_security(user=b"harvest", rest=bytes(1000)), 0), {}, RC4_WORK, FOUND),
     # The second revision reads the same objects under a key that does not fit, and the third under the right one again.
     "rc4-one-object-under-two-keys": ((RC4, [{8: md5_security(bits=64)[1]}, {8: RC4[1]}]), gaps(OTHER_KEY, "inventory"), {
         len(CONTENT): 5, len(PICTURE): 4}, ({"harvests", "other text"}, {"picture", "other bytes"}, {PAGE})),
