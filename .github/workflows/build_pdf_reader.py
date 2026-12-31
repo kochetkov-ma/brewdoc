@@ -100,6 +100,49 @@ OWN_CIPHER = (
     Edit("pdfdocument.py", "e = self._aes_cbc_encrypt(", "e = cls._aes_cbc_encrypt("),
     Edit("pdfdocument.py", "hashes[self._bytes_mod_3(", "hashes[cls._bytes_mod_3("),
     Edit("pdfdocument.py", "    def _aes_cbc_encrypt(self, ", "    @staticmethod\n    def _aes_cbc_encrypt("))
+# One pattern reads a token that ends before its buffer does; all others go through the states of pdfminer as before.
+PLAIN_TOKENS = (
+    Edit("psparser.py", "PSBaseParserToken = Union[float, bool, PSLiteral, PSKeyword, bytes]\n",
+         r'''PSBaseParserToken = Union[float, bool, PSLiteral, PSKeyword, bytes]
+
+# Groups: skipped bytes, integer, decimal, keyword, name, string, hexadecimal string, sign. int() refuses very long numbers.
+PLAIN_TOKEN = re.compile(
+    rb""" ((?:>(?!>))?[\s\x00]*+) (?:
+    ([+-]?[0-9]{1,99}+)(?=[^0-9.]) | ([+-]?(?:[0-9]{1,99}+\.[0-9]{0,99}+|\.[0-9]{1,99}+))(?=[^0-9])
+    | ([A-Za-z][^#/%\[\]()<>{}\s]*+)(?!\Z) | /([^#/%\[\]()<>{}\s]*+)(?=[^#])
+    | \(([^()\\]*+)\) | <((?:[0-9A-Fa-f]{2})*+)(?=>) | (<<|>>|[\[\]{}'"]))""",
+    re.VERBOSE,
+)
+'''),
+    Edit("psparser.py", '''            raise PSEOF("Unexpected EOF")
+        while not self._tokens:
+''', '''            raise PSEOF("Unexpected EOF")
+        if not self._tokens and self._parse1 == self._parse_main:
+            m = PLAIN_TOKEN.match(self.buf, self.charpos)
+            if m:
+                self.charpos = m.end()
+                kind = m.lastindex
+                raw = m[kind]
+                if kind == 2:
+                    plain: PSBaseParserToken = int(raw)
+                elif kind == 3:
+                    plain = float(raw)
+                elif kind == 4:
+                    plain = raw == b"true" if raw in (b"true", b"false") else KWD(raw)
+                elif kind == 5:
+                    try:
+                        plain = LIT(str(raw, "utf-8"))
+                    except UnicodeDecodeError:
+                        plain = LIT(raw)
+                elif kind == 6:
+                    plain = raw
+                elif kind == 7:
+                    plain = bytes.fromhex(raw.decode("ascii"))
+                else:
+                    plain = KWD(raw)
+                return self.bufpos + m.end(1), plain
+        while not self._tokens:
+'''))
 # Only HTMLConverter and TagExtractor of pdfminer guess the charset of bytes, and BrewDoc uses neither.
 NO_CHARSET_GUESS = (
     Edit("utils.py", "import charset_normalizer  # For str encoding detection\n\n", ""),
@@ -151,8 +194,8 @@ PACKAGES = {
         """__init__ _saslprep ascii85 casting ccitt cmapdb converter data_structures encodingdb fontmetrics glyphlist image
         jbig2 latin_enc layout lzw pdfcolor pdfdevice pdfdocument pdfexceptions pdffont pdfinterp pdfpage pdfparser pdftypes
         psexceptions psparser runlength settings utils""".split(), "LICENSE",
-        (FIXED_VERSION, CHANGE_NOTE, *NO_CHARSET_GUESS, *MAP_LOADER, *OWN_CIPHER),
-        "14bb9faf62db01c8abc75e6760f317671cbfc71cd51ff0884997485308f3a7a0"),
+        (FIXED_VERSION, CHANGE_NOTE, *NO_CHARSET_GUESS, *MAP_LOADER, *OWN_CIPHER, *PLAIN_TOKENS),
+        "c668782b1f26407b1c6177ff76aaa8545048f7b3723fa454ee5124f456a1abe0"),
 }
 
 

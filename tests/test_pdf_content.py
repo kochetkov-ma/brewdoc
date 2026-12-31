@@ -3,9 +3,12 @@
 """Exact inline image source boundaries and tokens over admitted PDF content segments."""
 
 import base64
+import io
+import re
 import zlib
 
 import pytest
+from brewdoc._vendor.pdfminer import psparser
 from brewdoc._vendor.pdfminer.psparser import LIT
 
 from brewdoc import _pdf_content
@@ -320,6 +323,30 @@ def test_tokens_match_the_byte_scanner_and_use_it_only_for_irregular_source(monk
         actual[name] = _read(_pdf_content._token, parts, limits), fallbacks[:]
     # THEN extents, native objects and charges agree and only irregular tokens used the scanner
     assert actual == expected, "a plain token must keep the scanner's extent, value and charges"
+
+
+def _copied_tokens(size):
+    """Position, token and next position of every source above, as the copied parser reads them from buffers of this size."""
+    result = {}
+    for name, (parts, _limits, _scanned) in TOKENS.items():
+        parser, result[name] = psparser.PSBaseParser(io.BytesIO(b"".join(parts) + b" {>}<41>>>>1.5.5-2+.<zz>(\\777)")), []
+        parser.BUFSIZ = size
+        with pytest.raises((AssertionError, psparser.PSEOF)) as end:
+            while True:
+                position, token = parser.nexttoken()
+                result[name].append((position, repr(token), parser.bufpos + parser.charpos))
+        result[name].append(repr(end.value))
+    return result
+
+
+def test_the_pattern_of_the_copied_parser_reads_the_tokens_of_its_states(monkeypatch):
+    # GIVEN buffers that hold a whole source or cut its tokens
+    sizes = (3, 64, 4096)
+    actual = {size: _copied_tokens(size) for size in sizes}
+    # WHEN the pattern never matches, so that the states of pdfminer read everything
+    monkeypatch.setattr(psparser, "PLAIN_TOKEN", re.compile(rb"(?!)"))
+    # THEN positions, tokens and the error at the end are the same
+    assert actual == {size: _copied_tokens(size) for size in sizes}, "the pattern may only take what the states would read"
 
 
 REFUSED = {

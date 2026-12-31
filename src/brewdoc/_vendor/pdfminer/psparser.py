@@ -157,6 +157,15 @@ ESC_STRING = {
 
 PSBaseParserToken = Union[float, bool, PSLiteral, PSKeyword, bytes]
 
+# Groups: skipped bytes, integer, decimal, keyword, name, string, hexadecimal string, sign. int() refuses very long numbers.
+PLAIN_TOKEN = re.compile(
+    rb""" ((?:>(?!>))?[\s\x00]*+) (?:
+    ([+-]?[0-9]{1,99}+)(?=[^0-9.]) | ([+-]?(?:[0-9]{1,99}+\.[0-9]{0,99}+|\.[0-9]{1,99}+))(?=[^0-9])
+    | ([A-Za-z][^#/%\[\]()<>{}\s]*+)(?!\Z) | /([^#/%\[\]()<>{}\s]*+)(?=[^#])
+    | \(([^()\\]*+)\) | <((?:[0-9A-Fa-f]{2})*+)(?=>) | (<<|>>|[\[\]{}'"]))""",
+    re.VERBOSE,
+)
+
 
 class PSBaseParser:
     """Most basic PostScript parser that performs only tokenization."""
@@ -483,6 +492,30 @@ class PSBaseParser:
         if self.eof:
             # It's not really unexpected, come on now...
             raise PSEOF("Unexpected EOF")
+        if not self._tokens and self._parse1 == self._parse_main:
+            m = PLAIN_TOKEN.match(self.buf, self.charpos)
+            if m:
+                self.charpos = m.end()
+                kind = m.lastindex
+                raw = m[kind]
+                if kind == 2:
+                    plain: PSBaseParserToken = int(raw)
+                elif kind == 3:
+                    plain = float(raw)
+                elif kind == 4:
+                    plain = raw == b"true" if raw in (b"true", b"false") else KWD(raw)
+                elif kind == 5:
+                    try:
+                        plain = LIT(str(raw, "utf-8"))
+                    except UnicodeDecodeError:
+                        plain = LIT(raw)
+                elif kind == 6:
+                    plain = raw
+                elif kind == 7:
+                    plain = bytes.fromhex(raw.decode("ascii"))
+                else:
+                    plain = KWD(raw)
+                return self.bufpos + m.end(1), plain
         while not self._tokens:
             try:
                 changed_stream = self.fillbuf()
