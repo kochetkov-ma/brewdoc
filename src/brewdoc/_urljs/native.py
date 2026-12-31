@@ -90,6 +90,8 @@ _NO_ATTRIBUTE = re.compile(r'[\s/>]')
 _PAGE_LIMIT = 8 * 1024 * 1024  # Bytes of a rendered page, and of one text that the engine hands over.
 # These hold words of the page, so not even a value that begins like an embedded file is cut there.
 _WORDED = frozenset('alt aria-description aria-label content label placeholder srcdoc summary title value'.split())
+# Without a stack: a constructed error would become the first cause without a line, before one that names its line.
+_TYPE_ERROR = b'((create, prototype) => value => create(prototype, {message: {value, writable: true, configurable: true}}))(Object.create, TypeError.prototype)'
 # The engine looks at the limit after 10,000 calls and loop rounds. This function uses up all but the last one.
 _USE_UP = b'(function () { let left = 9997; while (left--); })'
 LONE_SURROGATE = re.compile('[\ud800-\udfff]')
@@ -224,11 +226,11 @@ def preflight() -> ctypes.CDLL:
 
 
 def _data_source(address):
-    """Return the script that a `data:` address holds, or raise ValueError. Browsers drop line ends of addresses."""
-    head, comma, body = re.sub(r'[\t\n\r]', '', address).partition('#')[0].partition(',')
+    """Return the script that a `data:` address holds, or raise ValueError. Line ends stay, as in Chrome."""
+    head, comma, body = address.partition('#')[0].partition(',')
     media, *options = head.partition(':')[2].lower().split(';')
     data = unquote_to_bytes(body)
-    source = (base64.b64decode(data + b'==') if options and options[-1].strip() == 'base64' else data).decode('utf-8-sig', 'ignore')
+    source = (base64.b64decode(data + b'==') if options and options[-1].strip() == 'base64' else data).decode('utf-8-sig', 'replace')
     if not comma or media.strip() not in _SCRIPT_TYPES:
         raise ValueError('module data requires a JavaScript media type')
     return source
@@ -293,6 +295,7 @@ class Context:
         self.deadline = time.thread_time() + STEP_SECONDS
         prototype = b'InternalError.prototype'
         self.handles['_nativeInternalError'] = self.lib.JS_Eval(self.context, prototype, len(prototype), b'bootstrap', 0)
+        self.handles['_typeError'] = self.lib.JS_Eval(self.context, _TYPE_ERROR, len(_TYPE_ERROR), b'bootstrap', 0)
         self.handles['_useUp'] = self.lib.JS_Eval(self.context, _USE_UP, len(_USE_UP), b'bootstrap', 0)
 
     def _allocate(self, size, pointer=None, clear=False):
@@ -404,8 +407,12 @@ class Context:
             self._release(identity)
 
     def _throw(self, message):
-        value = self._string(message)
-        self.lib.JS_Throw(self.context, value)
+        """Throw a TypeError, as browsers do for a module that they cannot import."""
+        text = self._string(message)
+        value = self.lib.JS_Call(self.context, self.handles['_typeError'], _UNDEFINED, 1, (_Value * 1)(text))
+        self.lib.JS_FreeValue(self.context, text)
+        if value.tag != 6:  # Else a limit already threw its own error.
+            self.lib.JS_Throw(self.context, value)
 
     def module_address(self, base, specifier):
         """Return the address that a module at this final address imports by this name, or raise ValueError."""

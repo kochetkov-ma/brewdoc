@@ -101,7 +101,7 @@ FAILURES = {
     'text that looks like a heap denial': ({}.__getitem__, 'throw new Error("out of memory; stack overflow")', {},
                                            ('Error: out of memory; stack overflow', False, False, False)),
     'import attributes': (VALUE.__getitem__, 'import {value} from "./value.js" with {type:"json"}', {'module': True},
-                          ('module import attributes are unsupported', False, False, False)),
+                          ('TypeError: module import attributes are unsupported', False, False, False)),
     'caught host refusal': (host_refusal, 'import("./large.js").catch(()=>{})', {},
                             ('resource: host source limit exceeded', True, False, False)),
 }

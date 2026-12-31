@@ -922,6 +922,7 @@ LONG_SHOP = '<h1>Shop</h1><p>%s</p>' % ('Open daily from nine to six. ' * 50)
     pytest.param('let n=0;Error.prepareStackTrace=()=>"trace "+ ++n;\nlet s;try{throw new Error("x")}catch(e){s=e.stack}\nif(n!==1||s!=="trace 1")throw s',
                  None, id='stack-hook-runs-once'),
     pytest.param('\nPromise.reject()', cause('script_error'), id='rejection-without-a-reason'),
+    pytest.param('import("bare");\nsetTimeout(()=>{throw 1})', cause('script_error', 'other', 'cdn.test', 2), id='refused-import-before-an-error-with-a-line'),
     pytest.param('\nthrow Symbol()', cause('script_error', 'other', 'cdn.test', 2), id='thrown-symbol'),
     pytest.param('\nthrow Object.create(null)', cause('script_error', 'other', 'cdn.test', 2), id='thrown-object-without-text'),
     pytest.param('const e=new Error("x");Object.defineProperty(e,"message",{get(){throw 1}});\nthrow e',
