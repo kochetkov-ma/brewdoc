@@ -48,9 +48,9 @@ def placed(*texts):
     return "".join(selfcheck._text_op(x, y, text) for (x, y), text in texts)
 
 
-def marked(x, y, base, mark, width, rise=4):
-    """Draw a 10 pt text that is `width` wide, and a 6 pt mark that stands `rise` over its baseline directly behind it."""
-    return selfcheck._text_op(x, y, base) + selfcheck._text_op(x + width, y + rise, mark, 6)
+def marked(x, y, base, mark, width, rise=4, size=6):
+    """Draw a 10 pt text that is `width` wide, and a small mark that stands `rise` over its baseline directly behind it."""
+    return selfcheck._text_op(x, y, base) + selfcheck._text_op(x + width, y + rise, mark, size)
 
 
 RAISED = rows([[line] for line in LEFT], (60,)) + placed(
@@ -95,9 +95,18 @@ def below_prose(lines, places=(60, 230, 330, 430)):
     return rows([[line] for line in LEFT] + [[]] + lines, places)
 
 
+NOTED = below_prose(CAPTION_ABOVE + [FULL[0], ["Austria", "", *FULL[1][2:]], ["", "", *FULL[2][2:]]])
+# The blank of the label is drawn, but narrower than a gap between words.
+NOTED += "BT /F1 10 Tf -1.4 Tw 1 0 0 1 60 565 Tm (New Jersey) Tj ET\n" + selfcheck._text_op(109.5, 569, "a", 8)
+GASES = below_prose(CAPTION_ABOVE + [["Gas", "2023", "2024", "2025"], ["", "11", "12", "13"], ["", "21", "22", "23"], ["", "31", "32", "33"]])
+GASES += marked(60, 580, "CO", "2", 15, -3) + marked(60, 565, "CH", "4", 14.4, -3) + marked(60, 550, "N", "2", 7.2, -3) + placed(((70.6, 550), "O"))
+
 LEVEL = {
-    "caption above a value with a note mark": (below_prose(CAPTION_ABOVE + [FULL[0], ["Austria", "", *FULL[1][2:]], FULL[2]]) + marked(230, 580, "10.1", "1", 19.5), [
-        *JOINED_LEFT, *CAPTION_ABOVE[0], *table("Country/2019/2020/2021", "Austria/10.1\u00b9/11.2/12.4", "Estonia/6.2/6.4/6.6")]),
+    "caption above a value with a note mark": (NOTED + marked(230, 580, "10.1", "1", 19.5) + marked(230, 565, "11.0", "2", 19.5, size=8), [
+        *JOINED_LEFT, *CAPTION_ABOVE[0], *table("Country/2019/2020/2021", "Austria/10.1\u00b9/11.2/12.4", "New Jersey^a/11.0\u00b2/6.4/6.6")]),
+    "caption above lowered text": (GASES, [
+        *JOINED_LEFT, "```", *CAPTION_ABOVE[0], "Gas                     2023         2024          2025", "CO\u2082                     11           12            13",
+        "CH\u2084                     21           22            23", "N\u2082O                     31           32            33", "```"]),
     **{name: (below_prose(CAPTION_ABOVE + SPARSE) + rule, [
         *JOINED_LEFT, "```", *CAPTION_ABOVE[0], "Harbour                 2023         2024          2025", "Alder                   11           12",
         "Birch                   21           22", "Cedar                   31           32            33", "```"])

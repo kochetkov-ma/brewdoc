@@ -26,7 +26,7 @@ The same table after `brewdoc federal-register-2020-17221.pdf --body-only`:
 - **Paragraphs and lists.** Lines of a paragraph are joined, and a word cut by a hyphen becomes whole. Bullets and numbers become Markdown lists.
 - **Tables.** Printed lines decide the cells first, aligned text second. Missing edges are completed. Empty cells stay empty, a merged cell prints its text once.
 - **Forms.** The value of a filled field prints beside its label or in its table cell, a ticked box as `☒`, an empty one as `☐`.
-- **Captions.** A caption such as `Table 2` stays with its table.
+- **Captions.** A caption such as `Table 2` stays with its table. One without rules that holds `CO₂` can print as a text block.
 - **Raised and lowered text.** `10⁶`, `10⁻⁶`, `H₂O`, and `x^(i)` where no such character exists. A fraction prints as `1/2`.
 - **Arabic and Hebrew.** Lines print in reading order, with numbers and Latin words from left to right.
 
