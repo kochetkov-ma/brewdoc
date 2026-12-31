@@ -118,7 +118,7 @@ We looked at them after the result was fixed. **What we found does not change it
 
 Without page 20 the test would give 1.6%, without 20 and 60 3.1%.
 
-**Do they run one program?** We found no sign of it. In the set of 0.14.0 [all three better pages did](../../0.14.0/sealed-script-pages/README.md#the-three-better-pages).
+**Do they run one program?** We found no sign of it. In the set of 0.14.0 [all three better pages did](https://github.com/kochetkov-ma/brewdoc/blob/v0.18.0/benchmarks/results/0.14.0/sealed-script-pages/README.md#the-three-better-pages).
 We compared the script files that the browser loaded when the pages were chosen, by SHA-256 and without services that any site can
 embed, as in rule 8. No two of the eight pages share a file. With pages that we knew, 20 shares three of its 184 files and 21 one of 14, the
 others none. Rule 8 had left out pages with five or more shared files before. The comparison finds only equal files: the same program in another build would stay unnoticed, and page 05 has only two files to compare.

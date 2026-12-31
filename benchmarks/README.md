@@ -14,9 +14,8 @@ For a complete run, follow the [baseline methodology](METHODOLOGY.md): freeze
 the context, capture all 56 inputs twice, compare observations and review source
 content. Immutable raw results live in `.codex/reports/<UTC>_baseline-results/`.
 Selected completed full runs have reviewed portable bundles in
-`benchmarks/results/<run-id>/` in the repository. Browse the
-[results registry](results/README.md) for reviewed comparisons, historical bundles
-and actual outputs included in those bundles.
+`benchmarks/results/<run-id>/` in the repository. The [results index](results/README.md)
+lists what the repository keeps and where older results are.
 
 The [competitor benchmark](competitors/METHODOLOGY.md) measures BrewDoc and twelve other tools on public
 test sets and live pages. It is separate from a corpus run.
@@ -34,8 +33,7 @@ Each source annotation covers one recovered body, including navigation and foote
 content. See [HTML source scope](annotations/README.md#html-body-records) for
 tables, declared controls, literal code and static exclusions. Source coverage
 does not establish format acceptance. A targeted seven-HTML capture has its own
-selection and cannot count as a complete 56-input run. Historical runs retain
-their frozen manifests and recorded coverage.
+selection and cannot count as a complete 56-input run.
 
 ## EPUB acceptance
 
@@ -119,7 +117,7 @@ before their output is inspected. The working directory and environment are
 inherited; stdin is disabled.
 
 Keep raw captures local. Partial, smoke and debug runs stay local; only explicitly
-selected completed full runs enter the [shared registry](results/README.md).
+selected completed full runs enter the [results index](results/README.md).
 Its bundles preserve Markdown bytes and document receipt/path transformations.
 Captured Markdown is an observation, not an authored expected output. Timing,
 exit status and matching hashes do not establish semantic quality. Compare the

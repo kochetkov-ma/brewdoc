@@ -180,7 +180,7 @@ evidence is synthetic; no additional EPUB corpus is included.
 Each source receives two targeted captures for output acceptance. The scoped
 EPUB iteration compares the previous 47-input selection once before and once
 after shared changes. This compatibility comparison is separate from a complete
-two-pass 56-input benchmark. Historical result bundles retain their denominators.
+two-pass 56-input benchmark.
 
 The accepted capture pair for each EPUB agrees byte for byte and retains the
 same complete receipt after only output-path normalization. All 17 units, declared
