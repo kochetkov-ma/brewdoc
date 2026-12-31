@@ -22,6 +22,7 @@ from brewdoc._urlpage import _WAITING, _page_check
 from test_html_js import AVAILABLE, IDLE
 from test_html_timeout import LOOPING_PAGE, URL, _html_response, _replace_worker
 from test_html_timeout_guards import WORKER_BOOT
+from test_html_url_connections import A, Server, answer, hop
 from test_html_url import HTML_TYPE, JS_ENVELOPE, RAN_ENGINE, converted, expected_url_success, ok, serve, static_page
 
 pytestmark = pytest.mark.skipif(not AVAILABLE, reason='Optional public native API is unavailable.')
@@ -156,6 +157,7 @@ def test_capture_waits_only_for_work_that_can_add_missing_content():
     shop, stock = ('<h1>Shop</h1><p>Open daily</p><div id="rows">%s</div>' % text for text in ('', 'Stock'))
     ends, beside = 'Shop Open daily', ('<p id="rows">article</p><script>const rows=document.querySelector("p");%s;'
                                        'setTimeout(()=>{rows.textContent="held open"},3000)</script>')
+    inside = shop.replace('<div id="rows"></div>', '<div id="slide" class="tns-item" aria-hidden="true"><div id="rows"></div></div>')
     aux = ('<h1>Shop</h1><p>Open daily</p><div id="aux">%s</div><div id="rows"></div><script>setTimeout(()=>{'
            'document.getElementById("aux").innerHTML="<p>Aux</p>";document.getElementById("rows").innerHTML="<p>Late</p>"},850);%s</script>')
     cases = {
@@ -166,6 +168,15 @@ def test_capture_waits_only_for_work_that_can_add_missing_content():
                                      (ends + ' Late', 'settled', 1, IDLE)),
         'write-into-a-copied-slide': (shop.replace('id="rows"', 'id="rows" class="slick-slide slick-cloned" aria-hidden="true"') + late % 850,
                                       (ends, 'partial', 0, {**IDLE, 'timers': 1})),
+        'write-into-a-slide-of-tiny-slider': (shop.replace('id="rows"', 'id="rows" class="tns-item" aria-hidden="true"') + late % 850,
+                                              (ends + ' Late', 'settled', 1, IDLE)),
+        'write-into-its-copied-slide': (shop.replace('id="rows"', 'id="rows" class="tns-item tns-slide-cloned" aria-hidden="true"') + late % 850,
+                                        (ends, 'partial', 0, {**IDLE, 'timers': 1})),
+        'write-inside-a-slide-of-tiny-slider': (inside + late % 850, (ends + ' Late', 'settled', 1, IDLE)),
+        # Before 2.9.3 it marks a copy only by taking the id away.
+        'write-inside-a-slide-that-lost-its-id': (
+            inside + late % 850 + '<script>document.getElementById("slide").removeAttribute("id")</script>',
+            (ends, 'partial', 0, {**IDLE, 'timers': 1})),
         'write-into-a-slide-that-a-script-made-a-copy': (
             shop.replace('id="rows"', 'id="rows" class="slick-slide" aria-hidden="true"') + late % 850
             + '<script>document.getElementById("rows").className+=" slick-cloned"</script>', (ends, 'partial', 0, {**IDLE, 'timers': 1})),
@@ -295,7 +306,7 @@ def test_worker_tells_which_requests_come_next():
                   + script % 'a.js' + '<script type=module>import "./m.js"</script>',
                   [['s:a.js', 'm:m.js', 's:b.js', 'm:a.js'], 'm:m.js']),
         'links-have-half-of-the-room': (links + script % 'a.js' + '<script type=module>import "./l0.js";import "./l19.js";import "./l5.js"</script>',
-                                        [['s:a.js', *('m:l%d.js' % number for number in range(16))], 'm:l0.js',
+                                        [['s:a.js', *('m:l%d.js' % number for number in range(16))], ['m:l0.js', 'm:l19.js'],
                                          ['m:l19.js', 'm:l16.js'], 'm:l5.js']),
         'link-with-its-event': ('<script>' + insert % 'if(rel==="modulepreload")import("./"+href)' + 'add("modulepreload","m.js");'
                                 'add("preload","b.js","script")</script>', [['m:m.js', 's:b.js']]),
@@ -305,7 +316,7 @@ def test_worker_tells_which_requests_come_next():
                                       '(l,at)=>{l.href=["m.js","n.js"][at]}),20);setTimeout(()=>import("./m.js"),300)</script>', [['m:m.js', 'm:n.js']]),
         'base-of-its-time': ('<base href="/x/"><link rel=modulepreload href=m.js>' + script % 'a.js' + script % 'b.js',
                              [['s:a.js', 's:b.js', 'm:m.js'], 's:b.js']),
-        # Reading such a base refuses the page, so the look at links must leave it to a script that needs it.
+        # Reading such a base writes it in full, so the look at links must leave it to a script that needs it.
         'changed-base-after-a-new-address': ('<base href="/x/"><script>history.pushState(0,"","/y/z");document.querySelector("base").setAttribute("href","w/");'
                                              'const l=document.createElement("link");l.rel="modulepreload";l.href="m.js";document.head.append(l)</script>', []),
         'changed-array-methods': ('<script>Array.prototype.push=Array.prototype.toJSON=String.prototype.toLowerCase=RegExp.prototype.exec='
@@ -327,6 +338,110 @@ def test_worker_tells_which_requests_come_next():
                                               [message['request'] for message in data[1:]]), 'a hint is exactly the later request'
     assert records['links']['messages'][0]['ahead'] == [_file('m.js', 'module', **routed), _file('b.js', **routed), _file('a.js', 'module', **routed)], \
         'a link is told with the base of its time'
+
+
+def test_worker_tells_the_static_imports_of_a_module():
+    # GIVEN pages with modules, and the text of each file that is not empty
+    module = '<script type=module src=%s></script>'
+    many = ''.join('import "./s%d.js";' % number for number in range(34))
+    def named(count):
+        """Return an import map with so many names and scopes."""
+        names = {'n%d' % number: '/n.js' for number in range(count - 3)}
+        return '<script type=importmap>%s</script>' % json.dumps({'imports': names, 'scopes': {'/x/': {'n': '/n.js'}}})
+    cases = {
+        'static-imports': (module % 'a.js', {'a.js': 'import "./b.js";import{c}from"./c.js";export*from"./d.js"', 'c.js': 'export const c=1'},
+                           ['m:a.js', ['m:b.js', 'm:c.js', 'm:d.js'], 'm:c.js', 'm:d.js']),
+        'inline-module': ('<script type=module>import "./b.js";import "./c.js"</script>', {}, [['m:b.js', 'm:c.js'], 'm:c.js']),
+        # One place gets free with each file, and the engine loads the imports of an import before the next file.
+        'imports-of-an-import-first': (module % 'a.js', {'a.js': many, 's1.js': 'import "./f.js";import "./g.js"'},
+                                       ['m:a.js', ['m:s0.js', *('m:s%d.js' % number for number in range(1, 25))], 'm:s1.js', ['m:f.js', 'm:g.js'],
+                                        'm:g.js', *(['m:s%d.js' % number, 'm:s%d.js' % (number + 23)] for number in range(2, 11)),
+                                        *('m:s%d.js' % number for number in range(11, 34))]),
+        'import-map-and-blocked-name': ('<script type=importmap>{"imports":{"lib":"/l.js","no":null}}</script>' + module % 'a.js',
+                                        {'a.js': 'import "./b.js";import "lib";import "bare";import "no"'}, ['m:a.js', ['m:b.js', 'm:l.js'], 'm:l.js']),
+        'import-loaded-before': (module % 'a.js' + module % 'b.js', {'a.js': 'import "./c.js"', 'b.js': 'import "./d.js";import "./c.js";import "./e.js"'},
+                                 [['m:a.js', 'm:b.js'], 'm:c.js', 'm:b.js', ['m:d.js', 'm:e.js'], 'm:e.js']),
+        'import-in-a-string': (module % 'a.js', {'a.js': 'import "./b.js";const text=\'import "./x.js"\''}, ['m:a.js', ['m:b.js', 'm:x.js']]),
+        'dynamic-import': (module % 'a.js', {'a.js': 'import("./x.js").then(()=>import("./y.js"))'}, ['m:a.js', 'm:x.js', 'm:y.js']),
+        # Nobody asks for the told files any more, so they must leave places for data.
+        'data-after-forty-imports-that-failed': (
+            module % 'a.js' + '<script type=module>for(const name of "xyz")fetch(name)</script>',
+            {'a.js': ''.join('import "./s%d.js";' % number for number in range(40)), 's0.js': '}'},
+            ['m:a.js', ['m:s0.js', *('m:s%d.js' % number for number in range(1, 25))], ['a:x', 'a:y', 'a:z'], 'a:y', 'a:z']),
+        'module-after-forty-imports-that-failed': (
+            module % 'a.js' + module % 'b.js', {'a.js': 'import "bare";' + ''.join('import "./s%d.js";' % number for number in range(40)),
+                                                'b.js': 'import "./c.js";import "./d.js";import "./e.js"'},
+            [['m:a.js', 'm:b.js'], 'm:b.js', ['m:c.js', 'm:d.js', 'm:e.js'], 'm:d.js', 'm:e.js']),
+        # Each import is compared with every name of the map, so a large map would cost more than the hints save.
+        'import-map-at-its-limit': (named(1000) + module % 'a.js', {'a.js': 'import "./b.js";import "./c.js"'}, ['m:a.js', ['m:b.js', 'm:c.js'], 'm:c.js']),
+        'import-map-above-its-limit': (named(1001) + module % 'a.js', {'a.js': 'import "./b.js";import "./c.js"'}, ['m:a.js', 'm:b.js', 'm:c.js']),
+        'rest-of-a-failed-module': (module % 'a.js' + '<script type=module>fetch("d")</script>', {'a.js': 'import "bare";import "./b.js"'}, ['m:a.js', 'a:d']),
+    }
+    pages = {name: {'body': '<p>article</p>' + page, 'answers': {
+        SITE + told[2:]: ('text/javascript', files.get(told[2:], '')) for asked in expected for told in ([asked] if isinstance(asked, str) else asked)}}
+        for name, (page, files, expected) in cases.items()}
+    # WHEN each is captured
+    records = capture_pages(pages)
+    # THEN each import is told once, in the order of the engine, and never more than fit
+    assert {name: _told(record) for name, record in records.items()} == {name: expected for name, (*_, expected) in cases.items()}, \
+        'the parent must hear which imports come next'
+
+
+def test_static_imports_are_found_without_reading_the_script():
+    # GIVEN forms of imports, look-alikes, and 256 KB of text that nearly matches, unclosed parts included
+    forms = {
+        'import"./a"': ['./a'], "import a from './a'": ['./a'], 'import a,{b as c}from"./a"': ['./a'], 'import*as a from"./a"': ['./a'],
+        'import a,*as b from"./a"': ['./a'], 'export{a}from"./a";export*from"./b"': ['./a', './b'], 'export * as a from "./a"': ['./a'],
+        'import {\n a,\n b\n} from "./a"': ['./a'], 'import $ from"./a"': ['./a'], 'x=1;import"./a"': ['./a'],
+        'import.meta.url': [], 'import("./a")': [], 'x.import"a"': [], 'reimport"a"': [], '$import"a"': [], '#import"a"': [], 'export default"a"': [],
+        'export const a="b"': [], 'export{a};b("c")': [], 'import"a\nb"': [], 'import""': [], 'import"%s"' % ('a' * 2049): [],
+        'import"./a";' * 301: ['./a'] * 300,
+    }
+    near = ('import ', 'import{', 'import{a,', 'import"', "import'", 'import"a\'import\'b', 'import*as a ', 'import a,', 'import a from ', 'export{a}', 'export*',
+            'import{a}from', 'import "a\\', 'a', ' ', '{', '"')
+    texts = [start + part * (262144 // len(part)) for part in near for start in ('', 'import{', 'import ', 'import"', 'import a from')]
+    # WHEN each is searched
+    found, times = {text: htmljs._static_imports(text) for text in forms}, []
+    for text in texts:
+        begun = time.thread_time()
+        htmljs._static_imports(text)
+        times.append(time.thread_time() - begun)
+    # THEN only files that a module needs at once are named, in about 0.01 s, where a scan to the end per import takes 0.6 s
+    assert (found, [text[:30] for text, seconds in zip(texts, times) if seconds >= 0.1]) == (forms, []), 'a search must be exact and quick'
+
+
+@pytest.mark.parametrize('delay', [0, 0.1])
+def test_told_imports_change_neither_order_nor_output(monkeypatch, delay):
+    # GIVEN a module and an import behind a redirect, and imports that no script may request
+    refused = ['https://printer.local/x.js', 'https://10.0.0.1/x.js', 'https://inside.test/x.js', 'http://a.test/x.js', 'https://a.test:22/x.js']
+    texts = {'/x/a.js': 'import "./b.js";import {c} from "./c.js";document.querySelector("p").append(" a"+c)',
+             '/x/y/b.js': 'import "./d.js";import "./e.js";document.querySelector("p").append(" b")',
+             '/x/c.js': 'export const c=1', '/x/y/d.js': 'document.querySelector("p").append(" d")', '/x/y/e.js': '', '/x/f.js': '',
+             '/r.js': 'import "./x/f.js";' + ''.join('import "%s";' % url for url in refused)}
+    answers = {A + path: answer(text.encode()).replace(b'text/plain', b'text/javascript', 1) for path, text in texts.items()} | {
+        A + '/a.js': hop('/x/a.js'), A + '/x/b.js': hop('/x/y/b.js')}
+    page = b'<main><p>Seats</p></main><script type=module src=/a.js></script><script type=module src=/r.js></script>'
+    fetch, load, hint = htmlurl._Ahead.fetch, htmlurl._fetch, htmlurl._Ahead.hint
+
+    def visited(told):
+        """Return the requests of the engine in order, code, receipt and text, then what was looked up and sent."""
+        asked, ahead = [], []
+        with monkeypatch.context() as patch:
+            patch.setattr(htmlurl._Ahead, 'fetch', lambda self, url, *args, **options: asked.append(url) or fetch(self, url, *args, **options))
+            patch.setattr(htmlurl._Ahead, 'hint', lambda self, url, *args, **options: told and (ahead.append(url), hint(self, url, *args, **options)))
+            patch.setattr(htmlurl, '_fetch', lambda url, **options: time.sleep(delay) or load(url, **options))
+            server = Server(patch, {A + '/': answer(page).replace(b'text/plain', b'text/html', 1)} | answers, {'inside.test': ('192.168.0.7',)})
+            code, receipt, markdown = htmlurl._run_url(A + '/', render_js='always', body_only=True)
+            assert server.finished(), 'every connection must end with the capture'
+        receipt['acquisition'].pop('unused_requests', None)
+        return (asked, code, receipt, markdown), ahead, {host for host in server.lookups if host.endswith('.local')}, sorted(url for _, _, url, *_ in server.seen)
+    # WHEN it is converted with and without files told ahead
+    (plain, *_), (told, ahead, looked_up, sent) = visited(False), visited(True)
+    # THEN order and output are the same, private addresses end before a connection, and nothing forbidden is looked up or sent
+    paths = ['/', '/a.js', '/r.js', '/x/a.js', '/x/b.js', '/x/c.js', '/x/f.js', '/x/y/b.js', '/x/y/d.js', '/x/y/e.js']
+    assert (told, readable_markdown(told[3]), ahead, looked_up, sent) == (
+        plain, 'Seats d b a1\n', [A + '/r.js', A + '/x/c.js', A + '/x/y/e.js', *refused[1:3]], set(), [A + path for path in paths]), \
+        'an import that is told may only save time'
 
 
 def test_reading_links_costs_the_page_no_time_and_ends_with_its_window():
@@ -352,9 +467,9 @@ def test_page_limits_stop_a_page_under_their_own_name():
     # GIVEN pages at a limit, beyond it, with a tree that cannot be read, or with a replaced function
     changed = '<p>article</p><script>document.querySelector("p").textContent="changed";%s</script>'
     pages = {
-        'last-allowed-callback': changed % 'let n=0;(function again(){if(++n<601)setTimeout(again,0)})()',
-        'one-callback-too-many': changed % 'let n=0;(function again(){if(++n<602)setTimeout(again,0)})()',
-        'cancelled-at-the-limit': changed % ('let n=0;(function again(){if(++n<600)return setTimeout(again,0);'
+        'last-allowed-callback': changed % 'let n=0;(function again(){if(++n<801)setTimeout(again,0)})()',
+        'one-callback-too-many': changed % 'let n=0;(function again(){if(++n<802)setTimeout(again,0)})()',
+        'cancelled-at-the-limit': changed % ('let n=0;(function again(){if(++n<800)return setTimeout(again,0);'
                                              'const all=[0,1].map(()=>setTimeout(()=>clearTimeout(all[1]),0))})()'),
         'one-callback': changed % 'setTimeout(()=>{},0)',
         'cancelled-before-they-ran': changed % 'const all=[];for(let i=0;i<100;i++)all.push(setTimeout(()=>all.forEach(clearTimeout),0))',
@@ -365,17 +480,44 @@ def test_page_limits_stop_a_page_under_their_own_name():
                                               'return create.call(document,name)}'),
         'broken-tree': changed % BROKEN_TREE,
     }
+    # GIVEN pages with as many waiting timers as may wait, or more
+    fill = 'const all=[];for(let i=0;i<%d;i++)all.push(setTimeout(()=>{},10000));'
+    write = 'setTimeout(()=>document.body.append(" late"),0);'
+    waiting = {
+        'timers-at-the-limit': changed % (write + fill % 999),
+        'one-timer-too-many': changed % (fill % 1000 + write),
+        'cleared-then-room': changed % (fill % 1000 + 'clearTimeout(all[0]);' + write),
+        'clearing-an-ignored-timer': changed % (fill % 1001 + 'clearTimeout(all[1000]);document.body.append(" "+new Set(all).size);' + write),
+        'ignored-interval-and-frame': changed % (fill % 1000 + 'setInterval(()=>document.body.append(" tick"),0);'
+                                                 'requestAnimationFrame(()=>document.body.append(" frame"))'),
+        'request-limits-beside-full-timers': changed % (fill % 1000 + 'for(let i=0;i<200;i++)AbortSignal.timeout(10000);'
+                                                        'new IntersectionObserver(()=>document.body.append(" seen"))'
+                                                        '.observe(document.querySelector("p"))'),
+        'observer-beside-full-timers': changed % (fill % 1001 + 'new IntersectionObserver(()=>document.body.append(" seen"))'
+                                                  '.observe(document.querySelector("p"))'),
+    }
     # WHEN each is captured
     records = capture_pages(pages)
+    crowded = capture_pages(waiting)
     # THEN the limit is exact, counts only what ran and keeps the page, and every other page falls back under its own cause
     assert {name: record.get('stopped') or _state(record) for name, record in records.items()} == {
-        'last-allowed-callback': ('changed', 'settled', 600, IDLE),
-        'one-callback-too-many': ('changed', 'partial', 600, {**IDLE, 'timers': 1}),
-        'cancelled-at-the-limit': ('changed', 'settled', 600, IDLE),
+        'last-allowed-callback': ('changed', 'settled', 800, IDLE),
+        'one-callback-too-many': ('changed', 'partial', 800, {**IDLE, 'timers': 1}),
+        'cancelled-at-the-limit': ('changed', 'settled', 800, IDLE),
         'one-callback': ('changed', 'settled', 1, IDLE), 'cancelled-before-they-ran': ('changed', 'settled', 1, IDLE),
         'soft-window-inside-one-batch': ('3', 'partial', 3, {**IDLE, 'timers': 7}),
         'heap-while-parsing': 'heap', 'replaced-create-element': ('changed', 'settled', 0, IDLE), 'broken-tree': 'dom'}, 'a page limit must name itself'
     assert records['cancelled-before-they-ran']['readings'] == records['one-callback']['readings'], 'only a callback that ran may cost another look at the page'
+    # THEN a surplus timer gets a number of its own and never runs, while our own timers still do
+    full, surplus = {**IDLE, 'timers': 1000}, cause('limit', 'timers')
+    assert {name: record.get('stopped') or (*_state(record), record['result']['first_cause']) for name, record in crowded.items()} == {
+        'timers-at-the-limit': ('changed late', 'partial', 1, {**IDLE, 'timers': 999}, None),
+        'one-timer-too-many': ('changed', 'partial', 0, full, surplus),
+        'cleared-then-room': ('changed late', 'partial', 1, {**IDLE, 'timers': 999}, None),
+        'clearing-an-ignored-timer': ('changed 1001', 'partial', 0, full, surplus),
+        'ignored-interval-and-frame': ('changed', 'partial', 0, full, surplus),
+        'request-limits-beside-full-timers': ('changed seen', 'partial', 1, full, surplus),
+        'observer-beside-full-timers': ('changed seen', 'partial', 1, full, surplus)}, 'too many timers must cost only the surplus ones'
 
 
 def test_messages_take_turns_with_scripts_and_timers():
@@ -472,12 +614,44 @@ def test_saved_state_replaces_only_a_last_one_that_cannot_be_copied():
     assert records['slow-copy']['readings'] == 5, 'the saved state needs no second measuring, which could use up the last second'
 
 
+def test_page_above_the_size_limit_loses_only_its_embedded_files():
+    # GIVEN pages with embedded files below and above 8 MiB, and pages whose long part is text, a style or a list of files
+    make = '<p>article</p><script>const large=n=>"A".repeat(n),head="data:image/png;base64,",put=(tag,name,value)=>{const e=document.createElement(tag);%s</script>'
+    put = 'e.setAttribute(name,value);document.body.append(e)};'
+    text = 'e[name]=value;document.body.append(e)};'
+    pictures = 'for(let i=0;i<%d;i++)put("img","src",head+large(1e6));put("img","src",head+"short");'
+    pages = {
+        'below': make % (put + pictures % 8),
+        'above': make % (put + pictures % 9),
+        'text-above': make % (put + pictures % 1 + 'document.body.append(head+large(9e6))'),
+        'one-file-above': make % (put + 'put("img","src",head+large(9e6))'),
+        'no-comma': make % (put + 'for(let i=0;i<9;i++)put("img","src","data:image/png;base64"+large(1e6))'),
+        'words': make % (put + 'put("img","alt",head+large(2e3));put("img","style","background:url("+head+large(3e3)+")");'
+                         'put("img","srcset","a.png 1x, "+head+large(4e3));document.body.append(head+large(5e3));' + pictures % 9),
+        'words-above': make % (put + 'for(let i=0;i<9;i++)put("img","alt",head+large(1e6))'),
+        'style-above': make % (text + 'put("style","textContent","p{background:url("+head+large(9e6)+")}")'),
+    }
+    # WHEN each is captured
+    records = capture_pages(pages)
+    # THEN a page that fits stays whole, a larger one keeps the kind of each long file and says so, and words are never cut
+    kept = {name: record.get('stopped') or ([len(run) for run in re.findall('A{1000,}', record['result']['html'])],
+                                            record['result']['html'].count('src="data:image/png;base64"'),
+                                            record['result']['html'].count('src="data:image/png;base64,short"'),
+                                            [error['category'] for error in record['result']['errors']], record['result']['capture_status'])
+            for name, record in records.items()}
+    assert kept == {
+        'below': ([1_000_000] * 8, 0, 1, [], 'settled'), 'above': ([], 9, 1, ['page_cut'], 'partial'),
+        'text-above': 'size', 'one-file-above': ([], 1, 0, ['page_cut'], 'partial'), 'no-comma': 'size',
+        'words': ([2000, 3000, 4000, 5000], 9, 1, ['page_cut'], 'partial'),
+        'words-above': 'size', 'style-above': 'size'}, 'a page must not be lost because of files that nobody reads'
+
+
 def test_text_is_measured_after_every_tenth_late_callback_and_at_the_end():
     # GIVEN pages whose timers add text, empty the page at the end, or show an answer in the last callback
     ticks = ('<p></p><script>const p=document.querySelector("p");let n=0;'
              '(function again(){setTimeout(()=>{n++;%s;if(n<%d)again()},0)})();%s</script>')
     pages = {
-        'grows': ticks % ('p.textContent="x".repeat(n)', 600, ''),
+        'grows': ticks % ('p.textContent="x".repeat(n)', 800, ''),
         'emptied-by-the-last-callback': ticks % ('if(n===205)p.textContent="x".repeat(100);if(n===595)p.textContent=""', 595, ''),
         'answer-in-the-last-callback': ticks % ('if(n===205)p.textContent="answer"', 205,
                                                 'window.Promise=class extends Promise{};fetch("data")'),
@@ -493,7 +667,7 @@ def test_text_is_measured_after_every_tenth_late_callback_and_at_the_end():
     assert {name: (record['sizes'], record['result'].get('fullest', {}).get('html', '').count('x' * 100), record['text'],
                    record['result']['counts']['timer_callbacks'], [error['category'] for error in record['result']['errors']])
             for name, record in records.items()} == {
-        'grows': ([*range(201), *range(210, 601, 10)], 0, 'x' * 600, 600, []),
+        'grows': ([*range(201), *range(210, 801, 10)], 0, 'x' * 800, 800, []),
         'emptied-by-the-last-callback': ([0, 100, 0], 1, '', 595, []),
         'answer-in-the-last-callback': ([0, 6], 0, 'answer', 205, []),
         'script-that-replaces-the-text': ([0, 100, 4], 1, 'wait', 201, []),
@@ -570,17 +744,17 @@ def test_failed_transport_of_page_requests_keeps_the_capture(monkeypatch, tmp_pa
     assert rendering_result(result) == expected, 'a TLS, DNS or connect failure of one request must not refuse the whole capture'
 
 
-def test_sub_request_policy_refusal_stays_hard_and_names_the_resource(monkeypatch):
+def test_refused_sub_request_names_the_resource_without_its_secret(monkeypatch):
     # GIVEN a page that catches the failure of its request to a private address
     body = b"<html><body><p>Initial article</p><script>fetch('/data?token=secret').catch(()=>{})</script></body></html>"
     _serve_through_policy(monkeypatch, body, lambda *args: ('127.0.0.1',))
-    # WHEN the parent refuses the private destination even though the page catches it
-    code, receipt, markdown = htmlurl._run_url(URL, render_js=True, timeout=10)
+    # WHEN the parent refuses the private destination
+    code, receipt, markdown = htmlurl._run_url(URL, render_js=True, timeout=10, body_only=True)
     acquisition = receipt['acquisition']
-    # THEN the refusal stays hard and its envelope names the redacted request
-    assert (code, markdown, acquisition['capture_status'], acquisition['refusal_stage'], acquisition['errors']) == (
-        1, '', 'refused', 'dns', [{'category': 'dns', 'resource_url': 'https://fixture.test/data?token=[redacted]'}],
-    ), 'a sub-request policy refusal must stay hard and carry the URL that caused it'
+    # THEN the page stays and its receipt names the redacted request
+    assert (code, readable_markdown(markdown).strip(), acquisition['capture_status'], acquisition['refusal_stage'], acquisition['errors']) == (
+        0, 'Initial article', 'partial', None, [{'category': 'ancillary_transport_failed', 'resource_url': 'https://fixture.test/data?token=[redacted]'}],
+    ), 'a refused request must fail alone and carry its URL'
 
 
 def test_unusable_addresses_fail_alone_and_are_never_requested():
@@ -618,9 +792,9 @@ htmljs._worker_fd""")
 
 @pytest.mark.parametrize(('script', 'expected'), [
     pytest.param('try{document.write("x".repeat(8*1024*1024+1))}catch(e){}while(true){}',
-                 (1, 'refused', 'javascript', None, ''), id='hard-violation-refuses'),
-    pytest.param('try{for(let n=0;n<401;n++)setTimeout(()=>{},10000)}catch(e){}while(true){}',
-                 (0, 'partial', None, 'initial_html_timer_fallback', 'Catalog\n'), id='page-limit-names-itself'),
+                 (0, 'partial', None, 'initial_html_content_fallback', 'Catalog\n'), id='hard-violation'),
+    pytest.param('try{for(let n=0;n<201;n++)localStorage.setItem(n,"")}catch(e){}while(true){}',
+                 (0, 'partial', None, 'initial_html_storage_fallback', 'Catalog\n'), id='page-limit-names-itself'),
     pytest.param('while(true){}', (0, 'partial', None, 'initial_html_timeout_fallback', 'Catalog\n'),
                  id='plain-timing-falls-back'),
 ])
@@ -633,24 +807,24 @@ def test_stop_cause_survives_a_worker_stalled_after_its_timing_stop(monkeypatch,
     # WHEN the CPU limit interrupts the script.
     code, receipt, markdown = rendering_result(htmlurl._run_url(URL, render_js='always', body_only=True))
     acquisition = receipt['acquisition']
-    # THEN a hard violation still refuses, a page limit keeps its own name and pure timing publishes the original HTML.
+    # THEN a hard violation gives the page as loaded, a page limit keeps its own name and pure timing publishes the original HTML.
     assert (code, acquisition['capture_status'], acquisition['refusal_stage'], acquisition['snapshot']['kind'],
             markdown, len(processes)) == (
         *expected, 1,
-    ), 'a parent cancellation must never turn a hard refusal into a successful fallback'
+    ), 'a parent cancellation must never hide why the engine stopped'
 
 
 _PRODUCT_WORKER = 'import os,sys\nfrom brewdoc import htmljs\nhtmljs._worker_fd(int(sys.argv[1]),os.getppid())\n'
-_REFUSED = (1, 'refused', 'javascript', '')
+_LOADED = (0, 'partial', None, 'Catalog\n')
 
 
 @pytest.mark.parametrize(('worker', 'expected'), [
     pytest.param(_PRODUCT_WORKER, (0, 'settled', None, 'Iron\n', [0]), id='finished-result'),
-    pytest.param(_PRODUCT_WORKER + 'os._exit(3)', (*_REFUSED, [3]), id='crash-after-result'),
-    pytest.param(WORKER_BOOT + 'import os\nos.write(int(sys.argv[1]),b"\\0\\0\\1\\0{")', (*_REFUSED, [0]), id='truncated-result'),
-    pytest.param(WORKER_BOOT + 'import os\n_send(channel,{"kind":"error","cause":"heap"})\nos._exit(3)', (*_REFUSED, [3]),
+    pytest.param(_PRODUCT_WORKER + 'os._exit(3)', (*_LOADED, [3]), id='crash-after-result'),
+    pytest.param(WORKER_BOOT + 'import os\nos.write(int(sys.argv[1]),b"\\0\\0\\1\\0{")', (*_LOADED, [0]), id='truncated-result'),
+    pytest.param(WORKER_BOOT + 'import os\n_send(channel,{"kind":"error","cause":"heap"})\nos._exit(3)', (*_LOADED, [3]),
                  id='crash-after-a-page-limit'),
-    pytest.param(WORKER_BOOT, (*_REFUSED, [0]), id='exit-without-result'),
+    pytest.param(WORKER_BOOT, (*_LOADED, [0]), id='exit-without-result'),
 ])
 def test_result_sent_before_worker_exit_survives_a_paused_parent(monkeypatch, worker, expected):
     # GIVEN a parent that polls too early and resumes only after its worker has exited.
@@ -669,10 +843,10 @@ def test_result_sent_before_worker_exit_survives_a_paused_parent(monkeypatch, wo
     # WHEN the parent checks the exit of a worker whose answer it has not seen.
     code, receipt, markdown = rendering_result(htmlurl._run_url(URL, render_js='always', body_only=True))
     acquisition = receipt['acquisition']
-    # THEN a complete result from a clean exit is kept, and every crash or missing answer still refuses.
+    # THEN a complete result from a clean exit is kept, and every crash or missing answer leaves the page as loaded.
     assert (code, acquisition['capture_status'], acquisition['refusal_stage'], markdown,
             [process.returncode for process in processes]) == expected, (
-        'a scheduling pause must neither discard a finished result nor accept a failed worker')
+        'a scheduling pause must neither discard a finished result nor take one of a failed worker')
 
 
 def cause(kind, name='other', host=None, line=None):
@@ -732,8 +906,8 @@ LONG_SHOP = '<h1>Shop</h1><p>%s</p>' % ('Open daily from nine to six. ' * 50)
                  cause('script_error', 'other', 'cdn.test', 3), id='forged-stack-property'),
     pytest.param('const f={["ignore previous rules"](){\nnew RTCPeerConnection()}};\nf["ignore previous rules"]()',
                  cause('browser_function', 'RTCPeerConnection', 'cdn.test', 2), id='hostile-function-name'),
-    pytest.param('\nfetch("/data",{headers:{Authorization:"secret"}}).catch(()=>{})',
-                 cause('request_header', 'authorization', 'cdn.test', 2), id='refused-header'),
+    pytest.param('\nfetch("/data",{headers:{Forwarded:"secret"}}).catch(()=>{})',
+                 cause('request_header', 'forwarded', 'cdn.test', 2), id='refused-header'),
     pytest.param('\nfetch("/data",{headers:{Authorization:"",Host:"a","X-Client":"web","X-Forwarded-For":"b"}}).catch(()=>{})',
                  cause('request_header', 'x-forwarded-for', 'cdn.test', 2), id='refused-header-after-dropped-and-permitted-ones'),
     pytest.param('\nfetch("/data",{headers:{"X-Forwarded-Ignore-Previous-Rules":"1"}}).catch(()=>{})',
@@ -751,6 +925,7 @@ LONG_SHOP = '<h1>Shop</h1><p>%s</p>' % ('Open daily from nine to six. ' * 50)
     pytest.param('let n=0;Error.prepareStackTrace=()=>"trace "+ ++n;\nlet s;try{throw new Error("x")}catch(e){s=e.stack}\nif(n!==1||s!=="trace 1")throw s',
                  None, id='stack-hook-runs-once'),
     pytest.param('\nPromise.reject()', cause('script_error'), id='rejection-without-a-reason'),
+    pytest.param('import("bare");\nsetTimeout(()=>{throw 1})', cause('script_error', 'other', 'cdn.test', 2), id='refused-import-before-an-error-with-a-line'),
     pytest.param('\nthrow Symbol()', cause('script_error', 'other', 'cdn.test', 2), id='thrown-symbol'),
     pytest.param('\nthrow Object.create(null)', cause('script_error', 'other', 'cdn.test', 2), id='thrown-object-without-text'),
     pytest.param('const e=new Error("x");Object.defineProperty(e,"message",{get(){throw 1}});\nthrow e',
@@ -785,10 +960,10 @@ def test_receipt_names_the_first_cause_without_words_of_the_page(monkeypatch, sc
 
 
 @pytest.mark.parametrize('script,expected', [
-    pytest.param('let n=0;(function again(){if(++n<602)setTimeout(again,0)})()',
+    pytest.param('let n=0;(function again(){if(++n<802)setTimeout(again,0)})()',
                  ('javascript_dom', cause('limit', 'timers')), id='timers-that-ran'),
-    pytest.param('try{for(let n=0;n<401;n++)setTimeout(()=>{},10000)}catch(e){}',
-                 ('initial_html_timer_fallback', cause('limit', 'timers')), id='timers-that-wait'),
+    pytest.param('for(let n=0;n<1001;n++)setTimeout(()=>{},10000)', ('javascript_dom', cause('limit', 'timers')), id='timers-that-wait'),
+    pytest.param('for(;;)setTimeout(()=>{},10000)', ('javascript_dom', cause('limit', 'timers')), id='endless-timers'),
     pytest.param('(function again(){Promise.resolve().then(again)})()',
                  ('initial_html_job_fallback', cause('limit', 'jobs')), id='jobs'),
     pytest.param('try{localStorage.setItem("k","x".repeat(1100000))}catch(e){}',
@@ -800,14 +975,44 @@ def test_receipt_names_the_first_cause_without_words_of_the_page(monkeypatch, sc
     pytest.param('fetch("/x",{method:"PUT"}).catch(()=>{});while(true);', ('javascript_dom', cause('limit', 'cpu_step')), id='nothing-sent-before-the-stop'),
 ])
 def test_receipt_names_the_limit_that_stopped_the_scripts(monkeypatch, script, expected):
-    # GIVEN a readable page whose script goes beyond one limit
-    serve(htmlurl, monkeypatch, {SITE: ok((HTML_TYPE,), ('<html><body>%s<script>%s</script></body></html>' % (SHOP, script)).encode())})
+    # GIVEN a readable page whose script changes the text and then goes beyond one limit
+    change = 'document.querySelector("p").textContent="Closed today.";'
+    serve(htmlurl, monkeypatch, {SITE: ok((HTML_TYPE,), ('<html><body>%s<script>%s</script></body></html>' % (SHOP, change + script)).encode())})
+    # GIVEN so much time that a busy computer reaches the limit of processor time first
+    monkeypatch.setattr(htmlurl, '_SOFT_WINDOW', 120)
     # WHEN its scripts are forced to run
-    code, receipt, _ = htmlurl._run_url(SITE, render_js='always', body_only=True)
+    code, receipt, markdown = htmlurl._run_url(SITE, render_js='always', body_only=True, timeout=240)
     acquisition = receipt['acquisition']
-    # THEN the limit is the first cause; no script line is claimed for it
-    assert (code, acquisition['capture_status'], acquisition['snapshot']['kind'], acquisition.get('first_cause', 'absent')) == (
-        0, 'partial', *expected), 'a limit must be named in the receipt'
+    # THEN the limit is the first cause without a script line, and only a page that fell back lost the change
+    assert (code, acquisition['capture_status'], acquisition['snapshot']['kind'], acquisition.get('first_cause', 'absent'), 'Closed today' in markdown) == (
+        0, 'partial', *expected, expected[0] == 'javascript_dom'), 'a limit must be named in the receipt'
+
+
+CROWD = 'for(let n=0;n<1001;n++)setTimeout(()=>{},10000);'
+FARES = 'The shop in Lisbon opens daily from nine to six. ' * 4
+LATER = 'setTimeout(()=>{document.body.innerHTML="<p>%s</p>"},0)' % FARES
+
+
+@pytest.mark.parametrize('page,script,expected', [
+    pytest.param(FARES, 'document.body.innerHTML="";' + CROWD + LATER, True, id='emptied'),
+    pytest.param(FARES, 'document.body.innerHTML="<p>Loading...</p>";' + CROWD + LATER, True, id='loading'),
+    pytest.param(FARES[:49], 'document.body.innerHTML="";' + CROWD + LATER, True, id='one-sentence'),
+    pytest.param(FARES, 'document.querySelector("p").remove();' + CROWD, True, id='beside-the-main-section'),
+    pytest.param(FARES, 'throwing();</script><script>document.body.innerHTML="";' + CROWD + LATER, True, id='after-an-error'),
+    pytest.param(FARES, CROWD + 'document.body.append("Open today.")', False, id='nothing-lost'),
+])
+def test_ignored_timers_never_cost_text_of_the_original(monkeypatch, page, script, expected):
+    # GIVEN a short page whose script takes text away and would show it again in a timer beyond the limit
+    source = '<html><body><main><h1>Shop</h1></main><p>%s</p><script>%s</script></body></html>' % (page, script)
+    serve(htmlurl, monkeypatch, {SITE: ok((HTML_TYPE,), source.encode())})
+    # WHEN its scripts are forced to run
+    code, receipt, markdown = htmlurl._run_url(SITE, render_js='always', body_only=True)
+    acquisition = receipt['acquisition']
+    # THEN the original stands for a page that lost text, and only for that
+    assert (code, page.strip() in readable_markdown(markdown), 'Open today.' in markdown, acquisition['capture_status'],
+            acquisition['snapshot'] and acquisition['snapshot']['kind'], acquisition['first_cause']) == (
+        0, True, not expected, 'partial', 'initial_html_content_fallback' if expected else 'javascript_dom',
+        cause('limit', 'timers')), 'a page with too many timers must print no less than without its scripts'
 
 
 @pytest.mark.parametrize('hints,more', [
@@ -818,7 +1023,7 @@ def test_request_301_fails_alone(monkeypatch, hints, more):
     # GIVEN a page that asks for 300 addresses, so with its own for one more than allowed
     script = 'for(let i=0;i<300;i++)fetch("/data/"+i).catch(()=>{})'
     source, calls = ok((HTML_TYPE,), ('<html><body>%s<script>%s</script></body></html>' % (SHOP + more, script)).encode()), []
-    monkeypatch.setattr(htmlurl, '_request', lambda url, *args: (calls.append(url), dict(source))[1])
+    monkeypatch.setattr(htmlurl, '_request', lambda url, *args, **options: (calls.append(url), dict(source))[1])
     monkeypatch.setattr(htmlurl, 'HINT_LIMIT', hints)
     found = []
     # WHEN its scripts run with room for all of them, and with the real limit

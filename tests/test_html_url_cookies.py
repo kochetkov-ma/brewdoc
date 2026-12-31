@@ -54,7 +54,7 @@ JAR = {
     "proof of a bot check": (HOME, [
         answer(HOME, "cf_clearance=1", "aws-waf-token=1", "datadome=1", "_fs_ch_st_x=1", "techaro.lol-anubis-auth=1", "_abck=1",
                "KP_UIDz=1", "KP_UIDz-ssn=1", "_px3=1", "_pxhd=1", "reese84=1",
-               "sucuri_cloudproxy_uuid_1a2b=1", "a=1"), write("cf_clearance=2")],
+               "sucuri_cloudproxy_uuid_1a2b=1", "spravka=1", "_vcrcs=1", "a=1"), write("cf_clearance=2")],
         (HOME, "include"), ("a=1", "a=1")),
     "names like a proof": (HOME, [answer(HOME, "datadome2=1", "my_datadome=1", "_pixel=1", "anubis=1")],
                            (HOME, "include"), ("datadome2=1; my_datadome=1; _pixel=1; anubis=1",) * 2),
@@ -138,6 +138,13 @@ JAR = {
     # Which requests carry them
     "secure to http": (HOME, [answer(HOME, "a=1; Secure", "b=1")], ("http://site.test/", "include"), ("b=1", "a=1; b=1")),
     "secure from http": (None, [answer("http://site.test/", "a=1; secure", "b=1")], (HOME, "include"), ("b=1", "b=1")),
+    "secure kept from http": (None, [
+        answer(HOME, "a=1; Secure; Path=/; Domain=site.test", "b=1; Secure; Path=/x", "c=1; Secure; Path=/; Max-Age=1", "d=1; Path=/"),
+        after(1), answer("http://www.site.test/", "a=2; Path=/; Domain=site.test", "a=3; Path=/", "a=; Max-Age=0; Path=/; Domain=site.test",
+                         "b=2; Path=/; Domain=site.test", "c=2; Path=/; Domain=site.test", "d=2; Path=/; Domain=site.test"),
+        ("write", "a=4", "http://www.site.test/")],
+        ("https://www.site.test/", "include"), ("a=1; b=2; c=2; d=2",) * 2),
+    "secure replaced by https": (None, [answer(HOME, "a=1; Secure; Path=/"), answer(HOME, "a=2; Path=/")], (HOME, "include"), ("a=2", "a=2")),
     "omit": (HOME, [answer(HOME, "a=1"), answer(HOME, "b=1", mode="omit")], (HOME, "omit"), ("", "a=1")),
     "same-origin on its host": (HOME, [answer(HOME, "a=1", mode="same-origin")], (HOME, "same-origin"), ("a=1", "a=1")),
     "same-origin on another host": (HOME, [answer(HOME, "a=1; Domain=site.test"),
@@ -461,7 +468,7 @@ def test_answer_and_failure_list_each_request_and_leave_the_jar_of_the_page_alon
     permit = typed(b"text/plain", body=b"yes", headers=(NAMED[0], "Access-Control-Allow-Headers: X-Client"))
     server, jar = Server(monkeypatch, {
         OWN + "/a": away("/b", "a=2"), OWN + "/b": typed(b"text/plain", "b=1", "gone=; Max-Age=0", body=b"four"),
-        OWN + "/c": away("http://site.test/", "c=1"), ("OPTIONS", OTHER + "/d"): permit,
+        OWN + "/c": away("http://plain.test/", "c=1"), ("OPTIONS", OTHER + "/d"): permit,
         OTHER + "/d": raw(b"x" * 700, NAMED[0], "Content-Length: 900", "Connection: close", length=False),
         OWN + "/e": typed(b"text/plain", "e=1", body=b"saved")}), _urlcookie.CookieJar(OWN + "/")
     jar.write("a=1")

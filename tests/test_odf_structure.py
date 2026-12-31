@@ -219,8 +219,11 @@ DRAWINGS = [
                  "Week 2 10 hours, 3,5, 4 5, 5 6, mc 2, 78 words\n\ne^(-x) Great! See 3,5, a,5 or 4, Yes No [site](https://e.org/), x 10^(2 3) 10₂³ 10² 3 CO₂ emissions 10²/3 1:30 10²,5\n\n### Total 2 10\n\n[2 10](https://e.org/)[^1]\n\n"
                  "| 2 10 |  |\n| --- | --- |\n\n[^1]: 3 4\n",
                  ["pictures without alternative text: 27", "form controls: 1"], id="objects-in-the-line"),
-    pytest.param(p("2\u200e" + PHOTO + "10 नदी" + PHOTO + "है 5‰" + PHOTO + "6 $" + PHOTO + "5"), "2 10 नदी है 5‰ 6 $5\n",
-                 ["pictures without alternative text: 4"], id="marks-beside-objects-in-the-line"),
+    pytest.param(p("2\u200e" + PHOTO + "10 नदी" + PHOTO + "है 5‰" + PHOTO + "6 $" + PHOTO + "5")
+                 + p("19 " + span("€", "B") + PHOTO + "10; 19 €\u200b" + PHOTO + "10; 5<text:s/><text:s/>" + span("€", "B") + PHOTO + "10; 19"
+                     + span("\u200b", "B") + span("\u200b", "Sup") + "€" + PHOTO + "10; 5<text:line-break/>€" + PHOTO + "10"),
+                 "2 10 नदी है 5‰ 6 $5\n\n19 **€** 10; 19 € 10; 5 **€** 10; 19€ 10; 5\n€10\n",
+                 ["pictures without alternative text: 9"], id="marks-beside-objects-in-the-line"),
     pytest.param("<draw:frame%s><draw:image/>%s</draw:frame>" % (NAMED, alt("Plan", "")) + "<draw:frame%s><draw:image/></draw:frame>" % NAMED,
                  'Image: alt="Plan"\n', ["pictures without alternative text: 1"], id="pictures"),
 ]

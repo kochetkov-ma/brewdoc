@@ -9,6 +9,7 @@ import re
 import time
 
 import pytest
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
 from brewdoc import htmlurl
 from brewdoc._urljs import importmap
@@ -24,6 +25,24 @@ LAYOUT = ("offsetWidth offsetHeight offsetTop offsetLeft clientWidth clientHeigh
           "scrollHeight scrollTop scrollLeft")
 XHTML = "-//W3C//DTD XHTML 1.0 Strict//EN"
 LENGTHS = (0, 55, 56, 63, 64, 111, 112, 127, 128, 1000)
+# NIST SP 800-38A: F.2.1 and F.2.5 share start and text.
+CIPHER_KEYS = ("2b7e151628aed2a6abf7158809cf4f3c", "603deb1015ca71be2b73aef0857d77811f352c073b6108d72d9810a30914dff4")
+CIPHER_START = bytes(range(16)).hex()
+CIPHER_TEXT = ("6bc1bee22e409f96e93d7e117393172aae2d8a571e03ac9c9eb76fac45af8e51"
+               "30c81c46a35ce411e5fbc1191a0a52eff69f2445df4f9b17ad2b417be66c3710")
+CIPHER_BLOCKS = ("7649abac8119b246cee98e9b12e9197d5086cb9b507219ee95db113a917678b273bed6b8e3c1743b7116e69e222295163ff1caa1681fac09120eca307586e1a7",
+                 "f58c4c04d6e5f1ba779eabfb5f7bfbd69cfc4e967edb808d679f777bc6702c7d39f23369a9d9bacfa530e26304231461b2eb05e2c39be9fcda6c19078c6a9d1b")
+HEX = ("const hex=b=>[...new Uint8Array(b)].map(n=>n.toString(16).padStart(2,'0')).join(''),"
+       "bytes=t=>Uint8Array.from({length:t.length/2},(_,n)=>parseInt(t.substr(2*n,2),16)),s=crypto.subtle,both=['encrypt','decrypt'];")
+
+
+def encrypted(key: str, plain: bytes) -> str:
+    """Return the text as AES-CBC with full padding, made by another program."""
+    fill = 16 - len(plain) % 16
+    work = Cipher(algorithms.AES(bytes.fromhex(key)), modes.CBC(bytes.fromhex(CIPHER_START))).encryptor()
+    return (work.update(plain + bytes([fill]) * fill) + work.finalize()).hex()
+
+
 NAMES = {
     "listeners-of-the-window": ("const stale=()=>out('stale'),ready=[];addEventListener('DOMContentLoaded',stale);window.removeEventListener('DOMContentLoaded',stale);"
         "window.addEventListener('load',stale);removeEventListener('load',stale);let count=0;addEventListener('stock',()=>count++,{once:true});"
@@ -51,14 +70,14 @@ NAMES = {
     "addresses": ("const base='https://a.test/b/c?d#e';out([['https://user:se cret@example.test/'],['http://b\u00fccher.example:80'],['https://\uff11\uff12\uff17.1'],"
         "['http://0x7f.1/'],['https://EX%61MPLE.test'],['https://fa\u00df.de/\u00fc?\u00fc#\u00fc'],['https://[1:0:0:2::3]:443'],[' https:\\\\\\\\x.test\\\\a b\\\\..\\\\c '],"
         "['/%2e%2E/x|y',base],['?q=\\'<',base],['',base],['https:z',base],['//x.test',base],['#f','mailto:a@b.test'],['blob:https://a.test/1'],"
-        "['x'],['https://a b'],['https://[1::2::3]'],['https://a.test:65536'],['https://\u200d.test'],['http://1.2.3.256'],['y','mailto:a@b.test']]"
+        "['x'],['https://a b'],['https://[1::2::3]'],['https://a.test:65536'],['https://\u200d.test'],['http://1.2.3.256'],['y','mailto:a@b.test'],['https://\u0646\u0627\u0645\u0647\u200c\u0627\u06cc.com'],['https://\u0915\u094d\u200d\u0937.com']]"
         ".map(given=>{try{const u=new URL(...given);return u.href+' '+u.origin}catch(e){return e.name}}))",
         ["https://user:se%20cret@example.test/ https://example.test", "http://xn--bcher-kva.example/ http://xn--bcher-kva.example",
          "https://127.0.0.1/ https://127.0.0.1", "http://127.0.0.1/ http://127.0.0.1", "https://example.test/ https://example.test",
          "https://xn--fa-hia.de/%C3%BC?%C3%BC#%C3%BC https://xn--fa-hia.de", "https://[1:0:0:2::3]/ https://[1:0:0:2::3]",
          "https://x.test/c https://x.test", "https://a.test/x|y https://a.test", "https://a.test/b/c?q=%27%3C https://a.test",
          "https://a.test/b/c?d https://a.test", "https://a.test/b/z https://a.test", "https://x.test/ https://x.test", "mailto:a@b.test#f null",
-         "blob:https://a.test/1 https://a.test", *["TypeError"] * 7]),
+         "blob:https://a.test/1 https://a.test", *["TypeError"] * 7, *(address + " " + address.rstrip("/") for address in ("https://xn--mgba3gch31f060k.com/", "https://xn--11b2ezcw70k.com/"))]),
     "address-writes": ("const change=(from,name,value)=>{const u=new URL(from);u[name]=value;return u.href};out([['protocol','http'],['protocol','foo'],"
         "['host','x.test:90/z'],['hostname','y.test:90'],['port','443'],['port','8a'],['port','a'],['username','a:b'],['pathname','\\\\p?#'],['search',''],"
         "['hash','\u00e9']].map(([name,value])=>change('https://h.test:81/a?b#c',name,value)).concat(change('mailto:x','pathname','y')))",
@@ -184,6 +203,34 @@ NAMES = {
         "all+=[...new Uint8Array(b)].map(n=>n.toString(16).padStart(2,'0')).join('')}seen[kind]=all}out(seen)})()" % ",".join(map(str, LENGTHS)),
         {kind: "".join(hashlib.new(kind.replace("-", ""), bytes(n * 7 % 256 for n in range(length))).hexdigest() for length in LENGTHS)
          for kind in ("SHA-1", "SHA-256", "SHA-384", "SHA-512")}),
+    # Each length is a view with an offset. The first 64 bytes of `nist` are the published blocks, the last 16 are padding.
+    "cipher": ("(async()=>{%sconst seen=[];for(const text of ['%s','%s']){const k=await s.importKey('raw',bytes(text),{name:'aes-cbc'},false,['decrypt','encrypt','encrypt']),"
+        "how={name:'AES-CBC',iv:bytes('00%s').subarray(1)},nist=hex(await s.encrypt(how,k,bytes('%s').buffer)),sizes=[];for(const length of [0,1,15,16,17]){"
+        "const plain=Uint8Array.from({length:length+3},(_,n)=>n*73%%256).subarray(3),c=await s.encrypt(how,k,plain),shifted=new Uint8Array(c.byteLength+5);shifted.set(new Uint8Array(c),5);"
+        "const back=await s.decrypt(how,k,shifted.subarray(5));sizes.push([hex(c),hex(back)===hex(plain),back instanceof ArrayBuffer])}"
+        "seen.push([nist.slice(0,128),nist.slice(128),hex(await s.decrypt(how,k,bytes(nist))),sizes,k instanceof CryptoKey,k.type,k.extractable,k.algorithm,k.usages])}out(seen)})()"
+        % (HEX, *CIPHER_KEYS, CIPHER_START, CIPHER_TEXT),
+        [[blocks, encrypted(key, bytes.fromhex(CIPHER_TEXT))[128:], CIPHER_TEXT,
+          [[encrypted(key, bytes(n * 73 % 256 for n in range(3, length + 3))), True, True] for length in (0, 1, 15, 16, 17)],
+          True, "secret", False, {"name": "AES-CBC", "length": 4 * len(key)}, ["encrypt", "decrypt"]]
+         for key, blocks in zip(CIPHER_KEYS, CIPHER_BLOCKS)]),
+    "cipher-refusals": ("(async()=>{%sconst raw=(size,uses=both,name='AES-CBC',format='raw')=>s.importKey(format,new Uint8Array(size),name,true,uses),"
+        "k=await raw(16),only=await raw(32,['decrypt']),iv=new Uint8Array(16),how={name:'AES-CBC',iv},c=await s.encrypt(how,k,iv.subarray(16)),seen={};"
+        "const bent=(at,by)=>{const other=new Uint8Array(16);other[at]=by;return s.decrypt({name:'AES-CBC',iv:other},k,c)};k.usages.length=0;only.usages.push('encrypt');"
+        "for(const [name,work] of Object.entries({format:()=>raw(16,both,'AES-CBC','jwk'),algorithm:()=>raw(16,both,'AES-GCM'),'24 bytes':()=>raw(24),'15 bytes':()=>raw(15),"
+        "'no bytes':()=>raw(0),'no use':()=>raw(16,[]),'other use':()=>raw(16,['encrypt','sign']),'key data':()=>s.importKey('raw','0123456789abcdef','AES-CBC',true,both),"
+        "'use of key':()=>s.encrypt(how,only,iv),'no key':()=>s.encrypt(how,{type:'secret',usages:both},iv),'other name':()=>s.decrypt({name:'AES-GCM',iv},k,c),'unknown name':()=>s.decrypt({name:'AES-XYZ',iv},k,c),"
+        "'short start':()=>s.encrypt({name:'AES-CBC',iv:new Uint8Array(12)},k,iv),'no start':()=>s.encrypt({name:'AES-CBC'},k,iv),'nothing':()=>s.decrypt(how,k,new Uint8Array()),"
+        "'uneven':()=>s.decrypt(how,k,new Uint8Array(17)),'padding 0':()=>bent(15,16),'padding 17':()=>bent(15,1),'first padding byte':()=>bent(0,1),'last but one':()=>bent(14,1),"
+        "'text as data':()=>s.encrypt(how,k,'text'),'blob as data':()=>s.encrypt(how,k,new Blob(['text'])),'right':()=>bent(0,0),"
+        "...Object.fromEntries(['deriveBits','deriveKey','exportKey','generateKey','sign','unwrapKey','verify','wrapKey'].map(name=>[name,()=>s[name]('raw',k)]))}))"
+        "{const answer=work();seen[name]=await answer.then(b=>b.byteLength,e=>e.name+' '+(e instanceof DOMException))}try{new CryptoKey()}catch(e){seen.made=e.name}out(seen)})()" % HEX,
+        {**dict.fromkeys(("format", "algorithm", "24 bytes", "unknown name"), "NotSupportedError true"), **dict.fromkeys(("15 bytes", "no bytes"), "DataError true"),
+         **dict.fromkeys(("no use", "other use"), "SyntaxError true"), **dict.fromkeys(("use of key", "other name"), "InvalidAccessError true"),
+         **dict.fromkeys(("key data", "no key", "no start", "text as data", "blob as data"), "TypeError false"),
+         **dict.fromkeys(("short start", "nothing", "uneven", "padding 0", "padding 17", "first padding byte", "last but one"), "OperationError true"),
+         **dict.fromkeys(("deriveBits", "deriveKey", "exportKey", "generateKey", "sign", "unwrapKey", "verify", "wrapKey"), "NotSupportedError true"),
+         "right": 0, "made": "TypeError"}),
     "stream": ("const s=new ReadableStream({start(c){c.enqueue('a');c.enqueue('b');c.close()}}),r=s.getReader(),seen=[s.locked];"
         "(async()=>{for(let i=0;i<3;i++){const {done,value}=await r.read();seen.push([done,value??null])}out(seen)})()",
         [True, [False, "a"], [False, "b"], [True, None]]),
@@ -267,6 +314,11 @@ DOM_REPAIRS = {
         "const media=sheet.cssRules[0];add(media,'b{color:;}');add(media,'>>{color:;}');out([...seen,sheet.cssRules.length])",
         ["#a > .b { }", "a { }", "a { margin: 0; }", 'a { content: "; b:;"; }', "a { src: url(data:a;;b); }", *["SyntaxError"] * 4, "IndexSizeError", "@media print {\n  a { }\n}",
          "b { }", "SyntaxError", 6]),
+    # An Angular shop writes `width: 1px, height: 1px` before it starts. Browsers skip the declaration up to its semicolon.
+    "style-rule-with-a-second-colon": ("const {sheet}=document.head.appendChild(document.createElement('style')),seen=[];for(const rule of ['i,b{width:1px, height:1px;margin:0}','a{margin:0;b:url(x) c:d}',"
+        "'a{filter:progid:DX.a(b=\";{\",c=1);margin:0}','a{b:\"c:d;e:f:g\";h:i:j}','@media print{a::before{b:c:d;margin:0}}','a:hover:focus{b:c:d}','a{b:c:d}}','a{b:c:d}b{}','>>{b:c:d}'])"
+        "try{sheet.insertRule(rule);seen.push(sheet.cssRules[0].cssText)}catch(e){seen.push(e.name)}out(seen)",
+        ["i, b { margin: 0; }", "a { margin: 0; }", "a { margin: 0; }", 'a { b: "c:d;e:f:g"; }', "@media print {\n  a::before { margin: 0; }\n}", "a:hover:focus { }", *["SyntaxError"] * 3]),
     # Video players listen to the list, copy it and use the track that they add. hls.js asks by a timer if `onchange` is missing.
     "text-tracks": ("const seen=[],see=()=>{};for(const kind of ['video','audio']){const player=document.createElement(kind),{textTracks:list}=player;"
         "list.addEventListener('change',see);list.removeEventListener('change',see);const track=player.addTextTrack('subtitles','Text','en');track.mode='disabled';"
@@ -378,6 +430,25 @@ DOM_REPAIRS = {
         "a.setAttribute('Data-Row','2');a.setAttribute('TITLE','t');a.removeAttribute('Title');s.setAttribute('preserveAspectRatio','none');"
         "out([a.getAttributeNames().sort(),s.getAttributeNames().sort(),a.pathname,a.getAttribute('dataId'),a.dataset.row,a.hasAttribute('HREF'),typeof a.onclick,s.getAttribute('viewbox')])",
         [["data-row", "dataid", "href", "onclick"], ["preserveAspectRatio", "viewBox"], "/x", "5", "2", True, "function", None]),
+    # Loaders read the folder of their own script from this address.
+    "script-address-is-absolute": ("const d=document.createElement('div'),b=document.createElement('base'),s=document.createElement('script'),seen=[s.src];"
+        "d.innerHTML='<script src=\"js/a.js?v=1\"><\\/script><script src=\"//cdn.test/b.js\"><\\/script><script src=\"http://[/c.js\"><\\/script><script src><\\/script>';"
+        "seen.push(...[...d.children].map(e=>e.src));b.href='/shop/';document.head.append(b);const e=d.firstChild;seen.push(e.src,new URL('.',e.src).href);b.remove();e.src='../d.js';"
+        "out([...seen,e.src,e.getAttribute('src'),e.outerHTML])",
+        ["", "https://site.test/js/a.js?v=1", "https://cdn.test/b.js", "http://[/c.js", "https://site.test/", "https://site.test/shop/js/a.js?v=1", "https://site.test/shop/js/",
+         "https://site.test/d.js", "../d.js", '<script src="../d.js"></script>']),
+    # The first base with an address counts, wherever it comes from. Reading an unclear one leaves no refusal behind.
+    "addresses-follow-the-base": ("const make=(k,v)=>{const e=document.createElement(k);if(v!=null)e.setAttribute(k==='script'?'src':'href',v);return e},s=make('script','a.js'),l=make('a','a.js'),"
+        "h=document.head,seen=[],see=()=>seen.push(s.src===l.href?s.src.slice(17):[s.src,l.href]),a=make('base'),box=make('div');let b;"
+        "for(const step of [()=>{},()=>h.append(a),()=>a.href='/a/',()=>a.getAttributeNode('href').value='/c/',()=>a.removeAttribute('href'),()=>{const n=document.createAttribute('href');"
+        "n.value='/n/';a.setAttributeNode(n)},()=>a.remove(),()=>h.append(a),()=>h.append(b=make('base','/b/')),()=>h.prepend(b),()=>b.removeAttribute('href'),()=>b.setAttribute('HREF','/d/'),()=>b.remove(),()=>{box.append(b);h.prepend(box)},"
+        "()=>box.innerHTML='<base href=/e/>',()=>box.replaceWith(box.firstChild.cloneNode()),()=>h.firstChild.href='',()=>h.firstChild.remove(),()=>a.replaceWith('x')]){step();see()}"
+        "s.src='';l.href='';see();history.pushState(0,'','/p/q');h.append(b);b.href='f/';s.src='a.js';seen.push(s.src);b.remove();see();history.replaceState(0,'','/');out(seen)",
+        ["/a.js", "/a.js", "/a/a.js", "/c/a.js", "/a.js", "/n/a.js", "/a.js", "/n/a.js", "/n/a.js", "/b/a.js", "/n/a.js", "/d/a.js", "/n/a.js", "/d/a.js", "/e/a.js", "/e/a.js", "/a.js", "/n/a.js",
+         "/a.js", "/", "https://site.test/p/f/a.js", ["https://site.test/p/a.js", "https://site.test/p/q"]]),
+    "base-in-a-template": ("const h=document.head,l=document.createElement('a'),d=document.createElement('div'),seen=[],see=()=>seen.push(l.href.slice(17));l.setAttribute('href','x');d.innerHTML='<template><p><base href=/t/></p></template>';"
+        "h.append(d);see();const b=document.createElement('base');b.href='/r/';h.append(b);see();b.remove();see();const kept=d.firstChild.content.querySelector('base');h.append(kept);see();kept.remove();d.remove();out(seen)",
+        ["/x", "/r/x", "/x", "/t/x"]),
     "script-for-old-browsers": ("const made=()=>document.createElement('script'),[a,b,c]=[made(),made(),made()];a.noModule=true;b.setAttribute('noModule','');"
         "out(['noModule' in HTMLScriptElement.prototype,a.hasAttribute('nomodule'),b.getAttributeNames(),b.noModule,c.noModule])",
         [True, True, ["nomodule"], True, False]),
@@ -458,6 +529,11 @@ DOM_REPAIRS = {
     "kinds": ("const p=document.querySelector('p');out([document,p.firstChild,document.createDocumentFragment(),window,new Event('x'),p.childNodes,"
         "new URL('a:b'),history,Object.create({}),[],new Date].map(x=>Object.prototype.toString.call(x).slice(8,-1)))",
         ["HTMLDocument", "Text", "DocumentFragment", "Window", "Event", "NodeList", "URL", "History", "Object", "Array", "Date"]),
+    # Ember takes a page whose window is no `Window` for a server.
+    "kind-of-the-window": ("Window.prototype.extra=1;const e=new MediaQueryListEvent('change',{media:'print',matches:true});"
+        "out([self.constructor===Window,window instanceof Window,Object.getPrototypeOf(window)===Window.prototype,window.constructor.name,String(window),"
+        "extra,({}).extra,Object.keys(window).includes('extra'),e instanceof Event,e.type,e.media,e.matches,new MediaQueryListEvent('x').matches])",
+        [True, True, True, "Window", "[object Window]", 1, None, False, True, "change", "print", True, False]),
     "attributes-of-htmx": ("const d=document.createElement('div');d.innerHTML='<p hx-on:click=1><b data-hx-on-x=1></b><i hx-get=1></i></p>';d.setAttribute('hx-on:a','');"
         "const e=new XPathEvaluator().createExpression('.//*[@*[ starts-with(name(), \"hx-on:\") or starts-with(name(), \"data-hx-on-\") ]]').evaluate(d);"
         "out([e.iterateNext().tagName,e.iterateNext().tagName,e.iterateNext()])", ["P", "B", None]),
@@ -501,6 +577,18 @@ DOM_REPAIRS = {
         "t.createTHead().insertRow().insertCell().textContent='No';t.createCaption().textContent='Stock';t.insertRow().insertCell().textContent='2';t.deleteRow(1);"
         "out([t.outerHTML,t.rows.length,t.rows[1].rowIndex,t.tBodies.length,t.rows[1].cells[0].cellIndex])",
         ["<table><caption>Stock</caption><thead><tr><td>No</td></tr></thead><tbody><tr><td>2</td></tr></tbody></table>", 2, 1, 1, 0]),
+    "last-row-of-a-table": ("const row=(t,at)=>{try{const r=t.insertRow(at);r.id='n';return t.outerHTML.replace(/<\\/?table>/g,'')}catch(e){return e.name}},d=document.createElement('div'),"
+        "of=(html,at)=>{d.innerHTML='<table>'+html+'</table>';return row(d.firstChild,at)},bare=document.createElement('table');bare.append(document.createElement('tr'),'x');"
+        "const b='<tbody><tr></tr></tbody>',h='<thead><tr></tr></thead>',f='<tfoot><tr></tr></tfoot>';"
+        "out([of(''),of(h),of(h+'<tbody></tbody>'),of(b+'<tfoot></tfoot>'),of(f+b),of(b+b+'<tbody></tbody>'),of('<tbody><tr><td><table>'+f+'</table></td></tr></tbody>'),row(bare),"
+        "of(b,0),of(b,1),of(b,-2),of(b,9),(()=>{d.innerHTML='<table>'+b+'</table>';const s=d.querySelector('tbody'),r=s.insertRow();return [s.lastChild===r,s.insertRow(0)===s.firstChild,"
+        "r.insertCell()===r.lastChild,r.insertCell(0)===r.firstChild,...[-2,9].flatMap(at=>[()=>s.insertRow(at),()=>r.insertCell(at)]).map(call=>{try{return call()}catch(e){return e.name}})]})()])",
+        ['<tbody><tr id="n"></tr></tbody>', '<thead><tr></tr><tr id="n"></tr></thead>', '<thead><tr></tr><tr id="n"></tr></thead><tbody></tbody>',
+         '<tbody><tr></tr><tr id="n"></tr></tbody><tfoot></tfoot>', '<tfoot><tr></tr><tr id="n"></tr></tfoot><tbody><tr></tr></tbody>',
+         '<tbody><tr></tr></tbody><tbody><tr></tr><tr id="n"></tr></tbody><tbody></tbody>',
+         '<tbody><tr><td><tfoot><tr></tr></tfoot></td></tr><tr id="n"></tr></tbody>', '<tr></tr>x<tr id="n"></tr>',
+         '<tbody><tr id="n"></tr><tr></tr></tbody>', '<tbody><tr></tr><tr id="n"></tr></tbody>', "IndexSizeError", "IndexSizeError",
+         [True, True, True, True, *["IndexSizeError"] * 4]]),
     "nodes-made-with-new": ("const p=document.createElement('p'),f=new DocumentFragment();f.append(new Text('ab'),new Comment('c'),new Option('Red','r'));p.append(f);"
         "const rest=p.firstChild.splitText(1);out([p.innerHTML,rest.data,rest instanceof Text,f instanceof DocumentFragment])",
         ['ab<!--c--><option value="r">Red</option>', "b", True, True]),
@@ -557,17 +645,20 @@ DOM_REPAIRS = {
         "while(rows.length>1)d.querySelector('table').deleteRow(1);seen.push(rows.length,fields.q===fields[0]);while(fields.length)fields[0].remove();out([...seen,fields.q===undefined])",
         [[3, 2], [3, 3], [4, 3], [4, 0], [2, 0], [0, 0], "", 1, True, True]),
     # Expected values are the trees that lexbor builds. A template keeps its rows alone, as libraries expect.
-    # A lone `col` gets no `colgroup` here, unlike there, so its table shows only that the body ended before it.
     "rows-get-a-table-body": ("const p=new DOMParser(),d=document.createElement('div'),t=document.createElement('table'),m=document.createElement('template'),"
         "show=x=>x.innerHTML.replace(/<(\\/?)(table|thead|tbody|tfoot|caption|colgroup|col|tr|td|!--)>?/g,(_,end,name)=>end+({table:'T',thead:'H',tbody:'B',tfoot:'F',caption:'C',colgroup:'G',col:'k',tr:'r',td:'d'}[name]||'!'));"
         "const seen=['<tr><td>1<tr><td>2','<TR><TD>1</TR><THEAD><TR><TD>2','<thead><tr><td>1</thead><tr><td>2</tr><tfoot><tr><td>3','<tr><td>1</tr><tbody><tr><td>2',"
-        "'<caption>c</caption><!--$--><tr><td><table><tr><td>1</table><td>2','<tr><td>1</tr><caption>c</caption>','<tr><td>1</tr><colgroup><col></colgroup>','<tbody><tr><td>1','']"
+        "'<caption>c</caption><!--$--><tr><td><table><tr><td>1</table><td>2','<tr><td>1</tr><caption>c</caption>','<tr><td>1</tr><colgroup><col></colgroup>','<tbody><tr><td>1','',"
+        "'<col>','<col><col><tr><td>1','<tr><td>1</tr><col><tr><td>2','<colgroup><col><thead><tr><td>1','<colgroup><col><colgroup><col>','<caption>c</caption><col><!--$--><col><tbody><tr><td>1',"
+        "'<colgroup><template></template><col></colgroup><col>','<colgroup><col></colgroup><tr><td><table><col><tr><td>1</table>']"
         ".map(x=>show(p.parseFromString('<table>'+x+'</table>','text/html').body));"
-        "seen.push(show(p.parseFromString('<table><tr><td>1</tr><col></table>','text/html').querySelector('tbody')));"
+        "t.innerHTML='<col><tr><td>1';seen.push(show(t));"
         "t.innerHTML='<tr><td>1';seen.push(show(t));t.insertAdjacentHTML('beforeend','<tr><td>2');seen.push(show(t));t.rows[0].insertAdjacentHTML('afterend','<tr><td>3');seen.push(show(t));"
         "m.innerHTML='<tr><td>1';d.append(m.content);seen.push(show(d));out(seen)",
         ["TBrd1/d/rrd2/d/r/B/T", "TBrd1/d/r/BHrd2/d/r/H/T", "THrd1/d/r/HBrd2/d/r/BFrd3/d/r/F/T", "TBrd1/d/r/BBrd2/d/r/B/T",
-         "TCc/C!$-->BrdTBrd1/d/r/B/T/dd2/d/r/B/T", "TBrd1/d/r/BCc/C/T", "TBrd1/d/r/BGk/G/T", "TBrd1/d/r/B/T", "T/T", "rd1/d/r",
+         "TCc/C!$-->BrdTBrd1/d/r/B/T/dd2/d/r/B/T", "TBrd1/d/r/BCc/C/T", "TBrd1/d/r/BGk/G/T", "TBrd1/d/r/B/T", "T/T",
+         "TGk/G/T", "TGkk/GBrd1/d/r/B/T", "TBrd1/d/r/BGk/GBrd2/d/r/B/T", "TGk/GHrd1/d/r/H/T", "TGk/GGk/G/T", "TCc/CGk!$-->k/GBrd1/d/r/B/T",
+         "TG<template></template>k/GGk/G/T", "TGk/GBrdTGk/GBrd1/d/r/B/T/d/r/B/T", "Gk/GBrd1/d/r/B",
          "Brd1/d/r/B", "Brd1/d/r/BBrd2/d/r/B", "Brd1/d/rrd3/d/r/BBrd2/d/r/B", "rd1/d/r"]),
     "rows-of-an-xml-table-stay-alone": ("const d=new DOMParser().parseFromString('<root><table><tr><td>1</td></tr></table></root>','application/xml');"
         "out([d.querySelectorAll('tbody').length,d.querySelector('tr').parentNode.nodeName])", [0, "table"]),
@@ -680,6 +771,62 @@ DOM_REPAIRS = {
         "d.remove();out([n,d.children[2].form===null])", [1, True]),
     "field-by-its-name": ("const f=document.createElement('form');f.innerHTML='<input name=q><input id=r>';const l=f.elements;"
         "out([l.namedItem('q')===l[0],l.namedItem('r')===l[1],l.namedItem('zz'),l.namedItem(''),'namedItem' in f.childNodes])", [True, True, None, None, False]),
+    "form-of-a-fieldset-output-or-object": ("const d=document.createElement('div'),parts='<fieldset name=a></fieldset><output name=b>1</output><object name=c></object>';"
+        "d.innerHTML='<form id=near><p>'+parts+'</p></form>'+parts+parts.replaceAll(' name',' form=near name');document.body.append(d);const near=d.firstChild;"
+        "const seen=[...d.querySelectorAll('fieldset,output,object')].map(e=>e.form===near?'near':e.form),sent=[...new FormData(near)].length;d.remove();out([seen,sent])",
+        [["near"] * 3 + [None] * 3 + ["near"] * 3, 0]),
+    "collections-by-name": ("const d=document.createElement('div');d.innerHTML='<form id=f name=g class=c><input name=q></form><img name=i><a href=/x id=l>1</a><table><tr id=r><td id=k></table>';document.body.append(d);"
+        "const [f,i,a,t]=d.children,r=t.rows[0],lists=[[document.forms,'g',f],[document.images,'i',i],[document.links,'l',a],[d.children,'f',f],[t.rows,'r',r],[r.cells,'k',r.cells[0]],"
+        "[d.getElementsByClassName('c'),'g',f],[d.getElementsByTagName('form'),'f',f]],seen=lists.map(([l,name,node])=>[l.namedItem(name)===node,l.namedItem('zz'),l.namedItem(''),'namedItem' in l].join());"
+        "seen.push([d.childNodes,d.querySelectorAll('form'),document.getElementsByName('g')].map(l=>'namedItem' in l||typeof l.namedItem).join());"
+        "const named=[document.forms.g===f,document.forms.f===f,document.forms.zz,document.images.i,document.forms.length,document.forms.item(0)===f];f.setAttribute('name','h');named.push(document.forms.g,document.forms.h===f);"
+        "d.remove();out([seen,named.map(String),document.forms.namedItem('h')])",
+        [["true,,,true"] * 8 + [",".join(["undefined"] * 3)], ["true", "true", "undefined", "undefined", "1", "true", "undefined", "true"], None]),
+    "children-after-a-look-at-the-prototypes": ("for(const k of [Element,Document,DocumentFragment,HTMLElement,HTMLDivElement])for(const n of ['children','childNodes'])try{k.prototype[n].length}catch{}"
+        "const d=document.createElement('div'),f=document.createDocumentFragment();d.innerHTML='<b></b>x<i></i>';f.append('y',document.createElement('p'));"
+        "out([d,f].map(e=>[e.children.length,e.childNodes.length,e.childElementCount,e.children[0].localName]).concat([[document.children.length,document.body.children.length>0]]))",
+        [[2, 3, 2, "b"], [1, 2, 1, "p"], [1, True]]),
+    "options-by-name": ("const s=document.createElement('select');s.innerHTML='<option id=o>1<optgroup><option name=q>2</optgroup>';const l=s.options;"
+        "out([l.namedItem('o')===l[0],l.namedItem('q')===l[1],l.namedItem('zz'),l.namedItem(''),Object.keys(l).includes('namedItem')])", [True, True, None, None, False]),
+    # Arrays have more members than the collections of a browser, and only those of a collection hide a name.
+    "names-that-arrays-use-too": ("const d=document.createElement('div');d.innerHTML='<form name=filter></form><form name=join><input name=values><input name=find><input name=item><input name=length><input name=toString><input name=7></form>';"
+        "document.body.append(d);const [f,j]=d.children,l=j.elements,F=document.forms;out([F.filter===f,F.join===j,l.values===l[0],l.find===l[1],typeof l.item,l.length,typeof l.toString,l[7],l.namedItem('item')===l[2],"
+        "l.namedItem('7')===l[5]]);d.remove()", [True, True, True, True, "function", 6, "function", None, True, True]),
+    "names-that-change-after-a-lookup": ("const d=document.createElement('div');d.innerHTML='<form id=a></form><form id=b></form>';document.body.append(d);const [a,b]=d.children,F=document.forms,"
+        "see=()=>['a','b','c'].map(k=>F[k]===a?'A':F[k]===b?'B':F[k]===undefined?'-':'?').join(''),seen=[see()];for(const step of [()=>b.id='c',()=>a.setAttribute('name','b'),()=>a.getAttributeNode('id').value='c',"
+        "()=>a.removeAttribute('id'),()=>a.before(b),()=>b.remove(),()=>d.innerHTML='<form id=a></form>']){step();seen.push(see())}d.remove();out([...seen,see()])",
+        ["AB-", "A-B", "AAB", "-AA", "-AB", "-AB", "-A-", "?--", "---"]),
+    "fields-of-a-disabled-fieldset": ("const d=document.createElement('div'),x=n=>'<input required name='+n+'>';d.innerHTML='<form><fieldset disabled>'+x('a')+'<p>'+x('b')+'</p><legend>'+x('c')+'<fieldset>'+x('d')+'</fieldset></legend>'"
+        "+'<legend>'+x('e')+'</legend><fieldset><legend>'+x('f')+'</legend></fieldset></fieldset><fieldset>'+x('g')+'</fieldset></form>';const f=d.firstChild,s=f.firstChild,"
+        "sent=()=>[...new FormData(f).keys()].join(''),missing=()=>[...f.querySelectorAll('input')].filter(i=>!i.checkValidity()).map(i=>i.name).join(''),"
+        "able=()=>[...f.querySelectorAll('input')].filter(i=>i.willValidate).map(i=>i.name).join(''),seen=[s.disabled,sent(),missing(),able()];"
+        "s.disabled=false;seen.push(s.hasAttribute('disabled'),sent(),missing(),able());s.disabled=true;out([...seen,s.getAttribute('disabled'),sent(),s.elements[0].disabled])",
+        [True, "cdg", "cdg", "cdg", False, "abcdefg", "abcdefg", "abcdefg", "", "cdg", False]),
+    "fields-whose-disabled-getter-a-page-replaced": ("const f=document.createElement('form');f.innerHTML='<input name=a><input name=b disabled><select name=c disabled><option>1</select><textarea name=d></textarea>';const P=[HTMLInputElement,"
+        "HTMLSelectElement,HTMLTextAreaElement].map(k=>k.prototype),own=P.map(p=>Object.getOwnPropertyDescriptor(p,'disabled')),sent=v=>{for(const p of P)Object.defineProperty(p,'disabled',{configurable:true,get:()=>v});"
+        "return [f.elements[0].disabled,[...new FormData(f).keys()].join('')]},seen=[sent(true),sent(false)];P.forEach((p,i)=>own[i]?Object.defineProperty(p,'disabled',own[i]):delete p.disabled);out(seen)",
+        [[True, "ad"], [False, "ad"]]),
+    # The values are those of Chromium.
+    "selectors-and-clicks-of-disabled-fields": ("const d=document.createElement('div');d.innerHTML='<fieldset disabled id=A><legend><button id=b></button><fieldset id=B><input id=c></fieldset></legend><legend><input id=d></legend>"
+        "<button id=e></button><select id=f><option id=g></select><fieldset id=C><legend><textarea id=h></textarea></legend></fieldset><output id=i></output></fieldset><fieldset id=D><button id=j disabled></button><select id=k>"
+        "<optgroup id=l disabled><option id=m></optgroup><option id=n></select></fieldset>';document.body.append(d);const all=[...d.querySelectorAll('[id]')],ids=q=>[...d.querySelectorAll(q)].map(e=>e.id).join(''),"
+        "seen=[ids(':disabled'),ids(':enabled'),all.filter(e=>e.matches(':disabled')).map(e=>e.id).join('')];let hits='';d.addEventListener('click',e=>hits+=e.target.id);for(const e of all)if(e.localName==='button'||e.localName==='input')e.click();"
+        "seen.push(hits);d.firstChild.disabled=false;seen.push(ids(':disabled'));hits='';all.find(e=>e.id==='e').click();d.remove();out([...seen,hits])",
+        ["AdefgChjlm", "bBcDkn", "AdefgChjlm", "bc", "jlm", "e"]),
+    "equal-nodes": ("const d=document.createElement('div');d.innerHTML='<b>1</b>';const t=d.firstChild.firstChild,e=x=>d.isEqualNode(x);"
+        "out([e(undefined),e(null),e(),e(d),e(d.cloneNode(true)),e(d.cloneNode()),e(t),e(document),t.isEqualNode(document.createTextNode('1')),document.isEqualNode(null)])",
+        [False, False, False, True, True, False, False, False, True, False]),
+    "request-cloned-with-a-stream": ("(async()=>{const make=body=>new Request('/d',{method:'POST',body,headers:{a:'b'}}),r=make(new Blob(['one']).stream()),c=r.clone(),cc=c.clone(),"
+        "fails=r=>{try{r.clone();return 'cloned'}catch(e){return e.name}},seen=[await cc.text(),await r.text(),await c.text(),fails(r),fails(cc),c.url===r.url,c.method,c.headers.get('a'),c.headers===r.headers];"
+        "const held=make(new Blob(['x']).stream());held.body.getReader();const text=make('two'),twice=text.clone();"
+        "seen.push(fails(held),await text.text(),await twice.text(),new Request('/d').clone().body);out(seen)})()",
+        ["one", "one", "one", "TypeError", "TypeError", True, "POST", "b", False, "TypeError", "two", "two", None]),
+    "style-sheets-name-their-element": ("const s=document.createElement('style'),t=document.createElement('style');s.textContent='a{}';document.head.append(s,t);const l=document.styleSheets,n=l.length,"
+        "seen=[l[n-2].ownerNode===s,l[n-1].ownerNode===t,s.sheet.ownerNode===s,s.sheet===l[n-2],Object.keys(s.sheet).includes('ownerNode'),new CSSStyleSheet().ownerNode??null];s.textContent='b{}';"
+        "seen.push(s.sheet.ownerNode===s,s.sheet.cssRules[0].selectorText);s.remove();t.remove();out(seen)", [True, True, True, True, False, None, True, "b"]),
+    "form-name-is-its-attribute": ("const d=document.createElement('div');d.innerHTML='<form id=f><input name=q value=1></form>';document.body.append(d);const f=d.firstChild,seen=[f.name];f.name='g';"
+        "seen.push(f.getAttribute('name'),document.forms.g===f,[...new FormData(f)].join(),f.elements.length);f.setAttribute('name','h');seen.push(f.name,Object.keys(f).includes('name'));"
+        "f.innerHTML='<input name=name value=2>';seen.push([...new FormData(f)].join());d.remove();out(seen)", ["", "g", True, "q,1", 1, "h", False, "name,2"]),
     "submit-with-a-button": ("const f=document.createElement('form'),seen=[];f.innerHTML='<button name=b>go</button>';f.onsubmit=e=>seen.push(e.submitter&&e.submitter.name);"
         "f.requestSubmit(f.firstChild);f.requestSubmit();f.requestSubmit(null);out(seen)", ["b", None, None]),
     # Next.js keeps its tree of routes here: deep, with the same part in several places. Old scripts replace built-ins.
@@ -852,6 +999,58 @@ def test_import_map_gives_modules_their_addresses():
         source.replace(">pending<", ">Rope 40 m<"), "partial", [], list(modules)), "modules must load through the import map of the page"
 
 
+# Vite's own check for old browsers: the second script starts the program for them.
+VITE_CHECK = (
+    '<script type="module">import\'data:text/javascript,if(!import.meta.resolve)throw Error("import.meta.resolve not supported")\';import.meta.url;'
+    'import("_").catch(()=>1);(async function*(){})().next();window.__vite_is_modern_browser=true</script>'
+    '<script type="module">show(window.__vite_is_modern_browser ? "modern" : "legacy")</script>')
+_IMPORTED = '<script type="module">try{const {a}=await import(%s);show(a)}catch(e){show(e instanceof Error||typeof e)}</script>'
+_RESOLVED = '<script type="module">try{show(import.meta.resolve(%s))}catch(e){show(e instanceof TypeError)}</script>'
+DATA_MODULES = {
+    "vite-check": (VITE_CHECK, "modern"),
+    "static": ('<script type="module">import {a} from "data:text/javascript,export const a=\'1%202\'";show(a)</script>', "1 2"),
+    "dynamic": (_IMPORTED % '"data:text/javascript;charset=utf-8,export const a=`%C3%A9 é`"', "é é"),
+    "base64": (_IMPORTED % '"DATA:Text/JavaScript;base64,ZXhwb3J0IGNvbnN0IGE9NA"', "4"),
+    "line-ends-stay-as-in-chrome": (_IMPORTED % '"data:text/javascript,// note\\nexport const a=5"', "5"),
+    "damaged-letter": (_IMPORTED % '"data:text/javascript,export const a=`%FF1`"', "\ufffd1"),
+    "fragment": (_IMPORTED % '"data:text/javascript,export const a=6#7"', "6"),
+    "damaged-base64": (_IMPORTED % '"data:text/javascript;base64,A"', "true"),
+    "wrong-type": (_IMPORTED % '"data:text/plain,export const a=1"', "true"),
+    "no-type": (_IMPORTED % '"data:,export const a=1"', "true"),
+    "too-long": (_IMPORTED % '"data:text/javascript,export const a=1//" + "x".repeat(24 * 1048576)', "true"),
+    "too-long-together": ('<script type="module">const long="x".repeat(13e6);show((await Promise.allSettled([1,2].map(n=>import('
+                          '`data:text/javascript,//${n}${long}`)))).map(one=>one.status))</script>', "fulfilled,rejected"),
+    "nested-address": (_IMPORTED % '"data:text/javascript,export{a}from\'https://site.test/lib/a.js\'"', "file"),
+    "nested-data": (_IMPORTED % '"data:text/javascript,export{a}from\'data:text/javascript,export const a=8\'"', "8"),
+    "nested-relative": (_IMPORTED % '"data:text/javascript,export{a}from\'./a.js\'"', "true"),
+    "own-address": (_IMPORTED % '"data:text/javascript,export const a=import.meta.url"', "data:text/javascript,export const a=import.meta.url"),
+    "resolve-relative": (_RESOLVED % '"../b/c.js?d#e"', "https://site.test/b/c.js?d#e"),
+    "resolve-root": (_RESOLVED % '"/c.js"', "https://site.test/c.js"),
+    "resolve-absolute": (_RESOLVED % '"https://cdn.test/x/../c.js"', "https://cdn.test/c.js"),
+    "resolve-bare": (_RESOLVED % '"lodash"', "true"),
+    "resolve-in-a-data-module": (_IMPORTED % '"data:text/javascript,let a;try{a=import.meta.resolve(\'./b.js\')}catch(e){a=e.name}export{a}"', "TypeError"),
+    # A script that finds no function computes the address itself. A wrong answer would hide the map from it.
+    "no-resolve-beside-a-map": ('<script type="importmap">{"imports":{"b":"/b.js"}}</script><script type="module">show(typeof import.meta.resolve)</script>',
+                                "undefined"),
+}
+
+
+def test_modules_load_from_data_addresses_and_resolve_names():
+    # GIVEN pages whose modules import a script written in its address, or ask for the address of a name
+    head = '<html><body><p>pending</p><script>const show=text=>{document.querySelector("p").textContent=text}</script>'
+    asked, found = [], {}
+    def answer(request):
+        asked.append(request["url"])
+        return {"status": 200, "final_url": request["url"], "headers": (("Content-Type", "text/javascript"),), "body": b"export const a='file'"}
+    # WHEN each is captured
+    for name, (script, _) in DATA_MODULES.items():
+        captured = render(head + script + "</body></html>", "https://site.test/a/", answer, time.monotonic() + 10, soft_window=5)
+        found[name] = html.unescape(re.search("<p>(.*?)</p>", captured["html"])[1])
+    # THEN they get what a browser gives, and only the real file is requested
+    assert (found, asked) == ({name: text for name, (_, text) in DATA_MODULES.items()}, ["https://site.test/lib/a.js"]), \
+        "a module in its own address must run without a request"
+
+
 def test_import_map_resolves_names_as_the_html_standard():
     # GIVEN the map of a page with a scope, a name by its beginning, a blocked name and a later map
     base, lib = "https://site.test/app/", "https://site.test/lib/"
@@ -921,6 +1120,8 @@ def test_last_groups_of_a_pattern_are_kept_for_pages_that_name_them():
 
 
 # Loops in which pages read a list of 10,000 elements while they change it, with the last number that each one shows.
+ADD_SCRIPTS = ("document.body.append(d);for(let i=0;i<10;i++){const u=`https://site.test/x/${i}.js`,s=document.createElement('script');"
+               "const all=[...document.scripts];for(let k=0;k<60;k++)if(all.some(e=>e.src===u))n--;s.type='x';s.src=i+'.js';document.head.append(s);n++}d.remove()")
 LOOPS = {
     "read": ("for(let i=0;i<d.children.length;i++)n+=+!!d.children[i].localName", 10000),
     "insert": ("for(let i=0;i<d.children.length;i+=2)d.insertBefore(make(),d.children[i]);n=d.childNodes.length", 20000),
@@ -944,9 +1145,10 @@ LOOPS = {
         "e=document.createElement('input');f.id='f'+i;e.setAttribute('form',f.id);b.append(r);r.append(f,e);n+=f.elements[0]===e}b.remove()", 1000),
     "table-rows-whose-fields-read-their-form": ("const b=document.createElement('table');document.body.append(b);for(let i=0;i<2000;i++){const r=document.createElement('tr'),f=document.createElement('form'),"
         "e=document.createElement('input');f.id='f'+i;e.setAttribute('form',f.id);b.append(r);r.append(f,e);n+=e.form===f}b.remove()", 2000),
+    # Ten steps: each stays short on a slow computer, and the last one is too long if every row reads all rows before it.
     "table-rows-before-a-button-that-names-a-form": ("const b=document.createElement('table'),z=document.createElement('button');z.setAttribute('form','z');document.body.append(b,z);"
-        "for(let i=0;i<1000;i++){const r=document.createElement('tr'),f=document.createElement('form'),e=document.createElement('input');f.id='f'+i;e.setAttribute('form',f.id);"
-        "b.append(r);r.append(f,e,'x');f.elements.length}n=b.textContent.length;b.remove()", 1000),
+        "(function go(){for(let k=0;k<300;k++){const r=document.createElement('tr'),f=document.createElement('form'),e=document.createElement('input');f.id='f'+n++;e.setAttribute('form',f.id);"
+        "b.append(r);r.append(f,e,'x');f.elements.length}if(n<3000)setTimeout(go);else{n=b.textContent.length;b.remove();show()}})()", 3000),
     "fields-before-a-button-that-read-their-form": ("d.innerHTML='<form id=f></form><p></p><button form=f></button>';document.body.append(d);"
         "for(let i=0;i<1000;i++){const e=document.createElement('input');e.setAttribute('form','f');d.children[1].append(e);n+=e.form===d.firstChild}d.remove()", 1000),
     "large-changes-beside-a-named-form": ("d.innerHTML='<form><input></form><p></p>'+'<b>x</b>'.repeat(10000);document.body.append(d);const [f,p]=d.children;make().setAttribute('form','q');"
@@ -955,10 +1157,21 @@ LOOPS = {
         "p.innerHTML='<i></i>'.repeat(300);for(let i=0;i<1000;i++){d.append(p);n+=f.elements.length}d.remove()", 1000),
     "fields-of-a-large-form": ("d.innerHTML='<form id=f>'+'<p><input name=a></p>'.repeat(5000)+'</form><button form=f></button>';document.body.append(d);const f=d.firstChild;"
         "for(let i=0;i<f.elements.length;i++){f.elements[i].after('x');n+=f.elements[i].form===f}for(let i=0;i<2000;i++){f.elements[0].remove();n+=f.elements.length>3000}d.remove()", 7001),
+    "rows-and-cells-added-at-the-end": ("const t=document.createElement('table'),b=document.createElement('table').createTBody();for(let i=0;i<4000;i++)"
+        "for(const r of [t.insertRow(),b.insertRow()])for(let k=0;k<3;k++)r.insertCell();n=t.rows.length+b.querySelectorAll('td').length", 16000),
+    # Loaders look through all scripts before they add one. Many looks at few scripts keep the row fast and a walk per look slow.
+    "scripts-compared-under-a-base": ("const b=document.createElement('base');b.href='/x/';document.head.append(b);" + ADD_SCRIPTS, 10),
+    "scripts-compared-under-two-bases": ("for(const k of 'xy'){const b=document.createElement('base');b.href=`/${k}/`;document.head.append(b)}" + ADD_SCRIPTS, 10),
+    "names-looked-up-on-a-long-page": ("const f=document.createElement('form'),g=document.createElement('form');g.id='last';d.append(...Array.from({length:10000},make));document.body.append(f,d,g);"
+        "for(let i=0;i<1000;i++)n+=(document.forms.zz===undefined)+(document.forms.last===g)+(document.forms.namedItem('last')===g);f.remove();g.remove();d.remove()", 3000),
+    "fields-inside-a-disabled-fieldset": ("let s=make();document.body.append(s);for(let i=0;i<200;i++){const f=document.createElement('fieldset');s.append(f);s=f}s.append(...Array.from({length:3000},()=>document.createElement('input')));"
+        "for(let i=0;i<5;i++)n+=document.querySelectorAll('input:enabled').length;document.body.lastChild.remove()", 15000),
     "links-and-places": ("const s=make();s.innerHTML='<a href=/x>1</a>'.repeat(3000);document.body.append(s);for(let i=0;i<document.links.length;i++){"
         "document.links[i].textContent='z';n++}n+=s.querySelectorAll('a:nth-child(2n)').length;s.remove()", 4500),
     "types-after-an-element": ("n=new DOMParser().parseFromString('<!--a-->'.repeat(10000)+'<p></p>'+'<!DOCTYPE a>'.repeat(10000),'text/html').querySelectorAll('p').length", 1),
-    "write-a-long-value": ("d.replaceChildren();d.title='y'.repeat(200000);for(let i=0;i<1500;i++)n+=d.outerHTML.length>200000", 1500),
+    "write-a-long-value": ("d.replaceChildren();d.title='y'.repeat(200000);for(let i=0;i<300;i++)n+=d.outerHTML.length>200000", 300),
+    "cipher-both-ways": ("const s=crypto.subtle,how={name:'AES-CBC',iv:new Uint8Array(16)};s.importKey('raw',new Uint8Array(32),'AES-CBC',false,['encrypt','decrypt'])"
+        ".then(async k=>{const c=await s.encrypt(how,k,new Uint8Array(1310720));await new Promise(go=>setTimeout(go));n=c.byteLength+(await s.decrypt(how,k,c)).byteLength;show()})", 2621456),
     # Page time in tenths of a second: a walk over the unchanged page after each frame would make it 18.
     "frames": ("document.body.append(d);let k=0;const t=performance.now(),go=()=>{if(++k<100)requestAnimationFrame(go);"
         "else{n=Math.round((performance.now()-t)/100);show()}};go()", 17),
@@ -973,7 +1186,7 @@ def test_loops_over_the_children_of_a_large_page_stay_linear(name):
     source = ("<html><body><p></p><script>const d=document.createElement('div'),make=()=>document.createElement('b');let n=0;"
               "const show=()=>{document.querySelector('p').textContent=n};for(let i=0;i<10000;i++)d.append(make())</script>"
               "<script>{%s;show()}</script></body></html>" % code)
-    # WHEN the loop runs as one step, whose processor time is limited
+    # WHEN the loop runs, each step of which has limited processor time
     captured = render(source, "https://site.test/", lambda request: None, time.monotonic() + 40, soft_window=30)
     # THEN it does not reach the limit
     assert (re.search("<p>(.*?)</p>", captured["html"])[1], captured["capture_status"], captured["errors"]) == (

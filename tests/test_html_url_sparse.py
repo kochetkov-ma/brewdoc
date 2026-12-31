@@ -352,7 +352,7 @@ def test_page_with_little_text_needs_no_engine(monkeypatch):
 @native_supported
 @pytest.mark.parametrize("script,category", [
     ("document.querySelector('p').remove();for(;;);", "capture_timeout"),
-    ("let a=[];for(;;)a.push('x'.repeat(1e6)+a.length)", "initial_html_heap_fallback"),
+    ("let a=[];for(;;)a.push('x'.repeat(1e3).repeat(1e3)+a.length)", "initial_html_heap_fallback"),
     ("document.querySelector('main').innerHTML='';(function f(){Promise.resolve().then(f)})()", "initial_html_job_fallback"),
     ("document.querySelector('p').remove();for(const key of Object.getOwnPropertySymbols(document.body))"
      "if(key.description==='next')document.body[key]=new Proxy({},{})", "initial_html_dom_fallback"),
@@ -585,7 +585,7 @@ def test_insecure_page_may_use_insecure_scripts(monkeypatch):
 REFUSED_TARGETS = {
     "https://127.0.0.1/x": ("dns", "https://127.0.0.1/x", True),
     "https://169.254.169.254/latest/": ("dns", "https://169.254.169.254/latest/", True),
-    "https://site.test:8080/x": ("ancillary_transport_failed", "https://site.test:8080/x", False),
+    "https://site.test:25/x": ("ancillary_transport_failed", "https://site.test:25/x", False),
     "https://user:secret@site.test/x": ("ancillary_transport_failed", "https://site.test/x", False)}
 
 
@@ -623,8 +623,8 @@ def test_refused_destination_of_a_running_script_is_named(monkeypatch):
     script = ok(JS, ("fetch('%s').catch(()=>{})" % target).encode())
     # WHEN Auto runs it
     result = refused_target(monkeypatch, target, **{PAGE + "app.js": script})
-    # THEN the request ends the run before any connection and the static text stays
-    assert result == (0, "partial", [{"category": "dns", "resource_url": target}, {"category": UNSURE, "resource_url": PAGE}],
+    # THEN the request fails before any connection and the static text stays
+    assert result == (0, "partial", [{"category": "ancillary_transport_failed", "resource_url": target}, {"category": UNSURE, "resource_url": PAGE}],
                       CONTACT_TEXT, [PAGE, PAGE + "app.js", target]), "a script must not reach a private address"
 
 

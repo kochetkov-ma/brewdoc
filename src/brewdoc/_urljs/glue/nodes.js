@@ -25,7 +25,7 @@
     return previous.nodeType === -1 ? previous[START] : previous;
   };
   class ChildList {
-    constructor(parent, elements) { this.parent = parent; this.elements = elements; this.unsure = false; this.forget(); }
+    constructor(parent, elements) { this.parent = parent; this.elements = elements; this.byItem = !!elements; this.unsure = false; this.names = null; this.forget(); }
     forget() { this.size = this.at = -1; this.node = null; }
     fresh() {
       if (this.unsure || building) { this.forget(); this.unsure = building > 0; }
@@ -80,11 +80,29 @@
     get(target, key) {
       if (key === 'length') return this.fresh().count();
       const index = placeOf(key);
-      return index < 0 ? target[key] : this.fresh().read(index);
+      return index >= 0 ? this.fresh().read(index) : key === 'namedItem' && this.byItem ? name => this.search(asString(name)) ?? null : target[key];
+    }
+    // Finds an element of the list by its id or name. Names once read are kept until the tree or an attribute changes.
+    search(name) {
+      if (!name) return undefined;
+      asked.id = asked.name = true;
+      this.fresh();
+      const now = building ? -1 : treeChanges + attributeChanges;
+      if (now < 0 || this.names?.version !== now) this.names = { __proto__: null, version: now, nodes: hostMap(), read: 0 };
+      const names = this.names, { nodes } = names;
+      while (!nodes.has(name)) {
+        const node = this.read(names.read);
+        if (!node) return undefined;
+        names.read++;
+        const id = rawAttribute(node, 'id'), other = rawAttribute(node, 'name');
+        if (id && !nodes.has(id)) nodes.set(id, node);
+        if (other && !nodes.has(other)) nodes.set(other, node);
+      }
+      return nodes.get(name);
     }
     has(target, key) {
       const index = placeOf(key);
-      return index < 0 ? key in target : index < this.fresh().count();
+      return index < 0 ? key in target || key === 'namedItem' && this.byItem : index < this.fresh().count();
     }
     ownKeys(target) {
       const keys = [], size = this.fresh().count();
@@ -105,7 +123,7 @@
     const index = asNumber(key);
     return index >= 0 && asString(index) === key && truncate(index) === index ? index : -1;
   };
-  const listStates = new WeakMap();
+  const listStates = new WeakMap(), memberNames = { length: 0, item: 0, namedItem: 0 };
   // LinkeDOM itself calls array methods on these lists. Unlike an array, the list grows and shrinks during `forEach`.
   class LiveNodes extends NodeList {
     item(index) { return this[index >>> 0] ?? null; }
@@ -123,6 +141,7 @@
     return view;
   };
   const childList = (parent, elements) => {
+    if (!parent[END]) return liveView(new ChildList(parent, elements));  // A prototype: a list kept there would be that of every element.
     const held = parent[LIVE] ??= { __proto__: null, all: null, elements: null };
     const name = elements ? 'elements' : 'all';
     if (!held[name]) {
@@ -225,6 +244,15 @@
   // Counts attributes and texts too, so a walk over a page that did not change since the last one can be skipped.
   let valueChanges = 0;
   const pageVersion = () => treeChanges + valueChanges;
+  // An unchanged page keeps the last answer of a walk. While the parser builds, changes are not counted.
+  const oncePerChange = walk => {
+    let version = -1, answer;
+    return () => {
+      const now = pageVersion();
+      if (building || version !== now) { answer = walk(); version = building ? -1 : now; }
+      return answer;
+    };
+  };
   const inside = (root, node, limit) => {
     for (node = node.parentNode; node && limit-- > 0; node = node.parentNode) {
       if (node === root) return true;
@@ -239,7 +267,7 @@
     return node;
   };
   class FoundList extends ChildList {
-    constructor(parent, name, fits) { super(parent, true); this.name = name; this.fits = fits; this.known = false; this.used = 0; this.seen = -1; }
+    constructor(parent, name, fits) { super(parent, true); this.name = name; this.byItem = !startsWith(name, 'name '); this.fits = fits; this.known = false; this.used = 0; this.seen = -1; }
     forget() { this.size = -1; this.at = 0; this.node = this.parent; }
     fresh() {
       if (writing) dropWriting();
@@ -300,18 +328,13 @@
       if (this.node === after || this.node === this.parent[END]) this.at += hits;
       else if (this.node !== before && getEnd(this.node) !== before && this.node !== this.parent) { this.at = 0; this.node = this.parent; }
     }
-    // The fields of a form also answer by their names.
+    // The forms of a page and the fields of a form also answer by their names. Other lists would walk the page for each unknown name.
+    // As in browsers, a name hides the array methods that only LinkeDOM's lists have, but no member of a real collection.
     named(target, key) {
-      if (!this.byName || !key || typeof key !== 'string' || key in target) return undefined;
-      this.fresh();
-      for (let index = 0, node; node = this.read(index); index++)
-        if (rawAttribute(node, 'id') === key || rawAttribute(node, 'name') === key) return node;
-      return undefined;
+      const free = this.byName && typeof key === 'string' && placeOf(key) < 0 && !(key in memberNames) && !hasOwn(target, key);
+      return free ? this.search(key) : undefined;
     }
-    get(target, key) {
-      if (key === 'namedItem' && this.byName) return name => this.named(create(null), asString(name)) ?? null;
-      return super.get(target, key) ?? this.named(target, key);
-    }
+    get(target, key) { return this.named(target, key) ?? super.get(target, key); }
     has(target, key) { return super.has(target, key) || !!this.named(target, key); }
   }
   // Lists in an order of their own, such as the rows of a table, are built again after a change of the tree.
@@ -876,15 +899,17 @@
     if (this.htmlMode && this.foreignContext.length > 1) this.tagname = svgNames[this.tagname] ?? this.tagname;
     applyFunction(endOpenTag, this, [implied]);
   });
-  // Browsers put the rows of a table without `tbody` into one, and end it before a head, a caption or columns.
+  // Browsers put the rows of a table without `tbody` into one, and end it before a head, a caption or columns. A lone `col` gets a `colgroup`.
   setMethod(Parser$1.prototype, 'emitOpenTag', function (name) {
-    const open = this.stack[0] ?? around;
-    if (this.htmlMode && name === 'tr' && open === 'table') {
-      applyFunction(emitOpenTag, this, ['tbody']);
-      this.endOpenTag(true);
-    } else if (this.htmlMode && this.stack[0] === 'tbody' && matches(/^(?:thead|caption|colgroup|col)$/, name)) {
-      this.stack.shift();
-      this.cbs.onclosetag('tbody', true);
+    if (this.htmlMode) {
+      const close = tag => { this.stack.shift(); this.cbs.onclosetag(tag, true); };
+      if (this.stack[0] === 'colgroup' && !matches(/^(?:col|template)$/, name)) close('colgroup');
+      if (this.stack[0] === 'tbody' && matches(/^(?:thead|caption|colgroup|col)$/, name)) close('tbody');
+      const missing = name === 'tr' ? 'tbody' : name === 'col' ? 'colgroup' : '';
+      if (missing && (this.stack[0] ?? around) === 'table') {
+        applyFunction(emitOpenTag, this, [missing]);
+        this.endOpenTag(true);
+      }
     }
     applyFunction(emitOpenTag, this, [name]);
   });

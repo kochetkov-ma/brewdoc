@@ -218,8 +218,10 @@ SHARED_BODIES = [
                  '2<b aria-hidden="true"><img alt=" "/></b>10 2<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg"></svg>10 '
                  'Yes<img alt="star" aria-hidden="true"/>No 2<img hidden="hidden"/>10 10<img src="x.png"/><sup>6</sup> '
                  '4.5<i aria-hidden="true"></i>120 4.5<i aria-hidden="true"><!-- x --></i>120 soft<i aria-hidden="true"></i>ware 3.<img src="x.png"/>5 '
-                 '4<i aria-hidden="true"><style>a{}</style></i>8 1<i aria-hidden="true">&#173;</i>2</p>',
-                 '# 2 10 software 2 10 2 10\n\n2 10 software 2 10 software 2 10 2 10 Yes No 210 10⁶ 4.5 120 4.5 120 software 3. 5 48 12\n',
+                 '4<i aria-hidden="true"><style>a{}</style></i>8 1<i aria-hidden="true">&#173;</i>2</p>'
+                 '<p>19 <b>€</b><img src="x.png"/>10; 19\n    €&#8203;<img src="x.png"/>10; 19%s<b>€</b><img src="x.png"/>10</p>' % (" " * 70),
+                 '# 2 10 software 2 10 2 10\n\n2 10 software 2 10 software 2 10 2 10 Yes No 210 10⁶ 4.5 120 4.5 120 software 3. 5 48 12\n\n'
+                 '19 **€** 10; 19 €\u200b 10; 19 **€** 10\n',
                  id="left-out-pictures-drawings-and-signs-part-numbers"),
     pytest.param('<p>10<sup>2</sup>%s3 CO<sub>2</sub>%semissions 10<sup>2</sup>%s/3 10%s<sup>6</sup> 10<sub>2</sub>%s<sup>3</sup> 3%s,5 1%s:30 10<sup>2</sup>%s,5, '
                  '10<sup>2%s3</sup> 10<sup><i>2</i>%s3</sup> 10<sup>2</sup>%s<sup>3</sup> 2<sup>1%s<sup>3</sup></sup> 2<sup>1<sup>3</sup>%s4</sup></p>'
@@ -401,6 +403,8 @@ STATIC_ROWS = [
     pytest.param('<p>Name</p><input value="x"/><button>Send</button><select><option>A</option>'
                  '</select><textarea>t</textarea><p>Body</p>',
                  'Name\n\nBody\n', 2, 0, id="form-controls-dropped"),
+    pytest.param('<p>10<sup><small>6</small><br/></sup>m Price<sup>1<button>Show</button></sup> end</p>',
+                 '10⁶ m Price¹ end\n', 1, 0, id="buttons-and-line-ends-in-scripts"),
     pytest.param('<form><label>Email</label><input value="x"/><button>Send</button><p>Note</p></form>',
                  'Email\n\nNote\n', 2, 0, id="form-text-kept-as-prose"),
     pytest.param('<ul><li><table><tr><td>A</td></tr></table></li></ul>',

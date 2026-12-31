@@ -112,7 +112,8 @@ LIMITS = {
     "Office and OpenDocument files": [
         number(ZIP["members"]), size(ZIP["member_bytes"]), size(ZIP["consumed_bytes"]),
         number(ZIP["document_elements"]), number(ZIP["total_elements"]), number(ZIP["document_characters"]),
-        number(ZIP["total_characters"]), number(ZIP["depth"]), *TABLE_LIMITS, number(odf.EXPANDED_MAX_CHARACTERS)],
+        number(ZIP["total_characters"]), number(ZIP["depth"]),
+        number(common.ADDED_CELLS), *TABLE_LIMITS, number(odf.EXPANDED_MAX_CHARACTERS)],
     "Workbooks": [number(_inspection_workbook.MAX_GRID_CELLS), number(sheets.MAX_DENSE_CELLS),
                   size(sheets.MAX_VBA_PROJECT_BYTES)],
     "HTML": [size(htmltext._INPUT_BYTE_LIMIT), number(htmltext._ELEMENT_LIMIT), number(htmltext._DEPTH_LIMIT),
@@ -124,7 +125,7 @@ LIMITS = {
              number(BOOK["table_slots"]), number(BOOK["total_table_slots"]), size(BOOK["markdown_bytes"])],
     "Mail": [number(eml.MAX_MESSAGE_NODES), number(eml.MAX_MIME_DEPTH), number(eml.MAX_MIME_HEADER),
              number(_inspection_mail.MAX_ADDRESS_HEADER)],
-    "Web addresses": [size(_urlpolicy._BODY_LIMIT), size(htmlurl._AGGREGATE_LIMIT), size(htmlurl._AGGREGATE_LIMIT),
+    "Web addresses": [size(_urlpolicy._BODY_LIMIT), size(_urljs.SCRIPT_LIMIT), size(htmlurl._AGGREGATE_LIMIT), size(htmlurl._AGGREGATE_LIMIT),
                       size(htmlurl._LINE_LIMIT), size(_urlpolicy._HEADER_LIMIT), number(htmlurl._REQUEST_LIMIT),
                       number(htmlurl.POST_REQUEST_LIMIT), size(_urljs.POST_BODY_LIMIT), "%d s" % htmlurl._POST_SECONDS,
                       number(htmlurl._REDIRECT_LIMIT), number(_urlcookie.COOKIE_LIMIT), number(_urlcookie.COOKIE_BYTES), size(_urlcss.MAX_CSS), "%d s" % htmlurl._CONNECT_LIMIT, "%d s" % htmlurl._DEFAULT_TIMEOUT],

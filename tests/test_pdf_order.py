@@ -7,10 +7,10 @@ import re
 
 from brewdoc._vendor import pdfplumber
 
-from brewdoc import _pdf_columns, _pdf_layout, common, selfcheck, service
+from brewdoc import _pdf_columns, _pdf_layout, common, pdf, selfcheck, service
 from test_contract import PDF_NOT_CARRIED
 from test_inspect_pdf import _pdf
-from test_pdf_regressions import printed, rendered_pages
+from test_pdf_regressions import printed, rendered_pages, table
 
 LEFT = ["The council opened on 7 June and heard", "two letters about the old harbour.", "The first letter lists the price of",
         "timber and paint for the summer.", "The other one thanks 9 sailors."]
@@ -48,7 +48,73 @@ def placed(*texts):
     return "".join(selfcheck._text_op(x, y, text) for (x, y), text in texts)
 
 
+def marked(x, y, base, mark, width, rise=4, size=6):
+    """Draw a 10 pt text that is `width` wide, and a small mark that stands `rise` over its baseline directly behind it."""
+    return selfcheck._text_op(x, y, base) + selfcheck._text_op(x + width, y + rise, mark, size)
+
+
+RAISED = rows([[line] for line in LEFT], (60,)) + placed(
+    ((60, 625), "Harbour"), ((230, 625), "2023"), ((330, 625), "2024"), ((430, 625), "2025"), ((60, 610), "Alder"), ((330, 610), "12.4"),
+    ((60, 595), "Birch"), ((330, 595), "7.5"), ((430, 595), "8.25"), ((230, 580), "3.5"), ((330, 580), "4.5"), ((430, 580), "5.5"))
+RAISED += "".join(marked(*mark) for mark in ((230, 610, "11.0", "1", 19.5), (430, 610, "13.1", "2", 19.5), (230, 595, "10", "-6", 11.1),
+                                             (60, 580, "CO", "2", 15, -3), (60, 565, "C", "6", 7.2, -3), (70.6, 565, "H", "12", 7.2, -3),
+                                             (84.5, 565, "O", "6", 7.8, -3), (330, 565, "10", "-6", 11.1)))
+RAISED += selfcheck._text_op(230, 569, "137", 6) + placed(((240, 565), "Cs"), ((349.3, 565), "mg"), ((430, 565), "9.5"))
+RAISED_ROWS = ["Harbour                 2023         2024          2025", "Alder                   11.0\u00b9        12.4          13.1\u00b2",
+               "Birch                   10\u207b\u2076         7.5           8.25", "CO\u2082                     3.5          4.5           5.5",
+               "C\u2086H\u2081\u2082O\u2086                 \u00b9\u00b3\u2077Cs        10\u207b\u2076 mg       9.5"]
+RAISED_ASCII = ["Harbour                 2023         2024          2025", "Alder                   11.0^1       12.4          13.1^2",
+                "Birch                   10^(-6)      7.5           8.25", "CO_2                    3.5          4.5           5.5",
+                "C_6H_(12)O_6            137Cs        10^(-6) mg    9.5"]
+
+LANES = rows([[line] for line in LEFT] + [["Lane", "control", "", "total"], [], ["Alder", "90", "89", "87"], ["Birch", "4", "5", "6"]], (60, 230, 330, 430))
+LANES += selfcheck._text_op(236.8, 613.1, "0.25ng", 7) + selfcheck._text_op(430, 613.1, "2ug", 7) + placed(((230, 605), "+"), ((270, 605), "-"))
+
+PORTS = [["Harbour", "2023", "2024", "2025"], ["Alder", "11", "12", "13"], ["", "", "", "2022"], ["Birch", "21", "22", "23"], ["Cedar", "31", "32", "33"]]
+SINGLE = [["", "2023", "2024", "2025"], ["", "11", "12", "13"], ["Birch", "21", "22", "23"], ["", "31", "32", "33"]]
+
+
+def under_rules(lines):
+    """Draw a table under a rule of four segments, and five lines of prose below it."""
+    return rows(lines + [[]] * 5 + [[line] for line in LEFT], (62, 220, 320, 420)) + "".join(
+        "%d 712 m %d 712 l S\n" % ends for ends in ((60, 200), (200, 300), (300, 400), (400, 520)))
+
+
+OVER = under_rules(PORTS)
+# The row of the small words is too low for the larger word beside them.
+TWO_SIZES = under_rules(PORTS[:2] + [[], []] + PORTS[3:]) + placed(((390.6, 670), "rent")) + selfcheck._text_op(384, 655, "per day", 8)
+TWO_SIZES += selfcheck._text_op(421.8, 655, "each", 12)
+
+CAPTION_ABOVE = [["Table 3: Landings in tonnes"]]
+FULL = [["Country", "2019", "2020", "2021"], ["Austria", "10.1", "11.2", "12.4"], ["Estonia", "6.2", "6.4", "6.6"]]
+SPARSE = [["Harbour", "2023", "2024", "2025"], ["Alder", "11", "12", ""], ["Birch", "21", "22", ""], ["Cedar", "31", "32", "33"]]
+
+
+def below_prose(lines, places=(60, 230, 330, 430)):
+    """Draw five lines of prose, and a table below them."""
+    return rows([[line] for line in LEFT] + [[]] + lines, places)
+
+
+NOTED = below_prose(CAPTION_ABOVE + [FULL[0], ["Austria", "", *FULL[1][2:]], ["", "", *FULL[2][2:]]])
+# The blank of the label is drawn, but narrower than a gap between words.
+NOTED += "BT /F1 10 Tf -1.4 Tw 1 0 0 1 60 565 Tm (New Jersey) Tj ET\n" + selfcheck._text_op(109.5, 569, "a", 8)
+GASES = below_prose(CAPTION_ABOVE + [["Gas", "2023", "2024", "2025"], ["", "11", "12", "13"], ["", "21", "22", "23"], ["", "31", "32", "33"]])
+GASES += marked(60, 580, "CO", "2", 15, -3) + marked(60, 565, "CH", "4", 14.4, -3) + marked(60, 550, "N", "2", 7.2, -3) + placed(((70.6, 550), "O"))
+
 LEVEL = {
+    "caption above a value with a note mark": (NOTED + marked(230, 580, "10.1", "1", 19.5) + marked(230, 565, "11.0", "2", 19.5, size=8), [
+        *JOINED_LEFT, *CAPTION_ABOVE[0], *table("Country/2019/2020/2021", "Austria/10.1\u00b9/11.2/12.4", "New Jersey^a/11.0\u00b2/6.4/6.6")]),
+    "caption above lowered text": (GASES, [
+        *JOINED_LEFT, "```", *CAPTION_ABOVE[0], "Gas                     2023         2024          2025", "CO\u2082                     11           12            13",
+        "CH\u2084                     21           22            23", "N\u2082O                     31           32            33", "```"]),
+    **{name: (below_prose(CAPTION_ABOVE + SPARSE) + rule, [
+        *JOINED_LEFT, "```", *CAPTION_ABOVE[0], "Harbour                 2023         2024          2025", "Alder                   11           12",
+        "Birch                   21           22", "Cedar                   31           32            33", "```"])
+       for name, rule in (("caption above a column with few values", ""), ("caption above few values and a rule", "".join(
+           "%d 591 m %d 591 l S\n" % ends for ends in ((60, 223), (225, 323), (325, 423), (425, 520)))))},
+    "caption above a single label": (below_prose(CAPTION_ABOVE + SINGLE), [
+        *JOINED_LEFT, "```", *CAPTION_ABOVE[0], "                        2023         2024          2025", "                        11           12            13",
+        "Birch                   21           22            23", "                        31           32            33", "```"]),
     "chart above its caption": (placed(*DRAWN, ((60, 606), CAPTION)), [
         "```", "40", "       Alder", "30", "             Birch", "20", "10", "    2019  2020 2021", "```", CAPTION]),
     "chart over a long row of years": (placed(*DRAWN[:-3], ((90, 622), " ".join(map(str, range(2010, 2019))))), [
@@ -56,6 +122,16 @@ LEVEL = {
     "chart with an axis on each side": (placed(*DRAWN, *(((200, y), str(int(text) + 40)) for (_, y), text in AXIS)), [
         "```", "40                 80", "       Alder", "30                 70", "             Birch", "20                 60", "10                 50",
         "    2019  2020 2021", "```"]),
+    "table with raised marks below prose": (RAISED, ["```", *LEFT, *RAISED_ROWS, "```"]),
+    "small label over the sign of its lane": (LANES, [
+        "```", *LEFT, "Lane                    control                    total", "                         0.25ng                    2ug",
+        "                        +    -", "Alder                   90           89            87", "Birch                   4            5             6", "```"]),
+    "word over the end of its merged cells": (OVER + placed(((129.8, 670), "Boats by sex and of the kinds in March")), [
+        *table("Harbour/2023/2024/2025", "Alder/11/12/13", "Boats by sex and of the kinds in March///2022", "Birch/21/22/23", "Cedar/31/32/33"), *JOINED_LEFT]),
+    "larger word beside small ones under a rule": (TWO_SIZES, [
+        "```", "Harbour               2023          2024          2025", "Alder                 11            12            13",
+        " " * 45 + "rent", " " * 50 + "each", " " * 45 + "per day",
+        "Birch                 21            22            23", "Cedar                 31            32            33", "```", *JOINED_LEFT]),
     "table without rules": (rows(FIGURES, (60, 230, 330, 430)), [" ".join(line) for line in FIGURES]),
     "labels and values": (rows(DETAILS, (60, 300)), [" ".join(line) for line in DETAILS]),
     "columns of prose": (rows(SIDES, (60, 300)), [*JOINED_LEFT, *JOINED_RIGHT]),
@@ -74,6 +150,10 @@ def test_level_lines_are_columns_only_when_sentences_run_on(tmp_path):
     _, receipt, actual = rendered_pages(tmp_path, {name: drawing for name, (drawing, _) in LEVEL.items()})
     # THEN prose reads column by column, a value stays on the line of its label, and no page is left out
     assert (actual, receipt["not_carried"]) == ({name: expected for name, (_, expected) in LEVEL.items()}, PDF_NOT_CARRIED), "a value without its label has no meaning"
+    # THEN ASCII text keeps a raised mark apart from its number and every value in its column
+    folded = pdf.render_pdf(tmp_path / "pages.pdf")[0]
+    assert selfcheck.chapter_lines(folded, "Page %d" % (list(LEVEL).index("table with raised marks below prose") + 1)) == [
+        "```", *LEFT, *RAISED_ASCII, "```"], "a note mark may not become a digit of the value"
 
 
 FORMS = {

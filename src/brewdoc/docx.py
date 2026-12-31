@@ -17,7 +17,7 @@ from brewdoc._docx_styles import (BULLET, W, W_STRICT, WordStyles, _integer, _se
 from brewdoc._formula import _run_character, linear_formula, office_formula
 from brewdoc._symbols import symbol_text
 from brewdoc.common import (CONTENTS, OBJECT_KINDS, OBJECT_OMISSION, STYLE_OMISSION, UNDESCRIBED, UNNAMED, UNPRINTED,
-                            BrewdocError, Rendered, Route, TextRun, _alternate_branches, _assemble,
+                            BrewdocError, Rendered, Route, TextRun, _AddedCells, _alternate_branches, _assemble,
                             _check_zip_members, _flat_list, _link_tokens, _list_marker, _local_name,
                             _note_blocks, _object_line, _opc_main_part, _optional_xml_part, _part_at_objects,
                             _plain_line, _relationship_part, _resolve_ooxml_part, _run_label, _run_text,
@@ -151,6 +151,7 @@ class _Document:
         self.notes: dict[tuple[str, str | None], Element] = {}
         self.numbers: dict[tuple[str, str | None], int] = {}
         self.cited: list[Element] = []                          # notes in reference order
+        self.added = _AddedCells()
         optional: dict[str, Element | None] = {}
         for relationship in self._resolve(package, part, root, budget):
             kind = relationship.get("Type", "").rpartition("/")[2]
@@ -416,10 +417,14 @@ class _Document:
             cells = []
             for cell in self._inside(row, ("tc",)):
                 cells.append(self._cell(cell, story))
-                cells += [""] * (_columns(_word_child(cell, "tcPr"), "gridSpan", 1) - 1)
+                span = _columns(_word_child(cell, "tcPr"), "gridSpan", 1) - 1
+                self.added.charge(span)
+                cells += [""] * span
             if cells:
                 before, after = (_columns(_word_child(row, "trPr"), name, 0) for name in ("gridBefore", "gridAfter"))
+                self.added.charge(before + after)
                 rows.append([""] * before + cells + [""] * after)
+        self.added.charge_short_rows(rows)
         return rows
 
     def _cell(self, cell: Element, story: Element) -> str:

@@ -15,6 +15,7 @@ PROCESS_LIMIT = 768 * 1048576
 SCRIPT_STACK = 8 * 1048576
 THREAD_STACK = SCRIPT_STACK + 262144
 STEP_SECONDS = 2.0
+SCRIPT_LIMIT = 24 * 1048576  # Bytes of one script file or module.
 STORAGE_LIMIT = 1048576
 POST_BODY_LIMIT = 1048576  # Decoded bytes of one body.
 COOKIE_LIMIT = 100
@@ -24,8 +25,8 @@ COOKIE_WRITES, COOKIE_WRITE_BYTES = 1000, 1048576
 HINT_LIMIT = 32  # Requests that the parent is told of before the page makes them.
 # Names that Google's tags put into the links of a page, with a new number in each run. The jar and the page drop them.
 TRACKER_COOKIES = "_ga(?:_.+)?|_gid|_gac_.+|_gcl_.+|FPLC"
-# Timer callbacks that may run, and timers that may wait at the same time.
-TIMER_CALLBACK_LIMIT, WAITING_TIMER_LIMIT = 600, 400
+# Timer callbacks that may run, and timers of the page that may wait at the same time. More of them never run.
+TIMER_CALLBACK_LIMIT, WAITING_TIMER_LIMIT = 800, 1000
 
 # The browser layer in load order. All files share one function scope, so this order is part of the behavior.
 GLUE_FILES = tuple(Path(__file__).with_name("glue") / name for name in (

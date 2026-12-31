@@ -295,10 +295,12 @@ def test_failed_worker_never_becomes_a_timeout_fallback_and_is_reaped(source, re
     processes = _replace_worker(monkeypatch, source)
     # WHEN the page is captured
     code, receipt, markdown = htmlurl._run_url(URL, output, render_js=True)
-    # THEN the failure refuses, the output stays and no process is left
-    assert (code, markdown, receipt["acquisition"]["capture_status"], output.read_bytes(),
-            [process.returncode for process in processes]) == (
-        1, "", "refused", b"previous output\n", [returncode]), "a failed worker must never look like a slow one"
+    acquisition = receipt["acquisition"]
+    # THEN the loaded page replaces the output, the failure is named and no process is left
+    assert (code, _chapter_body(markdown), acquisition["capture_status"], acquisition["errors"], acquisition["first_cause"],
+            acquisition["snapshot"]["kind"], output.read_bytes(), [process.returncode for process in processes]) == (
+        0, "Initial article\n", "partial", [{"category": "engine_stopped", "resource_url": None}], None,
+        "initial_html_content_fallback", markdown.encode("utf-8"), [returncode]), "a failed worker must never look like a slow one"
     with pytest.raises(ProcessLookupError):
         os.kill(processes[0].pid, 0)
 

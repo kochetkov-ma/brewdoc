@@ -70,16 +70,23 @@ def _code_script(text: str, position: str) -> str:
     return text.replace(script, written)
 
 
+def _is_slide(attributes: dict[str, str | None]) -> bool:
+    """Tell whether `slick` or `tiny-slider` made an element a slide and not a copy of one.
+    Before 2.9.3 `tiny-slider` marks a copy only by taking its `id` away; each other slide has one."""
+    names = (attributes.get("class") or "").split()
+    return ("slick-slide" in names and "slick-cloned" not in names
+            or "tns-item" in names and "tns-slide-cloned" not in names and bool(attributes.get("id")))
+
+
 def _aria_hidden(attributes: dict[str, str | None]) -> bool:
-    """Tell whether `aria-hidden` hides an element. The slides of a `slick` show take turns, so only its copies count.
+    """Tell whether `aria-hidden` hides an element. The slides of a show take turns, so only its copies count.
     An open dialog sets its mark before `aria-hidden` on what it covers, but behind it on what was hidden already."""
     if (attributes.get("aria-hidden") or "").strip().lower() != "true":
         return False
     if attributes.get("data-aria-hidden") == "true" and next(
             name for name in attributes if name in ("aria-hidden", "data-aria-hidden")) == "data-aria-hidden":
         return False
-    names = (attributes.get("class") or "").split()
-    return "slick-slide" not in names or "slick-cloned" in names
+    return not _is_slide(attributes)
 
 
 def _roomless(name: str, attributes) -> bool:
@@ -97,7 +104,7 @@ _LEVELS = {"sup": "^", "sub": "_"}
 
 
 class _Neighbours:
-    """Remember the last character of a line and what was left out behind it, for HTML and EPUB trees alike.
+    """Remember the last 3 characters of a line and what was left out behind it, for HTML and EPUB trees alike.
     `sign` goes to the place that `read` returns."""
 
     __slots__ = ("before", "level", "place", "shown", "left", "sign")
@@ -141,9 +148,10 @@ class _Neighbours:
         power = not self.level.startswith(level) and self.left.strip() in ("", "^", "_")
         apart = self.place is not None and self.before and not power and _fuses(self.before, text, self.shown)
         place = self.place if apart else None
-        number = self.shown and self.left in (".", ",", ":") and self.before.isdigit() and text[0].isdigit()
+        number = self.shown and self.left in (".", ",", ":") and self.before[-1:].isdigit() and text[0].isdigit()
         self.sign = self.left if number else " "
-        self.before, self.level, self.place, self.shown, self.left = text[-1], level, None, False, ""
+        self.before = re.sub(r"\s+", " ", self.before + text)[-3:]
+        self.level, self.place, self.shown, self.left = level, None, False, ""
         return place
 
 

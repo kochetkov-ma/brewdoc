@@ -10,7 +10,7 @@ from brewdoc import _urlchoice, _urlnotice, htmlurl
 from brewdoc._urljs.causes import cause
 from table_contract import outcomes
 from test_html import supported_html
-from test_html_url import because, page_hop, serve
+from test_html_url import page_hop, serve
 from test_html_url_primary import LOGIN, URL, shown
 
 pytestmark = supported_html
@@ -117,7 +117,7 @@ CONTENT = {
     "price and legal link beside an error": ALERT + '<div><span>12 EUR</span><a href="/privacy">Privacy notice</a></div>'}
 
 
-def test_page_with_nothing_but_a_notice_after_its_scripts_is_refused_by_name(monkeypatch):
+def test_page_with_nothing_but_a_notice_after_its_scripts_is_printed_in_doubt(monkeypatch):
     # GIVEN shells whose scripts showed a notice alone, or a short page that means what it says
     def text(html):
         """Convert one page without scripts."""
@@ -125,12 +125,11 @@ def test_page_with_nothing_but_a_notice_after_its_scripts_is_refused_by_name(mon
         return htmlurl._run_url(URL, body_only=True)[2]
 
     rows = {name: (html, (0, "settled", "javascript_dom", [], text(html))) for name, html in CONTENT.items()}
-    for name, (html, kind) in NOTICES.items():
-        reason = because("URL page shows only %s after its scripts" % kind)["reason"]
-        rows[name] = html, (1, "refused", None, ["no_readable_text"], reason)
+    for name, (html, _kind) in NOTICES.items():
+        rows[name] = html, (0, "partial", "javascript_dom", ["notice_only"], text(html))
     # WHEN each is converted with its scripts
     found, expected = outcomes(rows, lambda html: shown(monkeypatch, SHELL, html))
-    # THEN only the notices are refused, and the reason names what stands there
+    # THEN all are printed, and the receipt marks only the notices
     assert found == expected, "a notice is no content, and a short honest page is no notice"
 
 

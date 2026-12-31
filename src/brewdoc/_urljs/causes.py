@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 from brewdoc._urlpolicy import _browser_headers, _refused_header
 
 KINDS = ("browser_function", "script_error", "request_header", "request_method", "limit", "scripts_not_started",
-         "loading_text")
+         "loading_text", "captcha")
 # Global names of browsers, supported by the engine or not.
 FUNCTIONS = frozenset("""
     AbortController AbortSignal AbstractRange AnalyserNode Animation AnimationEvent Atomics Attr Audio
@@ -112,7 +112,10 @@ HEADERS = frozenset("""
 METHODS = frozenset(("CONNECT", "DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT", "TRACE"))
 LIMITS = frozenset(("bytes", "cpu_step", "dom", "heap", "jobs", "repeated_post", "requests", "script_size", "storage", "time",
                     "timers"))
-NAMES = {"browser_function": FUNCTIONS | MEMBERS, "request_header": HEADERS, "request_method": METHODS, "limit": LIMITS}
+CAPTCHAS = frozenset(("akamai", "anubis", "arkose", "aws-waf", "bunkerweb", "cloudflare", "datadome", "ddos-guard", "fastly", "friendlycaptcha",
+                      "generic", "hcaptcha", "human", "qrator", "recaptcha", "yandex-smartcaptcha"))
+NAMES = {"browser_function": FUNCTIONS | MEMBERS, "request_header": HEADERS, "request_method": METHODS, "limit": LIMITS,
+         "captcha": CAPTCHAS}
 _BUDGETS = {"URL aggregate byte limit exceeded: %d": "bytes", "URL response byte limit exceeded: %d": "bytes",
             "URL request count limit exceeded: %d": "requests"}
 _LINES = 100_000_000

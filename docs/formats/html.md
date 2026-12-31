@@ -26,7 +26,8 @@ Caption: Florence's weekly lesson timetable
 |---|---|
 | `<h1>` to `<h6>` | `###` to `######`. With `--body-only` the top heading is `#` |
 | `2<sup>n+1</sup>`, `log<sub>2</sub>8` | `2^(n+1)`, `log₂8` |
-| Formula in MathML | `1/2`, or `` $`\frac{1}{2}`$ `` when the page holds TeX |
+| `10<sup><math><mn>6</mn></math></sup>`, `v<sup>6<br>7</sup>` | `10⁶`, `v^(6 7)` |
+| Formula in MathML | `1/2`, or `` $`\frac{1}{2}`$ `` when the page holds TeX, outside raised text |
 | `<del>shall</del>` | `~~shall~~` |
 | `<code>`, `<pre>` | `` `code` ``, a fenced block with its language |
 | Task list | `- [x] done`, `- [ ] open` |
@@ -77,13 +78,14 @@ body content outside the selected article or main subtree and navigation inside 
 - Form fields and their values. Labels, useful button texts and the checkboxes of task lists stay.
 - Drawings (SVG) apart from their text, canvas, audio, video and embedded pages.
 - Pictures without a description.
-- Content that the page itself hides, for example with `hidden` or `aria-hidden="true"`. The slides of a `slick` slide show are printed, each once, although all but the current one have `aria-hidden="true"`. So is what an open dialog covers, if the dialog marked it with `data-aria-hidden="true"`. What was hidden before the dialog opened stays out.
+- Content that the page itself hides, for example with `hidden` or `aria-hidden="true"`. The slides of a `slick` or `tiny-slider` show are printed, each once, although all but the current one have `aria-hidden="true"`. So is what an open dialog covers, if the dialog marked it with `data-aria-hidden="true"`. What was hidden before the dialog opened stays out.
 
 Where a browser shows something that BrewDoc leaves out, a space keeps the text around it apart:
 
 - Hidden text that is still visible (`aria-hidden`), form fields, embedded pages, video and audio with controls: between numbers and between words, so `Week 2•10 hours` prints `Week 2 10 hours`. A single `.`, `,` or `:` without a blank beside it stays between two digits, as in `$19.99`.
-- Pictures without a description, drawings, empty elements with `aria-hidden`, such as icons, and text with `visibility:hidden`: only beside a number. A word with an icon inside stays whole, and a raised or lowered text stays attached to the number before it, as in `10⁶`, but not to what follows: `10² 3`. An empty icon without `aria-hidden` leaves nothing.
+- Pictures without a description, drawings, empty elements with `aria-hidden`, such as icons, and text with `visibility:hidden`: only beside a number. `19 €`, a picture and `10` print `19 € 10`, but a sign that is not right behind the digits, as in `19,- €` or `5 Mio. €`, joins what follows, and so does a next price that starts with its sign. A word with an icon inside stays whole, and a raised or lowered text stays attached to the number before it, as in `10⁶`, but not to what follows: `10² 3`. An empty icon without `aria-hidden` leaves nothing.
 - A page number in a page break marker (`doc-pagebreak`): only between numbers.
+- Right beside a formula (`math`) none of these adds a space, nor behind a formula and a currency sign: `10` with a raised formula `6`, a picture and `5` print `10⁶5`.
 - What takes no room in a browser, such as `hidden` or `display:none`, leaves nothing: `12<span hidden>x</span>7` prints `127`.
 
 ## Limits
@@ -116,7 +118,7 @@ The first rule that fits decides:
 3. The first `<meta>` in the first 1,024 bytes that names one.
 4. UTF-8.
 
-A label for a single-byte character set gives way when the text is valid UTF-8. When UTF-8 does not fit either, BrewDoc looks for a later `<meta>` and then guesses between Windows-1252, Windows-1251 and KOI8-R from the bytes. A guess stands in the receipt as `charset_fallback`. If the server names an unknown character set, BrewDoc does not guess. Text that fits no rule is refused.
+A label for a single-byte character set gives way when the text is valid UTF-8. When UTF-8 does not fit either, BrewDoc looks for a later `<meta>` and then guesses between Windows-1252, Windows-1251 and KOI8-R from the bytes. A guess stands in the receipt as `charset_fallback`. If the server names an unknown character set, BrewDoc does not guess. Text that fits no rule is refused, but [printed with `�`](../web.md) with `--url`.
 
 ### Escaping
 

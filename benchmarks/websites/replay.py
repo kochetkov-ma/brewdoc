@@ -42,6 +42,7 @@ CLIENT = "Mozilla/5.0 (compatible; page-recorder/1)"
 SAFE = ("GET", "HEAD", "OPTIONS")
 PAUSE = 1.0  # Seconds between two requests to one host.
 LIMIT = 64 * 1048576
+SECRET = re.compile(r"cookie|auth|key|token|secret|session|passw|pwd|credential|jwt|signature|csrf|xsrf|bearer|hmac|ticket")  # In names of headers.
 LIVE_WINDOWS = 600, 1200  # Seconds for scripts and for a whole page while the pauses above count too.
 
 
@@ -64,8 +65,13 @@ def key(method: str, url: str, body: bytes) -> tuple[str, str, str]:
 
 
 def hidden(sent: dict[str, str]) -> dict[str, str]:
-    """Return the headers without the value of a cookie."""
-    return {name: "hidden" if name == "cookie" else value for name, value in sent.items()}
+    """Return the headers without the values of cookies, logins and keys."""
+    return {name: "hidden" if SECRET.search(name) else value for name, value in sent.items()}
+
+
+def masked(entry: dict) -> dict:
+    """Return a stored request with its headers masked, because older recordings hold keys in clear."""
+    return {**entry, "sent": entry["sent"] and hidden(entry["sent"])}
 
 
 class Recording:
@@ -78,6 +84,7 @@ class Recording:
         self.delay, self.under_way, self.overlapped = delay, Counter(), []
         self.lock = threading.Lock()
         for answer in answers:
+            answer = masked(answer)
             name = key(answer["method"], answer["url"], b"")[:2] + (answer["request_body_sha256"],)
             self.answers.setdefault(name, []).append(answer)
 
@@ -91,7 +98,7 @@ class Recording:
                 or [item for item in self.answers.get(name, []) if self.given.get(id(item), exact) == exact])
 
     def ask(self, method: str, url: str, sent: dict[str, str], body: bytes) -> dict | None:
-        """Look for the answer without the cookie, which no file may show."""
+        """Look for the answer without cookies and keys, which no file may show."""
         return self.answer(method, url, hidden(sent), body)
 
     def answer(self, method: str, url: str, sent: dict[str, str], body: bytes) -> dict | None:
@@ -416,7 +423,7 @@ class LiveRecording(Recording):
         self.recorder, self.turns, self.refused = Recorder(timeout), Counter(), []
 
     def ask(self, method: str, url: str, sent: dict[str, str], body: bytes) -> dict | None:
-        """Return the next answer to a request with these headers, and store a new one without the cookie."""
+        """Return the next answer to a request with these headers, and store a new one without cookies and keys."""
         gap = {"method": method, "url": url, "sent": hidden(sent), "request_body_sha256": digest(body) if body else ""}
         name = key(method, url, b"")
         turn = json.dumps([name, gap["sent"]], sort_keys=True)
@@ -449,10 +456,10 @@ def run_page(python: Path, store: Path, page_id: str, folder: Path, soft: float,
                        stdin=subprocess.DEVNULL, stdout=errors, stderr=errors, check=False)
 
 
-def sets_cookies(page: dict, gaps: list[dict]) -> bool:
-    """Tell whether an answer of the page sets a cookie or one of its requests carried one."""
+def needs_session(page: dict, gaps: list[dict]) -> bool:
+    """Tell whether an answer of the page sets a cookie or a missed request held a value that `hidden` masks."""
     names = {name.lower() for answer in page["answers"] for name, _ in answer.get("headers", [])}
-    return "set-cookie" in names or any("cookie" in gap["sent"] for gap in gaps)
+    return "set-cookie" in names or any(SECRET.search(name) for gap in gaps for name in gap["sent"])
 
 
 def for_post(request: dict) -> bool:
@@ -503,7 +510,8 @@ def record_whole(store: Path, page_id: str, page: dict, versions: tuple[Path, ..
 
 
 def save_page(store: Path, manifest: dict, page_id: str, page: dict) -> None:
-    """Write one page file and the manifest with its new hash."""
+    """Write one page file without keys, and the manifest with its new hash."""
+    page = page | {part: [masked(item) for item in page[part]] for part in ("answers", "refused") if part in page}
     path = store / "pages" / f"{page_id}.json"
     path.write_text(json.dumps(page, indent=1), encoding="utf-8")
     manifest["files"][f"pages/{page_id}.json"] = digest(path.read_bytes())
@@ -512,15 +520,15 @@ def save_page(store: Path, manifest: dict, page_id: str, page: dict) -> None:
 
 def record(store: Path, result: dict, retry: bool, timeout: float, versions: tuple[Path, ...] = ()) -> tuple[list[str], int]:
     """Fetch the misses of one result into the store; return lines and 0 when a new replay can go further.
-    A page that sets cookies is recorded again as a whole with both `versions`, once unless `retry` asks for more."""
+    A page that uses cookies or keys is recorded again as a whole with both `versions`, once unless `retry` asks for more."""
     manifest, recorder, lines, added = verify_store(store), Recorder(timeout), [], 0
     for page_id, judged in result["pages"].items():
         if not judged["missing"]:
             continue
         page = json.loads((store / "pages" / f"{page_id}.json").read_text(encoding="utf-8"))
-        cookies = sets_cookies(page, judged["missing"])
+        session = needs_session(page, judged["missing"])
         sendable = any(not for_post(gap) and not gap["request_body_sha256"] for gap in judged["missing"])
-        if cookies and versions and sendable and (retry or not page.get("whole")):
+        if session and versions and sendable and (retry or not page.get("whole")):
             fresh_page, report = record_whole(store, page_id, page, versions, timeout)
             time.sleep(PAUSE)
             if fresh_page:
@@ -541,8 +549,8 @@ def record(store: Path, result: dict, retry: bool, timeout: float, versions: tup
             if gap["request_body_sha256"] or gap["method"] not in SAFE:
                 reasons.append(f"  {label} | not sent: it has a body or changes data")
                 continue
-            if cookies and not for_post(gap):
-                reasons.append(f"  {label} | not sent: the page sets cookies, " + (
+            if session and not for_post(gap):
+                reasons.append(f"  {label} | not sent: the page uses cookies or keys, " + (
                     "it was already recorded as a whole" if page.get("whole") else "name both versions with --env"))
                 continue
             entry, body = (refused.get((gap["method"], gap["url"])), None)

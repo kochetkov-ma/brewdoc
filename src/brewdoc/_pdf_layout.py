@@ -10,7 +10,7 @@ import unicodedata
 from bisect import bisect_left, bisect_right
 from collections import Counter, defaultdict
 from copy import copy
-from itertools import groupby, pairwise, zip_longest
+from itertools import accumulate, groupby, pairwise, zip_longest
 from operator import attrgetter, itemgetter
 
 from pdfminer.encodingdb import name2unicode
@@ -20,7 +20,7 @@ from pdfminer.pdftypes import PDFStream, dict_value, list_value, resolve1, strea
 from pdfminer.psparser import KWD, LIT, PSException, PSLiteral
 from pdfminer.utils import apply_matrix_pt, get_bound
 from brewdoc._vendor.pdfplumber.page import Page, PDFPageAggregatorWithMarkedContent
-from brewdoc._vendor.pdfplumber.utils import extract_text, get_bbox_overlap, resolve_and_decode
+from brewdoc._vendor.pdfplumber.utils import extract_text, extract_words, get_bbox_overlap, resolve_and_decode
 from brewdoc._vendor.pdfplumber.utils.exceptions import PdfminerException
 
 from brewdoc._inspection_common import InspectionContext, InspectionLimit
@@ -28,13 +28,13 @@ from brewdoc._pdf_columns import RULE, charts, page_boxes, reading_order
 from brewdoc._pdf_content import ContentError, iter_content
 from brewdoc._pdf_fonts import PDF_FONT_GLYPHS, type1_encoding
 from brewdoc._pdf_forms import add_form_values
-from brewdoc._pdf_lines import (SUBSCRIPT, WORD_GAP, _baseline_lines, _clean, _line_chars, _lines, _prose_runs, _split_runs,
-                                _tabular_run, is_tabular, margin_band, space_unit)
+from brewdoc._pdf_lines import (MARK, SUBSCRIPT, WORD_GAP, _baseline_lines, _clean, _line_chars, _lines, _prose_runs, _script_units,
+                                _scripts, _spaced, _split_runs, _tabular_run, is_tabular, margin_band, space_unit)
 from brewdoc._pdf_structure import Line, one_line, styled_line
 from brewdoc._pdf_tables import SNAP as RULE_SNAP
 from brewdoc._pdf_tables import (AMOUNT, YEAR, Component, Resolved, _bold, _cell_text, _continues, _cuts_number, components, paired_component,
                                  resolve)
-from brewdoc.common import CID_RE
+from brewdoc.common import CID_RE, _ascii_notation
 
 # Layout thresholds, measured on real documents.
 WIDE_TABLE = 0.60        # a ruled table this wide stands in no column of the page
@@ -45,6 +45,7 @@ MIN_REGION = 4.0         # a band thinner than this holds no line
 MIN_RULE_COLUMNS = 4     # a rule cut into fewer pieces is an underline, not a column grid
 GRID_ROW_COLUMNS = 3     # a row filling this many columns is using the grid
 GRID_ROW_SHARE = 3       # and one row in this many must, or the band is prose beside a rule
+MAX_RISE = 2 / 3         # in sizes of the larger sign: small text further over or under it is a label
 TABLE_CAPTION_RE = re.compile(r"^\s*table\s+\d+", re.I)
 MATH_FONT_RE = re.compile(r"(?:CMMI|CMSY|CMEX)B?\d*|Symbol(?:MT)?")
 PAGE_NUMBER_RE = re.compile(r"^(?:page\s+)?\d+(?:\s*(?:of|/)\s*\d+)?$", re.I)
@@ -92,8 +93,51 @@ def _bands(lines) -> list[list]:
     return bands
 
 
-def _layout_block(page, band, tally: dict, *, preserve_unicode: bool) -> list[str]:
+def _nearest(glyphs, char):
+    """The one of these glyphs, ordered from left to right, that starts closest to `char`; `char` itself if there is none."""
+    at = bisect_left(glyphs, char["x0"], key=itemgetter("x0"))
+    return min(glyphs[max(0, at - 1):at + 1] or [char], key=lambda c: abs(c["x0"] - char["x0"]))
+
+
+def _with_scripts(chars, band, *, preserve_unicode: bool) -> list:
+    """Glyphs of a layout block; the first one of a raised or lowered run holds the whole script on the line of its base."""
+    spaces, written, gone = {c["_source_index"]: c for c in chars if c["text"].isspace()}, {}, set()
+    for line in band:
+        marks = _scripts(line["chars"])
+        if not marks:
+            continue
+        for word in extract_words(_spaced(line["chars"], spaces), y_tolerance=2 * max(c["size"] for c in line["chars"]),
+                                  return_chars=True, **WORD_GAP):
+            glyphs = {c["_source_index"]: c for c in word["chars"]}
+            text, plain, own = "", [c for i, c in glyphs.items() if i not in marks], {i: marks[i] for i in glyphs if i in marks}
+            for kind, run in groupby(word["chars"], key=lambda c: marks.get(c["_source_index"], ("",))[0]):
+                run = list(run)
+                base = _nearest(plain, run[0])
+                if kind in ("sub", "super") and abs(run[0]["bottom"] - base["bottom"]) > MAX_RISE * base["size"]:
+                    for char in run:
+                        del own[char["_source_index"]]
+            for unit, index in _script_units(word["chars"], own):
+                if index in own:
+                    # ASCII notation is longer, so it must take its room before the columns are laid out.
+                    unit = unit if preserve_unicode else _ascii_notation(unit, text[-1:])
+                    base = _nearest(plain, glyphs[index])
+                    written[index] = {"text": " " * text.endswith(" ") + unit, "top": base["top"], "bottom": base["bottom"]}
+                text += unit
+            for scripted, run in groupby(word["chars"], key=lambda c: c["_source_index"] in own):
+                run, holder = list(run) if scripted else [], {}
+                # A script ends where its last glyph ends, else a blank would come before the text after it.
+                for char, end in zip(run, accumulate((c["x1"] for c in run), max)):
+                    holder = written.get(char["_source_index"], holder)
+                    holder["x1"] = end
+            gone.update(own)
+    return [dict(c, **written.get(c["_source_index"], {})) for c in chars if c["_source_index"] in written or c["_source_index"] not in gone]
+
+
+def _layout_block(page, band, tally: dict, *, preserve_unicode: bool, scripts: bool = False) -> list[str]:
+    """Print a band with its places kept; `scripts` is for lines of `_baseline_lines`, whose glyphs share one baseline."""
     crop = _line_crop(page, band)
+    if scripts and crop:
+        crop.objects["char"] = _with_scripts(crop.chars, band, preserve_unicode=preserve_unicode)
     text = _clean((crop or page).extract_text(layout=True, **WORD_GAP) or "", tally,
                   keep_layout=True, preserve_unicode=preserve_unicode)
     rows = [row for row in text.split("\n") if row.strip()]
@@ -135,6 +179,7 @@ def _is_record(rows) -> bool:
 
 
 def _caption_table(page, band, start: int, end: int, tally: dict, *, preserve_unicode: bool) -> list[list] | None:
+    """Read a captioned table by its text columns; an empty list means that they left out a glyph or tore a line."""
     rows = band[start:end]
     crop = _line_crop(page, rows)
     if crop is None:
@@ -143,9 +188,13 @@ def _caption_table(page, band, start: int, end: int, tally: dict, *, preserve_un
     if not tables or _cuts_number(sorted({x for c in tables[0].cells for x in (c[0], c[2])}), _lines(crop.chars)):
         return None
     # The text strategy lays a row edge on every baseline, so widely leaded tables gain empty rows.
-    grid = [row for row in tables[0].extract() if any(cell and cell.strip() for cell in row)]
+    grid = [[_marked(crop, box, cell) if box and cell else cell for box, cell in zip(row.cells, texts, strict=True)]
+            for row, texts in zip(tables[0].rows, tables[0].extract(), strict=True) if any(cell and cell.strip() for cell in texts)]
     if len(grid) < MIN_TABULAR_LINES or max((len(row) for row in grid), default=0) < 2:
         return None
+    # A column with few values gets no edge, so its glyphs would be left out; lowered text would get rows of its own.
+    if len(grid) > end - start or _ink_of([[cell or "" for cell in row] for row in grid]) != _ink_of([[word["text"] for word in crop.extract_words()]]):
+        return []
     return _clean_rows(grid, tally, preserve_unicode=preserve_unicode)
 
 
@@ -185,7 +234,8 @@ def _band_blocks(page, band, flags: list[bool], tally: dict, margins: list,
         blocks += [("text", head), ("table", grid), ("text", tail)]
         tally["tables"] += 1
     elif end - start >= MIN_TABULAR_LINES:
-        ruled = _rule_table(page, band, columns) if columns else None
+        # A caption table that left out a glyph or tore a line becomes a block: the rule grid would cut its headers.
+        ruled = _rule_table(page, band, columns) if columns and grid is None else None
         if ruled:
             first, last, cells = ruled
             blocks += [("text", lines(band[:first])),
@@ -193,7 +243,7 @@ def _band_blocks(page, band, flags: list[bool], tally: dict, margins: list,
                        ("text", lines(band[last:]))]
             tally["tables"] += 1
         else:
-            blocks.append(("block", _layout_block(page, band, tally, preserve_unicode=preserve_unicode)))
+            blocks.append(("block", _layout_block(page, band, tally, preserve_unicode=preserve_unicode, scripts=True)))
     else:
         blocks.append(("text", lines(band)))
     return [block for block in blocks if block[1]]
@@ -249,7 +299,7 @@ def _text_region(page, chars, bars, tally: dict, margins: list,
             part = [line for _, line in part]
             if listed:
                 tally["text_regions"] += 1
-                blocks.append(("block", _layout_block(page, part, tally, preserve_unicode=preserve_unicode)))
+                blocks.append(("block", _layout_block(page, part, tally, preserve_unicode=preserve_unicode, scripts=True)))
                 continue
             flags = [is_tabular(line, unit) for line in part]
             blocks += _band_blocks(page, part, flags, tally, margins, columns, preserve_unicode=preserve_unicode)
@@ -832,9 +882,8 @@ def _unmerge(words, xs: list[float], cells: list[str], unused: set[int]) -> list
             out.append(cells[index])
             index = end
             continue
-        left, right = xs[index] - 0.5, xs[min(end, len(xs) - 1)] + 0.5
-        out.append(" ".join(word["text"] for word in words
-                            if left <= word["x0"] and word["x1"] <= right))
+        # A word that reaches over the last boundary belongs to the cell of its centre.
+        out.append(" ".join(word["text"] for word in words if xs[index] <= (word["x0"] + word["x1"]) / 2 < xs[min(end, len(xs) - 1)]))
         out += [""] * (end - index - 1)
         index = end
     return out
@@ -859,10 +908,11 @@ def _table_cells(source, table, xs, words) -> list[list[str]]:
 
 def _marked(source, box, cell):
     """Set a small raised or lowered note apart from the number it touches: `1` before `138,923` is no digit of it."""
-    chars = [c for c in source.chars if c["text"].strip() and _inside(c, box)]
+    inside = [c for c in source.chars if _inside(c, box)]
+    chars, spaces = [c for c in inside if c["text"].strip()], {c["_source_index"]: c for c in inside if c["text"].isspace()}
     sizes = [c["size"] for c in chars] or [1]
     same = Counter("".join(c["text"] for c in chars)) == Counter("".join(cell.split()))
-    return _cell_text(chars, {}) if same and min(sizes) <= SUBSCRIPT * max(sizes) else cell
+    return _cell_text(chars, spaces) if same and min(sizes) <= MARK * max(sizes) else cell
 
 
 def _trim(grid: list[list[str]]) -> list[list[str]]:
@@ -1111,6 +1161,12 @@ def _rule_rows(band, xs: list[float], opening: float) -> tuple[int, int]:
     return _tabular_run([fits(line) and line["bottom"] <= opening + RULE_SNAP for line in band])
 
 
+def _ink_of(rows) -> Counter:
+    """Count the printed characters of these cells, with scripts as plain ones."""
+    text = unicodedata.normalize("NFKC", "".join(cell for row in rows for cell in row))
+    return Counter(re.sub(r"[\s^_()]", "", text).translate({0x2212: "-", 0x2044: "/"}))
+
+
 def _rule_table(page, band, columns: tuple[list[float], float, float]):
     """Read bands adjoining a rule grid, preserving merged words and source-word bounds."""
     # Must adjoin the ruling: short prose lines fit any grid. Outer boundaries come from the
@@ -1140,7 +1196,7 @@ def _rule_table(page, band, columns: tuple[list[float], float, float]):
     # A real table fills three or more columns on roughly half its rows; prose beside a rule
     # reaches a few percent and belongs in a fixed-width block.
     gridded = sum(1 for row in cells if sum(1 for cell in row if cell.strip()) >= GRID_ROW_COLUMNS)
-    if not cells or gridded * GRID_ROW_SHARE < len(cells):
+    if not cells or gridded * GRID_ROW_SHARE < len(cells) or _ink_of(cells) != _ink_of([[word["text"] for word in words]]):
         return None
     return start, end, cells
 

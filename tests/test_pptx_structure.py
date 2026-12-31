@@ -6,9 +6,9 @@ import zipfile
 
 import pytest
 
-from brewdoc import common
+from brewdoc import BrewdocError, common
 from brewdoc.pptx import _render_presentation, render_presentation
-from table_contract import outcomes
+from table_contract import outcomes, refusal
 from test_presentations import (A, P, base_parts, body, group, notes, paragraph, picture, pptx, relationship,
                                 relationships, shape, slide, table)
 
@@ -478,3 +478,35 @@ def test_speaker_notes_keep_paragraphs_lists_and_links(tmp_path):
     actual, expected = outcomes({name: (*row[:2], row[2:]) for name, row in SPOKEN.items()}, converted)
     # THEN every paragraph is a block of its own and damaged relationships cost only the link
     assert actual == expected, "notes must read like the slide text"
+
+
+SHORT = table([[("a", {}), ("b", {})], [("c", {})]])
+# name: (empty cells added, table of each slide, Markdown of each table).
+ADDED = {
+    "short-rows": (3, [table([[("a", {}), ("b", {})], [("c", {})], []])], ["| a | b |\n| --- | --- |\n| c |  |\n|  |  |"]),
+    "two-slides": (2, [SHORT, SHORT], ["| a | b |\n| --- | --- |\n| c |  |"] * 2),
+    "cells-of-the-file-are-not-added": (1, [table([[("a", {"gridSpan": "2"}), ("", {"hMerge": "1"})], [("c", {})]])],
+                                        ["| a |  |\n| --- | --- |\n| c |  |"]),
+}
+
+
+def test_cells_added_to_tables_are_limited_for_the_whole_presentation(tmp_path, monkeypatch):
+    # GIVEN slides whose short table rows need a known number of empty cells
+    wanted = {name: (*given, (tables, "OOXML added table cells limit exceeded: %d" % (given[0] - 1)))
+              for name, (*given, tables) in ADDED.items()}
+
+    def at_the_limit(amount, tables):
+        """Return the tables at the exact amount and the refusal at one less."""
+        parts = {"slides/%d.xml" % number: slide(item) for number, item in enumerate(tables, 1)}
+        package = base_parts([("rId%d" % number, name, False) for number, name in enumerate(parts, 1)])
+        path = pptx(tmp_path / "one.pptx", {**package, **{"deck/" + name: part for name, part in parts.items()}})
+        monkeypatch.setattr(common, "ADDED_CELLS", amount)
+        blocks = body(_render_presentation(path)[0]).split("\n\n")
+        monkeypatch.setattr(common, "ADDED_CELLS", amount - 1)
+        return ([block.strip() for block in blocks if block.startswith("|")],
+                refusal(_render_presentation, path, error=BrewdocError))
+
+    # WHEN the limit is that number, and then one less
+    actual, expected = outcomes(wanted, at_the_limit)
+    # THEN the exact number gives complete tables and one more is refused by name
+    assert actual == expected, "the limit must be exact and count the tables of all slides together"

@@ -8,13 +8,14 @@ import time
 
 import pytest
 
-from brewdoc import _urlpage, htmltext
+from brewdoc import _urlpage, htmltext, htmlurl
 from brewdoc._urlpage import (_client_redirect, _embedded_snapshot, _lacks_text, _no_text_refusal, _page_check, _page_parts,
                               _script_gain, _script_redirect, _snapshot)
 from brewdoc.common import BrewdocError
+from table_contract import outcomes
 from test_html import supported_html
 from test_html_url import (AIRBNB_DATA, AIRBNB_SHELL, ARTICLE, AWS_WAF_GOKU, BROWSER_CHECK, BUNKERWEB_ARTICLE, BUNKERWEB_LINK, CLOUDFLARE,
-                           HN_SHELL, LOGIN_FORM, PAGE, PROSE, SMALL_PAGE, SMARTCAPTCHA, aws_waf)
+                           HN_SHELL, LOGIN_FORM, PAGE, PROSE, SMALL_PAGE, SMARTCAPTCHA, aws_waf, page_hop, played, serve)
 
 pytestmark = supported_html
 
@@ -175,9 +176,14 @@ def captcha_shell(source):
             '<script src="/static/js/main.js"></script></body></html>' % source)
 
 
+def named(found):
+    """Return the check that a page shows, else its decision."""
+    return found.captcha or found.kind
+
+
 def case(kind, html, *headers, url=PAGE, **options):
     """Pair the expected decision with the check of one page."""
-    return kind, lambda: _page_check(html, url, headers, **options).kind
+    return kind, lambda: named(_page_check(html, url, headers, **options))
 
 
 def auto(starts, body):
@@ -185,7 +191,7 @@ def auto(starts, body):
     def check():
         """Name the reason to run scripts, if any."""
         found = _page_check("<html><body>%s</body></html>" % body, PAGE, (), render_js="auto")
-        return found.kind or ("sparse" if found.sparse else None)
+        return named(found) or ("sparse" if found.sparse else None)
     return starts, check
 
 
@@ -195,14 +201,14 @@ def beside(starts, content, body, head="<title>Cup</title>", mode="auto"):
         """Judge the page before its scripts."""
         found = _page_check("<html><head>%s<noscript>%s</noscript></head><body>%s</body></html>" % (head, content, body), PAGE, (),
                             render_js=mode)
-        return found.kind or ("sparse" if found.sparse else None), found.unseen
+        return named(found) or ("sparse" if found.sparse else None), found.unseen
     return starts, check
 
 
 def after(kind, source, rendered):
     """Pair the expected decision with the check of a page whose scripts turned `source` into `rendered`."""
-    return kind, lambda: _page_check(rendered, PAGE, (), scripting=True, before=_page_check(
-        source, PAGE, (), render_js="auto")).kind
+    return kind, lambda: named(_page_check(rendered, PAGE, (), scripting=True, before=_page_check(
+        source, PAGE, (), render_js="auto")))
 
 
 CHALLENGES = {
@@ -335,7 +341,9 @@ STARTUP = {
     **{"inline script that leaves: " + code: auto("shell", "<script>%s</script>" % code) for code in (
         "s='/en/';location=s", "window.location.href = '/en/'", "document.location='/en/'", "self.location.assign('/en/')",
         "top.location.replace(`${home}/en/`)", "if(a==b)window.top.location.href='/en/'")},
-    **{"inline script that stays: " + code: auto(None, "<script>%s</script>" % code) for code in (
+    "inline script beside nothing to print": auto("shell", "<div id=a></div><script>var h='<p>25</p>';document.getElementById('a').innerHTML=h</script>"),
+    "reloading script beside nothing to print": auto("shell", "<script>document.cookie='a=1';location.reload()</script>"),
+    **{"inline script that stays: " + code: auto(None, "<p>Lisbon.</p><script>%s</script>" % code) for code in (
         "if(location=='/en/')go()", "if(location.href === '/en/')go()", "$location.replace('/en/')", "map.location='/en/'",
         "location.hash='a'", "const relocation='/en/'", "f=location=>1")},
     "leaving script beside a label": auto("shell", "<p>Loading\u2026</p>" + LEAVE),
@@ -690,6 +698,90 @@ def test_text_of_noise_is_no_evidence_about_the_page():
     assert found == [None] * 6 + ["shell"], "only what a reader sees may decide"
 
 
+HALL = '<div id="app" aria-hidden="true"><main><p>Hall 7 opens at 9</p></main></div>'
+SHOWN_HALL = HALL.replace("aria-hidden", 'data-aria-hidden="true" aria-hidden', 1)
+OFFER = '<div class="overlay"><div role="dialog"><p>Choose a city</p></div></div>'
+COOKIES = '<div role="alertdialog"><p>We use cookies</p></div>'
+HIDDEN_MENU = '<div class="menu" aria-hidden="true">Menu 24</div>'
+LETTER = "<p>Get our letter and 10 percent off</p>"
+LINKS = '<div aria-hidden="true">%s<button>Buy 2</button></div>' % ('<a href="https://x.test/7">Hall 7 and more</a>' * 9)
+LIVE = '<div aria-live="polite">%s</div>'
+COVERED = {  # Body, and the body of its snapshot where that differs.
+    "dialog-covers-app": (HALL + LIVE % "" + OFFER, SHOWN_HALL + LIVE % "" + OFFER),
+    "cookie-dialog-covers-app": (COOKIES + HALL + LIVE % "Dialog opened", COOKIES + SHOWN_HALL + LIVE % "Dialog opened"),
+    "native-dialog": (HALL + '<dialog open=""><p>Offer</p></dialog>', SHOWN_HALL + '<dialog open=""><p>Offer</p></dialog>'),
+    "tracker-pixel-beside": tuple(app + '<img width="1" src="https://t.example/p">' + OFFER for app in (HALL, SHOWN_HALL)),
+    "modal-without-role": (HALL + '<div aria-modal="true">Offer</div>', SHOWN_HALL + '<div aria-modal="true">Offer</div>'),
+    "two-dialogs-cover-app": (HALL + COOKIES + OFFER, SHOWN_HALL + COOKIES + OFFER),
+    "frame-and-video-beside-app": tuple(app + '<iframe src="/x"></iframe><video src="a.mp4"></video>' + COOKIES
+                                        for app in (HALL, SHOWN_HALL)),
+    "parts-without-a-place-beside-app": tuple(
+        '<meta itemprop="name" content="Hall"><noscript><iframe src="/tag"></iframe></noscript>' + app
+        + '<link rel="stylesheet" href="/late.css"><br><hr><input type="hidden" value="7">' + OFFER for app in (HALL, SHOWN_HALL)),
+    "captcha-frame-beside-app": tuple(app + '<div style="visibility:hidden"><div><iframe src="/bframe"></iframe></div></div>' + OFFER
+                                      for app in (HALL, SHOWN_HALL)),
+    "other-parts-stay-hidden": tuple(app + '<div aria-hidden="true" style="display:none">Tip</div><p hidden="">Old</p>' + OFFER
+                                     for app in (HALL, SHOWN_HALL)),
+    "closed-dialog-of-its-own": tuple(app + '<div role="dialog" aria-hidden="true">%s</div>' % LETTER + OFFER for app in (HALL, SHOWN_HALL)),
+    "second-closed-dialog": tuple(app + '<div aria-hidden="true"><div role="dialog">%s</div></div>' % LETTER + OFFER
+                                  for app in (HALL, SHOWN_HALL)),
+    "menu-hidden-before": tuple(app + '<div aria-hidden="true" data-aria-hidden="true">Menu 24</div>' + OFFER
+                                for app in (HALL, SHOWN_HALL)),
+    "closed-dialog": (HALL + "<dialog><p>Offer</p></dialog>",),
+    "dialog-hidden-by-style": (HALL + '<div role="dialog" style="display:none">Offer</div>',),
+    "dialog-inside-hidden-child": ('<div aria-hidden="true"><p>Hall 7</p><div role="dialog">Offer</div></div>',),
+    "dialog-without-text": (HALL + '<div role="dialog"></div>',),
+    "menu-beside-readable-page": (HIDDEN_MENU + "<main><p>Hall 7</p></main>" + COOKIES,),
+    "menu-beside-readable-live-page": (HIDDEN_MENU + LIVE % ("<p>Hall 7</p>" * 9) + COOKIES,),
+    "menu-beside-page-that-holds-the-dialog": (HIDDEN_MENU + '<div id="app"><p>Hall 7</p>' + COOKIES + "</div>",),
+    "menu-beside-pictures-and-the-dialog": (HIDDEN_MENU + '<div><img alt="Hall 7">' + COOKIES + "</div>",),
+    "menu-beside-header": (HIDDEN_MENU + "<header>Shop</header>" + COOKIES,),
+    "menu-beside-bare-text": (HIDDEN_MENU + "Hall 7" + COOKIES,),
+    "menu-beside-empty-app": (HIDDEN_MENU + '<div id="root"></div>' + COOKIES,),
+    "hidden-by-a-rule-too": ("<style>[aria-hidden=true]{display:none}</style>" + HALL + OFFER,),
+    "hidden-by-its-class-too": ("<style>@media screen{p,.off{visibility:hidden}}</style>" + HALL.replace("<div", '<div class="off"', 1) + OFFER,),
+    "hidden-by-opacity-too": (HALL.replace("<div", '<div style="opacity:0"', 1) + OFFER,),
+    "hidden-by-a-rule-that-another-may-undo": ("<style>.x>.on{display:none}.on{opacity:1}</style>" + HALL.replace("<div", '<div class="on"', 1) + OFFER,),
+    "rules-that-do-not-hide-it": tuple(
+        '<style>@media print{#app{display:none}}.on{opacity:1}.off,.on.off,p{opacity:0}/*}*/.on .x{display:none}.on::before{display:none}</style>'
+        + app.replace("<div", '<div class="on"', 1) + OFFER for app in (HALL, SHOWN_HALL)),
+    "nested-aria-hidden": ("<main>" + HALL + "</main>" + OFFER,),
+    "links-beside-frame": (LINKS + '<iframe src="/x"></iframe>' + COOKIES,),
+    "loading-label-beside-video": ('<div aria-hidden="true"><p>Loading…</p><p>0%</p></div><video src="a.mp4"></video>' + COOKIES,),
+    "template-beside-page-hidden-by-style": (
+        '<div aria-hidden="true"><p>{{title}}: {{price}} EUR, {{stock}} in stock, 2 days</p></div><div style="display:none"><p>Hall 7</p></div>' + COOKIES,),
+    "no-dialog": (HALL + "<div><p>Choose a city</p></div>",)}
+
+
+def test_page_behind_an_open_dialog_is_shown_only_if_the_dialog_covers_all_of_it():
+    # GIVEN pages with a part hidden by `aria-hidden`, with and without an open dialog over the whole rest
+    # WHEN each becomes a snapshot
+    found = {name: _snapshot("<body>%s</body>" % body, PAGE, uncover=True)[0].decode() for name, (body, *_shown) in COVERED.items()}
+    # THEN only what the dialog covers is marked as shown
+    assert found == {name: "<html><head></head><body>%s</body></html>" % bodies[-1] for name, bodies in COVERED.items()}, \
+        "a hidden menu beside a readable page must stay hidden"
+
+
+def test_styles_of_a_page_behind_a_dialog_are_read_in_linear_time():
+    # GIVEN opacities that are almost zero, in a style and in a rule
+    zeros, started = "opacity:" + "0" * 500_000 + "x", time.process_time()
+    pages = [HALL.replace("<div", '<div style="%s"' % zeros, 1) + OFFER, "<style>#app{%s}</style>" % zeros + HALL + OFFER]
+    # WHEN each becomes a snapshot
+    found = [b'data-aria-hidden="true"' in _snapshot(page, PAGE, uncover=True)[0] for page in pages]
+    # THEN they hide nothing, in a time that only one pass allows
+    assert (found, time.process_time() - started < 2) == ([True, True], True), "a long number must not cost the time limit"
+
+
+def test_long_text_behind_a_dialog_hides_no_bot_check():
+    # GIVEN a long page behind a dialog that asks for a proof, and behind one that only offers something
+    story = '<div aria-hidden="true"><p>%s</p></div><div role="dialog"><p>%%s</p></div>' % ("Hall 7 opens at 9. " * 80)
+    # WHEN each is checked before and after its scripts
+    found = {text: [_page_check(story % text, PAGE, (), scripting=scripting).captcha for scripting in (False, True)]
+             for text in ("Please enable cookies", "Choose a city")}
+    # THEN the dialog alone decides
+    assert found == {"Please enable cookies": ["generic"] * 2, "Choose a city": [None] * 2}, "long text behind the dialog must not hide a bot check from the receipt"
+
+
 def test_snapshot_freezes_targets_charset_and_base():
     # GIVEN pages whose links, declarations or base need the page address
     pages = {
@@ -724,14 +816,14 @@ def page_base(href):
         return str(refusal)
 
 
-def test_unreadable_base_is_ignored_and_a_foreign_kind_of_base_refuses():
+def test_unusable_base_is_ignored():
     # GIVEN bases that no browser can parse, and bases outside the URL rules
     broken = ["http://[", "http://a b/"]
-    refused = ["file:///etc/", "javascript:alert(1)", "https://user:secret@example.com/", "https://example.com:444/"]
+    foreign = ["file:///etc/", "javascript:alert(1)", "https://user:secret@example.com/", "https://example.com:25/"]
     # WHEN each page is frozen
-    found = {href: page_base(href) for href in broken + refused}
-    # THEN the page address stands in for a broken base only
-    assert found == dict.fromkeys(broken, PAGE) | dict.fromkeys(refused, "URL page base refused"), \
+    found = {href: page_base(href) for href in broken + foreign}
+    # THEN the page address stands in for each
+    assert found == dict.fromkeys(broken + foreign, PAGE), \
         "links must never resolve against an unsafe base"
 
 
@@ -762,7 +854,7 @@ def test_script_gain_counts_every_part_a_reader_had():
         "dash filled": ("<p>Fare: -</p>", "<p>Fare: 25 \u20ac</p>", (True, False)),
         "few words translated": ("<p>Shop Home</p>", "<p>Loja</p>" + "<p>Kettle 25 EUR</p>" * 20, (False, False)),
         "number among few words lost": ("<p>Fare 25</p>", "<p>word</p>" * 60, (False, False)),
-        "unusable base": (CONTACT, '<base href="ftp://a.test/">' + filled, (False, False))}
+        "unusable base": (CONTACT, '<base href="ftp://a.test/">' + filled, (True, False))}
     # WHEN each pair is compared
     found = {name: gain(static, scripted) for name, (static, scripted, _result) in pages.items()}
     # THEN a script may add text, but every lost sign, link, picture or cell counts
@@ -784,6 +876,8 @@ def test_full_receipt_keeps_every_entry_about_the_whole_page():
 
 
 SETTINGS = "<main><h1>Explore projects</h1><p>42 projects match.</p></main><script>window.gon={address:'%s'}</script>"
+LIBRARY = '<script async src="https://www.google.com/recaptcha/api.js"></script>'
+OWN = '<script src="/app.js"></script>'
 FRAME = '<h1>One moment</h1><p>Confirm that you are human.</p><iframe src="%s"></iframe>'
 
 
@@ -819,6 +913,7 @@ FRAME = '<h1>One moment</h1><p>Confirm that you are human.</p><iframe src="%s"><
     pytest.param("cloudflare", BOXED % ("cf-turnstile", "challenges.cloudflare.com/turnstile/v0/api.js"), id="turnstile-box-with-a-late-script"),
     pytest.param(None, "<h1>How checks work</h1><p>A check sets _cf_chl_opt or gokuProps, adds __cf_chl_f_tk or loads "
                  "/.well-known/ddos-guard/check.js.</p>", id="article-about-checks"),
+    pytest.param(None, "<p>Fares.</p>" + FRAME % "https://hcaptcha.com.fares.test/anchor", id="host-that-only-begins-like-a-service"),
     pytest.param("ddos-guard", '<p>One moment.</p><script src="/.well-known/ddos-guard/js-challenge/index.js"></script>', id="ddos-guard-script"),
     pytest.param("aws-waf", '<p>One moment.</p><script>window.gokuProps={"key":"a"}</script>', id="aws-settings"),
     pytest.param("cloudflare", '<p>A verificar se é humano.</p><form action="/?__cf_chl_f_tk=a"></form>'
@@ -827,16 +922,54 @@ FRAME = '<h1>One moment</h1><p>Confirm that you are human.</p><iframe src="%s"><
                  id="cloudflare-watching-an-ordinary-page"),
     pytest.param("recaptcha", FRAME % "https://www.google.com/recaptcha/api2/anchor?k=1"
                  + '<script src="https://www.google.com/recaptcha/api.js?render=6LcA"></script>', id="recaptcha-score-and-frame"),
+    pytest.param("shell", LIBRARY + OWN, id="empty-page-with-the-library-and-its-own-script"),
+    pytest.param("recaptcha", LIBRARY, id="empty-page-with-the-library-alone"),
+    pytest.param("recaptcha", LIBRARY + OWN + '<iframe hidden src="https://www.google.com/recaptcha/api2/anchor?k=1"></iframe>',
+                 id="empty-page-with-the-library-and-a-frame"),
+    pytest.param("recaptcha", LIBRARY + OWN + '<div class="g-recaptcha"></div>', id="empty-page-with-the-library-and-a-box"),
+    pytest.param("recaptcha", "<title>Confirm that you are human</title></head>" + LIBRARY + OWN, id="empty-page-with-the-library-and-a-robot-title"),
+    pytest.param("recaptcha", LIBRARY + OWN + "<noscript>Confirm that you are not a robot</noscript>",
+                 id="empty-page-with-the-library-and-a-robot-fallback"),
+    pytest.param("recaptcha", LIBRARY + '<script src="https://www.googletagmanager.com/gtm.js"></script>',
+                 id="empty-page-with-the-library-and-only-a-tracker-beside"),
+    pytest.param("shell", LIBRARY + OWN + "<p>Welcome</p>", id="library-and-one-word-of-text"),
+    pytest.param("shell", LIBRARY + OWN + '<script src="https://challenges.cloudflare.com/turnstile/v0/api.js"></script>',
+                 id="empty-page-with-the-library-and-turnstile-too"),
+    pytest.param("shell", LIBRARY + OWN + '<script>window._cf_chl_opt={cType:"managed"}</script>',
+                 id="empty-page-with-the-library-and-a-cloudflare-mark"),
 ])
 def test_only_the_address_of_a_script_or_frame_names_a_captcha(decision, body):
     # GIVEN a short page with a captcha address in its settings, a link, a script or a frame
     started = time.thread_time()
     # WHEN it is checked
-    found = _page_check("<html><body>%s</body></html>" % body, PAGE, (), render_js="auto").kind
+    head, _end, body = body.rpartition("</head>")
+    found = _page_check("<html><head>%s</head><body>%s</body></html>" % (head, body), PAGE, (), render_js="auto")
     spent = time.thread_time() - started
     # THEN only an address that the page loads counts
-    assert found == decision, "a captcha address in plain text must not refuse a readable page, and a loaded one must"
+    assert named(found) == decision, "a captcha address in plain text must not refuse a readable page, and a loaded one must"
     assert spent < 0.5, "a page must not outlast its deadline in the check"
+
+
+def test_empty_page_with_the_recaptcha_library_is_judged_after_its_scripts(monkeypatch):
+    # GIVEN an empty page that links the library and a script of its own, and what that made of it
+    text = "<main><p>%s</p></main>" % ("We sell pears and plums. " * 60)
+    refused = (1, "URL page has no readable text, only a captcha or bot check: recaptcha")
+    table = {"filled": ("auto", text, (0, "We sell pears and plums. " * 59 + "We sell pears and plums.\n")),
+             "still empty": ("auto", "", refused), "asks for the box": ("auto", '<div class="g-recaptcha"></div>', refused),
+             "asks in words": ("auto", "<p>Confirm that you are not a robot</p>", (
+                 0, "Confirm that you are not a robot\n")), "scripts off": (None, text, refused)}
+
+    def convert(mode, added):
+        """Return the exit code and the text or refusal."""
+        serve(htmlurl, monkeypatch, {PAGE: page_hop("<html><body>%s</body></html>" % (LIBRARY + OWN))})
+        played(monkeypatch, "<html><body>%s</body></html>" % (LIBRARY + OWN + added))
+        code, receipt, markdown = htmlurl._run_url(PAGE, render_js=mode, body_only=True)
+        return code, markdown or receipt["reason"]
+
+    # WHEN each is converted
+    found, expected = outcomes(table, convert)
+    # THEN only a page that its scripts filled converts
+    assert found == expected, "the library alone may start scripts, but never open a page that shows nothing or a check"
 
 
 @pytest.mark.parametrize("starts,body", [

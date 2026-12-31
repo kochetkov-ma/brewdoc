@@ -73,6 +73,26 @@ class BrewdocError(Exception):
         self.hint = hint
 
 
+ADDED_CELLS = 4_194_304                     # empty cells that spans, margins and short rows add to all tables of a file
+
+
+@dataclass(slots=True)
+class _AddedCells:
+    """Count the empty cells that the tables of one Word or PowerPoint file need beside their own."""
+
+    count: int = 0
+
+    def charge(self, amount: int) -> None:
+        """Refuse too many empty cells before they take memory."""
+        if self.count + amount > ADDED_CELLS:
+            raise BrewdocError("OOXML added table cells limit exceeded: %d" % ADDED_CELLS)
+        self.count += amount
+
+    def charge_short_rows(self, rows: list[list[str]]) -> None:
+        """Count what `markdown_table` adds to rows shorter than the longest."""
+        self.charge(max(map(len, rows), default=0) * len(rows) - sum(map(len, rows)))
+
+
 @dataclass(slots=True)
 class _ZipBudget:
     """Count selected ZIP/XML reads against limits fixed for one operation."""
@@ -1026,14 +1046,17 @@ _UNSEEN = "\xad\u200b\u200c\u200d\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u206
 # Behind one of these a number or a word starts anew.
 _AFTER_PART = ".,:;!?%\xb0\u2026)]}\xbb\u201d\u2030\u2032\u2033"
 _STARTS_PART = re.compile(r"[^\W_]|[$\xa2-\xa5\u20a0-\u20cf]|[-+.\u2212][0-9]")
+# A price ends in its sign. `$`, `\xa3` and `\xa5` behind a space belong to the next number, as in `5 $10`.
+_PRICE = re.compile(r"\d(?:[$\xa3\xa5]|[ \xa0\u202f]?[\xa2\xa4\u20a0-\u20cf])\Z")
 
 
 def _fuses(before: str, text: str, words: bool) -> bool:
-    """Tell whether `text` right behind `before` would read as one word or number, although something stood between.
-    Without `words` only numbers count."""
-    start = _STARTS_PART.match(text)
-    ends = before.isalnum() or before in _AFTER_PART or unicodedata.category(before)[0] == "M"   # `है` ends in one
-    return start is not None and ends and (words or before.isdigit() or start[0][-1].isdigit())
+    """Tell whether `text` right behind `before`, up to 3 characters, would read as one word or number, although
+    something stood between. Without `words` only numbers count."""
+    start, last = _STARTS_PART.match(text), before[-1]
+    ends = (last.isalnum() or last in _AFTER_PART or unicodedata.category(last)[0] == "M"        # `है` ends in one
+            or _PRICE.search(before) is not None)
+    return start is not None and ends and (words or last.isdigit() or start[0][-1].isdigit())
 
 
 def _part_at_objects(runs: list[TextRun], places: list[int]) -> list[TextRun]:
@@ -1042,13 +1065,18 @@ def _part_at_objects(runs: list[TextRun], places: list[int]) -> list[TextRun]:
     if not places:
         return runs
     places, after, position, waiting = set(places), "", "", False
+    ends = [""]
+    for run in runs:
+        # The number, the blanks and the sign of a price may be runs of their own; a line break ends it.
+        ends.append(re.sub(r"[^\S\n]+", " ", ends[-1] + run.text.strip(_UNSEEN))[-3:])
     for index in range(len(runs) - 1, -1, -1):
         waiting = waiting or index + 1 in places
         text = runs[index].text.strip(_UNSEEN)
         if not text:
             continue
-        if waiting and after and runs[index].position.startswith(position) and _fuses(text[-1], after, True):
-            runs[index] = replace(runs[index], text=runs[index].text + " ")
+        if waiting and after and runs[index].position.startswith(position):
+            if _fuses(ends[index + 1], after, True):
+                runs[index] = replace(runs[index], text=runs[index].text + " ")
         after, position, waiting = (text + after)[:2], runs[index].position, False
     return runs
 

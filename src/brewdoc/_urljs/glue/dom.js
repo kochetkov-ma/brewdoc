@@ -3,7 +3,7 @@
 
   // LinkeDOM supplies HTMLBaseElement but does not register it or reflect its href.
   class DocumentBase extends HTMLBaseElement {
-    constructor(...args) { super(...args); hasBase = true; }
+    constructor(...args) { super(...args); bases++; onlyBase = this; }
     set href(value) { this.setAttribute('href', asString(value)); }
     get href() {
       const raw = this.getAttribute('href');
@@ -84,6 +84,8 @@
     while (next && next !== theirs[two]) next = childAfter(next);
     return next ? 4 : 2;
   });
+  const isEqual = saved(Node$1.prototype.isEqualNode);
+  setMethod(Node$1.prototype, 'isEqualNode', function (other) { return !!other && isEqual(this, other); });
   // core-js gives class lists the iterator of arrays. So they answer by index too, and markup never asks an iterator.
   const eachToken = saved(Set.prototype.forEach);
   const tokenText = list => {

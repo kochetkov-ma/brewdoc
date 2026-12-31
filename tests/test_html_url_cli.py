@@ -55,6 +55,9 @@ WRONG_MODES = {
     "post-without-scripts": (["--url", URL, "--allow-post", "--no-render-js"], "--allow-post needs page scripts"),
     "no-post-without-address": (["--no-allow-post"], "--no-allow-post requires --url"),
     "post-on-and-off": (["--url", URL, "--allow-post", "--no-allow-post"], "argument --no-allow-post: not allowed with argument --allow-post"),
+    "private-without-address": (["--allow-private"], "--allow-private requires --url"),
+    "insecure-without-address": (["--insecure"], "--insecure requires --url"),
+    "short-insecure-with-a-file": (["page.html", "-k"], "--insecure requires --url"),
     "name-without-address": (["--user-agent", "Ferry/1.0"], "--user-agent requires --url"),
     "name-only-spaces": (["--url", URL, "--user-agent", "  "], NO_NAME),
     "name-line-break": (["--url", URL, "--user-agent", "Ferry\r\nCookie: a=b"], NO_NAME),
@@ -96,6 +99,9 @@ MODES = {
         "render_js": "implicit", "user_agent": "Ferry/1.0 (plan; +https://example.com/)"},
     ("--user-agent=-", "--render-js", "never"): {"render_js": None, "user_agent": "-"},
     ("--user-agent", "x" * 5000, "--allow-post"): {"render_js": "implicit", "user_agent": "x" * 5000},
+    ("--insecure",): {"render_js": "implicit", "insecure": True},
+    ("--allow-private",): {"render_js": "implicit", "allow_private": True},
+    ("-k", "--no-render-js"): {"render_js": None, "insecure": True},
     ("--no-links",): {"render_js": "implicit", "links": False},
     ("--article",): {"render_js": "implicit", "article": True},
     ("--body-only", "--fetch-css"): {"render_js": "implicit", "body_only": True, "fetch_css": True},
@@ -113,7 +119,7 @@ def test_url_cli_forwards_its_options_and_prints_exact_receipt_then_unicode(monk
         found[flags] = (cli.main(["--url", URL, *flags]), calls.copy(), capsys.readouterr().out)
     # THEN it is forwarded once and stdout preserves the exact result
     options = {"timeout": 30.0, "sheets": None, "artifact_outputs": None, "article": False, "body_only": False, "links": True,
-               "fetch_css": False, "allow_post": True, "user_agent": None}
+               "fetch_css": False, "allow_post": True, "user_agent": None, "insecure": False, "allow_private": False}
     printed = json.dumps(RECEIPT, ensure_ascii=True, sort_keys=True) + "\n" + MARKDOWN
     assert found == {flags: (0, [(URL, None, options | changed)], printed) for flags, changed in MODES.items()}, \
         "URL CLI must preserve Unicode and the acquisition receipt"
@@ -151,21 +157,21 @@ def test_url_cli_explains_partial_capture_in_first_line_only(monkeypatch, capsys
 
 
 @pytest.mark.parametrize("flags,omissions", [([], []), (["--no-links"], [LINKS_OMISSION])], ids=["links", "no-links"])
-def test_url_cli_malformed_disposition_prints_only_a_media_refusal(monkeypatch, capsys, flags, omissions):
-    # GIVEN an octet-stream response whose Content-Disposition parameters are malformed
+def test_url_cli_picture_prints_only_a_media_refusal(monkeypatch, capsys, flags, omissions):
+    # GIVEN a picture without a type, whose Content-Disposition parameters are malformed too
     calls = []
-    hop = ok((OCTET, ("Content-Disposition", MALFORMED_DISPOSITION)), b"%PDF-")
-    monkeypatch.setattr(htmlurl, "_request", lambda url, *args: (calls.append(url), hop)[1])
+    hop = ok((OCTET, ("Content-Disposition", MALFORMED_DISPOSITION)), b"\x89PNG")
+    monkeypatch.setattr(htmlurl, "_request", lambda url, *args, **options: (calls.append(url), hop)[1])
     expected = dict(refused(ROUTES[".html"], SECRET_SHOWN, SECRET_URL, "media", SECRET_SHOWN, http_status=200,
                             render_js="auto"),
-                    **because("URL content disposition refused"), not_carried=[*HTML_OMISSIONS, *omissions])
+                    **because("URL document format not recognized"), not_carried=[*HTML_OMISSIONS, *omissions])
     assert calls == [], "acquisition starts without a request"
     # WHEN the CLI acquires the URL
     code = cli.main(["--url", SECRET_URL, *flags])
     # THEN exit 1 prints the exact receipt with the redacted URL and the requested omission, and no Markdown
     assert (code, calls, capsys.readouterr().out) == (
         1, [SECRET_URL], json.dumps(expected, ensure_ascii=True, sort_keys=True) + "\n",
-    ), "a malformed Content-Disposition must refuse at media, not crash the CLI"
+    ), "binary data must refuse at media, not crash the CLI"
 
 
 LINKED_PAGE = ('<p>See <a href="https://example.com/docs">docs</a></p>'
@@ -203,21 +209,3 @@ def test_url_cli_renders_standard_links_or_omits_destinations_with_exact_receipt
     assert (code, rendering_stdout(captured.out), captured.err, calls, rendering_bytes(out.read_bytes()), actual[2]) == (
         0, json.dumps(expected, ensure_ascii=True, sort_keys=True) + "\n", "", [URL], document.encode("utf-8"), document,
     ), "URL HTML must carry standard links, or omit only destinations with --no-links"
-
-
-def test_url_document_with_no_links_refuses_at_options_after_classification(tmp_path, monkeypatch, capsys):
-    # GIVEN a PDF response requested with --no-links
-    url = "https://example.com/files/report"
-    body = pdf_bytes(tmp_path)
-    calls = serve(htmlurl, monkeypatch, {url: ok((("Content-Type", "application/pdf"),), body)})
-    response = {"entity_bytes": len(body), "entity_sha256": sha256(body),
-                "body_bytes": len(body), "body_sha256": sha256(body)}
-    expected = dict(refused(ROUTES[".pdf"], url, url, "options", None, final_url=url, response=response,
-                            http_status=200, render_js="auto"), **because("--no-links is an HTML-only option"))
-    assert calls == [], "acquisition starts without a request"
-    # WHEN the CLI acquires the document URL
-    code = cli.main(["--url", url, "--no-links"])
-    # THEN the detected PDF route refuses at options with the HTML-only message
-    assert (code, calls, capsys.readouterr().out) == (
-        1, [url], json.dumps(expected, ensure_ascii=True, sort_keys=True) + "\n",
-    ), "--no-links with a document URL must refuse at options with the detected route"

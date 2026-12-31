@@ -5,18 +5,12 @@
   globalThis.__smallPolicy = () => +!!elementsNamed(/^meta$/i, node =>
     lowerCase(rawAttribute(node, 'http-equiv') ?? '') === 'content-security-policy').length;
   globalThis.__smallSetBase = url => { baseURL = url; };
-  globalThis.__smallRoute = () => route.href;
+  // Also settles a base that nothing has read yet, for the snapshot.
+  globalThis.__smallRoute = () => { readBase(); return route.href; };
+  // `import.meta.resolve` of a module at this address. A bare name is no address and throws a TypeError.
+  globalThis.__smallResolver = base => name => parseURL(`${name}`, matches(/^\.{0,2}\//, `${name}`) ? parseURL(base) : null).href;
   globalThis.__smallPending = () => pending.size;
   globalThis.__smallViolation = () => violation ? 'hard' : pageLimit;
-  // These walks run after every task, so an unchanged page keeps the last answer.
-  const oncePerChange = walk => {
-    let version = -1, answer;
-    return () => {
-      const now = pageVersion();
-      if (version !== now) { answer = walk(); version = now; }
-      return answer;
-    };
-  };
   const walked = create(null);
   // Following the links costs a third of a selector search. On an unchanged page every element was seen.
   const newElements = (name, wanted) => {
@@ -45,8 +39,8 @@
       nodes.push(node);
       found.push({ kind, url });
     }
-    if (nodes.length && hasBase) {
-      // `readBase` may refuse the page for a changed base, so the links wait until something else has read it.
+    if (nodes.length && bases) {
+      // `readBase` may write a changed base in full, so the links wait until something else has read it.
       const base = baseWithAddress();
       if (base !== baseElement || (base && rawAttribute(base, 'href') || '') !== baseValue) return '[]';
     }
@@ -131,7 +125,8 @@
     if (rawAttribute(node, 'data-aria-hidden') === 'true')
       for (let next = node[NEXT]; next.name !== 'aria-hidden'; next = next[NEXT]) if (next.name === 'data-aria-hidden') return false;
     const names = rawAttribute(node, 'class') ?? '';
-    return !matches(/(?:^|\s)slick-slide(?!\S)/, names) || matches(/(?:^|\s)slick-cloned(?!\S)/, names);
+    return matches(/(?:^|\s)(?:slick|tns-slide)-cloned(?!\S)/, names)
+      || !matches(rawAttribute(node, 'id') ? /(?:^|\s)(?:slick-slide|tns-item)(?!\S)/ : /(?:^|\s)slick-slide(?!\S)/, names);
   }
   // The selector library needs built-ins that a page may have broken. Then nothing counts as found.
   const firstMatch = selector => { try { return queryOne(selector); } catch { return null; } };
@@ -167,7 +162,7 @@
     return +(waiting && !concealed(area));
   });
   // Characters that the page shows now, without menus, footers and side notes. Reading `body` would add a missing head.
-  globalThis.__smallShown = oncePerChange(() => {
+  const shownText = globalThis.__smallShown = oncePerChange(() => {
     let size = 0;
     for (let node = pageDocument[NEXT]; node && node !== pageDocument[END]; node = node[NEXT]) {
       if (node.nodeType === 3) size += trimText(node[VALUE]).length;
@@ -176,15 +171,18 @@
     }
     return size;
   });
-  globalThis.__smallTimers = checkContent => {
-    const waiting = create(null), found = hostList();
+  // Written by hand, because the host asks twice per pass and a page may keep 1,000 timers.
+  globalThis.__smallTimers = (checkContent, onlyDue) => {
+    const waiting = create(null);
+    let found = '';
     timers.each(({ due, delay, ticked, frame, targets }, id) => {
+      if (onlyDue && due > clock) return;
       let content = false;
       for (let index = 0; checkContent && index < targets.length; index++)
         content ||= waiting[targets[index]] ??= needsContent(targets[index]);
-      found.push({ id, due, repeat: !!ticked, frame, moving: frame || !!ticked && delay <= 100, content });
+      found += `${found && ','}{"id":${id},"due":${due},"repeat":${!!ticked},"frame":${frame},"moving":${frame || !!ticked && delay <= 100},"content":${content}}`;
     });
-    return controlJSON(found);
+    return `[${found}]`;
   };
   // Tells whether the callback ran, because an earlier one may have cancelled it.
   globalThis.__smallRunTimer = id => {
@@ -199,6 +197,7 @@
     return 1;
   };
   globalThis.__smallLeft = () => leftFor;
+  globalThis.__smallIgnored = () => ignoredTimers;
   globalThis.__smallTask = () => { looks = 0; };
   globalThis.__smallClock = microseconds => { frameTime = undefined; return clock += microseconds / 1000; };
   globalThis.__smallErrors = () => controlJSON(errors);

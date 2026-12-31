@@ -37,7 +37,7 @@
     static abort(reason) { const signal = new AbortSignal(); stop(signal, reason); return signal; }
     static timeout(delay) {
       const signal = new AbortSignal();
-      setTimer(() => stop(signal, new DOMException('signal timed out', 'TimeoutError')), delay);
+      setTimer(() => stop(signal, new DOMException('signal timed out', 'TimeoutError')), delay, false, [], false, 0);
       return signal;
     }
     static any(signals) {
@@ -63,7 +63,7 @@
   }
 
   class Request {
-    #signal;
+    #signal; #used = false;
     // Libraries look for it on the prototype before they pass a signal on.
     get signal() { return this.#signal; }
     constructor(input, options) {
@@ -84,6 +84,7 @@
     }
     // Frameworks rebuild a request from its bytes before they send it.
     #read(kind) {
+      this.#used = true;
       const form = this.body instanceof FormData, letters = form ? readBody(this.body)[0] : '';
       if (letters === null) {  // Such a form is never sent, and an empty one in its place would be.
         note('request_method', '', here());
@@ -96,7 +97,13 @@
     json() { return this.#read('json'); }
     arrayBuffer() { return this.#read('arrayBuffer'); }
     blob() { return this.#read('blob'); }
-    clone() { return new Request(this); }
+    clone() {
+      if (!(this.body instanceof ReadableStream)) return new Request(this);
+      if (this.#used || this.body.locked) throw new NativeTypeError('body already consumed');
+      const [mine, body] = this.body.tee();
+      this.body = mine;
+      return new Request(this, { body });
+    }
   }
 
   let answerOf;  // Makes the answer to a request, see response.js.
@@ -167,6 +174,7 @@
         resolve(answerOf({ status: 0, url: '', headers: {}, body: null, type: 'opaque' })); return;
       }
       const { body } = options, headers = new Headers(options.headers);
+      if (hidden) mapDelete(headerValues(headers), 'authorization');  // As browsers do.
       const request = { __proto__: null, id, round, ...base, url: address, method: upperCase(asString(options.method || 'GET')),
         headers: plainHeaders(headers), mode: hidden ? 'same-origin' : asString(options.mode || 'cors'),
         credentials: asString(options.credentials || 'same-origin'), redirect: asString(options.redirect || 'follow') };

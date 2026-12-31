@@ -112,11 +112,11 @@ def test_names_that_start_with_a_dash_are_not_read_as_options(monkeypatch, capsy
     monkeypatch.setattr(cli, "run", convert)
     # WHEN a document or sheet name begins with a dash
     codes = [cli.main(arguments) for arguments in (
-        ["-old report.txt"], ["--", "-o"], ["a.xlsx", "--sheet", "-overdue items", "-o", "a.md"])]
+        ["-old report.txt"], ["-kettle plan.txt"], ["--", "-o"], ["--", "-k"], ["a.xlsx", "--sheet", "-overdue items", "-o", "a.md"])]
     # THEN the service receives each name unchanged
-    assert (codes, calls, capsys.readouterr().err) == ([0, 0, 0], [
-        ("-old report.txt", None, None), ("-o", None, None), ("a.xlsx", "a.md", ["-overdue items"])], ""), (
-        "-o must not swallow a name")
+    assert (codes, calls, capsys.readouterr().err) == ([0] * 5, [
+        ("-old report.txt", None, None), ("-kettle plan.txt", None, None), ("-o", None, None), ("-k", None, None), ("a.xlsx", "a.md", ["-overdue items"])], ""), (
+        "-o and -k must not swallow a name")
 
 
 WRONG_OPTIONS = {
@@ -136,6 +136,10 @@ WRONG_OPTIONS = {
         "unrecognized arguments: --allow-pos\nhint: Did you mean --allow-post?\n"),
     "cut-no-allow-post": (["--url", "https://example.com/", "--no-allow-pos"],
         "unrecognized arguments: --no-allow-pos\nhint: Did you mean --no-allow-post?\n"),
+    "cut-insecure": (["--url", "https://example.com/", "--insecur"],
+        "unrecognized arguments: --insecur\nhint: Did you mean --insecure?\n"),
+    "cut-allow-private": (["--url", "https://example.com/", "--allow-priv"],
+        "unrecognized arguments: --allow-priv\nhint: Did you mean --allow-private?\n"),
     "short-user-agent": (["--url", "https://example.com/", "--us=Ferry"], "unrecognized arguments: --us=Ferry" + SEE_HELP),
     "two-user-agents": (["--url", "https://example.com/", "--user-agent", "A", "--user-agent", "B"],
         "--user-agent was given 2 times\nhint: One name per run.\n"),

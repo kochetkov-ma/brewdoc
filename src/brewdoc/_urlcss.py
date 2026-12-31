@@ -193,3 +193,24 @@ def apply_display(parser, external=None, *, scripting=False) -> bool:
         elif current and current[1] == "none":
             node.attrs["style"] = f"{inline};display:{value}!important"
     return True
+
+
+_PRINT = re.compile(r"@media\s+print\s*+\{(?:[^{}]*+\{[^{}]*+\})*+[^{}]*+\}|/\*(?:[^*]|\*(?!/))*+(?:\*/|\Z)", re.I)
+_BLOCK = re.compile(r"(?<![^{};])([^{};]*+)\{([^{}]*+)\}")
+_HIDES = re.compile(r"(?:^|;)\s*+(?:display\s*:\s*none|visibility\s*:\s*(?:hidden|collapse)|opacity\s*:\s*(?=[.0])0*+(?:\.0*+)?%?\s*+(?:[;!]|$))", re.I)
+_LAST = re.compile(r"(?:^|[\s>+~])((?:\*|[a-z][\w-]*+)?(?:[.#][\w-]++|\[aria-hidden[^\[\]\s]*+\])*+)$", re.I)
+
+
+def not_hidden_by_style(parser, nodes) -> list:
+    """Return the nodes that no style hides in another way. In doubt a node counts as hidden: no cascade, only the last part of a selector."""
+    css = _PRINT.sub("", "\n".join(style.text() for style in parser.css("style") if (style.attributes.get("media") or "").lower() != "print"))
+    hiding = {frozenset(re.findall(r"[.#]?[\w-]+|\[", last[1].lower().replace("[aria-hidden", "[ ").partition("[ ")[0]) + ["["] * ("[" in last[1]))
+              for selectors, body in _BLOCK.findall(css) if _HIDES.search(body)
+              for selector in selectors.split(",") if (last := _LAST.search(selector.strip()))}
+    shown = []
+    for node in nodes:
+        has = {"[", node.tag, "#%s" % (node.attributes.get("id") or "").lower(),
+               *("." + name for name in (node.attributes.get("class") or "").lower().split())}
+        if not _HIDES.search(node.attributes.get("style") or "") and not any(needed <= has for needed in hiding):
+            shown.append(node)
+    return shown

@@ -110,6 +110,44 @@ def test_scripted_page_wins_only_with_the_whole_main_text(monkeypatch, table, wi
     assert found == expected, "changed values are no loss, but no text, link, cell or number may vanish"
 
 
+def test_unfilled_templates_are_no_words_of_a_short_page(monkeypatch):
+    # GIVEN a short page of templates and seven words, and what its scripts made of it
+    page = ('<main><div>STEP 0{{num}}</div><div>{{num}} of {{all?.length}}</div><a href="/quiz">{{quiz.title}}</a><p>Drama DNA</p>'
+            '<p>Season Finale</p><p>Reveal your destiny</p>%s<div class="list"></div></main><script src="/app.js"></script>')
+    filled = "<main>%s</main>" % ("<p>Kettle 25 EUR</p>" * 47)
+    login = '<main><h1>Login</h1><p>%s</p><input type="password"></main>' % ("word " * 160)
+
+    def text(html):
+        """Convert one page without scripts."""
+        serve(htmlurl, monkeypatch, {URL: page_hop(html)})
+        return htmlurl._run_url(URL, body_only=True)[2]
+
+    labels = "<main>%s<div class='list'></div></main><script src='/app.js'></script>"
+    phone = labels % "<p>Phone: {{phone}}</p><p>Author {{author}}</p><p>Museum {{x}}</p>"
+    spring = labels % "<p>{{a}} closed {{b}} until {{c}} spring {{d}}</p>"
+    bare = labels % "<p>{{a}}</p><p>{{b}}</p>"
+    rows = [("labels-to-one-word", phone, "<main><p>Menu</p></main>", "static_html"),
+            ("words-between-templates-to-one-word", spring, "<main><p>Menu</p></main>", "static_html"),
+            ("templates-alone-to-one-word", bare, "<main><p>Menu</p></main>", "static_html"),
+            ("labels-to-99-words", phone, "<main><p>%s</p></main>" % ("pear " * 99), "static_html"),
+            ("labels-to-100-words", phone, "<main><p>%s</p></main>" % ("pear " * 100), "javascript_dom")]
+    rows += [(name, page % more, after, kind) for name, more, after, kind in (
+                 ("template-filled", "", filled, "javascript_dom"),
+                 ("template-filled-below-20-times", "", filled.replace("<p>Kettle 25 EUR</p>", "", 1), "static_html"),
+                 ("template-beside-a-price", "<p>{{name}}</p><p>25 EUR</p>", filled, "static_html"),
+                 ("price-in-the-text-of-a-template", "<p>{{name}} 25 EUR</p>", filled, "static_html"),
+                 ("price-before-a-template", "<p>250{{currency}}</p>", filled, "static_html"),
+                 ("sentence-with-a-template", "<p>Dear {{name}}, the museum stays closed until spring</p>", filled, "static_html"),
+                 ("template-that-never-ends", "<p>{{name of the museum</p>", filled, "static_html"),
+                 ("template-becomes-a-login", "", login, "static_html"))]
+    table = {name: (loaded, after, (0, "partial", kind, ["content_not_confirmed"], text(after if kind == "javascript_dom" else loaded)))
+             for name, loaded, after, kind in rows}
+    # WHEN Auto converts each
+    found, expected = outcomes(table, lambda loaded, scripted: shown(monkeypatch, loaded, scripted, mode="auto"))
+    # THEN only a page that says little beside its templates gives way
+    assert found == expected, "an unfilled template is no text to lose, but every real word and number is"
+
+
 def test_streamed_part_of_a_shell_is_read_at_its_place(monkeypatch):
     # GIVEN an empty page whose content React sent hidden behind it, with buttons that count only beside content
     release = "<section><h2>Changes in 3.0.24</h2><button>Manual Install</button><p>%s</p></section>" % HISTORY

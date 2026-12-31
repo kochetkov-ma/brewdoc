@@ -74,8 +74,35 @@ OBJECTS = "for(let n=0;n<100000;n++)held.push({seat:n,free:[n]})"
 BUFFER = "held.push(new Uint8Array(8*1048576).fill(1))"
 ROOMY = HEAP_LIMIT // (8 * 1048576) - 4  # Buffers that leave 32 MiB for the page itself.
 HEAP = {"kind": "limit", "name": "heap", "script_host": None, "script_line": None}
+# Scripts are served as they come from a server: (start, size in MiB, end), and x fills the space between.
+SHOW = "document.getElementById('offer').textContent='Seat 30 EUR, by the window. '.repeat(9);"
+WIDE = "//\U0001f600"  # Python keeps a text with one such character in four bytes per letter.
+FUNCTIONS = "".join("function f%07d(a,b){return a+b*1%06d}\n" % (part, part) for part in range(230000))  # 10 MiB
+HOLD = "window.held=new Uint8Array(%d*1048576).fill(1);"
+CLASSIC, MODULE, IMPORT = '<script src="%s"></script>', '<script type="module" src="%s"></script>', '<script type="module">import "%s"</script>'
+OFFER, ROOT = '<main><p id="offer">Loading...</p></main>', '<div id="root"></div>'
+RENDERED, LOADED = ("settled", None, "Seat 30 EUR, by the window."), ("partial", "heap", "Loading...")
+LARGE = {  # name: (page, tag of each script, scripts, right outcomes: two where the system decides how much memory is left)
+    "beside-a-buffer": (OFFER, CLASSIC, [(SHOW + HOLD % 256 + WIDE, 24, "")], [RENDERED]),
+    "module-beside-a-buffer": (OFFER, MODULE, [(SHOW + HOLD % 256 + WIDE, 24, "")], [RENDERED]),
+    "imported-module": (OFFER, IMPORT, [(SHOW + "//", 24, "")], [("partial", None, RENDERED[2])]),
+    "wide-texts": (OFFER, CLASSIC, [(HOLD % 300, 0, ""), (SHOW + "var a='\U0001f600", 24, "'"), ("var b='\U0001f600", 7, "'")],
+                   [RENDERED, LOADED]),
+    "functions-and-text": (OFFER, CLASSIC, [(HOLD % 170, 0, ""), (FUNCTIONS, 0, ""), (SHOW + WIDE, 21, "")], [RENDERED, LOADED]),
+    "above-the-limit": (OFFER, CLASSIC, [(HOLD % 230, 0, ""), (FUNCTIONS, 0, "")], [LOADED]),
+    "above-the-limit-of-an-empty-page": (ROOT, CLASSIC, [
+        ("document.getElementById('root').innerHTML='<p id=offer></p>';" + SHOW, 0, ""), (HOLD % 230, 0, ""), (FUNCTIONS, 0, "")],
+        [("partial", "heap", RENDERED[2])]),
+}
 ENGINE = {"name": "quickjs-ng", "version": {"Windows": "0.18.0"}.get(platform.system(), "0.18.0.2"),
           "dom_name": "linkedom", "dom_version": "0.18.14"}
+
+ROUTE = ('history.pushState(null,"","/items/");setTimeout(()=>fetch("price").then(r=>r.text()).then(t=>'
+         'document.getElementById("offer").textContent=t),20)')
+# Vite's own check for old browsers, then the page that depends on it.
+VITE = """</script><script type="module">import'data:text/javascript,if(!import.meta.resolve)throw Error("import.meta.resolve not supported")';
+import.meta.url;import("_").catch(()=>1);(async function*(){})().next();window.__vite_is_modern_browser=true</script>
+<script type="module">document.getElementById("offer").textContent=window.__vite_is_modern_browser?"Modern seat map":'Old seat map'"""
 
 HALF = b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 22\r\n\r\nSeat 30 EUR"
 # Takes the place of the DNS child: it reports that it runs, and then waits for good.
@@ -93,13 +120,29 @@ class Stream:
     """Take the place of a socket: keep what is sent and give one answer."""
 
     def __init__(self, answer):
-        self.answer, self.sent = answer, bytearray()
+        self.answer, self.sent = io.BytesIO(answer), bytearray()
 
     def sendall(self, data):
         self.sent += data
 
     def makefile(self, mode):
-        return io.BufferedReader(io.BytesIO(self.answer))
+        return io.BufferedReader(self.answer)
+
+    def recv_into(self, buffer):
+        """Files that are loaded ahead are read this way."""
+        data = self.answer.read(len(buffer))
+        buffer[:len(data)] = data
+        return len(data)
+
+    def settimeout(self, seconds):
+        """The answer is there already."""
+
+    def shutdown(self, how):
+        """A page that stops may cut a file that is still loading."""
+
+    def detach(self):
+        """Give no handle to close."""
+        return -1
 
     def close(self):
         """The answer ends by itself."""
@@ -120,29 +163,28 @@ def _serve(monkeypatch, script):
     return calls
 
 
-@pytest.mark.parametrize("flags,mode,status,timers,urls,expected", [
-    ([], "auto", "settled", 1, [PAGE, PRICE], "Seat 30 EUR\n"),
-    (["--no-render-js"], None, "static", 0, [PAGE], "Loading...\n"),
-    (["--render-js", "auto"], "auto", "settled", 1, [PAGE, PRICE], "Seat 30 EUR\n"),
-    (["--render-js"], "always", "settled", 1, [PAGE, PRICE], "Seat 30 EUR\n"),
-], ids=["default", "static", "auto", "always"])
-def test_native_worker_renders_a_delayed_price_after_routing(
-        monkeypatch, capsys, flags, mode, status, timers, urls, expected):
-    # GIVEN a loading placeholder and a price available only after a same-origin route change
-    calls = _serve(monkeypatch, 'history.pushState(null,"","/items/");'
-                   'setTimeout(()=>fetch("price").then(r=>r.text()).then(t=>'
-                   'document.getElementById("offer").textContent=t),20)')
+@pytest.mark.parametrize("script,flags,mode,status,cause,timers,urls,expected", [
+    (ROUTE, [], "auto", "settled", None, 1, [PAGE, PRICE], "Seat 30 EUR\n"),
+    (ROUTE, ["--no-render-js"], None, "static", None, 0, [PAGE], "Loading...\n"),
+    (ROUTE, ["--render-js", "auto"], "auto", "settled", None, 1, [PAGE, PRICE], "Seat 30 EUR\n"),
+    (ROUTE, ["--render-js"], "always", "settled", None, 1, [PAGE, PRICE], "Seat 30 EUR\n"),
+    (VITE, [], "auto", "settled", None, 0, [PAGE], "Modern seat map\n"),
+], ids=["default", "static", "auto", "always", "vite-check-with-a-data-import"])
+def test_native_worker_renders_what_page_scripts_bring(
+        monkeypatch, capsys, script, flags, mode, status, cause, timers, urls, expected):
+    # GIVEN a loading placeholder and scripts that fetch a price after a route change or import a data: module
+    calls = _serve(monkeypatch, script)
     assert calls == [], "The transport starts unused."
     # WHEN the CLI selects a page capture mode
     code = cli.main(["--url", PAGE, "--body-only", *flags])
     output = capsys.readouterr()
     line, _, body = output.out.partition("\n")
     acquisition = json.loads(line)["acquisition"]
-    # THEN only real script execution can request and publish the correct record
-    assert (code, acquisition["render_js"], acquisition["capture_status"], acquisition["engine"],
+    # THEN only real script execution can publish the text, and nothing is left to name
+    assert (code, acquisition["render_js"], acquisition["capture_status"], acquisition["first_cause"], acquisition["engine"],
             acquisition["counts"]["timer_callbacks"], calls, readable_projection(body), output.err) == (
-        0, mode, status, {"static": None, "settled": ENGINE}[status], timers, urls, expected, "",
-    ), "The worker must retain the route, callback and price in the same capture."
+        0, mode, status, cause, None if status == "static" else ENGINE, timers, urls, expected, "",
+    ), "The worker must publish what the scripts of the page bring, in one capture."
 
 
 @pytest.mark.parametrize("flags,bodies,cause,entry,expected", [
@@ -183,9 +225,9 @@ def test_native_worker_sends_the_post_of_a_page_unless_forbidden(monkeypatch, ca
 
 
 @pytest.mark.parametrize("fault,expected", [
-    ('document.write("x".repeat(8*1024*1024+1))', (1, "refused", "javascript", None, "", True)),
-    ("for(let n=0;n<401;n++)setTimeout(()=>{},10000)",
-     (0, "partial", None, "initial_html_timer_fallback", "Loading...\n", False)),
+    ('document.write("x".repeat(8*1024*1024+1))', (0, "partial", None, "initial_html_content_fallback", "Loading...\n", False)),
+    ('for(let n=0;n<201;n++)localStorage.setItem(n,"")',
+     (0, "partial", None, "initial_html_storage_fallback", "Loading...\n", False)),
 ], ids=["hard-violation", "page-limit"])
 def test_native_worker_reaps_a_runaway_script_after_a_caught_fault(monkeypatch, tmp_path, fault, expected):
     # GIVEN a script that catches a hard violation or a page limit and then spins forever
@@ -206,7 +248,7 @@ def test_native_worker_reaps_a_runaway_script_after_a_caught_fault(monkeypatch, 
     # WHEN native execution reaches its CPU limit
     code, receipt, body = htmlurl._run_url(PAGE, out=destination, render_js="always", body_only=True)
     acquisition = receipt["acquisition"]
-    # THEN the worker is reaped before returning and only the page limit replaces the destination
+    # THEN the worker is reaped before returning and the page as loaded replaces the destination
     assert (code, acquisition["capture_status"], acquisition["refusal_stage"], acquisition["snapshot"]["kind"],
             readable_projection(body), destination.read_bytes() == b"previous", calls,
             [child.returncode in STOPPED for child in processes]) == (*expected, [PAGE], [True]), \
@@ -241,10 +283,41 @@ def test_page_that_fills_the_script_memory_keeps_its_text(monkeypatch, script, e
         "A page may use the script memory up to its limit, and beyond it the worker must hand over the text shown before."
 
 
+@pytest.mark.parametrize("name", LARGE)
+def test_large_scripts_never_cost_the_page(monkeypatch, name):
+    # GIVEN a page with scripts near the size limit, beside much memory that they hold
+    page, tag, scripts, expected = LARGE[name]
+    answers = {"/%d.js" % number: (start + "x" * max(0, size * 1048576 - len((start + end).encode())) + end).encode()
+               for number, (start, size, end) in enumerate(scripts)}
+    html = "<html><body>%s%s</body></html>" % (page, "".join(tag % path for path in answers))
+    answers = {"https://fixture.test" + path: (b"text/javascript", body) for path, body in answers.items()} | {
+        PAGE: (b"text/html", html.encode())}
+    asked = []
+
+    def connect(url, *_):
+        asked.append(url)
+        connection = http.client.HTTPConnection("fixture.test")
+        connection.sock = Stream(b"HTTP/1.1 200 OK\r\nContent-Type: %s\r\nConnection: close\r\n\r\n%s" % answers[url])
+        return connection
+
+    monkeypatch.setattr(htmlurl, "_dns_lookup", lambda *_: ("93.184.216.34",))
+    monkeypatch.setattr(htmlurl, "_connect", connect)
+    assert asked == [], "The transport starts unused."
+    # WHEN the installed worker renders the page
+    code, receipt, body = htmlurl._run_url(PAGE, render_js="always", body_only=True)
+    acquisition = receipt["acquisition"]
+    # THEN the scripts run, or the text from before the full memory stays with its cause
+    text = readable_projection(body).strip()
+    outcome = (acquisition["capture_status"], (acquisition["first_cause"] or {}).get("name"),
+               RENDERED[2] if text.startswith(RENDERED[2]) else text)
+    assert (code, outcome in expected, sorted(asked)) == (0, True, sorted(answers)), \
+        "%s gave %s, %s" % (name, outcome, receipt["reason"])
+
+
 @pytest.mark.parametrize("before,expected", [
     (PEAK, [0, "settled", "30 EUR\n"]),
     (LARGE_STACK, [0, "settled", "30 EUR\n"]),
-    (HEAVY_WORKER, [1, "refused", ""]),
+    (HEAVY_WORKER, [0, "partial", "Loading...\n"]),
 ], ids=["caller-memory", "caller-stack", "worker-memory"])
 def test_limits_count_the_worker_and_not_what_its_caller_did(before, expected):
     # GIVEN a separate process where the caller held much memory or ended a thread with a larger stack, or a heavy worker
@@ -252,7 +325,7 @@ def test_limits_count_the_worker_and_not_what_its_caller_did(before, expected):
     # WHEN that process renders a small page
     child = subprocess.run([sys.executable, "-I", "-c", script], capture_output=True, text=True, timeout=60)
     code, status, markdown = json.loads(child.stdout)
-    # THEN the caller's own memory and stacks never refuse the page, while the worker's memory always does
+    # THEN the caller's own memory and stacks never stop the scripts, while the worker's memory always does and leaves the page as loaded
     assert ([code, status, readable_projection(markdown)], child.stderr) == (expected, ""), (
         "Only the worker itself may count against its limits.")
 

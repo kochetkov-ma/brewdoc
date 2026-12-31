@@ -9,41 +9,61 @@ import hashlib
 import json
 import re
 from collections.abc import Iterator
+from contextlib import suppress
 from dataclasses import dataclass, replace
 from html import escape
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from brewdoc import htmltext
-from brewdoc._urlcss import apply_display
-from brewdoc._urlpolicy import (_BODY_LIMIT, _CONTENT_TAGS, _WRITES, URLPolicyError, URLResourceError, URLSyntaxError,
+from brewdoc._htmltree import _declared_state, _is_slide
+from brewdoc._urlcss import apply_display, not_hidden_by_style
+from brewdoc._urlpolicy import (_BODY_LIMIT, _CONTENT_TAGS, _WRITES, URLPolicyError, URLResourceError,
                                 _browser_target, _error, _request_key, _script_kind, _stored_writes, _validate_url)
 from brewdoc.common import BrewdocError, _joined_url, new_tally
 
 _RECEIPT_ERROR_LIMIT = 16
+_REDIRECTS = frozenset({301, 302, 303, 307, 308})
 # Weak challenge markers and shell evidence count only below this visible text length.
 _PAGE_TEXT_LIMIT = 1000
-_WEAK_CHALLENGES = {"ddos-guard": ("/.well-known/ddos-guard/",), "aws-waf": ("token.awswaf.com", "gokuprops"),
-                    "hcaptcha": ("hcaptcha.com",), "recaptcha": ("/recaptcha/",),
-                    "cloudflare": ("challenges.cloudflare.com/turnstile", "_cf_chl_opt", "__cf_chl_f_tk"),
-                    "generic": ("checking your browser", "проверка браузера", "проверяем браузер",
-                                "проверка вашего браузера", "please enable cookies", "вы не робот",
-                                "are you a robot")}
+# Marks in the scripts and addresses of a page that is a bot check. The check answers itself, so its scripts never run.
+_CHECK_CODE = {"/.well-known/ddos-guard/": "ddos-guard", "gokuprops": "aws-waf", "_cf_chl_opt": "cloudflare",
+               "__cf_chl_f_tk": "cloudflare"}
+# What such a page says while it works, and what a page says that waits for its visitor.
+_CHECKING = ("checking your browser", "проверка браузера", "проверяем браузер", "проверка вашего браузера")
+_ASKING = ("please enable cookies", "вы не робот", "are you a robot")
 # These count in the scripts and addresses of a page, never in its text.
-_CHALLENGE_CODE = ("/.well-known/ddos-guard/", "gokuprops", "_cf_chl_opt", "__cf_chl_f_tk", "/cdn-cgi/challenge-platform/",
-                   "/_fs-ch-")
-# Captcha services: they count only in the address of a script or frame, and lose to shell evidence.
-_CAPTCHA_HOSTS = frozenset({"token.awswaf.com", "hcaptcha.com", "/recaptcha/",
-                            "challenges.cloudflare.com/turnstile"})
+_CHALLENGE_CODE = (*_CHECK_CODE, "/cdn-cgi/challenge-platform/", "/_fs-ch-")
+# Captcha services by host and path. Their script alone is no check: it fills no page, but shops load it too.
+_CAPTCHA_SERVICES = (("token.awswaf.com/", "aws-waf"), ("hcaptcha.com/", "hcaptcha"), ("google.com/recaptcha/", "recaptcha"),
+                     ("recaptcha.net/recaptcha/", "recaptcha"), ("gstatic.com/recaptcha/", "recaptcha"),
+                     ("challenges.cloudflare.com/turnstile/", "cloudflare"), ("check.ddos-guard.net/", "ddos-guard"))
+# Hosts that serve only a check, and where other hosts take answers, by decoded path. BrewDoc answers no check, so nothing goes there.
+_CHECK_HOSTS = {
+    "aws-waf": r"(?:.*\.)?awswaf\.com", "hcaptcha": r"api\.hcaptcha\.com", "datadome": r"(?:.*\.)?captcha-delivery\.com",
+    "yandex-smartcaptcha": r"smartcaptcha\.(?:yandexcloud\.net|cloud\.yandex\.(?:ru|com))",
+    "friendlycaptcha": r"(?:.*\.)?frcapi\.com|(?:.*-)?api\.friendlycaptcha\.(?:com|eu)",
+    "arkose": r"(?:client-)?api\.(?:arkoselabs|funcaptcha)\.com"}
+_CHECK_ANSWERS = {
+    "hcaptcha": r"(?:[^/]*\.)?hcaptcha\.com\.?/(?:getcaptcha|checkcaptcha|checksiteconfig|siteverify)(?:/.*)?",
+    "recaptcha": r"(?:(?:www|recaptcha)\.)?(?:google\.com|recaptcha\.net)\.?/recaptcha/(?:api2|enterprise|api)/"
+                 r"(?:reload|userverify|replaceimage|clr|siteverify)",
+    "datadome": r"api-js\.datadome\.co\.?/js",
+    "cloudflare": r"[^/]*/cdn-cgi/challenge-platform/(?!(?:.*/)?(?:scripts|orchestrate)/).*",
+    "ddos-guard": r"[^/]*/\.well-known/ddos-guard/(?!.*\.js$).*",
+    "arkose": r"(?:[^/]*\.)?(?:arkoselabs|funcaptcha)\.com\.?/fc/(?![\w./-]*\.m?js$).*",
+    "akamai": r"[^/]*/_sec/(?:cp_challenge/)?verify(?:/.*)?",
+    "anubis": r"[^/]*/(?:.*/)?\.within\.website/x/cmd/anubis/api/.*",
+    "fastly": r"[^/]*/_fs-ch-[^/]*/fst-post-back",
+    "human": r"collector(?:-[^/]*)?\.perimeterx\.net\.?/api/.*"}
+_CHECK_HOST = re.compile("(?:" + "|".join("(%s)" % host for host in _CHECK_HOSTS.values()) + r")\.?")
+_CHECK_RESULTS = re.compile("(?:" + "|".join("(%s)" % place for place in _CHECK_ANSWERS.values()) + ")/*", re.DOTALL)
+_CHECK_SCRIPT = re.compile(r"[\w./-]+\.m?js", re.ASCII)
 # The box that a visitor must answer. Its script may come from another script, so any address on the page counts.
 _CAPTCHA_BOX = ".g-recaptcha, .h-captcha, .cf-turnstile, [data-sitekey]"
 _ROBOT_QUESTION = re.compile(r"not a robot|\bare (?:a )?human\b|\bverify (?:that )?you(?:r visit| are)\b|kein roboter|"
                              r"pas un robot|n[ãa]o (?:é|sou) um rob[ôo]|no (?:eres|soy) un robot|не робот", re.I)
-# reCAPTCHA for one site key only rates a visit. Its frame says that it stays invisible.
-# Settings before the one that counts end at the next such address, else each address is searched to the end.
-_SCORE_CHECK = re.compile("|".join(
-    r"/recaptcha/%s\?(?:(?:[^#/]|/(?!recaptcha/%s\?))*&)?%s" % (file, file, setting) for file, setting in (
-        (r"(?:api|enterprise)\.js", r"render=(?!(?:explicit|onload)(?:&|$))[\w-]"),
-        (r"(?:api2|enterprise)/anchor", r"size=invisible(?:&|$)"))))
+# The frame of a reCAPTCHA that only rates a visit says that it stays invisible.
+_SCORE_FRAME = re.compile(r"[^?#]*/recaptcha/(?:api2|enterprise)/anchor\?(?:[^#]*&)?size=invisible(?:&|$)")
 # An empty app root is shell evidence only below this visible text length.
 _SHELL_TEXT_LIMIT = 200
 _NO_JAVASCRIPT = ("enable javascript", "javascript enabled", "включите javascript", "отключен javascript")
@@ -107,6 +127,9 @@ _NOSCRIPT_NOTES = (*_NO_JAVASCRIPT, "javascript is disabled")  # Noscript blocks
 # A page that forwards within 5 seconds and shows less text than this holds nothing but the forwarding.
 _FORWARD_TEXT_LIMIT = 300
 _LEADS_ON = re.compile(r"\b(?:redirect|weiterleit|weitergeleitet|redirig|redirecion|redireccion|перенаправ)", re.I)
+# The whole text of a page that only leads on. Any other word is content.
+_ONLY_LEADS_ON = re.compile(r"if you are not redirected(?: automatically)?,? (?:please )?(?:click|follow|use)(?: on)? "
+                            r"(?:the|this) link(?: to example| below)? ?[.:!]?", re.I)
 _FORWARD = re.compile(r"""\s*0*[0-5](?:\.[\d.]*)?(?:\s*[;,]\s*|\s+)(?:url\s*=\s*)?(?:"([^"]*)|'([^']*)|(.*))""",
                       re.ASCII | re.IGNORECASE | re.DOTALL)
 # The only whole scripts that set one literal cookie for the whole site and load the page again. Longer pages do more.
@@ -136,6 +159,12 @@ _GUARDED_RELOAD = re.compile(
     r"""\s*if\s*\(\s*window\.location\.href\.indexOf\("(?P<word>[\w=-]+)"\)\s*>=\s*0\s*\)\s*\{"""
     r"""\s*if\s*\(!getCookie\('(?P<guard>[\w-]+)'\)\)\s*\{(?=\s*document\.cookie\s*=\s*["'](?P=guard)=)"""
     + _COOKIE_TEXT.pattern + r"\}\s*\}", re.ASCII)
+# The function that Dreamweaver wrote into pages, and its call for one address. A line comment must end with its line.
+_ONLOAD_FUNCTION = re.compile(
+    r"\s*+(?:<!--[ \t]*+[\r\n]\s*+)?function\s+MM_goToURL\(\)\s*\{\s*//v3\.0[ \t]*+[\r\n]\s*var\s+i\s*,\s*args\s*=\s*MM_goToURL\.arguments\s*;"
+    r"\s*document\.MM_returnValue\s*=\s*false\s*;\s*for\s*\(i\s*=\s*0\s*;\s*i\s*<\s*\(args\.length\s*-\s*1\)\s*;\s*i\s*\+=\s*2\)"
+    r"""\s*eval\(args\[i\]\s*\+\s*"\.location='"\s*\+\s*args\[i\+1\]\s*\+\s*"'"\)\s*;\s*\}\s*(?://[ \t]*-->\s*)?""", re.ASCII)
+_ONLOAD_CALL = re.compile(r"\s*+MM_goToURL\('parent',\s*'([^'\\\r\n]+)'\)\s*;\s*return document\.MM_returnValue\s*+;?\s*", re.ASCII)
 # A `<noscript>` counts only without content: it may hold the only text of the page, which a failed reload would lose.
 _BLANK_PAGE = frozenset(("html", "head", "body", "meta", "title", "script", "noscript", "-comment"))
 _VOID_ELEMENTS = frozenset("area base br col embed hr img input link meta param source track wbr".split())
@@ -157,7 +186,7 @@ _XHTML = re.compile(r"<!--.*?(?:-->|\Z)|<(script|style)(?=[\s/>])" + _ATTRIBUTES
 @dataclass(frozen=True)
 class PageCheck:
     """One page decision, plus the evidence a check after JavaScript compares with this one.
-    `kind` is None for a readable page, "shell" for a JavaScript-only page, or a refusal name."""
+    `kind` is None for a readable page, "shell" for a JavaScript-only page, or "login"."""
     kind: str | None = None
     targets: tuple[str, ...] = ()  # Selectors of empty containers that inline scripts fill.
     shell_text: tuple | None = None  # JavaScript notice, visible size and its unique mount.
@@ -169,6 +198,10 @@ class PageCheck:
     unseen: bool = False  # A shell whose text no browser shows. It may start scripts, but never cost the text.
     thin: bool = False  # A readable page with little text. Its scripts may only add to it, and leave no doubt.
     few: bool = False  # A few words beside an inline script that opens an address: even a thin page may lead there.
+    note: tuple[str, ...] = ()  # The words of a page that says only that it leads on, in ten words or more.
+    captcha: str | None = None  # The captcha or bot check that the page shows. It refuses no page.
+    solving: bool = False  # Whether the page is a check that answers itself, so that its scripts must not run.
+    asks: bool = False  # Whether the page says that it checks its visitor. Such words never replace other text.
 
 
 def _fallback_in_body(html: str) -> str:
@@ -319,9 +352,14 @@ def _counts_visits(image) -> bool:
                 or _OFF_SCREEN.search(image.attributes.get("style") or ""))
 
 
-def _unscripted(page: bytes) -> list[str]:
-    """Return the words and marks that only readers without scripts get, from each `<noscript>` but no demand for scripts."""
+def _unscripted(page: str | bytes, url: str = "", target: str = "") -> list[str]:
+    """Return the words and marks that only readers without scripts get, from each `<noscript>` but no demand for scripts.
+    With the `target` to which the page at `url` leads, notes about that and short links to it do not count either."""
     parser = htmltext.LexborHTMLParser(page)
+    for link in parser.css("noscript a[href]") if target else ():
+        if _sheet_url(_page_base(parser, url), link.attributes["href"] or "") == _request_key(target) and _says_little(
+                _WORDS.findall(link.text())):
+            link.decompose()
     for image in filter(_counts_visits, parser.css("noscript img")):
         image.decompose()
     for link in parser.css('noscript a[href*="enable-javascript" i]'):
@@ -330,7 +368,8 @@ def _unscripted(page: bytes) -> list[str]:
     parser.merge_text_nodes()
     inner = {node.mem_id for node in parser.css("noscript noscript")}  # The outer element holds their text.
     return [part for node in parser.css("noscript") if node.mem_id not in inner
-            for unit in _page_units(node, skip=_asks_for_scripts)[0] for part in unit]
+            for unit in _page_units(node, skip=lambda text: _asks_for_scripts(text) or target and (
+                _LEADS_ON.search(text) or _WAITING.fullmatch(text.strip())))[0] for part in unit]
 
 
 def _script_gain(static: str, scripted: str, final_url: str, route_url: str, before_styles,
@@ -371,10 +410,8 @@ def _page_base(parser, final_url: str, *, normalize: bool = False, route_url: st
             if normalize:
                 base.attrs["href"] = target
             return target
-        except (ValueError, URLSyntaxError):
+        except (ValueError, URLPolicyError):
             pass
-        except URLPolicyError as exc:
-            raise _error("URL page base refused", "snapshot", URLPolicyError) from exc
     return route_url or final_url
 
 
@@ -413,10 +450,8 @@ def _site_key(url: str) -> str:
 
 
 def _script_redirect(pages: list[str], url: str, target: str) -> tuple[bool, frozenset[str]]:
-    """Tell whether to follow scripts to a checked address of the same site, and which words that leaves behind.
+    """Tell whether to follow scripts to a checked address, and which words that leaves behind: a few, but none for another site.
     Words count unless they say that something loads or that the page leads on."""
-    if _site_key(target) != _site_key(url):
-        return False, frozenset()
     words = set()
     for html in pages:
         parser, labels, links = htmltext.LexborHTMLParser(_fallback_in_body(html)), {}, {}
@@ -432,7 +467,7 @@ def _script_redirect(pages: list[str], url: str, target: str) -> tuple[bool, fro
         if not _says_little(parts):
             return False, frozenset()
         words.update(parts)
-    return True, frozenset(words)
+    return not words or _site_key(target) == _site_key(url), frozenset(words)
 
 
 def _chosen_link(html: str, url: str, target: str) -> tuple[bool, frozenset[str]]:
@@ -455,6 +490,12 @@ def _chosen_link(html: str, url: str, target: str) -> tuple[bool, frozenset[str]
     return True, frozenset((*labels, *said))
 
 
+def _may_lead(html: str, url: str, headers: tuple[tuple[str, str], ...]) -> bool:
+    """Tell whether a page may lead on or load again: neither a login nor a page with a captcha or bot check."""
+    check = _page_check(html, url, headers)
+    return check.captcha is None and check.kind in (None, "shell")
+
+
 def _client_redirect(html: str, url: str, headers: tuple[tuple[str, str], ...]) -> str | None:
     """Return where a page that only forwards sends its reader; reloads and challenge pages stay as they are."""
     if not re.search("refresh", html, re.I):
@@ -464,11 +505,8 @@ def _client_redirect(html: str, url: str, headers: tuple[tuple[str, str], ...]) 
                 if (node.attributes["http-equiv"] or "").strip().lower() == "refresh"
                 and not any(parent.tag == "noscript" for parent in htmltext._ancestors(node)))
     target = _browser_target(next((next(filter(None, match.groups()), "") for match in forwards if match), ""))
-    if not target or _sheet_url(base := _page_base(parser, url), target) == _request_key(url):
-        return None
-    if not _only_forwards(parser):
-        return None
-    if _page_check(html, url, headers).kind not in (None, "shell"):
+    if (not target or _sheet_url(base := _page_base(parser, url), target) == _request_key(url)
+            or not _only_forwards(parser) or not _may_lead(html, url, headers)):
         return None
     try:
         return _joined_url(base, target)
@@ -476,25 +514,42 @@ def _client_redirect(html: str, url: str, headers: tuple[tuple[str, str], ...]) 
         return target  # The caller refuses it with every other unusable target.
 
 
-def _reload_cookie(html: str, url: str, headers: tuple[tuple[str, str], ...]) -> tuple[str, str] | None:
-    """Return name and value of the one literal cookie that an empty page sets before it loads itself again."""
-    if (len(html) > _RELOAD_PAGE_LIMIT or "document.cookie" not in html
-            or not htmltext._SUPPORTED_RUNTIME or htmltext.LexborHTMLParser is None):
+def _blank_page_script(html: str, needed: str) -> tuple[str, str] | None:
+    """Return the code of the one inline script of an empty page, and the `onload` of its body."""
+    if len(html) > _RELOAD_PAGE_LIMIT or needed not in html:
         return None
     parser = htmltext.LexborHTMLParser(_fallback_in_body(html))
     scripts = parser.css("script")
     if len(scripts) != 1 or "src" in scripts[0].attributes or _script_kind(
             scripts[0].attributes.get("type"), "nomodule" in scripts[0].attributes) != "script":
         return None
-    code = scripts[0].text()
-    match = _COOKIE_LITERAL.fullmatch(code) or _COOKIE_TEXT.fullmatch(code) or _COOKIE_HELPER.fullmatch(code)
-    if match is None:
-        return None
     for node in parser.root.traverse(include_text=True):
         if (node.parent.tag not in ("script", "title") and node.text().strip() if node.tag == "-text" else
                 node.tag not in _BLANK_PAGE or node.parent is not None and node.parent.tag == "noscript"):
             return None
-    return (match["name"], match["value"]) if _page_check(html, url, headers).kind in (None, "shell") else None
+    return scripts[0].text(), parser.body.attributes.get("onload") or "" if parser.body is not None else ""
+
+
+def _reload_cookie(html: str, url: str, headers: tuple[tuple[str, str], ...]) -> tuple[str, str] | None:
+    """Return name and value of the one literal cookie that an empty page sets before it loads itself again."""
+    code, _onload = _blank_page_script(html, "document.cookie") or ("", "")
+    match = _COOKIE_LITERAL.fullmatch(code) or _COOKIE_TEXT.fullmatch(code) or _COOKIE_HELPER.fullmatch(code)
+    if match is None:
+        return None
+    return (match["name"], match["value"]) if _may_lead(html, url, headers) else None
+
+
+def _onload_target(html: str, url: str, headers: tuple[tuple[str, str], ...]) -> str | None:
+    """Return the address of the same site that an empty page opens by the `MM_goToURL` of Dreamweaver."""
+    code, onload = _blank_page_script(html, "MM_goToURL") or ("", "")
+    match = _ONLOAD_FUNCTION.fullmatch(code) and _ONLOAD_CALL.fullmatch(onload)
+    if not match:
+        return None
+    try:
+        target = _validate_url(_joined_url(url, _browser_target(match[1])))
+    except (BrewdocError, ValueError):
+        return None
+    return target if _site_key(target) == _site_key(url) and _may_lead(html, url, headers) else None
 
 
 def _guarded_reload(html: str, url: str, shown: str) -> tuple[str, str] | None:
@@ -512,13 +567,84 @@ def _guarded_reload(html: str, url: str, shown: str) -> tuple[str, str] | None:
     return None
 
 
-def _url_visibility(parser, html: str, *, checking: bool = False, sheets=None, base=None, scripting=False) -> bool:
+# A place that a script fills, with the zero before a counter.
+_UNFILLED = re.compile(r"0?\{\{[^{}]{0,500}\}\}")
+# Children of a body that neither show text nor wait for some.
+_NO_PLACE = frozenset({"-text", "-comment", "noscript", "link", "meta", "br", "hr", "input"})
+
+
+def _is_dialog(node) -> bool:
+    """Tell whether an element is a dialog; a closed `<dialog>` counts as hidden elsewhere."""
+    return node.tag == "dialog" or htmltext._role(node) in ("dialog", "alertdialog") or node.attributes.get("aria-modal") == "true"
+
+
+def _dialog_words(area) -> tuple[list[str], list[str]]:
+    """Return the shown words of an element, menus included, inside its dialogs and outside them."""
+    words, pending = ([], []), [(child, _is_dialog(area)) for child in htmltext._children(area)]
+    while pending:
+        node, inside = pending.pop()
+        if node.tag == "-text":
+            words[not inside].extend(_WORDS.findall(node.text()))
+        elif node.tag != "-comment" and not htmltext._dropped(node):
+            inside = inside or _is_dialog(node)
+            words[not inside].extend(_WORDS.findall(node.attributes.get("alt") or "") if node.tag == "img" else ())
+            pending.extend((child, inside) for child in htmltext._children(node))
+    return words
+
+
+def _holds_page_text(area) -> bool:
+    """Tell whether a hidden element holds text of a page: more than a few words outside its links, controls, page chrome
+    and dialogs, without bare numbers and texts with places that no script filled."""
+    words, beside = [], {}
+    for child in htmltext._children(area):
+        for node in _page_nodes(child):
+            if node.tag != "-text" or not any(map(str.isalpha, text := node.text())):
+                continue
+            if not ("{{" in text and _UNFILLED.search(text)
+                    or _inherited(node.parent, beside, lambda parent: parent.tag == "a" or _is_dialog(parent) or None)):
+                words += _WORDS.findall(text)
+                if not _says_little(words):
+                    return True
+    return False
+
+
+def _uncover(parser) -> None:
+    """Show the direct children of a body that `aria-hidden` hides only because an open dialog covers the page.
+    Another shown child means that it covers nothing, except frames, videos, pictures without `alt` and short live regions."""
+    covered, opened = [], False
+    for node in htmltext._children(parser.body):
+        if node.tag == "-text" and _WORDS.search(node.text()):
+            return
+        if node.tag in _NO_PLACE or node.tag == "img" and not node.attributes.get("alt") or (
+                state := htmltext._display_state(node)[0]) in ("removed", "invisible"):
+            continue
+        if state == "hidden":
+            # Beside `aria-hidden` this mark says that it was hidden before the dialog.
+            if "data-aria-hidden" not in node.attributes and _holds_page_text(node):
+                covered.append(node)
+            continue
+        inside, outside = _dialog_words(node)
+        if inside and not outside:
+            opened = True
+        elif inside or not node.attributes.get("aria-live") or not _says_little(outside):
+            return
+    for node in not_hidden_by_style(parser, covered) if opened else ():
+        del node.attrs["aria-hidden"]
+        node.attrs["data-aria-hidden"] = "true"  # `_aria_hidden` reads the order of both.
+        node.attrs["aria-hidden"] = "true"
+
+
+def _url_visibility(parser, html: str, *, checking: bool = False, sheets=None, base=None, scripting=False,
+                    uncover: bool = False) -> bool:
     """Apply display rules and report newly hidden ad slots or consent overlays."""
     if sheets:
         if not apply_display(parser, lambda href: sheets.get(_sheet_url(base, href)), scripting=scripting):
             sheets.clear()
     elif "/*" in html or re.search("<style", html, re.I):
         apply_display(parser, scripting=scripting)
+    if (uncover and parser.body is not None
+            and re.search("aria-hidden", html, re.I) and re.search("dialog|aria-modal", html, re.I)):
+        _uncover(parser)
     if not any(marker in html for marker in ("adsbygoogle", "WPAdBlock", "onetrust-banner-sdk")):
         return False
     slots = parser.css('ins.adsbygoogle[data-ad-client][data-ad-slot],'
@@ -535,7 +661,7 @@ def _url_visibility(parser, html: str, *, checking: bool = False, sheets=None, b
                 or any(htmltext._role(child) == "main" for child in node.css("[role]"))):
             continue
         # Readers would see it, so it parts the texts around it. `aria-hidden` says so, but does not hide a slide.
-        marks = ({"hidden": ""} if "slick-slide" in (node.attributes.get("class") or "").split()
+        marks = ({"hidden": ""} if _is_slide(node.attributes)
                  else {"data-aria-hidden": "", "aria-hidden": "true"})
         marked.append((node, {name: node.attributes.get(name) for name in marks}))
         for name, value in marks.items():
@@ -551,12 +677,14 @@ def _url_visibility(parser, html: str, *, checking: bool = False, sheets=None, b
     return bool(marked)
 
 
-def _snapshot(html: str, final_url: str, *, sheets=None, scripting=False, route_url=None) -> tuple[bytes, str]:
-    """Normalize URL-only declarations and inert relative targets through the HTML parser."""
+def _snapshot(html: str, final_url: str, *, sheets=None, scripting=False, route_url=None,
+              uncover: bool = False) -> tuple[bytes, str]:
+    """Normalize URL-only declarations and inert relative targets through the HTML parser.
+    With `uncover`, for printing only, also show the page behind an open dialog."""
     parser = htmltext.LexborHTMLParser(_fallback_in_body(html) if scripting else html)
     sheet_base = _page_base(parser, final_url) if sheets else None
     base = _page_base(parser, final_url, normalize=True, route_url=route_url)
-    _url_visibility(parser, html, sheets=sheets, base=sheet_base, scripting=scripting)
+    _url_visibility(parser, html, sheets=sheets, base=sheet_base, scripting=scripting, uncover=uncover)
     for node in parser.css("noscript") if scripting else ():
         node.attrs["hidden"] = ""  # Inspection still reads it.
     for node in parser.css("meta[charset]"):
@@ -589,11 +717,8 @@ def _lacks_text(snapshot: bytes) -> bool:
     return not any(char.isalnum() for _kind, lines, _prefix in blocks for char in str(lines or ""))
 
 
-def _no_text_refusal(html: str, *, rendered: bool, site: str | None = None) -> BrewdocError:
-    """Refuse a page without text, naming the site that its scripts opened, or its scripts when they did not run."""
-    if site:
-        return _error("URL page has no readable text and its script opens another address: %s", "no_readable_text",
-                      BrewdocError, site)
+def _no_text_refusal(html: str, *, rendered: bool) -> BrewdocError:
+    """Refuse a page without text, naming its scripts when they did not run."""
     waiting = not rendered and _runnable_scripts(html)
     return _error("URL page has no readable text without its scripts" if waiting
                   else "URL page has no readable text", "no_readable_text")
@@ -682,11 +807,9 @@ def _loading_only(text: str) -> bool:
 def _loading_text(node) -> bool:
     """Recognize an exact loading label, corroborating a named subject with its section heading."""
     label = " ".join(node.text().split())
-    match = re.fullmatch(r"loading(?: (.{1,100}?))?\s*(?:…|\.\.\.)", label, re.I)
+    match = re.fullmatch(r"loading (.{1,100}?)\s*(?:…|\.\.\.)", label, re.I)
     if not match:
-        return not label.lower().startswith("loading") and _WAITING.fullmatch(label) is not None
-    if not match[1]:
-        return True
+        return _loading_only(label)
     section = next((p for p in htmltext._ancestors(node) if p.tag in ("main", "article")), None)
     headings = section.css("h1") if section is not None else []
     return (len(headings) == 1 and not htmltext._hidden(headings[0])
@@ -878,22 +1001,10 @@ def _notice_mount(body, *, filled: bool) -> tuple[str, str | None] | None:
 
 
 def _primary_target(node, membership: dict[int, bool]) -> bool:
-    """Resolve shared ancestors once per primary, including excluded menus and widgets."""
-    path = []
-    included = False
-    while node is not None:
-        key = node.mem_id
-        if key in membership:
-            included = membership[key]
-            break
-        path.append(key)
-        if node.tag in ("nav", "aside", "footer", "button") or htmltext._role(node) in (
-                "button", "navigation", "complementary", "contentinfo"):
-            break
-        node = node.parent
-    for key in path:
-        membership[key] = included
-    return included
+    """Tell whether an element stands in the primary section, which `membership` holds, outside its menus and widgets."""
+    return _from_root(node, membership, lambda element, outer: bool(outer) and not (
+        element.tag in ("nav", "aside", "footer", "button") or htmltext._role(element) in (
+            "button", "navigation", "complementary", "contentinfo")))
 
 
 def _javascript_guide(body, notices: str) -> bool:
@@ -981,16 +1092,25 @@ def _primary_collapsed(before: PageCheck, after: PageCheck, original: str, rende
     return context is not None and context == _primary_context(original, rendered=False)
 
 
-def _loaded_captchas(parser, page) -> tuple[str, bool, bool]:
-    """Return where to look for captcha services, whether a check only rates the visit, and whether a box stands there."""
+def _answers_check(url: str, kind: str | None = None) -> str | None:
+    """Name the known check that a request to this valid address may answer, however it is written.
+    Of a host that serves only a check, a page may load a script file: `kind` "script" or "module"."""
+    parts = urlsplit(url)
+    path = re.sub("//+", "/", unquote(parts.path))
+    if not (kind in ("script", "module") and _CHECK_SCRIPT.fullmatch(path)) and (host := _CHECK_HOST.fullmatch(parts.hostname)):
+        return tuple(_CHECK_HOSTS)[host.lastindex - 1]
+    found = _CHECK_RESULTS.fullmatch(parts.hostname + path)
+    return tuple(_CHECK_ANSWERS)[found.lastindex - 1] if found else None
+
+
+def _loaded_captcha(parser, page) -> tuple[str | None, bool]:
+    """Name the captcha service that a page loads, and tell whether a box or frame of it stands there."""
     if parser.css_first(_CAPTCHA_BOX) is not None:
-        return page(), False, True
-    sources = [(node.attributes["src"] or "").lower() for node in parser.css("script[src], iframe[src], frame[src]")]
-    kept = [source for source in sources if not _SCORE_CHECK.search(source)]
-    rated = len(kept) < len(sources)
-    if rated:  # Its library comes from an address of its own.
-        kept = [source for source in kept if "/recaptcha/releases/" not in source]
-    return "\n".join(kept), rated, False
+        return next((name for place, name in _CAPTCHA_SERVICES if place in page()), None), True
+    known = [(name, node.tag != "script" and not _SCORE_FRAME.match(source))
+             for node in parser.css("iframe[src], frame[src], script[src]")
+             if (name := _captcha_service(source := (node.attributes["src"] or "").lower()))]
+    return max(known, key=lambda found: found[1], default=(None, False))
 
 
 def _page_code(parser) -> str:
@@ -1009,16 +1129,45 @@ def _imports_file(code: str) -> bool:
     return False
 
 
-def _names_captcha(source: str) -> bool:
-    """Tell whether a script comes from a captcha service, so that it fills no page."""
-    return any(host in source.lower() for host in _CAPTCHA_HOSTS)
+def _captcha_service(source: str) -> str | None:
+    """Name the captcha service from which a script or frame comes, by its host and not by a path of the page's own."""
+    place = re.match(r"\s*(?:https?:)?//([^?#]*)", source.lower())
+    host, slash, path = place[1].partition("/") if place else ("", "", "")
+    return next((name for known, name in _CAPTCHA_SERVICES if path.startswith(known.partition("/")[2])
+                 and ("." + host).endswith("." + known.partition("/")[0])), None) if slash else None
+
+
+def _whole_check(parser, title: str, code: str, lowered, fields: set, path: str, blocked: int) -> str | None:
+    """Name the bot check that is a whole page, however long. A header that names a guard counts only if the guard may have refused."""
+    refused = blocked in (401, 403, 429, 439)
+    if ("cf-mitigated", "challenge") in fields or (
+            any(value in title for value in ("just a moment", "attention required"))
+            and ("/cdn-cgi/challenge-platform/" in code or "_cf_chl_opt" in code)):
+        return "cloudflare"
+    if title.strip() == "client challenge" and "/_fs-ch-" in code:
+        return "fastly"
+    if path == "/showcaptcha" or parser.css('form[action*="/checkcaptcha"]'):
+        return "yandex-smartcaptcha"
+    if blocked and "captcha-delivery.com" in lowered() or refused and any(key == "x-datadome" for key, _ in fields):
+        return "datadome"
+    # The form for the answer and the link of the footer, both only as elements, never as text.
+    if ("bwantibot" in lowered() and parser.css('a[href*="bunkerweb.io/"][href*="utm_source=bwantibot"]')
+            and parser.css('form#form input#challenge[type="hidden"][name="challenge"]')):
+        return "bunkerweb"
+    # The task of its page, only as an element, never as text.
+    if "anubis_challenge" in lowered() and parser.css("script#anubis_challenge"):
+        return "anubis"
+    # On an ordinary page the header only names the proxy.
+    if ("server", "ddos-guard") in fields and (refused or title.strip() == "ddos-guard"):
+        return "ddos-guard"
+    return "qrator" if blocked == 439 or (refused and ("server", "qrator") in fields) else None
 
 
 def _decide_page(html: str, url: str, headers: tuple[tuple[str, str], ...], *, blocked: int = 0,
                 render_js: str | None = None, before: PageCheck | None = None, sheets=None, parser=None,
                 scripting=False, route_url=None, require_content: bool = False, own: frozenset = frozenset()) -> PageCheck:
     """Decide one page. `before` is the check of the acquired source once JavaScript ran, `own` are the page's hosts.
-    `blocked` is a non-2xx status, where DataDome or QRATOR evidence is definitive."""
+    `blocked` is an error status other than 404, which may come from a guard."""
     auto = render_js == "auto"
     compared = render_js is not None or before is not None
     if parser is None:
@@ -1027,31 +1176,16 @@ def _decide_page(html: str, url: str, headers: tuple[tuple[str, str], ...], *, b
     fields = {(key.lower(), value.strip().lower()) for key, value in headers}
     title = " ".join(node.text().lower() for node in parser.css("head title"))
     code = _page_code(parser) if any(marker in lowered() for marker in _CHALLENGE_CODE) else ""
-    if ("cf-mitigated", "challenge") in fields or (
-            any(value in title for value in ("just a moment", "attention required"))
-            and ("/cdn-cgi/challenge-platform/" in code or "_cf_chl_opt" in code)):
-        return PageCheck("cloudflare")
-    if title.strip() == "client challenge" and "/_fs-ch-" in code:
-        return PageCheck("fastly")
-    if urlsplit(route_url or url).path == "/showcaptcha" or parser.css('form[action*="/checkcaptcha"]'):
-        return PageCheck("yandex-smartcaptcha")
-    if blocked and ("captcha-delivery.com" in lowered() or any(key == "x-datadome" for key, _ in fields)):
-        return PageCheck("datadome")
-    # The form for the answer and the link of the footer, both only as elements, never as text.
-    if ("bwantibot" in lowered() and parser.css('a[href*="bunkerweb.io/"][href*="utm_source=bwantibot"]')
-            and parser.css('form#form input#challenge[type="hidden"][name="challenge"]')):
-        return PageCheck("bunkerweb")
-    # The task of its page, only as an element, never as text.
-    if "anubis_challenge" in lowered() and parser.css("script#anubis_challenge"):
-        return PageCheck("anubis")
-    if blocked == 439 or (blocked and ("server", "qrator") in fields):
-        return PageCheck("qrator")
+    captcha = _whole_check(parser, title, code, lowered, fields, urlsplit(route_url or url).path, blocked)
+    solving = asks = captcha is not None
+    if solving and blocked:
+        return PageCheck(captcha=captcha, solving=True, asks=True)
     if parser.css('form input[type="password"]') and title.strip() in ("login", "log in", "sign in"):
         return PageCheck("login")
     # Collect shell evidence before stripping; Lexbor parses body noscript content into elements.
     scripts = parser.css("script")
     # Without a box, a captcha counts only by an address that the page loads, never by its settings, links or text.
-    loaded, rated, box = _loaded_captchas(parser, lowered)
+    service, box = _loaded_captcha(parser, lowered)
     noise = _url_visibility(parser, html, checking=True, sheets=sheets, scripting=scripting,
                             base=_page_base(parser, url) if sheets else None)
     if auto and scripts:
@@ -1060,16 +1194,23 @@ def _decide_page(html: str, url: str, headers: tuple[tuple[str, str], ...], *, b
     writes, targets, deferred = False, [], False
     shell_text = primary_empty = linked_view = None
     sparse = empty = old_browser = unseen = thin = few = False
+    note = ()
+
+    @functools.cache
+    def printed() -> tuple[bytes, str]:
+        """Return the snapshot of this page without its scripts."""
+        return _snapshot(html, url, sheets=sheets and sheets.copy())
 
     def decided(kind: str | None) -> PageCheck:
         """Return this decision with the evidence collected so far."""
         return PageCheck(kind, tuple(targets), shell_text, primary_empty, linked_view, sparse, empty, old_browser, unseen,
-                         thin, few)
+                         thin, few, note, captcha, solving, asks)
 
     if scripts and render_js is not None:
         writes, targets, deferred = _content_writes(parser, scripts)
     external, mount = _external_startup(scripts) if auto else (False, False)
-    own_scripts = [script for script in scripts if not _names_captcha(script.attributes.get("src") or "")]
+    own_scripts = [script for script in scripts if not _captcha_service(source := script.attributes.get("src") or "")
+                   and not any(mark in source.lower() for mark in _CHALLENGE_CODE)]
     linked = compared and any((source := (script.attributes.get("src") or "").strip()) and not _tracked(source, own)
                               for script in own_scripts)
     filler = external and linked
@@ -1087,21 +1228,20 @@ def _decide_page(html: str, url: str, headers: tuple[tuple[str, str], ...], *, b
     body = parser.body
     shown = body is not None and not htmltext._hidden(body) and not htmltext._hidden(parser.root)
     # Keep fallback notices for shell detection without counting them as rendered content.
-    fallback = ""
+    fallback, pictured = "", False
     if "<noscript" in lowered():
         if shown:
             inner = {node.mem_id for node in body.css("noscript noscript")}  # The outer element holds their text.
             fallback = " ".join(node.text(separator=" ") for node in body.css("noscript") if node.mem_id not in inner)
+            pictured = any((image.attributes.get("alt") or "").strip() for image in body.css("noscript img"))
             if compared and "javascript must be enabled" in fallback.lower():
                 linked_view = _linked_alternative(parser)
         parser.strip_tags(["noscript"])
     text = " ".join(body.text(separator=" ").split()) if shown else ""
     visible = len(text)
     roots = parser.css(_APP_ROOTS)[:_NODE_LIMIT] if scripts and visible < _SHELL_TEXT_LIMIT else []
-    loading = external
-    sections = []
-    if shown and (roots or targets or deferred or loading or compared or require_content):
-        sections = parser.css("main") or parser.css("article")
+    # `targets`, `deferred` and `external` need `render_js`, so `compared` stands for them.
+    sections = (parser.css("main") or parser.css("article")) if shown and (roots or compared or require_content) else []
     primary = sections[0] if len(sections) == 1 else None
     primary_text = " ".join(primary.text(separator=" ").split()) if primary is not None else text
     if primary is not None:
@@ -1114,8 +1254,6 @@ def _decide_page(html: str, url: str, headers: tuple[tuple[str, str], ...], *, b
     empty_root = any(not n.text(strip=True) for n in roots)
     notice = None
     if visible < _PAGE_TEXT_LIMIT:
-        if ("server", "ddos-guard") in fields:
-            return decided("ddos-guard")
         notices = "\n".join((title, text, fallback)).lower()
         notice = next((message for message in _NO_JAVASCRIPT if message in notices
                        and not (message == "enable javascript" and shown and _javascript_guide(body, notices))), None)
@@ -1126,14 +1264,24 @@ def _decide_page(html: str, url: str, headers: tuple[tuple[str, str], ...], *, b
             node.text(separator=" ") for node in body.css("h1, h2")[:_NODE_LIMIT])) is not None
         # Additional startup hints must never exempt a page from challenge checks.
         shell = own_scripts and (notice or empty_root) and not (box and before is not None and visible < _SHELL_TEXT_LIMIT)
-        found = (name for name, markers in _WEAK_CHALLENGES.items()
-                 if any(marker in (notices if name == "generic" else loaded if marker in _CAPTCHA_HOSTS else code)
-                        for marker in markers if not (shell and marker in _CAPTCHA_HOSTS)))
-        if challenge := next(found, None):
-            return decided(challenge)
-        if rated and not shell and (visible < _SHELL_TEXT_LIMIT or _ROBOT_QUESTION.search(text)):
-            # Its own scripts may still fill the page. Without them, or after them, nothing but the check is left.
-            return decided("shell" if linked and before is None else "recaptcha")
+        checking = any(words in notices for words in _CHECKING)
+        asking = checking or any(words in notices for words in _ASKING)
+        question = asking or _ROBOT_QUESTION.search(notices) is not None
+        mark = next((name for code_mark, name in _CHECK_CODE.items() if code_mark in code), None)
+        generic = "generic" if asking else None
+        alone = bool(blocked or question or visible < _SHELL_TEXT_LIMIT)  # Hardly anything beside a check.
+        solving = solving or not sections and (checking or alone and mark is not None and not linked)
+        # Beside the page's own scripts a mark or library says nothing until they ran.
+        early = linked and before is None and not solving and not question
+        named = mark if alone and not early else None
+        if service and not shell and (box or alone and not early):
+            named = named or service
+        if box and before is not None and not (service or visible):
+            generic = "generic"  # Scripts left only a box, whose service nothing names.
+        if named or generic:
+            captcha, asks = captcha or named or generic, asks or solving or question
+        elif service and early and alone and not shell:
+            return decided("shell")
     if require_content and (not primary_text or _loading_only(primary_text)
                             or _loading_section(primary or body, primary_text) or not _has_page_text(body)):
         return decided("shell")
@@ -1145,7 +1293,6 @@ def _decide_page(html: str, url: str, headers: tuple[tuple[str, str], ...], *, b
         return decided(None)
     if len(primary_text) >= _SHELL_TEXT_LIMIT:
         targets = []
-        loading = False
     if notice and compared:
         original = before.shell_text if before is not None else None
         shell_text = _notice_state(parser, title, text, notice, filled=original is not None)
@@ -1160,20 +1307,25 @@ def _decide_page(html: str, url: str, headers: tuple[tuple[str, str], ...], *, b
     if auto and visible < _SHELL_TEXT_LIMIT and (
             writes or external and "javascript must be enabled" in fallback.lower()):
         return decided("shell")
-    if loading and primary is not None and _loading_section(primary, primary_text):
+    if external and primary is not None and len(primary_text) < _SHELL_TEXT_LIMIT and _loading_section(primary, primary_text):
+        return decided("shell")
+    if auto and own_scripts and not visible and _lacks_text(printed()[0]):
+        empty = True  # Whatever its scripts do, without them there is nothing to print.
         return decided("shell")
     kinds = _text_kinds(body, auto) if starter or leaves or not auto else {"text"}
     bare = "text" not in kinds
     # A page that shows only a loading label beside its menus has no text either.
     empty = bare and ("label" in kinds or bool(kinds) and not _names_something(body)
-                      or _lacks_text(_snapshot(html, url, sheets=sheets and sheets.copy())[0]))
+                      or _lacks_text(printed()[0]))
     # A mere redirect may lead nowhere, so a label that was printed before stays as well.
     unseen = empty and ("unseen" in kinds or leaves and bool(kinds))
     if empty:
         return decided("shell")
     short, thin = _little_text(_main_area(body) or body, busy) if filler else (False, False)
-    few = opens and visible < _SHELL_TEXT_LIMIT and _says_little(
-        _page_parts(*_snapshot(html, url, sheets=sheets and sheets.copy()))[0])
+    few = opens and visible < _SHELL_TEXT_LIMIT and bool(
+        _says_little(_page_parts(*printed())[0])
+        or leaves and _ONLY_LEADS_ON.fullmatch(text) and not (fallback.strip() or pictured) and body.css_first("img") is None
+        and (note := tuple(_WORDS.findall(text))))
     sparse = short or bare and (filler or leaves) or few and leaves
     thin = (thin or few) and not sparse and visible < _THIN_PAGE_LIMIT and html.count("<") < _THIN_TAG_LIMIT
     return decided(None)
@@ -1190,11 +1342,13 @@ def _page_check(html: str, url: str, headers: tuple[tuple[str, str], ...], *, pa
     if before is not None or check.sparse:
         return check
     blank = check.kind == "shell" or options["render_js"] == "always" and not _has_page_text(_page_body(page))
-    if check.kind is None and not blank:
+    if check.kind is None and not blank and check.captcha is None:
         return check
     printed = _decide_page(html, url, headers, **options)
-    if printed.kind is not None:
+    if printed.kind is not None or printed.captcha:
         return check
+    if check.captcha:
+        return printed  # With that text the page is long enough to be no mere check.
     return replace(check, unseen=True) if blank else printed
 
 
@@ -1219,7 +1373,7 @@ def _json_ld_texts(value: object) -> Iterator[str]:
             yield from _json_ld_texts(item)
 
 
-def _embedded_snapshot(html: str) -> str | None:
+def _embedded_snapshot(html: str, least: int = _EMBEDDED_TEXT_LIMIT) -> str | None:
     """Build HTML from a shell's title, description, JSON-LD and noscript text, or None when too short."""
     parser = htmltext.LexborHTMLParser(html)
 
@@ -1244,19 +1398,84 @@ def _embedded_snapshot(html: str) -> str | None:
         except (ValueError, RecursionError):
             pass  # Broken or too deep JSON-LD carries no page text.
     body = [text for text in dict.fromkeys(texts) if text and text not in (title, description)]
-    if sum(map(len, body)) < _EMBEDDED_TEXT_LIMIT:
+    if sum(map(len, body)) < least:
         return None
     blocks = (["<h1>%s</h1>" % escape(title)] if title else []) + [
         "<p>%s</p>" % escape(text) for text in [description, *body] if text]
     return "<html><head><title>%s</title></head><body>%s</body></html>" % (escape(title), "".join(blocks))
 
 
-def _page_refusal(check: str, status: int, *, rendered: bool = False) -> BrewdocError:
+def _shown_text(*areas) -> str:
+    """Return the visible text of parts of a page."""
+    return " ".join(node.text() for area in areas for node in _page_nodes(area) if node.tag == "-text")
+
+
+def _labels_snapshot(html: str, url: str, sheets=None, scripting: bool = False, bare: bool = False) -> str | None:
+    """Build HTML from the title, the description and all visible labels of a page without text, or None without any.
+    It never shows what a field holds. `bare`, only to ask for any, counts that too, but no title, description or address."""
+    parser = htmltext.LexborHTMLParser(html)
+    _url_visibility(parser, html, sheets=sheets, base=_page_base(parser, url) if sheets else None, scripting=scripting)
+    title = " ".join(" ".join(node.text() for node in parser.css("head title")).split())
+    node = parser.css_first('meta[name="description"], meta[property="og:description"]')
+    lines, memo = [] if bare else [title, node.attributes.get("content") if node is not None else ""], {}
+    parser.strip_tags(["script", "style", "template", *(["noscript"] if scripting else [])])
+    for field in () if bare else parser.css("textarea"):
+        while field.child is not None:
+            field.child.decompose()
+
+    def unseen(element) -> bool | None:
+        """Tell whether an element hides what it holds. Conversion leaves out every frame and object, but a reader sees it."""
+        return (_declared_state(element)[0] != "visible" if element.tag in ("iframe", "frame", "object") else htmltext._hidden(element)) or None
+
+    for node in parser.css("a, button, label, option, object, input, textarea, img, iframe, frame"):
+        if _inherited(node, memo, unseen) or _counts_visits(node):
+            continue
+        attributes = node.attributes
+        if node.tag in ("iframe", "frame"):
+            lines.append(attributes.get("title"))
+            if (inner := attributes.get("srcdoc")) is not None:
+                with suppress(BrewdocError):
+                    htmltext._check_depth(inner)
+                    lines.append(_shown_text(_page_body(_snapshot(inner, url, scripting=scripting)[0])))
+                continue
+            try:
+                address = urlsplit(_validate_url(_joined_url(url, attributes.get("src") or "")))
+            except (ValueError, URLPolicyError):
+                continue
+            if attributes.get("src") and not bare:
+                lines.append("%s://%s%s" % address[:3])  # A query can hold a secret.
+        elif node.tag in ("input", "textarea"):
+            kind = (attributes.get("type") or "").lower()
+            held = kind in ("submit", "button", "reset") or bare and "readonly" in attributes and kind not in ("hidden", "password")
+            lines += [attributes.get("value" if held else "placeholder"), node.text()]
+        elif node.tag == "object":
+            lines.append(_shown_text(*htmltext._children(node)))
+        else:
+            lines += [attributes.get("alt")] if node.tag == "img" else [node.text(separator=" ")]
+    lines = [line for line in dict.fromkeys(" ".join((line or "").split()) for line in lines) if any(map(str.isalnum, line))]
+    return "<html><body>%s</body></html>" % "".join("<p>%s</p>" % escape(line) for line in lines) if lines else None
+
+
+def _captcha_refusal(name: str) -> BrewdocError:
+    """Refuse a page on which nothing but a captcha or bot check can be seen."""
+    error = _error("URL page has no readable text, only a captcha or bot check: %s", "no_readable_text", BrewdocError, name)
+    error.challenge = name
+    return error
+
+
+def _status_refusal(status: int, challenge: str | None = None) -> BrewdocError:
+    """Refuse an error status, or a redirect that leads nowhere, whose answer shows nothing to print. `challenge` names its bot check."""
+    error = (_error("URL redirect target refused", "redirect", URLPolicyError) if status in _REDIRECTS and not challenge
+             else _error("URL HTTP status refused: %d", "status", BrewdocError, status))
+    error.http_status, error.challenge = status, challenge
+    return error
+
+
+def _page_refusal(check: str, *, rendered: bool = False) -> BrewdocError:
     """Refuse one page-check result with a plain reason at challenge or javascript_required."""
     if check == "shell":
         return _error("URL page content was not produced by the bounded JavaScript engine" if rendered
                       else "URL page needs JavaScript; retry with --render-js auto", "javascript_required")
-    error = (_error("URL login page refused", "challenge") if check == "login" else
-             _error("URL captcha or bot challenge refused: %s (HTTP %d)", "challenge", BrewdocError, check, status))
+    error = _error("URL login page refused", "challenge")
     error.challenge = check
     return error

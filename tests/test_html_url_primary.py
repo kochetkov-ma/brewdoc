@@ -42,11 +42,19 @@ def shown(monkeypatch, body, after, mode="always", **capture):
     ('<main><p>Загрузка…</p></main><app-root hidden></app-root><script src="/boot.js"></script>'
      '<script>const d=document;setTimeout(()=>{d.querySelector("p").textContent="Station 9"},2000)</script>', "Station 9\n"),
     ('<app-root><div style="position:absolute;width:1px;height:1px;overflow:hidden"><h1>Station</h1></div></app-root><script src="/boot.js"></script>', "Station 9\n"),
-    ('<app-root></app-root><div aria-hidden="true">Menu</div><script src="/boot.js"></script><script>'
+    ('<app-root></app-root><div aria-hidden="true">Menu 24</div><script src="/boot.js"></script><script>'
      'for(const e of document.querySelectorAll("app-root,div")){const was=e.getAttribute("aria-hidden");'
      'e.setAttribute("data-aria-hidden","true");if(!was)e.setAttribute("aria-hidden","true")}'
      'document.body.insertAdjacentHTML("beforeend","<p role=dialog>Offer</p>")</script>', "Station 9\n\nOffer\n"),
-], ids=["module-fills-a-mount", "late-write-over-a-label", "page-without-text", "late-text-over-a-russian-label", "text-for-screen-readers", "text-behind-a-dialog"])
+    ('<app-root></app-root><script src="/boot.js"></script><script>'
+     'document.querySelector("app-root").setAttribute("aria-hidden","true");'
+     'document.body.insertAdjacentHTML("beforeend","<div><p role=dialog>Offer</p></div>")</script>', "Station 9\n\nOffer\n"),
+    ('<app-root></app-root><script src="/boot.js"></script><script>'
+     'document.querySelector("app-root").setAttribute("aria-hidden","true");'
+     'document.body.insertAdjacentHTML("beforeend","<p role=dialog>We use cookies on this site. Accept all</p>")</script>',
+     "Station 9\n\nWe use cookies on this site. Accept all\n"),
+], ids=["module-fills-a-mount", "late-write-over-a-label", "page-without-text", "late-text-over-a-russian-label", "text-for-screen-readers", "text-behind-a-dialog",
+        "text-behind-a-dialog-without-marks", "text-behind-a-cookie-dialog"])
 def test_auto_runs_the_scripts_of_a_page_without_its_record(monkeypatch, body, text):
     # GIVEN a page whose only record comes from its script
     boot = ok((("Content-Type", "text/javascript"),), b'document.querySelector("app-root").textContent="Station 9"')
@@ -56,6 +64,65 @@ def test_auto_runs_the_scripts_of_a_page_without_its_record(monkeypatch, body, t
     # THEN the record replaces the empty place or label
     assert (code, receipt["acquisition"]["capture_status"], markdown, calls) == (
         0, "settled", text, [URL, BOOT][:1 + body.count("/boot.js")]), "a loading label must not stand for the record"
+
+
+SHOE = "<h1>Blue shoe</h1><p>Leather, 89 EUR, in stock in Lisbon and Porto.</p>"
+HIDDEN_MENU = '<div class="menu" aria-hidden="true">%s</div>' % ("<p>Shoes and hats</p>" * 14)
+NOTICE = '<div role="dialog"><p>We use cookies on this site</p></div>'
+APPEND = 'const page=document.createElement("main");page.innerHTML="%s";document.body.append(page);' % SHOE
+
+
+@native_supported
+@pytest.mark.parametrize("body,script", [
+    (HIDDEN_MENU + NOTICE, APPEND),
+    (HIDDEN_MENU + NOTICE, APPEND + 'document.querySelector(".menu").remove()'),
+    (HIDDEN_MENU + '<div id="app" style="display:none"><main>%s</main></div>' % SHOE + NOTICE,
+     'document.getElementById("app").style.display=""'),
+    ('<div aria-hidden="true">Menu 24</div>' + NOTICE, APPEND),
+], ids=["page-comes-late", "menu-goes", "page-is-shown-late", "short-menu"])
+def test_auto_counts_no_hidden_menu_beside_a_dialog_as_text(monkeypatch, body, script):
+    # GIVEN a hidden menu and a dialog, and a script that shows the page itself
+    serve(htmlurl, monkeypatch, {URL: page_hop('<body>%s<script src="/boot.js"></script></body>' % body),
+                                 BOOT: ok((("Content-Type", "text/javascript"),), script.encode())})
+    # WHEN Auto converts it in the real engine
+    code, receipt, markdown = rendering_result(htmlurl._run_url(URL, render_js="auto", body_only=True))
+    # THEN the page stands, and nothing of the menu
+    assert (code, receipt["acquisition"]["snapshot"]["kind"], sorted(filter(None, markdown.split("\n")))) == (
+        0, "javascript_dom", ["# Blue shoe", "Leather, 89 EUR, in stock in Lisbon and Porto.", "We use cookies on this site"]), \
+        "a menu that nobody sees must not keep the page after scripts out"
+
+
+@native_supported
+def test_text_behind_a_dialog_replaces_no_words_of_the_page_that_led_there(monkeypatch):
+    # GIVEN a page of a few words whose script opens a page with a cookie dialog over a hidden newsletter
+    letter = '<div aria-hidden="true"><p>%s</p></div>' % ("Get our letter and 10 percent off your first order. " * 12)
+    calls = serve(htmlurl, monkeypatch, {URL: page_hop('<body><p>Ferry line four</p><script>location.href="/next"</script></body>'),
+                                         "https://fixture.test/next": page_hop("<body>%s</body>" % (NOTICE + letter))})
+    # WHEN Auto converts it in the real engine
+    code, _receipt, markdown = rendering_result(htmlurl._run_url(URL, render_js="auto", body_only=True))
+    # THEN the words of the first page stand
+    assert (code, markdown, calls) == (0, "Ferry line four\n", [URL, "https://fixture.test/next"]), "a hidden letter must not stand for the page"
+
+
+def test_article_mode_reads_a_post_in_a_dialog_and_the_article_behind_a_notice(monkeypatch):
+    # GIVEN a hidden article behind a dialog with a post, a cookie notice or an offer
+    feed = '<div aria-hidden="true"><article><h2>Museum</h2><p>%s</p></article></div>' % ("Three new halls open in May. " * 10).strip()
+    article = "# Museum\n\n%s\n" % ("Three new halls open in May. " * 10).strip()
+    post, long = "Boats stay in port until the crews and the city agree.", "Boats stay in port until the crews agree. " * 15
+    table = {"short post": ("<h1>Ferry strike</h1><p>%s</p>" % post, (0, "# Ferry strike\n\n%s\n" % post)),
+             "long post": ("<h1>Ferry strike</h1><p>%s</p>" % long, (0, "# Ferry strike\n\n%s\n" % long.strip())),
+             "cookie notice": ("<p>We use cookies on this site to count visits. Accept all or reject them.</p><button>Accept all</button>", (0, article)),
+             "offer": ("<p>Choose a city</p>", (0, article))}
+
+    def read_article(dialog):
+        """Return exit code and text of one page."""
+        serve(htmlurl, monkeypatch, {URL: page_hop('<body>%s<div role="dialog">%s</div></body>' % (feed, dialog))})
+        return rendering_result(htmlurl._run_url(URL, body_only=True, article=True))[::2]
+
+    # WHEN each is converted with --article
+    found, expected = outcomes(table, read_article)
+    # THEN only a dialog that says no more than a notice gives way
+    assert found == expected, "--article must print the post that is open"
 
 
 def test_engine_learns_which_places_await_content(monkeypatch):
@@ -77,19 +144,35 @@ def test_page_shows_what_its_scripts_left(monkeypatch):
     offer = "<main>%s</main>"
     base = '<html><head><base href="%s"></head><body><main>%s</main></body></html>'
     notice = '<body><noscript>Please enable JavaScript.</noscript><main id="root">%s</main><script></script></body>'
-    withdrawn = (1, "refused", None, ["no_readable_text"], "URL page has no readable text")
+    withdrawn = (0, "partial", "static_html", ["content_not_confirmed"], "Pear 8 EUR\n")
     outdated, advice = "<h1>Your browser is unsupported, sorry.</h1>", offer % "<p>Update your browser: how to do it.</p><p>%s</p>"
     table = {
         "emptied": (CATALOG, offer % "", {}, (0, "partial", FALLBACK, [FALLBACK], "Pear 8 EUR\n")),
         "loading": (CATALOG, offer % "Loading…", {}, (0, "partial", FALLBACK, [FALLBACK], "Pear 8 EUR\n")),
         "old browser": (CATALOG, outdated, {}, (0, "partial", FALLBACK, [FALLBACK], "Pear 8 EUR\n")),
         "old browser, nothing before": ("<div id=app></div><script></script>", outdated, {}, (
-            1, "refused", None, ["javascript_required"], "URL page content was not produced by the bounded JavaScript engine")),
+            0, "partial", "javascript_dom", ["content_not_confirmed"], "# Your browser is unsupported, sorry.\n")),
         "page about browsers": (advice % "", advice % "Step 1", {}, (
             0, "settled", "javascript_dom", [], "Update your browser: how to do it.\n\nStep 1\n")),
         "new price": (CATALOG, offer % "Pear 9 EUR", {}, (0, "settled", "javascript_dom", [], "Pear 9 EUR\n")),
         "picture": (CATALOG, offer % '<img alt="Sold out">', {}, (0, "settled", "javascript_dom", [], "Sold out\n")),
-        "button": (CATALOG, '<main></main><input type="button" value="Sold out">', {}, withdrawn),
+        "button": (CATALOG, '<main></main><input type="button" value="Sold out">', {}, (
+            0, "partial", "javascript_dom", ["content_not_confirmed", "labels_only"], "Sold out\n")),
+        "frame with a page of its own": (CATALOG, offer % '<iframe srcdoc="<style>i{display:none}</style><p>Sold out</p><i>SECRET</i>"></iframe>', {}, (
+            0, "partial", "javascript_dom", ["content_not_confirmed", "labels_only"], "Sold out\n")),
+        "object": (CATALOG, offer % "<object>Sold out<b hidden>SECRET</b></object>", {}, (
+            0, "partial", "javascript_dom", ["content_not_confirmed", "labels_only"], "Sold out\n")),
+        **{name: (CATALOG, "<html><head><title>Shop</title></head><body>%s</body></html>" % field, {}, (
+            0, "partial", "javascript_dom", ["content_not_confirmed", "labels_only"], "Shop\n")) for name, field in {
+                "read-only field": '<input readonly value="SECRET">', "text area": "<textarea>SECRET</textarea>"}.items()},
+        "field on a page without a title": (CATALOG, '<input readonly value="SECRET">', {}, withdrawn),
+        "ten times the words, timers ignored": (CATALOG, offer % ("Fig 5 EUR " * 20), {"ignored_timers": 1}, (
+            0, "partial", FALLBACK, [FALLBACK], "Pear 8 EUR\n")),
+        "loading label, timers ignored": (offer % "Loading the story...", offer % ("Fig 5 EUR " * 20), {"ignored_timers": 1}, (
+            0, "settled", "javascript_dom", [], ("Fig 5 EUR " * 20).strip() + "\n")),
+        "long error, timers ignored": (CATALOG, "<h1>Something went wrong</h1><p>%s</p>" % ("Please try again later. " * 9), {"ignored_timers": 1}, (
+            0, "partial", FALLBACK, [FALLBACK], "Pear 8 EUR\n")),
+        "another address after a longer error": (CATALOG, offer % "", {"route_url": URL + "sold", "fullest": {"html": offer % "Something went wrong. Please try again."}}, withdrawn),
         "hidden": (CATALOG, offer % "<p hidden>Pear 8 EUR</p>", {}, withdrawn),
         "display none": (CATALOG, offer % '<p style="display:none">Pear 8 EUR</p>', {}, withdrawn),
         "aria hidden": (CATALOG, offer % '<p aria-hidden="true">Pear 8 EUR</p>', {}, withdrawn),
@@ -99,12 +182,15 @@ def test_page_shows_what_its_scripts_left(monkeypatch):
             0, "settled", "javascript_dom", [], "Pear 8 EUR\n\nFig 5 EUR\n")),
         "another base": (base % ("original/", "Pear 8 EUR"), base % ("other/", ""), {}, withdrawn),
         "another address": (CATALOG, offer % "", {"route_url": URL + "sold"}, withdrawn),
+        "another address after a question": (CATALOG, offer % "", {"route_url": URL + "sold", "fullest": {
+            "html": '<p>Please verify you are human before you go on</p><div class="h-captcha"></div><script src="https://js.hcaptcha.com/1/api.js"></script>'}}, withdrawn),
+        "frame": (CATALOG, offer % '<iframe src="/ad"></iframe>', {}, withdrawn),
         "notice in noscript": (
             notice % "", notice % "Bus 5", {}, (0, "settled", "javascript_dom", [], "Bus 5\n"))}
     # WHEN each is converted
     found, expected = outcomes(table, lambda body, after, capture: shown(monkeypatch, body, after, **capture))
-    # THEN a withdrawn or moved offer never comes back, and a page that only lost its text does
-    assert found == expected, "an explicit withdrawal must not restore a superseded offer"
+    # THEN a page without text gives the page as loaded, and never as complete
+    assert found == expected, "a page that its scripts emptied must be printed in doubt"
 
 
 def test_auto_preserves_noscript_link_only_after_failed_startup(monkeypatch):
@@ -146,34 +232,25 @@ def test_restored_original_is_identified_by_its_exact_bytes(monkeypatch):
         "a restored page must be the acquired one"
 
 
-def test_refusal_after_the_scripts_keeps_the_output(monkeypatch, tmp_path):
-    # GIVEN a readable catalog that its scripts turn into a challenge, a login or a page with an unusable base
-    output = tmp_path / "catalog.md"
-    output.write_bytes(b"previous")
+def test_login_or_unusable_base_after_the_scripts_costs_no_text(monkeypatch):
+    # GIVEN a readable catalog that its scripts turn into a login or a page with an unusable base
     form = "<form><input type=password></form>"
     base = '<html><head><base href="ftp://test.test/"></head><body><main>%s</main></body></html>'
+    before = (0, "partial", "static_html", ["login_page"], "Pear 8 EUR\n")
     table = {
-        "captcha path": ("<main>Challenge</main>", {"route_url": "https://fixture.test/showcaptcha"},
-                         ("challenge", "yandex-smartcaptcha")),
-        "login": ("<title>Sign in</title>" + form, {}, ("challenge", "login")),
-        "login in a document": ("<html><head><title>Sign in</title></head><body>%s</body></html>" % form, {}, (
-            "challenge", "login")),
-        "base": (base % "Gone", {}, ("snapshot", None)), "base of an emptied page": (base % "", {}, ("snapshot", None))}
-
-    def refuse(after, capture):
-        """Return stage and challenge of one refusal that keeps the output and the HTTP address."""
-        serve(htmlurl, monkeypatch, {URL: page_hop(CATALOG)})
-        played(monkeypatch, after, **capture)
-        code, receipt, markdown = htmlurl._run_url(URL, out=output, render_js="always")
-        acquisition = receipt["acquisition"]
-        assert (code, markdown, output.read_bytes(), acquisition["capture_status"], acquisition["final_url"],
-                acquisition["snapshot"]["kind"]) == (1, "", b"previous", "refused", URL, None), "the catalog must stay on disk"
-        return acquisition["refusal_stage"], acquisition["challenge"]
+        "login": ("<title>Sign in</title>" + form, before),
+        "login with a label": ("<title>Sign in</title>" + form.replace("<input", "<label>Password</label><input"), (
+            0, "partial", "javascript_dom", ["login_page"], "Password\n")),
+        "login with a text": ("<title>Sign in</title><p>Members only</p>" + form, (
+            0, "partial", "javascript_dom", ["login_page"], "Members only\n")),
+        "login in a document": ("<html><head><title>Sign in</title></head><body>%s</body></html>" % form, before),
+        "base": (base % "Pear 9 EUR", (0, "settled", "javascript_dom", [], "Pear 9 EUR\n")),
+        "base of an emptied page": (base % "", (0, "partial", "static_html", ["content_not_confirmed"], "Pear 8 EUR\n"))}
 
     # WHEN each is converted
-    found, expected = outcomes(table, refuse)
-    # THEN the refusal outranks any recoverable catalog
-    assert found == expected, "a page behind a login must not pass for the catalog"
+    found, expected = outcomes(table, lambda after: shown(monkeypatch, CATALOG, after))
+    # THEN the catalog stands only for a login without a word, and the receipt names it
+    assert found == expected, "a page behind a login must not hide the catalog"
 
 
 @native_supported
@@ -334,6 +411,10 @@ NEST = ";let node=root;for(let i=0;i<700;i++)node=node.appendChild(document.crea
 CONSENT = '<div class="cookie-consent"><p>%s</p></div>' % ("We use cookies, you may accept or decline them. " * 20)
 
 
+NOTICE_LEFT = (0, "partial", "javascript_dom", ["content_not_confirmed"], "We use cookies, you may accept or decline them. " * 19 +
+               "We use cookies, you may accept or decline them.\n")
+
+
 @native_supported
 @pytest.mark.parametrize("first,later,expected", [
     pytest.param(TRIPS, "root.innerHTML=''", EARLIER, id="emptied-later"),
@@ -342,16 +423,14 @@ CONSENT = '<div class="cookie-consent"><p>%s</p></div>' % ("We use cookies, you 
     pytest.param(TRIPS + "<p>Port 11</p>", "root.innerHTML='<p>Loading</p>'",
                  (*EARLIER[:4], EARLIER[4] + "\nPort 11\n"), id="label-later"),
     pytest.param(TRIPS, "root.innerHTML=''" + NEST, EARLIER, id="too-deep-later"),
-    pytest.param(CONSENT, "root.innerHTML=''" + NEST, (1, "refused", None, ["javascript_required"],
-                 "URL page content was not produced by the bounded JavaScript engine"), id="too-deep-after-a-cookie-notice"),
+    pytest.param(CONSENT, "root.innerHTML=''" + NEST, NOTICE_LEFT, id="too-deep-after-a-cookie-notice"),
     pytest.param(TRIPS, "root.innerHTML+='<p>Port 11</p>'", (0, "settled", "javascript_dom", [], "# Trips\n\nPort 7\n\nPort 9\n\nPort 11\n"),
                  id="more-later"),
     pytest.param(CONSENT, TRAM, SETTLED, id="page-after-a-cookie-notice"),
     pytest.param("<p>%s</p>" % ("Something went wrong. " * 40), TRAM, SETTLED, id="page-after-an-error"),
     pytest.param("<p>%s</p>" % ("While you wait, read how we clean our trams. " * 20), TRAM, SETTLED, id="page-after-a-welcome-text"),
     pytest.param("<ul>%s</ul>" % ("<li>Tram of the northern network</li>" * 40), TRAM, SETTLED, id="page-after-a-list"),
-    pytest.param(CONSENT, "root.innerHTML=''", (1, "refused", None, ["javascript_required"],
-                 "URL page content was not produced by the bounded JavaScript engine"), id="nothing-after-a-cookie-notice"),
+    pytest.param(CONSENT, "root.innerHTML=''", NOTICE_LEFT, id="nothing-after-a-cookie-notice"),
 ])
 def test_earlier_state_of_a_shell_stands_only_for_a_later_one_without_content(monkeypatch, first, later, expected):
     # GIVEN a shell that its script fills at once and changes again in a later timer

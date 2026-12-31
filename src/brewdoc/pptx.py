@@ -20,10 +20,10 @@ from brewdoc._pptx_layouts import (BULLET, FURNITURE, LEVELS, TITLES, Layouts, L
                                    child, declared_bullet, declared_levels, labelled, placeholder, related_part)
 from brewdoc._symbols import symbol_text
 from brewdoc.common import (LAYOUT_OMISSION, OBJECT_KINDS, OBJECT_OMISSION, PLACEHOLDER_OMISSION, STYLE_OMISSION,
-                            UNNAMED, UNPRINTED, BrewdocError, Rendered, Route, TextRun, _alternate_branches,
-                            _ascii_integer, _assemble, _check_zip_members, _escape_markdown_text, _flat_list,
-                            _link_target, _list_marker, _local_name, _object_line, _plain_line, _relationship_part,
-                            _resolve_ooxml_part, _run_label, _run_text, _source_lines, _xml_part,
+                            UNNAMED, UNPRINTED, BrewdocError, Rendered, Route, TextRun, _AddedCells,
+                            _alternate_branches, _ascii_integer, _assemble, _check_zip_members, _escape_markdown_text,
+                            _flat_list, _link_target, _list_marker, _local_name, _object_line, _plain_line,
+                            _relationship_part, _resolve_ooxml_part, _run_label, _run_text, _source_lines, _xml_part,
                             _zip_member_size, _ZipBudget, new_tally, reading)
 
 TRANSITIONAL_REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
@@ -282,7 +282,8 @@ def _title(shapes: Iterable[tuple[ET.Element, bool]], read: Reader) -> tuple[ET.
     return None, []
 
 
-def _table_rows(table: ET.Element, read: Reader, found: Counter[str], write: Writer) -> list[list[str]]:
+def _table_rows(table: ET.Element, read: Reader, found: Counter[str], write: Writer,
+                added: _AddedCells) -> list[list[str]]:
     """Keep DrawingML row and cell order while blanking merge continuations."""
     rows = []
     for row in table:
@@ -299,6 +300,7 @@ def _table_rows(table: ET.Element, read: Reader, found: Counter[str], write: Wri
             else:
                 cells.append("\n".join(line for _level, _marker, line in _written(text, [], write, cell=True)))
         rows.append(cells)
+    added.charge_short_rows(rows)
     return rows
 
 
@@ -375,7 +377,8 @@ def _notes_text(package: zipfile.ZipFile, slide_part: str, relationships: tuple[
 
 
 def _slide_blocks(shapes: Iterable[tuple[ET.Element, bool]], read: Reader, picture: Callable[..., str],
-                  tally: dict, found: Counter[str], clean: Callable[[str], str], write: Writer) -> Iterator[Pending]:
+                  tally: dict, found: Counter[str], clean: Callable[[str], str], write: Writer,
+                  added: _AddedCells) -> Iterator[Pending]:
     """Yield text, tables, pictures and other drawings in XML order. What needs optional parts waits."""
     for shape, offered in shapes:
         name, key = _local_name(shape.tag), placeholder(shape)
@@ -399,7 +402,7 @@ def _slide_blocks(shapes: Iterable[tuple[ET.Element, bool]], read: Reader, pictu
             if "tbl" in content:
                 tally["tables"] += 1
                 found[UNPRINTED] += _described(shape)
-                yield "table", _table_rows(content["tbl"], read, found, write), ""
+                yield "table", _table_rows(content["tbl"], read, found, write, added), ""
                 continue
             uri = content.get("graphicData", {}).get("uri", "")
             line = _object_line(OBJECT_KINDS.get(uri.rpartition("/")[2], "Object"), **_attributes(shape, clean))
@@ -446,7 +449,7 @@ def _render_presentation(path: Path, _sheets=None, *, preserve_unicode: bool = T
         return _run_text(_linked(runs, targets), tally, preserve_unicode=preserve_unicode)
 
     budget = _ZipBudget()
-    slides, found = [], Counter()
+    slides, found, added = [], Counter(), _AddedCells()
     with reading(path, "presentation"), zipfile.ZipFile(path) as package:
         _check_zip_members(package, budget)
         presentation_part = _presentation_part(package, budget)
@@ -492,7 +495,7 @@ def _render_presentation(path: Path, _sheets=None, *, preserve_unicode: bool = T
             found["picture backgrounds"] += child(background, "blipFill") is not None
             shapes = (item for item in _shape_nodes(tree, branches) if item[0] is not title_shape)
             picture = partial(_picture_line, package, slide_part, slide_relationships, budget, clean)
-            blocks = [*_slide_blocks(shapes, read, picture, tally, found, clean, partial(write, targets)),
+            blocks = [*_slide_blocks(shapes, read, picture, tally, found, clean, partial(write, targets), added),
                       *_notes_text(package, slide_part, slide_relationships, budget, ascii_tally)]
             slides.append((ordinal, label + hidden, heading, blocks, targets,
                            related_part(slide_relationships, slide_part, "slideLayout")))

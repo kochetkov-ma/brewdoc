@@ -24,7 +24,7 @@ def _child_arguments(operation: str, arguments: list[str] | tuple[str, ...]) -> 
     match operation, arguments:
         case "dns", [host, port, parent_pid]:
             if not host or len(host) > 253 or not all(
-                    char.isascii() and (char.isalnum() or char in ".-:") for char in host):
+                    char.isascii() and (char.isalnum() or char in "._-:") for char in host):
                 raise ValueError("Invalid internal host")
             return host, _number(port, 1, 65535), _number(parent_pid, 1, 2**32 - 1)
         case "signal", []:

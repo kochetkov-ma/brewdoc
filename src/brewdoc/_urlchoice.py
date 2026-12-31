@@ -4,19 +4,23 @@
 
 from __future__ import annotations
 
+import math
 import re
+import time
 from bisect import bisect_left
 from collections import Counter
 from collections.abc import Iterable, Iterator
+from dataclasses import dataclass
+from functools import cached_property
 from itertools import pairwise
 
 from brewdoc import htmltext
 from brewdoc._htmltree import _BREAKS
 from brewdoc._urlnotice import (_AGREE, _AMOUNT, _CONSENT_NAMES, _COOKIES, _DIALOGS, _NOTICE_WORDS, _WORD, _far_from_cookies,
-                                 _read_notice, _text_of)
+                                 _read_notice, _text_of, holds_content)
 from brewdoc._urlpage import (_EMBEDDED_TEXT_LIMIT, _OLD_BROWSER, _SPARSE_TEXT_LIMIT, _embedded_snapshot,
-                              _fallback_in_body, _inherited, _lacks_text, _main_area, _page_body, _page_nodes, _page_parts, _page_units,
-                              _says_little, _snapshot, _unscripted, _WORDS)
+                              _fallback_in_body, _inherited, _labels_snapshot, _lacks_text, _main_area, _page_body, _page_check, _page_nodes, _page_parts, _page_units,
+                              _says_little, _snapshot, _UNFILLED, _unscripted, _WORDS)
 from brewdoc.common import BrewdocError, new_tally
 
 _MARK = re.compile(r"<\w+>")
@@ -37,6 +41,8 @@ _GROWTH = 10
 _WHOLE = 100
 # A page of a few words is a shell beside one with so many times more. A longer page than this is more than a barrier.
 _OUTGROWN, _BARRIER = 20, 400
+# Labels beside unfilled templates count as at least so many words, else one new word would replace them.
+_LABELS = 5
 _CODE = frozenset({"code", "pre"})
 # Beside an error message, a title or a part of the program is no content.
 _ASIDE = _CODE | {"h1", "h2", "h3", "h4", "h5", "h6"}
@@ -150,22 +156,128 @@ def _lost(old: list[tuple[str, ...]], new: list[tuple[str, ...]]) -> bool:
                               or any(word.isdecimal() or word in ("<tr>", "<cell>") for word in missing))
 
 
-def _scripts_lost_text(static: str, scripted: str, final_url: str, route_url: str, before_styles, styles) -> bool:
-    """Tell whether scripts took words, links, table cells or numbers from a main section with substantial text."""
+def _scripts_lost_text(static: str, scripted: str, final_url: str, route_url: str, before_styles, styles, *, strict: bool = False) -> bool:
+    """Tell whether scripts took words, links, table cells or numbers from a main section with substantial text,
+    or if `strict` from anywhere in a page of any size."""
     def read(html: str, sheets, route: str | None):
         """Return the body that conversion would read, its main section and the address of links to nowhere."""
         page, base = _snapshot(html, final_url, sheets=sheets and sheets.copy(), scripting=True, route_url=route)
         body = _page_body(page)
         return body, body and _main_area(body), base.partition("#")[0]
     body, area, base = read(static, before_styles, None)
+    area = None if strict else area
     before = _page_units(area or body, base)[0]
-    if sum(len(word) + 1 for unit in before for word in unit) < _SPARSE_TEXT_LIMIT:
+    if not strict and sum(len(word) + 1 for unit in before for word in unit) < _SPARSE_TEXT_LIMIT:
         return False
     try:
         body, section, base = read(scripted, styles, route_url)
     except BrewdocError:
         return True
     return _lost(before, _page_units(area and section or body, base)[0])
+
+
+@dataclass(frozen=True)
+class State:
+    """One loaded state of a page. `facts` are the receipt fields of its answer, `step` tells that its markup led on."""
+    html: str
+    url: str
+    route: str
+    facts: dict
+    styles: dict | None = None
+    scripted: bool = False
+    step: bool = False
+
+    def sheets(self) -> dict | None:
+        """Return a copy of the styles, because a page with another sheet empties what it gets."""
+        return self.styles and self.styles.copy()
+
+    def printed(self) -> tuple[bytes, str]:
+        """Return the snapshot that is printed, with what an open dialog covers, and its base."""
+        return _snapshot(self.html, self.url, sheets=self.sheets(), scripting=self.scripted, route_url=self.route, uncover=True)
+
+    def labels(self, bare: bool = False) -> str | None:
+        """Return what `_labels_snapshot` finds."""
+        return _labels_snapshot(self.html, self.url, self.sheets(), self.scripted, bare)
+
+    @cached_property
+    def too_deep(self) -> bool:
+        """Tell whether no parser may read this state. The check of a large page takes seconds, so it runs once."""
+        try:
+            htmltext._check_depth(self.html)
+            return False
+        except BrewdocError:
+            return True
+
+    @cached_property
+    def holds(self) -> str:
+        """Tell whether conversion finds "text" (or data), only "labels" or nothing (""). It parses the page up to three times."""
+        if not _WORDED.search(self.html):
+            return ""
+        try:
+            if not _lacks_text(self.printed()[0]) or not self.scripted and _DATA.search(self.html) and _embedded_snapshot(self.html, 1):
+                return "text"
+            return "labels" if self.labels() else ""
+        except BrewdocError:
+            return ""
+
+
+_DATA = re.compile("application|<noscript", re.I)
+# Without a match a page is only markup: text after a tag, or an element or attribute that may be a label.
+_WORDED = re.compile(r"(?:\A|>)\s*+(?:[^\s<]|<(?![a-z!?/]))|<(?:xmp|i?frame)|(?:value|placeholder|alt|label|title|srcdoc)[\"']?\s*+=|description", re.I)
+
+
+def _shows_anything(state: State) -> bool:
+    """Tell whether the body of a page shows any text or label. Its title and description do not count."""
+    try:
+        return bool(not _lacks_text(state.printed()[0]) or state.labels(bare=True))
+    except BrewdocError:
+        return False
+
+
+def printable_states(states: list[State], deadline: float = math.inf) -> Iterator[tuple[State, str | bytes, str, str, bool]]:
+    """Yield what can be printed, best first: state, page or else embedded data, base, snapshot kind, and whether only labels are left.
+    More words win, but no barrier over other text. A page that led on comes last. After the deadline the newest text wins."""
+    # Where scripts ended with a page that shows anything, an older one stands for it only if nothing of it can be printed.
+    # Other titles and labels stand only where no page of the call has text.
+    texts, labelled = [], []  # Groups of states, and whether their labels are asked for.
+    for step in (False, True):
+        same = [state for state in states if state.step == step]
+        if same and same[-1].scripted and _shows_anything(same[-1]):
+            texts += [(same[-1:], False), (same[-1:], True)]
+            same = same[:-1]
+        texts.append((same, False))
+        labelled.append((same, True))
+    for same, labels_only in (*texts, *labelled):
+        if labels_only:
+            for state in reversed(same):
+                if time.monotonic() >= deadline and state.step and not state.holds:
+                    continue
+                try:
+                    if labels := state.labels():
+                        yield state, *_snapshot(labels, state.url), "javascript_dom" if state.scripted else "static_html", True
+                except BrewdocError:
+                    continue
+            continue
+        found = []
+        for place, state in reversed([*enumerate(same)]):
+            if time.monotonic() >= deadline and (found or state.step and state.holds != "text"):
+                continue
+            try:
+                page, base = state.printed()
+                kind = "javascript_dom" if state.scripted else "static_html"
+                if _lacks_text(page) or not (state.scripted or holds_content(page, state.route)):
+                    data = None if state.scripted else _embedded_snapshot(state.html, 1)
+                    if data and holds_content(_snapshot(data, state.url)[0], state.url):
+                        (page, base), kind = _snapshot(data, state.url), "embedded_data"
+                    elif _lacks_text(page):
+                        continue
+                check = _page_check(state.html, state.url, (), sheets=state.sheets(), scripting=state.scripted)
+                clear = not (check.kind and kind != "embedded_data" or check.asks or shows_barrier(page, state.route))
+            except BrewdocError:
+                continue
+            found.append((clear, len(readable_words(page)), place, page, base, kind))
+        for _clear, _words_held, place, page, base, kind in sorted(found, key=lambda item: item[:3], reverse=True):
+            yield same[place], page, base, kind, False
 
 
 def _converts(html: str, final_url: str, route_url: str, sheets) -> bool:
@@ -192,6 +304,15 @@ def _shell_content(static: str, unseen: bool = False) -> tuple[str, str] | None:
             _words(_page_units(_page_body(static))[0]))):
         return static, "static_html"
     return (summary, "embedded_data") if summary else None
+
+
+def text_before(static: str, url: str) -> tuple[str, str] | None:
+    """Return what a page says without its scripts, however short, and its snapshot kind. No check may take its place."""
+    for html, kind in ((static, "static_html"), (_embedded_snapshot(static, 1), "embedded_data")):
+        # Words in <noscript> count only as embedded data.
+        if html and readable_words(page := _snapshot(html, url)[0]) and holds_content(page, url):
+            return html, kind
+    return None
 
 
 def shows_barrier(page: bytes, url: str) -> bool:
@@ -223,11 +344,19 @@ def may_replace(page: bytes, url: str, old: Iterable[str], least: int = 0) -> bo
             and not shows_barrier(page, url))
 
 
+def _unfilled(text: str) -> bool:
+    """Tell whether a text is mostly templates that no script filled: no number and no more words than templates beside them."""
+    rest, count = _UNFILLED.subn(" ", text) if "{{" in text else (text, 0)
+    return count > 0 and not any(map(str.isdigit, rest)) and len(_WORDS.findall(rest)) <= count
+
+
 def outgrown(static: str, scripted: str, final_url: str, route_url: str, before_styles, styles) -> bool:
     """Tell whether scripts put content in place of a page of a few words, such as a breadcrumb that they translate."""
     page, base = _snapshot(scripted, final_url, sheets=styles and styles.copy(), scripting=True, route_url=route_url)
-    had = _page_parts(*_snapshot(_fallback_in_body(static), final_url, sheets=before_styles and before_styles.copy()))[0]
-    return (_says_little(had) and len(_page_parts(page, base)[0]) >= _OUTGROWN * len(had)
+    old, start = _snapshot(_fallback_in_body(static), final_url, sheets=before_styles and before_styles.copy())
+    had = [part for unit in _page_units(_page_body(old), start.partition("#")[0], skip=_unfilled)[0] for part in unit]
+    least = len(had) if len(had) == len(_page_parts(old, start)[0]) else max(len(had), _LABELS)
+    return (_says_little(had) and len(_page_parts(page, base)[0]) >= _OUTGROWN * least
             and not shows_barrier(page, route_url))
 
 

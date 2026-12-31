@@ -17,6 +17,7 @@
     MessageEvent: ['', { data: null, origin: '', lastEventId: '', source: null, ports: [] }],
     ProgressEvent: ['', { lengthComputable: false, loaded: 0, total: 0 }], CloseEvent: ['', { wasClean: false, code: 0, reason: '' }],
     PopStateEvent: ['', { state: null }], HashChangeEvent: ['', { oldURL: '', newURL: '' }], PageTransitionEvent: ['', { persisted: false }],
+    MediaQueryListEvent: ['', { media: '', matches: false }],
     StorageEvent: ['', { key: null, oldValue: null, newValue: null, url: '', storageArea: null }], SubmitEvent: ['', { submitter: null }],
     PromiseRejectionEvent: ['', { promise: undefined, reason: undefined }], ClipboardEvent: ['', { clipboardData: null }],
     AnimationEvent: ['', { animationName: '', elapsedTime: 0, pseudoElement: '' }],
@@ -93,7 +94,7 @@
     constructor(form, pressed) {
       if (form !== undefined) for (const field of fieldsOf(form)) {
         const kind = lowerCase(field.type ?? ''), name = field.name, ticked = matches(/^(?:checkbox|radio)$/, kind);
-        if (!name || field.disabled || kind === 'image' || ticked && !field.checked ||
+        if (!name || isDisabled(field) || kind === 'image' || ticked && !field.checked ||
           field !== pressed && (field.localName === 'button' || matches(/^(?:button|reset|submit)$/, kind))) continue;
         const values = field.localName === 'select' ? field.selectedOptions.map(option => option.value)
           : [kind === 'file' ? new File([], '') : ticked && rawAttribute(field, 'value') === null ? 'on' : field.value];
@@ -239,7 +240,7 @@
       permissions: { query: options => promiseResolve(Object.assign(new DOMEventTarget(), { name: options?.name, state: 'denied', onchange: null })) } });
     const member = (name, field) => defineProperty(Document$1.prototype, name, { configurable: true, enumerable: true, ...field });
     for (const [name, tag] of entries({ forms: 'form', images: 'img', scripts: 'script', embeds: 'embed', plugins: 'embed' }))
-      member(name, { get() { return findBelow(this, 'tag ' + tag, node => node.localName === tag); } });
+      member(name, { get() { return findBelow(this, name, node => node.localName === tag, name === 'forms'); } });
     for (const [name, kinds, attribute] of [['links', /^(?:a|area)$/, 'href'], ['anchors', /^a$/, 'name']]) member(name, { get() {
       return findBelow(this, name, node => rawAttribute(node, attribute) !== null && matches(kinds, node.localName), false, attribute);
     } });

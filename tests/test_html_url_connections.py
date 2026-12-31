@@ -14,6 +14,7 @@ import ssl
 import subprocess
 import sys
 import threading
+import time
 import types
 import weakref
 from concurrent.futures import ThreadPoolExecutor
@@ -199,13 +200,113 @@ def test_one_capture_reuses_only_a_connection_that_is_certainly_free(monkeypatch
         "reuse must neither repeat a request nor trust a used connection"
 
 
+def test_page_with_repeated_framing_headers_neither_waits_nor_shares_its_connection(monkeypatch):
+    # GIVEN servers that keep connections open and state length or chunks twice
+    page, results = b"<h1>Tea</h1><p>Fee: 25 EUR</p>", {}
+    chunks, size = b"%x\r\n%s\r\n0\r\n\r\n" % (len(page), page), len(page)
+    answers = {"same length": (["Content-Length: %d, %d" % (size, size)], page), "chunks": (["Transfer-Encoding: chunked"] * 2, chunks),
+               "other length": (["Content-Length: %d" % size, "Content-Length: 900"], page),
+               "no number": (["Content-Length: +5"], page)}
+    # WHEN one capture reads each page and then a file of the same host
+    for name, (framing, body) in answers.items():
+        raw = "\r\n".join(["HTTP/1.1 200 OK", "Content-Type: text/html", *framing, "", ""]).encode() + body
+        server = Server(monkeypatch, {A + "/": raw})
+        budget, started = htmlurl._new_budget(htmlurl._Connections()), time.monotonic()
+        text = htmlurl._fetch(A + "/", deadline=started + 10, budget=budget)["body"]
+        quick = time.monotonic() - started < 5
+        htmlurl._fetch(A + "/1", deadline=started + 10, budget=budget, kind="api")
+        results[name] = (text, quick, sorted(note for note, _url in budget["notes"]), [number for number, *_ in server.seen])
+        budget["connections"].close()
+    # THEN the text arrives long before the time limit, and doubtful bytes reach no other answer
+    assert results == {"same length": (page, True, [], [1, 2]), "chunks": (page, True, ["headers_contradict"], [1, 2]),
+                       **{name: (page, True, ["headers_contradict"], [1, 2]) for name in ("other length", "no number")}}, "framing must cost neither time nor certainty"
+
+
+def test_page_that_is_still_loading_at_the_time_limit_prints_what_came(monkeypatch):
+    # GIVEN servers that send a part of a page and the rest only after the time limit
+    part, rest, over, results = b"<h1>Tea</h1><p>Fee: 25 EUR</p>\n", b"<p>More</p>", threading.Event(), {}
+    framings = {"no length": (["Connection: close"], part), "length": (["Content-Length: 900"], part),
+                "chunks": (["Transfer-Encoding: chunked"], b"%x\r\n%s\r\n" % (len(part), part)), "nothing yet": (["Connection: close"], b"")}
+
+    def halting(raw):
+        """Send the rest once the client has given up."""
+        yield raw
+        over.wait(10)
+        yield rest
+
+    # WHEN one capture reads each page
+    for name, (framing, body) in framings.items():
+        over.clear()
+        raw = "\r\n".join(["HTTP/1.1 200 OK", "Content-Type: text/html", *framing, "", ""]).encode() + body
+        server = Server(monkeypatch, {A + "/": raw})
+        server.pieces, budget = halting, htmlurl._new_budget(htmlurl._Connections())
+        try:
+            results[name] = (htmlurl._fetch(A + "/", deadline=time.monotonic() + 0.5, budget=budget)["body"], *budget["notes"])
+        except BrewdocError as exc:
+            results[name] = str(exc)
+        over.set()
+        budget["connections"].close()
+    # THEN the way in which the server marks the end of a page does not matter
+    assert results == {"nothing yet": "URL deadline exceeded", **dict.fromkeys(
+        ("no length", "length", "chunks"), (part, ("page_cut", A + "/")))}, "a page that is only slow must print the part that came"
+
+
+def test_page_with_an_unknown_packing_is_awaited_to_its_end(monkeypatch):
+    # GIVEN a page without a length, which pauses longer than one whose length is in doubt may
+    page = b"<h1>Tea</h1><p>Fee: 25 EUR</p>"
+    server = Server(monkeypatch, {A + "/": answer(b"", "Content-Encoding: utf8", length=False)})
+
+    def pausing(raw):
+        """Send the page after a pause."""
+        yield raw + page[:12]
+        threading.Event().wait(0.3)
+        yield page[12:]
+
+    server.pieces, budget = pausing, htmlurl._new_budget(htmlurl._Connections())
+    monkeypatch.setattr(htmlurl, "_QUIET_SECONDS", 0.01)
+    # WHEN URL acquisition reads it
+    body = htmlurl._fetch(A + "/", budget=budget)["body"]
+    budget["connections"].close()
+    # THEN the name puts no doubt on where the page ends
+    assert (body, budget["notes"]) == (page, {("headers_contradict", A + "/")}), "silence must not end a page that only names a wrong packing"
+
+
 HINTS = b"HTTP/1.1 103 Early Hints\r\nLink: </a.css>; rel=preload\r\nContent-Length: 0\r\n\r\n"
+SWITCHED = b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: h2c\r\n\r\n"
+
+
+def test_answer_is_read_behind_interim_answers_and_with_any_header_block_below_its_limit(monkeypatch):
+    # GIVEN servers that send interim answers first, many headers or very long ones
+    def padded(size):
+        """Return an answer whose header block has this many bytes with its empty line."""
+        return answer(b"ok", "X-Pad: " + "a" * (size - len(answer(b"", "X-Pad: ", "Content-Length: 2", length=False).partition(b"\r\n")[2])),
+                      "Content-Length: 2", length=False)
+
+    slices = {"block of %d" % size: (padded(size), "ok", [1, 1]) for size in (65535, 65536, 65537, 65538, 65539, 131072, 131074)}
+    assert [len(raw.partition(b"\r\n")[2]) - 2 for raw, *_rest in slices.values()] == [int(name.split()[2]) for name in slices], \
+        "each block must have the size of its name"
+    many, long = ["X-%d: 1" % number for number in range(150)], "X-Long: " + "a" * 70000
+    table = {"hints": (HINTS + answer(), "ok", [1, 1]),
+             "several": (b"HTTP/1.1 102 Processing\r\n\r\nHTTP/1.1 100 Continue\r\n\r\n" + HINTS + answer(), "ok", [1, 1]),
+             "large hints": (HINTS.replace(b"Content-Length: 0", "\r\n".join([*many, long]).encode()) + answer(), "ok", [1, 1]),
+             "many headers": (answer(b"ok", *many), "ok", [1, 1]), "long header": (answer(b"ok", long), "ok", [1, 1]), **slices,
+             "only hints": (HINTS.replace(b"Content-Length: 0\r\n", b""), FAILED, [1, 2]),
+             "endless hints": (HINTS * 100 + answer(), "URL response framing refused", [1, 2]),
+             "endless headers": (answer(b"ok", *["X-Long: " + "a" * 60000] * 5), "URL response byte limit exceeded: 262144", [1, 2])}
+    found = {}
+    # WHEN one capture asks each for a file and then for another one
+    for name, (raw, *_expected) in table.items():
+        server = Server(monkeypatch, {A + "/1": raw})
+        body, after = asked(server, [A + "/1", A + "/2"])
+        found[name] = (body, [number for number, *_ in server.seen]) if after == "ok" else after
+    # THEN only the final answer counts, and what never ends is bounded
+    assert found == {name: tuple(expected) for name, (_raw, *expected) in table.items()}, "headers must neither hide nor cut an answer"
 
 
 @pytest.mark.parametrize("first,late,tls,body", [
-    (HINTS, answer(b"window.first=1"), False, ""),
+    (SWITCHED, answer(b"window.first=1"), False, ""),
     (answer() + b"x" * 12000, b"", True, "ok"),
-], ids=["early-hints", "unasked-bytes-inside-the-tls-layer"])
+], ids=["switched-protocol", "unasked-bytes-inside-the-tls-layer"])
 def test_a_file_never_gets_the_bytes_of_an_earlier_answer(monkeypatch, first, late, tls, body):
     # GIVEN a server that has more to say about the first address than its first answer
     # Python 3.14 reads whole TLS records at once; the smaller read of 3.12 leaves the rest in the TLS layer.
@@ -493,11 +594,11 @@ def test_search_request_never_shares_a_connection(monkeypatch):
 
 @native_supported
 def test_modules_of_one_host_need_one_lookup_and_one_connection(monkeypatch):
-    # GIVEN a page that imports three modules, each from the same host
-    modules = {"%s/m%d.js" % (A, n): answer(b"window.n=(window.n||0)+1", "Content-Type: text/javascript").replace(
+    # GIVEN a page with a chain of three modules from one host, because imports of one file load together
+    modules = {"%s/m%d.js" % (A, n): answer((b"import './m%d.js';" % (n + 1) if n < 2 else b"") + b"window.n=(window.n||0)+1", "Content-Type: text/javascript").replace(
         b"Content-Type: text/plain\r\n", b"") for n in range(3)}
-    page = ("<html><body><p>0</p><script type=module>%s;document.querySelector('p').textContent=window.n+' modules'"
-            "</script></body></html>" % ";".join("import './m%d.js'" % n for n in range(3))).encode()
+    page = (b"<html><body><p>0</p><script type=module>import './m0.js';document.querySelector('p').textContent=window.n+' modules'"
+            b"</script></body></html>")
     server = Server(monkeypatch, {A + "/": answer(page).replace(b"text/plain", b"text/html"), **modules})
     # WHEN the page is rendered
     code, receipt, markdown = htmlurl._run_url(A + "/", render_js="always", body_only=True)
@@ -577,6 +678,10 @@ OPEN = answer(b"ok", GRANT)
 PERMIT = answer(b"", GRANT, "Access-Control-Allow-Headers: X-Client", status="204 No Content")
 ASKED = ("OPTIONS", B + "/d", ANY | FROM_A | ASK)
 WITH_CLIENT = ("GET", B + "/d", ANY | FROM_A | {"x-client": "web"})
+TOKEN, WITH_TOKEN = "'Authorization':'Bearer x'", ANY | {"authorization": "Bearer x"}
+PERMIT_TOKEN = answer(b"", GRANT, "Access-Control-Allow-Headers: Authorization", status="204 No Content")
+PERMIT_ALL = answer(b"", "Access-Control-Allow-Origin: *", "Access-Control-Allow-Headers: *")
+ASKED_TOKEN = ("OPTIONS", B + "/d", ANY | FROM_A | ASK | {"access-control-request-headers": "authorization"})
 REQUESTS = {  # name: (script, answers, text shown, what left)
     "own-site": (ask("/d", OWN), {}, "200 ok;", [("GET", A + "/d", OWN_SENT)]),
     "own-site-other-marker": (ask("/d", "'X-Requested-With':'app'"), {}, "200 ok;", [("GET", A + "/d", ANY | {"x-requested-with": "app"})]),
@@ -612,6 +717,38 @@ REQUESTS = {  # name: (script, answers, text shown, what left)
     "other-site-refuses-with-a-status": (ask(B + "/d", CLIENT_HEADER), {
         ("OPTIONS", B + "/d"): PERMIT.replace(b"204 No Content", b"403 Forbidden"), B + "/d": OPEN}, "failed;", [ASKED]),
     "other-site-redirects-the-question": (ask(B + "/d", CLIENT_HEADER), {("OPTIONS", B + "/d"): hop("/e", GRANT), B + "/d": OPEN}, "failed;", [ASKED]),
+    "auth-own-site": (ask("/d", TOKEN), {}, "200 ok;", [("GET", A + "/d", WITH_TOKEN)]),
+    "auth-own-site-post": (ask("/d", TOKEN, "POST"), {}, "200 ok;", [("POST", A + "/d", WITH_TOKEN | FROM_A | {"content-length": "0"})]),
+    "auth-other-site-permitted": (ask(B + "/d", TOKEN), {("OPTIONS", B + "/d"): PERMIT_TOKEN, B + "/d": OPEN}, "200 ok;",
+                                  [ASKED_TOKEN, ("GET", B + "/d", WITH_TOKEN | FROM_A)]),
+    "auth-other-site-silent": (ask(B + "/d", TOKEN), {B + "/d": OPEN}, "failed;", [ASKED_TOKEN]),
+    "auth-other-site-permits-all": (ask(B + "/d", TOKEN), {("OPTIONS", B + "/d"): PERMIT_ALL, B + "/d": OPEN}, "failed;", [ASKED_TOKEN]),
+    "auth-other-site-permits-all-and-the-name": (ask(B + "/d", TOKEN + "," + CLIENT_HEADER), {
+        ("OPTIONS", B + "/d"): answer(b"", "Access-Control-Allow-Origin: *", "Access-Control-Allow-Headers: *, AUTHORIZATION"), B + "/d": OPEN}, "200 ok;",
+        [("OPTIONS", B + "/d", ANY | FROM_A | ASK | {"access-control-request-headers": "authorization,x-client"}),
+         ("GET", B + "/d", WITH_TOKEN | FROM_A | {"x-client": "web"})]),
+    "auth-other-site-post-permits-all": (ask(B + "/d", TOKEN, "POST"), {("OPTIONS", B + "/d"): PERMIT_ALL, B + "/d": OPEN}, "failed;",
+                                         [("OPTIONS", B + "/d", ASKED_TOKEN[2] | {"access-control-request-method": "POST"})]),
+    "auth-include-with-star": (
+        "fetch('%s/d',{credentials:'include',headers:{%s}})%s" % (B, TOKEN, SHOW),
+        {("OPTIONS", B + "/d"): answer(b"", "Access-Control-Allow-Origin: *", "Access-Control-Allow-Credentials: true",
+                                       "Access-Control-Allow-Headers: Authorization"), B + "/d": OPEN},
+        "failed;", [ASKED_TOKEN]),
+    "auth-redirect-inside": (ask("/d", TOKEN), {A + "/d": hop("/e")}, "200 ok;", [("GET", A + "/d", WITH_TOKEN), ("GET", A + "/e", WITH_TOKEN)]),
+    "auth-redirect-outside": (ask("/d", TOKEN), {A + "/d": hop(B + "/e"), B + "/e": OPEN}, "200 ok;",
+                              [("GET", A + "/d", WITH_TOKEN), ("GET", B + "/e", ANY | FROM_A)]),
+    "auth-redirect-out-and-back": (ask("/d", TOKEN), {A + "/d": hop(B + "/e"), B + "/e": hop(A + "/f", GRANT)}, "200 ok;",
+                                   [("GET", A + "/d", WITH_TOKEN), ("GET", B + "/e", ANY | FROM_A), ("GET", A + "/f", ANY)]),
+    "auth-permitted-then-redirect": (ask(B + "/d", TOKEN), {
+        ("OPTIONS", B + "/d"): PERMIT_TOKEN, B + "/d": hop("https://c.test/e", GRANT), "https://c.test/e": answer(b"ok", "Access-Control-Allow-Origin: *")},
+        "200 ok;", [ASKED_TOKEN, ("GET", B + "/d", WITH_TOKEN | FROM_A), ("GET", "https://c.test/e", ANY | FROM_A)]),
+    "auth-to-http": (ask("http://a.test/d", TOKEN), {}, "failed;", []),
+    "auth-by-userinfo": (ask("https://user:secret@a.test/d"), {}, "failed;", []),
+    "auth-of-8192-characters": (ask("/d", "Authorization:'Bearer '+'x'.repeat(8185)"), {}, "200 ok;",
+                                [("GET", A + "/d", ANY | {"authorization": "Bearer " + "x" * 8185})]),
+    "auth-of-8193-characters": (ask("/d", "Authorization:'Bearer '+'x'.repeat(8186)"), {}, "failed;", []),
+    "auth-by-no-cors": ("fetch('/d',{mode:'no-cors',headers:{%s}})%s" % (TOKEN, SHOW), {}, "200 ok;", [("GET", A + "/d", ANY)]),
+    "auth-without-a-value": (ask(B + "/d", "Authorization:'Bearer null'"), {B + "/d": OPEN}, "200 ok;", [("GET", B + "/d", ANY | FROM_A)]),
     "head-own-site": (ask("/d", method="HEAD"), {A + "/d": answer(b"", "Content-Length: 5", length=False)}, "200 text/plain;", [("HEAD", A + "/d", ANY)]),
     "head-own-site-redirect-outside": (ask("/d", CLIENT_HEADER, "HEAD"), {A + "/d": hop(B + "/e"), B + "/e": answer(b"", GRANT, "Content-Length: 5", length=False)},
                                        "200 text/plain;", [("HEAD", A + "/d", ANY | {"x-client": "web"}), ("HEAD", B + "/e", ANY | FROM_A)]),
@@ -659,11 +796,11 @@ def test_only_plain_content_types_go_to_another_site_without_its_permission():
 DROPPED = ["Cookie", "Cookie2", "Set-Cookie", "Host", "Origin", "Referer", "User-Agent", "Proxy-Authorization", "Proxy-Connection",
            "Sec-Fetch-Site", "Sec-Ch-Ua", "Access-Control-Request-Method", "Access-Control-Request-Headers", "Connection", "Keep-Alive",
            "Content-Length", "Transfer-Encoding", "Upgrade", "TE", "Trailer", "Via", "Expect", "Date", "DNT", "Accept-Charset", "Accept-Encoding"]
-NEVER = ["Authorization", "Set-Cookie2", "Access_Control_Request_Method", "Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Real-IP",
+NEVER = ["Set-Cookie2", "Access_Control_Request_Method", "Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Real-IP",
          "X-HTTP-Method", "X-HTTP-Method-Override", "X-Method-Override", "X_Forwarded_For", "Proxy_Authorization", "Sec_Fetch_Site",
          "X.HTTP.Method.Override", "X~Forwarded~For"]
 MALFORMED = {"X-" + "a" * 63: "forged", "X Client": "forged", "X-Client:": "forged", "X-Cli\u00ebnt": "forged", "": "forged",
-             "X-Long": "forged" * 171, "X-Line": "a\r\nCookie: forged", "X-Zero": "forged\0", "X-Accent": "forged\u00eb"}
+             "X-Long": "forged" + "a" * 8187, "X-Line": "a\r\nCookie: forged", "X-Zero": "forged\0", "X-Accent": "forged\u00eb"}
 
 
 @native_supported
@@ -685,7 +822,7 @@ fetch('%s/plain')%s""" % (json.dumps(headers), site, site, site, SHOW)
     arrived = {url for _, url, _ in server.sent[1:]}
     assert (readable_markdown(markdown), leaked, arrived) == (
         "200 ok;\n", [], {site + "/plain", *["%s/%s%d" % (site, kind, index) for kind in ("fetch", "xhr") for index in range(len(DROPPED))]}), \
-        "a page must never set a header that names a user, a connection or another method"
+        "a page must never set a header that names a sender, a connection or another method"
 
 
 CHANGES = ["{method:'%s',body:'x=1'}" % method for method in ("PUT", "PATCH", "DELETE")] + [
@@ -803,36 +940,50 @@ def test_request_target_reaches_the_server_as_written(monkeypatch, target):
 
 
 FARES = "<main><h1>Fares</h1><p>%s</p></main>" % ("Lisbon to Porto costs 25 EUR. " * 40)
-ENGINE_FAILURES = {"JS child cancellation unproved": "JavaScript engine did not stop", "JS child crash refused": "JavaScript engine crashed",
-                   "JS installed native prerequisites unsupported": "JavaScript capture failed"}
+ENGINE_FAILURES = ("JS child cancellation unproved", "JS child crash refused", "JS installed native prerequisites unsupported")
+
+
+# A script gives the page an own base for as long as it asks for something below it.
+OWN_BASE = "<script>const b=document.createElement('base');b.href=%s;document.head.append(b);%s</script>"
 
 
 @native_supported
-@pytest.mark.parametrize("script,answers,reason", [
-    pytest.param("<script src='https://127.0.0.1/a.js'></script>", {}, PRIVATE, id="script-on-this-computer"),
-    pytest.param("<script>fetch('https://169.254.169.254/latest/').catch(()=>{})</script>", {}, PRIVATE, id="cloud-metadata"),
-    pytest.param("<script src='/a.js'></script>", {A + "/a.js": hop("https://10.0.0.1/a.js")}, PRIVATE, id="script-sent-to-a-private-host"),
-    pytest.param("<script>fetch('/d').catch(()=>{})</script>", {A + "/d": hop("https://10.0.0.1/d")}, PRIVATE, id="data-sent-to-a-private-host"),
-    pytest.param("<script type=module src='https://[::1]/a.js'></script>", {}, PRIVATE, id="module-on-this-computer"),
-    pytest.param("<script>fetch('https://[::ffff:169.254.169.254]/',{method:'HEAD'}).catch(()=>{})</script>", {}, PRIVATE, id="mapped-metadata-by-head"),
-    pytest.param("<script>fetch('https://10.0.0.1/',{headers:{'X-Client':'web'}}).catch(()=>{})</script>", {}, PRIVATE, id="question-to-a-private-host"),
+@pytest.mark.parametrize("script,answers", [
+    pytest.param("<script src='https://127.0.0.1/a.js'></script>", {}, id="script-on-this-computer"),
+    pytest.param("<script>fetch('https://169.254.169.254/latest/').catch(()=>{})</script>", {}, id="cloud-metadata"),
+    pytest.param("<script src='/a.js'></script>", {A + "/a.js": hop("https://10.0.0.1/a.js")}, id="script-sent-to-a-private-host"),
+    pytest.param("<script>fetch('/d').catch(()=>{})</script>", {A + "/d": hop("https://10.0.0.1/d")}, id="data-sent-to-a-private-host"),
+    pytest.param("<script type=module src='https://[::1]/a.js'></script>", {}, id="module-on-this-computer"),
+    pytest.param("<script>fetch('https://[::ffff:169.254.169.254]/',{method:'HEAD'}).catch(()=>{})</script>", {}, id="mapped-metadata-by-head"),
+    pytest.param("<script>fetch('https://10.0.0.1/',{headers:{'X-Client':'web'}}).catch(()=>{})</script>", {}, id="question-to-a-private-host"),
+    pytest.param("<script>fetch('https://10.0.0.1/',{headers:{Authorization:'Bearer x'}}).catch(()=>{})</script>", {}, id="token-to-a-private-host"),
+    pytest.param("<script>fetch('/d',{headers:{Authorization:'Bearer x'}}).catch(()=>{})</script>", {A + "/d": hop("https://10.0.0.1/d")},
+                 id="token-sent-on-to-a-private-host"),
     pytest.param("<script>fetch('/d',{headers:{'X-Client':'web'}}).catch(()=>{})</script>",
-                 {A + "/d": hop("https://[::ffff:10.0.0.1]/d")}, PRIVATE, id="own-header-sent-to-a-private-host"),
+                 {A + "/d": hop("https://[::ffff:10.0.0.1]/d")}, id="own-header-sent-to-a-private-host"),
+    pytest.param("<script src='/a.js'></script>", {A + "/a.js": hop("http://b.test/b.js")}, id="script-sent-to-http"),
+    pytest.param("<script src='http://a.test/b.js'></script>", {}, id="script-by-http"),
+    pytest.param(OWN_BASE % ("'https://a.test:25/'", "fetch('x').catch(()=>{});b.remove()"), {}, id="data-below-a-base-with-a-port"),
+    pytest.param(OWN_BASE % ("'ftp://a.test/'", "fetch('x').catch(()=>{});b.remove()"), {}, id="data-below-an-ftp-base"),
+    pytest.param(OWN_BASE % ("'/'+'a'.repeat(9000)+'/'", "fetch('x').catch(()=>{});b.remove()"), {}, id="data-below-a-long-base"),
+    pytest.param(OWN_BASE % ("'https://a.test:25/'", "const s=document.createElement('script');s.src='x.js';s.onerror=()=>b.remove();document.body.append(s)"), {},
+                 id="script-below-a-base-with-a-port"),
 ])
-def test_page_that_reaches_for_a_private_address_is_refused(monkeypatch, script, answers, reason):
-    # GIVEN a readable page whose script reaches for a private address, directly or by a redirect
-    page = answer(("<html><body>%s%s</body></html>" % (FARES, script)).encode()).replace(b"text/plain", b"text/html")
+def test_refused_request_of_a_script_fails_alone(monkeypatch, script, answers):
+    # GIVEN a readable page whose script reaches for a private address or for http, directly or by a redirect, and whose next one adds text
+    page = answer(("<html><body>%s%s<script>document.body.append('Added.')</script></body></html>" % (FARES, script)).encode()).replace(b"text/plain", b"text/html")
     server = Server(monkeypatch, {A + "/": page, **answers})
     # WHEN its scripts run
     code, receipt, markdown = htmlurl._run_url(A + "/", render_js="always", body_only=True)
-    # THEN a safety rule refuses the page, readable or not, and nothing goes to that address
-    assert (code, receipt["reason"], markdown, [url for _, url, _ in server.sent]) == (1, reason, "", [A + "/", *answers]), \
-        "a broken safety rule must never end as a readable result"
+    # THEN nothing goes to that address, and only the request fails
+    assert (code, readable_markdown(markdown).strip(), receipt["acquisition"]["capture_status"], [url for _, url, _ in server.sent]) == (
+        0, "# Fares\n\n%s\n\nAdded." % ("Lisbon to Porto costs 25 EUR. " * 40).strip(), "partial", [A + "/", *answers]), \
+        "a refused request must neither leave nor end the page"
 
 
 @native_supported
-@pytest.mark.parametrize("failure,reason", ENGINE_FAILURES.items())
-def test_engine_that_cannot_be_trusted_refuses_a_readable_page(monkeypatch, failure, reason):
+@pytest.mark.parametrize("failure", ENGINE_FAILURES)
+def test_engine_that_cannot_be_trusted_leaves_the_page_as_loaded(monkeypatch, failure):
     # GIVEN a readable page and an engine that crashed, may still run or is not the installed one
     def render(*args, **options):
         """Fail as the parent process does."""
@@ -842,8 +993,9 @@ def test_engine_that_cannot_be_trusted_refuses_a_readable_page(monkeypatch, fail
     Server(monkeypatch, {A + "/": answer(("<html><body>%s<script>1</script></body></html>" % FARES).encode()).replace(b"text/plain", b"text/html")})
     # WHEN its scripts are asked for
     code, receipt, markdown = htmlurl._run_url(A + "/", render_js="always", body_only=True)
-    # THEN the page is refused under the public name of that failure
-    assert (code, receipt["reason"], markdown) == (1, reason, ""), "a failed engine must not pass for a page without scripts"
+    # THEN the page as loaded is printed, and the receipt says that the engine stopped
+    assert (code, receipt["acquisition"]["capture_status"], [error["category"] for error in receipt["acquisition"]["errors"]],
+            readable_markdown(markdown)) == (0, "partial", ["engine_stopped"], "# Fares\n\n%s\n" % ("Lisbon to Porto costs 25 EUR. " * 40).strip()), "a failed engine must not pass for a page without scripts"
 
 
 def named_requests(monkeypatch, **options):
@@ -1493,8 +1645,8 @@ def test_load_that_outlives_its_page_sends_nothing(monkeypatch, phase):
         "a request after the count would leave unnoticed"
 
 
-@pytest.mark.parametrize("path,sent", [("https://printer%d.local/a.js", 0), (A + "/moved%d", 6)], ids=["link", "redirect"])
-def test_name_of_the_users_network_is_looked_up_only_for_a_script(monkeypatch, path, sent):
+@pytest.mark.parametrize("path,sent", [("https://printer%d.local/a.js", 0), (A + "/moved%d", 12)], ids=["link", "redirect"])
+def test_name_of_the_users_network_is_never_looked_up_for_a_script(monkeypatch, path, sent):
     # GIVEN a page with twelve links that lead to such names, and eight files
     links, files = [path % index for index in range(12)], [A + "/%d" % index for index in range(8)]
     budget, jar = htmlurl._new_budget(htmlurl._Connections()), CookieJar(A + "/")
@@ -1503,15 +1655,15 @@ def test_name_of_the_users_network_is_looked_up_only_for_a_script(monkeypatch, p
         # WHEN all are loaded ahead, and scripts ask for the files and one link
         for url in (*links, *files):
             ahead.hint(url, jar, kind="script")
-        arrivals(server, sent)
         bodies = [ahead.fetch(url, jar, deadline=soon(), kind="script")["body"] for url in files]
-        early = [host for host in server.lookups if host.endswith(".local")]
-        ahead.fetch(links[0], jar, deadline=soon(), kind="script")
-        asked_for = [host for host in server.lookups if host.endswith(".local")]
+        with pytest.raises(BrewdocError, match=PRIVATE):
+            ahead.fetch(links[0], jar, deadline=soon(), kind="script")
+        arrivals(server, sent + len(files))
+        looked_up = {host for host in server.lookups if host.endswith(".local")}
     budget["connections"].close()
-    # THEN the files come, only the asked link is looked up, and no waiting load outlives the page
-    assert (bodies, early, asked_for, [thread for thread in ahead.threads if thread.is_alive()], server.finished()) == (
-        [b"ok"] * 8, [], ["printer0.local"], [], True), "the time of a lookup would tell a site the names of the user's network"
+    # THEN the files come, no such name is looked up, and no load outlives the page
+    assert (bodies, looked_up, [thread for thread in ahead.threads if thread.is_alive()], server.finished()) == (
+        [b"ok"] * 8, set(), [], True), "the time of a lookup would tell a site the names of the user's network"
 
 
 def test_cut_of_a_load_spares_a_connection_that_it_gave_back():
@@ -1536,12 +1688,12 @@ LARGE = answer(b"x" * 1000)
 TRACKER = "https://www.google-analytics.com/collect"
 HINTED = {  # name: (requests, more hints, answers, limits, what the page or its refusal shows, addresses that may leave)
     "in-order": (["/1", "/2", "/3"], [], {A + "/%d" % index: answer(b"%d" % index) for index in (1, 2, 3)}, {}, "1 2 3", {"/1", "/2", "/3"}),
-    "private": (["/1", "https://inside.test/x"], [], {}, {}, PRIVATE, {"/1"}),
-    "sent-to-a-private-host": (["/1", "/2"], [], {A + "/2": hop("https://inside.test/x")}, {}, PRIVATE, {"/1", "/2"}),
+    "private": (["/1", "https://inside.test/x"], [], {}, {}, "ok ancillary_transport_failed", {"/1"}),
+    "sent-to-a-private-host": (["/1", "/2"], [], {A + "/2": hop("https://inside.test/x")}, {}, "ok ancillary_transport_failed", {"/1", "/2"}),
     "count": (["/1", "/2", "/3"], [], {}, {"_REQUEST_LIMIT": 3}, "ok ok ancillary_transport_failed", {"/1", "/2", "/3"}),
     "redirect-beyond-the-count": (["/1", "/2"], [], {A + "/2": hop("/2b")}, {"_REQUEST_LIMIT": 2}, "ok ancillary_transport_failed", {"/1", "/2"}),
     "bytes": (["/1", "/2", "/3"], [], dict.fromkeys([A + "/1", A + "/2"], LARGE), {"_AGGREGATE_LIMIT": 2000},
-              "URL aggregate byte limit exceeded: 2000", {"/1", "/2", "/3"}),
+              "Rua Augusta 12, Lisbon.", {"/1", "/2", "/3"}),
     "tracker": (["/1", TRACKER], [{"url": TRACKER + "?2"}], {}, {}, "ok stopped", {"/1"}),
     "downgrade": (["/1", "http://a.test/2"], [{"url": "http://a.test/3"}], {}, {}, "ok ancillary_transport_failed", {"/1"}),
     "never-asked": (["/1"], [{"url": url} for url in ("https://inside.test/x", "https://127.0.0.1/", "/broken", "/large", "/moved", "/none")],

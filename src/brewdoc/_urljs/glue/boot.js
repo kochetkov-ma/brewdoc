@@ -210,6 +210,13 @@
         const url = target(this);
         if (url) this.setAttribute('href', changeURL(url, name, value).href);
       } });
+    // Loaders find their folder by the address of their own script. The attribute stays as written.
+    const scriptPrototype = view.HTMLScriptElement.prototype;
+    defineProperty(scriptPrototype, 'src', { configurable: true, enumerable: true, get() {
+      const written = rawAttribute(this, 'src');
+      if (written === null) return '';
+      try { return anchorURL(written).href; } catch { return written; }
+    }, set: ownDescriptor(scriptPrototype, 'src').set });
     globalThis.getComputedStyle = element => {
       if (!element || element.nodeType !== 1) throw new TypeError('inline style requires an element');
       if (!inlineStyleUsed) { inlineStyleUsed = true; errors.push({ category: 'inline_style_only' }); }
@@ -317,7 +324,7 @@
         if (this.readyState !== 1) throw new TypeError('XHR not opened');
         if (['GET', 'HEAD'].includes(String(this.method).toUpperCase())) body = null;  // As in browsers, none is sent.
         this.controller = new AbortController();
-        const timeout = this.timeout > 0 ? setTimer(() => { this.timedOut = true; this.abort(); }, this.timeout) : null;
+        const timeout = this.timeout > 0 ? setTimer(() => { this.timedOut = true; this.abort(); }, this.timeout, false, [], false, 0) : null;
         const responseText = promiseThen(
           fetch(this.#url, { method: this.method, headers: this.headers, signal: this.controller.signal,
             credentials: this.withCredentials ? 'include' : 'same-origin', body }, this.#base), response => {
@@ -353,7 +360,8 @@
     installNames(view);
     globalThis.navigator = new Navigator();
     // A page that writes to the prototype of one of these must not change every object.
-    for (const object of [hostGlobal, console, screen, performance, crypto]) setPrototype(object, {});
+    for (const object of [console, screen, performance, crypto]) setPrototype(object, {});
+    setPrototype(hostGlobal, hostGlobal.Window.prototype);  // Ember takes a page without it for a server.
     tagKinds();
     nameFunctions();
     parseState = 'bound';

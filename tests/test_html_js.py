@@ -115,14 +115,15 @@ def test_script_that_nests_without_end_gets_an_error_and_the_page_stays(monkeypa
 @pytest.mark.parametrize('script', [
     'const half="\u00e9".repeat(3*1024*1024);document.body.append(half,half)', 'document.body.title="x".repeat(8*1024*1024+1)',
 ], ids=['sum-of-two-byte-letters', 'one-attribute'])
-def test_output_limit_refuses_a_page_even_if_the_computer_is_too_slow_to_write_it(monkeypatch, script):
+def test_page_above_the_output_limit_stays_as_loaded_even_if_the_computer_is_too_slow_to_write_it(monkeypatch, script):
     # GIVEN a page above the limit and a computer that cannot write it in time
     source = '<html><body><p>article</p><script>' + script + '</script></body></html>'
     _replace_worker(monkeypatch, SLOW_WRITER)
     # WHEN the page is captured
-    # THEN the size limit holds as on a fast computer
-    with pytest.raises(BrewdocError, match='^JS resource execution refused$'):
-        render(source, 'https://fixture.test/', lambda request: None, time.monotonic() + 40, soft_window=12)
+    captured = render(source, 'https://fixture.test/', lambda request: None, time.monotonic() + 40, soft_window=12)
+    # THEN the size limit holds as on a fast computer, and the loaded page is kept
+    assert (captured['html'], captured['capture_status'], captured['snapshot_kind']) == (
+        source, 'partial', 'initial_html_heap_fallback'), 'a page must not be refused for its size'
 
 
 @pytest.mark.parametrize('wall,expected', [
@@ -169,12 +170,11 @@ htmljs._worker_fd(int(sys.argv[1]),os.getppid())
 @pytest.mark.parametrize('script,cause', [
     ('for(const key of Object.getOwnPropertySymbols(document.body))if(key.description==="next")document.body[key]=new Proxy({},{})', 'dom'),
     ('try{new Uint8Array(%d)}catch(e){}' % HEAP_LIMIT, 'heap'),
-    ('try{for(let i=0;i<401;i++)setTimeout(()=>{},10000)}catch(e){}', 'timer'),
     ('for(let i=0;i<50001;i++)Promise.resolve().then(()=>{})', 'job'),
     ('try{localStorage.setItem("","x".repeat(1048577))}catch(e){}localStorage.clear()', 'storage'),
     pytest.param('try{function f(){f.apply(null,Array(10000).fill(1))}f()}catch(e){}', 'heap', id='arguments-heap',
                  marks=pytest.mark.skipif(sys.platform == 'darwin', reason='Native fault probes run in Linux isolation.')),
-], ids=['dom', 'heap', 'timer', 'job', 'storage', None])
+], ids=['dom', 'heap', 'job', 'storage', None])
 def test_page_limit_publishes_labelled_initial_html_even_if_the_computer_stalls_after_it(monkeypatch, script, cause):
     # GIVEN a page that breaks its own tree or passes one page limit, and a computer that stalls right after it
     source = '<html><body><p>article</p><script>document.querySelector("p").textContent="changed";' + script + '</script></body></html>'
@@ -185,7 +185,7 @@ def test_page_limit_publishes_labelled_initial_html_even_if_the_computer_stalls_
     kind = f'initial_html_{cause}_fallback'
     assert captured == {
         'html': source, 'snapshot_kind': kind, 'capture_status': 'partial',
-        'first_cause': {'kind': 'limit', 'name': {'timer': 'timers', 'job': 'jobs'}.get(cause, cause), 'script_host': None, 'script_line': None},
+        'first_cause': {'kind': 'limit', 'name': {'job': 'jobs'}.get(cause, cause), 'script_host': None, 'script_line': None},
         'errors': [{'category': kind, 'resource_url': None}], 'error_count': 1,
         'pending': dict.fromkeys(('requests', 'timers', 'modules', 'promises', 'jobs')),
         'counts': {'promise_jobs': None, 'timer_callbacks': None}, 'engine': 'QuickJS-ng 0.18.0',
@@ -346,17 +346,18 @@ def test_inserted_script_and_imported_module_run_while_import_completion_stays_u
     ), 'both sources must run once, and the end of an import must stay unknown'
 
 
-def test_private_destination_refuses_even_when_page_catches_rejection():
+def test_private_destination_fails_only_its_request():
     from brewdoc.htmlurl import URLPolicyError
-    # GIVEN a page that attempts to hide a containment violation.
-    source = '<html><body><p>article</p><script>fetch("http://127.0.0.1/").catch(()=>{})</script></body></html>'
+    # GIVEN a page that asks for a private address.
+    source = '<html><body><p>article</p><script>fetch("http://127.0.0.1/").catch(error=>document.body.append(error.name))</script></body></html>'
     def refuse(request):
         raise URLPolicyError('private destination refused')
     # WHEN the authoritative parent transport refuses the target.
     # Soft window spans the deadline: only engine settle ends capture, never child start-up time.
-    with pytest.raises(URLPolicyError, match='private destination'):
-        render(source, 'https://fixture.test/', refuse, time.monotonic() + 10, soft_window=10)
-    # THEN no caught JS rejection can downgrade the host refusal to partial.
+    result = render(source, 'https://fixture.test/', refuse, time.monotonic() + 10, soft_window=10)
+    # THEN the page sees a network error, keeps its text and is partial.
+    assert (result['capture_status'], result['errors'], 'article</p>' in result['html'], 'TypeError' in result['html']) == (
+        'partial', [{'category': 'ancillary_transport_failed', 'resource_url': 'http://127.0.0.1/'}], True, True), 'a refused request must fail alone'
 
 
 def test_success_and_soft_capture_reap_owned_worker(monkeypatch):
@@ -427,16 +428,16 @@ def test_worker_killed_right_before_a_message_gives_the_same_timeout_fallback(mo
         killed.set()
         noticed.wait(10)
 
-    def write(channel, message):
+    def write(channel, message, *limit):
         sent.append(message)
         if len(sent) == number:
             writing.set()
             killed.wait(10)
-        send(channel, message)
+        send(channel, message, *limit)
 
-    def read(channel):
+    def read(channel, *limit):
         try:
-            return receive(channel)
+            return receive(channel, *limit)
         except BrewdocError:
             noticed.set()
             raise
@@ -559,14 +560,14 @@ def test_worker_ends_with_its_parent_even_if_its_channel_stays_open():
 
 def test_exact_promise_job_limit_and_outstanding_timer_limit_are_allowed():
     # GIVEN exactly the inclusive job and outstanding timer budgets.
-    script = 'for(let i=0;i<50000;i++)Promise.resolve().then(()=>{});for(let i=0;i<400;i++)setTimeout(()=>{},10000)'
+    script = 'for(let i=0;i<50000;i++)Promise.resolve().then(()=>{});for(let i=0;i<1000;i++)setTimeout(()=>{},10000)'
     source = '<html><body><p>article</p><script>' + script + '</script></body></html>'
     # WHEN capture drains every accepted job and stops before the later timers.
     captured = render(source, 'https://fixture.test/', lambda request: None, time.monotonic() + 10, soft_window=0.05)
     # THEN exact inclusive limits are accepted with truthful pending state.
     assert (captured['html'], captured['capture_status'], captured['errors'], captured['pending'], captured['counts']) == (
-        source, 'partial', [], {**IDLE, 'timers': 400}, {'promise_jobs': 50000, 'timer_callbacks': 0},
-    ), 'Exactly 50,000 jobs and 400 later timers must stay accepted, with the timers preventing settled status.'
+        source, 'partial', [], {**IDLE, 'timers': 1000}, {'promise_jobs': 50000, 'timer_callbacks': 0},
+    ), 'Exactly 50,000 jobs and 1,000 later timers must stay accepted, with the timers preventing settled status.'
 
 
 def test_more_rejections_than_the_counter_holds_keep_the_page(monkeypatch):
@@ -606,8 +607,8 @@ def test_parent_accepts_only_exact_capture_metadata():
         'pending-is-a-list': ({'pending': []}, refused),
         'jobs-at-the-limit': ({'counts': {'promise_jobs': 50000, 'timer_callbacks': 0}}, None),
         'jobs-above-the-limit': ({'counts': {'promise_jobs': 50001, 'timer_callbacks': 0}}, refused),
-        'callbacks-at-the-limit': ({'counts': {'promise_jobs': 0, 'timer_callbacks': 600}}, None),
-        'callbacks-above-the-limit': ({'counts': {'promise_jobs': 0, 'timer_callbacks': 601}}, refused),
+        'callbacks-at-the-limit': ({'counts': {'promise_jobs': 0, 'timer_callbacks': 800}}, None),
+        'callbacks-above-the-limit': ({'counts': {'promise_jobs': 0, 'timer_callbacks': 801}}, refused),
         'settled-with-an-error': ({'capture_status': 'settled', 'error_count': 1}, refused),
         'cause': (cause(), None),
         'cause-of-a-member': (cause(name='document.referrer'), None),

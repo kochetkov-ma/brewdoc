@@ -1,0 +1,3882 @@
+{
+ "rules": "benchmarks/websites/sealed-script-pages.md",
+ "verdict": "gain not proved",
+ "total": {"pages": 60, "facts": 295, "0.17.0": 213, "0.18.0": 222, "better": 3, "worse": 1, "p": 0.625},
+ "classes": {
+  "angular": {"pages": 10, "facts": 50, "0.17.0": 38, "0.18.0": 35, "better": 0, "worse": 1},
+  "other": {"pages": 17, "facts": 84, "0.17.0": 58, "0.18.0": 62, "better": 1, "worse": 0},
+  "react": {"pages": 20, "facts": 98, "0.17.0": 70, "0.18.0": 78, "better": 2, "worse": 0},
+  "vue": {"pages": 13, "facts": 63, "0.17.0": 47, "0.18.0": 47, "better": 0, "worse": 0}
+ },
+ "opened": "2026-12-31T07:34:14Z",
+ "complete": "2026-12-31T07:50:26Z",
+ "archive_sha256": "7fbfd962255f6378a10e6ea830ffa97bc4899c72ae810bf7638594a1a68b878e",
+ "versions": [
+  {
+   "version": "0.17.0",
+   "wheel_sha256": "7e56e6e5d1248a7b8d30fa2a77cd63027076009a93c7d7f5d9fd31c327e6a58e",
+   "python": "3.12.16",
+   "packages": [
+    "brewdoc==0.17.0",
+    "cffi==2.1.1",
+    "charset-normalizer==3.5.3",
+    "cryptography==51.0.1",
+    "pdfminer.six==20260107",
+    "pycparser==3.12",
+    "python-calamine==0.11.0",
+    "quickjs-ng==0.18.0.2",
+    "selectolax==1.0.2",
+    "truststore==0.10.5"
+   ]
+  },
+  {
+   "version": "0.18.0",
+   "wheel_sha256": "e6a295d92e9fa11c87c19415f0909d4fac13b62082cae14ce60a527cc6d899c0",
+   "python": "3.12.16",
+   "packages": [
+    "brewdoc==0.18.0",
+    "cffi==2.1.1",
+    "charset-normalizer==3.5.3",
+    "cryptography==51.0.1",
+    "pdfminer.six==20260107",
+    "pycparser==3.12",
+    "python-calamine==0.11.0",
+    "quickjs-ng==0.18.0.2",
+    "selectolax==1.0.2",
+    "truststore==0.10.5"
+   ],
+   "commit": "c61c16d7dfcccf53a63b0c0e784750e6ac013fc6"
+  }
+ ],
+ "browser": "Chromium 161.0.8219.4",
+ "computer": {"kind": "Apple M4 Max, 16 cores, macOS", "load_min": 3.5, "load_max": 6.5, "loads_of_pages": 384},
+ "pages": [
+  {
+   "page": "01",
+   "address": "https://play.works/",
+   "class": "vue",
+   "site_type": "games",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "Creature Mix: Christmas Edition is Here!",
+    "Driving Significant Revenue for Creators",
+    "Our platform enables games and branded experiences to be launched, managed, updated, and monetized across the world’s leading TV platforms at global scale.",
+    "Test your knowledge and learn amazing facts in the worldwide #1 hit trivia game",
+    "Stack geometric shapes in one of the most popular and addictive games of all time!"
+   ],
+   "use": "counted",
+   "best": {"0.17.0": 5, "0.18.0": 5, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.17.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 3.9,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "request_header authorization"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 6.4,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "request_header authorization"
+     }
+    ],
+    "0.18.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.2,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "limit timers"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 6.3,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "limit timers"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.0},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 6.3}
+    ]
+   },
+   "words_also_in_browser": 0.98
+  },
+  {
+   "page": "02",
+   "address": "https://www.codere.mx/casino/codere-club",
+   "class": "react",
+   "site_type": "games",
+   "english": false,
+   "language_mark": "es-MX",
+   "facts": [
+    "Canjea tus Codere Coins por artículos premium.",
+    "839,500 - 1,514, 000 pts.",
+    "Cada vez que completes un desafío, recibirás automáticamente la recompensa en tu perfil.",
+    "Aquí podrás consultar toda tu información: tu nivel actual, los puntos acumulados, lo que necesitas para subir de categoría y tus Codere Coins disponibles para canjear por recompensas.",
+    "¿Qué es la Tienda del Club?"
+   ],
+   "use": "counted",
+   "best": {"0.17.0": 5, "0.18.0": 5, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.17.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.4,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "browser_function WebSocket"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.8,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "browser_function WebSocket"
+     }
+    ],
+    "0.18.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.1,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "browser_function WebSocket"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.7,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "browser_function WebSocket"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.3},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.0}
+    ]
+   },
+   "words_also_in_browser": 1.0
+  },
+  {
+   "page": "03",
+   "address": "https://www.munpia.com/novel/detail/625413",
+   "class": "react",
+   "site_type": "other",
+   "english": false,
+   "language_mark": "ko",
+   "facts": [
+    "#현대판타지 #복수 #사이다 #천재 #요리 #요리사 #유튜버",
+    "셰프로 일하지 말라 이거지? 그럼 요리 너튜브나 해야겠다.",
+    "나를 쫓아낸 놈이 투자한 레스토랑도 아직 많이 남았다.",
+    "원한이 얼마나 큰지 감도 안 옴",
+    "고졸 망나니가 돈이 너무 많음"
+   ],
+   "use": "counted",
+   "best": {"0.17.0": 5, "0.18.0": 5, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.17.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 3.6,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ancillary_transport_failed"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.8,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ancillary_transport_failed"
+     }
+    ],
+    "0.18.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.2,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ancillary_transport_failed"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.9,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ancillary_transport_failed"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.7},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.6}
+    ]
+   },
+   "words_also_in_browser": 0.77
+  },
+  {
+   "page": "04",
+   "address": "https://www.pokecardex.com/",
+   "class": "react",
+   "site_type": "news",
+   "english": false,
+   "language_mark": "fr",
+   "facts": [
+    "Participe à notre sondage annuel et aide-nous à choisir les nouveautés de 2027.",
+    "LES CARTES TROP TRISTES QUI ONT BESOIN D’AMOUR (ET DE LA MAGIE DE NOËL)",
+    "Collection Tournoi Premium – Méga-Rayquaza‑ex",
+    "Bye bye bloc G, petite rétrospective"
+   ],
+   "use": "counted",
+   "best": {"0.17.0": 1, "0.18.0": 4, "browser": 4},
+   "result": "better",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.17.0": [
+     {
+      "facts_found": [1],
+      "computer_load": 4.2,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     },
+     {
+      "facts_found": [1],
+      "computer_load": 6.2,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     }
+    ],
+    "0.18.0": [
+     {
+      "facts_found": [1, 2, 3, 4],
+      "computer_load": 3.9,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     },
+     {
+      "facts_found": [1, 2, 3, 4],
+      "computer_load": 5.5,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     }
+    ],
+    "browser": [{"facts_found": [1, 2, 3, 4], "computer_load": 4.3}, {"facts_found": [1, 2, 3, 4], "computer_load": 5.9}]
+   },
+   "words_also_in_browser": 0.99
+  },
+  {
+   "page": "05",
+   "address": "https://audius.co/",
+   "class": "react",
+   "site_type": "media",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "Audius is for people pushing music scenes forward. It's a community-run platform built on connection, collaboration, and culture-led artist growth.",
+    "Thousands of artists, labels, collectives, and music lovers, here for the culture, just like you.",
+    "We're free to use, no upload limits, and Ad-free. Everyone gets access to high quality 320kbps audio, the option to sell music direct, and lossless downloads.",
+    "Join contests, get heard, win prizes.",
+    "Audius is made for us, the people pushing music scenes forward."
+   ],
+   "use": "counted",
+   "best": {"0.17.0": 4, "0.18.0": 4, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.17.0": [
+     {
+      "facts_found": [1, 2, 3, 4],
+      "computer_load": 4.1,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     },
+     {
+      "facts_found": [1, 2, 3, 4],
+      "computer_load": 5.4,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     }
+    ],
+    "0.18.0": [
+     {
+      "facts_found": [1, 2, 3, 4],
+      "computer_load": 4.0,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     },
+     {
+      "facts_found": [1, 2, 3, 4],
+      "computer_load": 5.4,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.3},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 5.5}
+    ]
+   },
+   "words_also_in_browser": 1.0
+  },
+  {
+   "page": "06",
+   "address": "https://www.loteriademisiones.com.ar/",
+   "class": "other",
+   "site_type": "games",
+   "english": false,
+   "language_mark": "es",
+   "facts": [
+    "12:15 y 18:00 hs",
+    "Problemática y prevención del juego online en adolescentes.",
+    "Arrancó la cuenta regresiva para el gran sorteo de los 250.000 dólares",
+    "El octavo y último combo de la Poceada Golden Ticket ya tiene dueño"
+   ],
+   "use": "counted",
+   "best": {"0.17.0": 4, "0.18.0": 4, "browser": 4},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.17.0": [
+     {
+      "facts_found": [1, 2, 3, 4],
+      "computer_load": 3.7,
+      "exit": 0,
+      "capture_status": "static",
+      "first_cause": "scripts_not_started other"
+     },
+     {
+      "facts_found": [1, 2, 3, 4],
+      "computer_load": 6.3,
+      "exit": 0,
+      "capture_status": "static",
+      "first_cause": "scripts_not_started other"
+     }
+    ],
+    "0.18.0": [
+     {
+      "facts_found": [1, 2, 3, 4],
+      "computer_load": 3.6,
+      "exit": 0,
+      "capture_status": "static",
+      "first_cause": "scripts_not_started other"
+     },
+     {
+      "facts_found": [1, 2, 3, 4],
+      "computer_load": 6.3,
+      "exit": 0,
+      "capture_status": "static",
+      "first_cause": "scripts_not_started other"
+     }
+    ],
+    "browser": [{"facts_found": [1, 2, 3, 4], "computer_load": 3.6}, {"facts_found": [1, 2, 3, 4], "computer_load": 6.2}]
+   },
+   "words_also_in_browser": 0.99
+  },
+  {
+   "page": "07",
+   "address": "https://registro.br/dominio/categorias/",
+   "class": "vue",
+   "site_type": "finance",
+   "english": false,
+   "language_mark": "pt-BR",
+   "facts": [
+    "Filtrar por tipo de documento:",
+    "Empresas de radiodifusão ou transmissão via Internet de sons e imagens",
+    "Atividades com foco eco-ambiental",
+    "Interfaces para Aplicações (a partir de 01/09/2025 15:00)",
+    "Quanto custa registrar um domínio"
+   ],
+   "use": "counted",
+   "best": {"0.17.0": 5, "0.18.0": 5, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.17.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.4,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "csp_policy_unsupported"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.1,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "csp_policy_unsupported"
+     }
+    ],
+    "0.18.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.6,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "csp_policy_unsupported"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.1,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "csp_policy_unsupported"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.5},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.1}
+    ]
+   },
+   "words_also_in_browser": 0.98
+  },
+  {
+   "page": "08",
+   "address": "https://instaview.ai/",
+   "class": "react",
+   "site_type": "software",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "Your AI streams every pixel 24/7 across all cameras simultaneously, yet surfaces only the seconds that genuinely matter — eliminating noise before it reaches your team.",
+    "Every camera in your network becomes a proactive agent that understands context, learns your environment, and acts without hesitation.",
+    "Works with your existing IP cameras via ONVIF and RTSP, or get free NDAA-compliant cameras included with your plan.",
+    "Arm your cameras like a traditional system. Real threats trigger sirens, alert you, and dispatch police automatically.",
+    "Monitor pets and livestock with AI detection that understands animal behavior. Get distress alerts, activity tracking, and two-way audio."
+   ],
+   "use": "counted",
+   "best": {"0.17.0": 5, "0.18.0": 5, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.17.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.7,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.3,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     }
+    ],
+    "0.18.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.3,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 3.9,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 5.0},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.0}
+    ]
+   },
+   "words_also_in_browser": 1.0
+  },
+  {
+   "page": "09",
+   "address": "https://auctionninja.com/",
+   "class": "other",
+   "site_type": "company",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "Stress Free Estate Services LLC",
+    "Wed, Dec 30 2026 @ 6:00 PM EDT",
+    "Wed, Dec 30 2026 @ 7:30 PM EDT",
+    "Seymour CT Estate Sale-SHIPPING AVAILABLE!",
+    "Want AuctionNinja in your inbox?"
+   ],
+   "use": "fell out",
+   "best": {"0.17.0": 2, "0.18.0": 2, "browser": 2},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.17.0": [
+     {
+      "facts_found": [1, 5],
+      "computer_load": 4.9,
+      "exit": 0,
+      "capture_status": "static",
+      "first_cause": "scripts_not_started other"
+     },
+     {
+      "facts_found": [1, 5],
+      "computer_load": 4.5,
+      "exit": 0,
+      "capture_status": "static",
+      "first_cause": "scripts_not_started other"
+     }
+    ],
+    "0.18.0": [
+     {
+      "facts_found": [1, 5],
+      "computer_load": 4.8,
+      "exit": 0,
+      "capture_status": "static",
+      "first_cause": "scripts_not_started other"
+     },
+     {
+      "facts_found": [1, 5],
+      "computer_load": 4.3,
+      "exit": 0,
+      "capture_status": "static",
+      "first_cause": "scripts_not_started other"
+     }
+    ],
+    "browser": [{"facts_found": [1, 5], "computer_load": 4.9}, {"facts_found": [1, 5], "computer_load": 4.9}]
+   },
+   "words_also_in_browser": 0.61
+  },
+  {
+   "page": "10",
+   "address": "https://www.qualcomm.cn/snapdragon/manchester-united",
+   "class": "other",
+   "site_type": "company",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "无论是智能手机、下一代PC 、增强和虚拟现实眼镜，还是游戏、可穿戴设备, 甚至汽车,",
+    "2024年8月15日 | 2:23",
+    "2024年8月15日 | 15:46",
+    "从身临其境的游戏，到无线无损的音频变革性的智能驾驶。",
+    "从粉丝到专业、从目击者到参与者、从局外人到局内人。"
+   ],
+   "use": "counted",
+   "best": {"0.17.0": 3, "0.18.0": 3, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.17.0": [
+     {
+      "facts_found": [1, 4, 5],
+      "computer_load": 4.7,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     },
+     {
+      "facts_found": [1, 4, 5],
+      "computer_load": 4.0,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     }
+    ],
+    "0.18.0": [
+     {
+      "facts_found": [1, 4, 5],
+      "computer_load": 4.2,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     },
+     {
+      "facts_found": [1, 4, 5],
+      "computer_load": 4.6,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.4},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 3.9}
+    ]
+   },
+   "words_also_in_browser": 0.66
+  },
+  {
+   "page": "11",
+   "address": "https://www.ryanair.com/pt/pt",
+   "class": "angular",
+   "site_type": "travel",
+   "english": false,
+   "language_mark": "pt",
+   "facts": [
+    "Oferece um presente que irão adorar, oferece uma viagem.",
+    "Organiza já viagens de mais de 15 passageiros com Ryanair Groups.",
+    "Bem-vindo ao coração do sudoeste francês",
+    "Voa com destino a Espanha",
+    "Oferta Exclusiva Para Estudantes Erasmus"
+   ],
+   "use": "counted",
+   "best": {"0.17.0": 1, "0.18.0": 1, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.17.0": [
+     {
+      "facts_found": [1],
+      "computer_load": 4.2,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "csp_policy_unsupported"
+     },
+     {
+      "facts_found": [1],
+      "computer_load": 6.4,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "csp_policy_unsupported"
+     }
+    ],
+    "0.18.0": [
+     {
+      "facts_found": [1],
+      "computer_load": 4.2,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "csp_policy_unsupported"
+     },
+     {
+      "facts_found": [1],
+      "computer_load": 5.4,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "csp_policy_unsupported"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.2},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 5.4}
+    ]
+   },
+   "words_also_in_browser": 0.93
+  },
+  {
+   "page": "12",
+   "address": "https://www.resellerratings.com/",
+   "class": "other",
+   "site_type": "travel",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "With over million shopper reviews, learn why we're a trusted platform.",
+    "We collect feedback directly from shoppers to help you make your purchase.",
+    "Check out the latest customer reviews",
+    "Real reviews, real people | Share your story, write a review »",
+    "ResellerRatings, the home for your customer voice."
+   ],
+   "use": "counted",
+   "best": {"0.17.0": 5, "0.18.0": 5, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.17.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.0,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.2,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     }
+    ],
+    "0.18.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 3.9,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.3,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 3.8},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.3}
+    ]
+   },
+   "words_also_in_browser": 0.95
+  },
+  {
+   "page": "13",
+   "address": "https://mym.fans/",
+   "class": "react",
+   "site_type": "community",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "our recommendation algorithm surfaces the creators you'll love, right in your feed and the discover tab",
+    "ask for a custom post",
+    "thousands of creators are waiting for you on mym",
+    "can i request custom content?"
+   ],
+   "use": "counted",
+   "best": {"0.17.0": 0, "0.18.0": 0, "browser": 4},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.17.0": [
+     {
+      "facts_found": [],
+      "computer_load": 4.0,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 4.6,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     }
+    ],
+    "0.18.0": [
+     {
+      "facts_found": [],
+      "computer_load": 4.0,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 4.7,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     }
+    ],
+    "browser": [{"facts_found": [1, 2, 3, 4], "computer_load": 4.0}, {"facts_found": [1, 2, 3, 4], "computer_load": 4.8}]
+   },
+   "words_also_in_browser": 0.3
+  },
+  {
+   "page": "14",
+   "address": "https://www.td.gov.hk/en/home/index.html",
+   "class": "other",
+   "site_type": "travel",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "'Ma Wan - Tsuen Wan' Route:",
+    "New Year's Eve (31 December) ​",
+    "1, 2 and 3 January 2027: T5732, T5734, T5736, T5738, T5740, T5742, T5744, T5746, T5748, T5750, T5752, T5754 and T5764",
+    "• G388, G890, T6, T5648/5, T5608, T5616, T5630, T5634, T5636, T5638, T5688, T5680",
+    "•CBC operators will continue to provide services during dispersal to HG Port or SBP."
+   ],
+   "use": "counted",
+   "best": {"0.17.0": 5, "0.18.0": 5, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.17.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.7,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 5.0,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     }
+    ],
+    "0.18.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.6,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 5.1,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.9},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 5.5}
+    ]
+   },
+   "words_also_in_browser": 0.99
+  },
+  {
+   "page": "15",
+   "address": "https://ctabustracker.com/",
+   "class": "angular",
+   "site_type": "documentation",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "Check arrival times for your favorite stops",
+    "Sign up for stop information",
+    "Get notified of delays or reroutes",
+    "Use our data in your app",
+    "Hearing impaired customers can contact CTA Customer Service by TDD/TTY at 1-888-CTA-TTY1 (1-888-282-8891) or 711 (relay)."
+   ],
+   "use": "counted",
+   "best": {"0.17.0": 5, "0.18.0": 5, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.17.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.9,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.8,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     }
+    ],
+    "0.18.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.5,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.7,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.4},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.8}
+    ]
+   },
+   "words_also_in_browser": 1.0
+  },
+  {
+   "page": "16",
+   "address": "https://www.gobizkorea.com/support/faq",
+   "class": "react",
+   "site_type": "news",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "How long will it take for my membership to be approved?",
+    "Why should I sign up for membership with GobizKOREA?",
+    "I keep experiencing an unidentifiable error during the Sign Up process.",
+    "What should I do if I cannot remember my password?",
+    "Still can't find your answer?"
+   ],
+   "use": "counted",
+   "best": {"0.17.0": 5, "0.18.0": 5, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.17.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.3,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "browser_function Intl.DisplayNames"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.8,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "browser_function Intl.DisplayNames"
+     }
+    ],
+    "0.18.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.2,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "browser_function Intl.DisplayNames"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.9,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "browser_function Intl.DisplayNames"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.1},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.6}
+    ]
+   },
+   "words_also_in_browser": 0.94
+  },
+  {
+   "page": "17",
+   "address": "https://kintera.org/collections/best-for/accountants",
+   "class": "react",
+   "site_type": "software",
+   "english": true,
+   "language_mark": "en-US",
+   "facts": [
+    "Automate your workflows, learn your craft, and find great deals on solutions built specifically for Accountants.",
+    "Skills & Learning · $49 lifetime (was $149)",
+    "Best software for copywriters Automate your workflows, learn your craft, and find great deals on solutions built specifically for Copywriters. 9 products…",
+    "Best software for real estate",
+    "Best software for customer support Automate your workflows, learn your craft, and find great deals on solutions built specifically for Customer support. 2…"
+   ],
+   "use": "counted",
+   "best": {"0.17.0": 5, "0.18.0": 5, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.17.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 3.9,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 5.5,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     }
+    ],
+    "0.18.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 3.9,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 5.8,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.0},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 6.2}
+    ]
+   },
+   "words_also_in_browser": 0.98
+  },
+  {
+   "page": "18",
+   "address": "https://shoperatech.com/case/yarn",
+   "class": "vue",
+   "site_type": "community",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "Yarn – Telling Stories, Weaving Communities Together",
+    "With stunning products, inspiring stories, and an ethically-minded business model, how does Yarn actually promote its products and marketplace?",
+    "Best Practices and Tips for E-commerce Advertising",
+    "Paid ads on social media are more expensive and less effective than a few years ago.",
+    "Understanding what KPIs are most important for your business, and then optimizing your campaigns around those KPIs."
+   ],
+   "use": "counted",
+   "best": {"0.17.0": 5, "0.18.0": 5, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.17.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.7,
+      "exit": 0,
+      "capture_status": "settled",
+      "first_cause": ""
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 5.8,
+      "exit": 0,
+      "capture_status": "settled",
+      "first_cause": ""
+     }
+    ],
+    "0.18.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.5,
+      "exit": 0,
+      "capture_status": "settled",
+      "first_cause": ""
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 6.1,
+      "exit": 0,
+      "capture_status": "settled",
+      "first_cause": ""
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.9},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 5.7}
+    ]
+   },
+   "words_also_in_browser": 1.0
+  },
+  {
+   "page": "19",
+   "address": "https://vitap.ac.in/",
+   "class": "react",
+   "site_type": "education",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "Integrated M.Tech.(5-Year) Programmes – Apply Now",
+    "B.Tech. Computer Science and Engineering (Artificial Intelligence and Machine Learning)",
+    "B.Tech. Electrical and Electronics Engineering (Electric Vehicle Technology)",
+    "6th Annual International Conference on Innovation and Sustainable Business Practices in the Digital Era (ICISD 2027)",
+    "VIT has contributed ₹1 crore to AP CM Relief Fund towards Arnab & Murasu cyclone relief"
+   ],
+   "use": "fell out",
+   "best": {"0.17.0": 0, "0.18.0": 0, "browser": 0},
+   "result": "equal",
+   "refused_by_the_site": ["0.17.0"],
+   "loads": {
+    "0.17.0": [
+     {
+      "facts_found": [],
+      "computer_load": 4.3,
+      "exit": 1,
+      "capture_status": "refused",
+      "first_cause": "URL captcha or bot challenge refused: cloudflare (HTTP 403) (challenge)"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 4.6,
+      "exit": 1,
+      "capture_status": "refused",
+      "first_cause": "URL captcha or bot challenge refused: cloudflare (HTTP 403) (challenge)"
+     }
+    ],
+    "0.18.0": [
+     {
+      "facts_found": [],
+      "computer_load": 4.4,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "captcha cloudflare"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 4.6,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "captcha cloudflare"
+     }
+    ],
+    "browser": [{"facts_found": [], "computer_load": 4.3}, {"facts_found": [], "computer_load": 4.7}]
+   },
+   "words_also_in_browser": 0.33
+  },
+  {
+   "page": "20",
+   "address": "https://www.oschina.net/group/huawei/",
+   "class": "react",
+   "site_type": "software",
+   "english": false,
+   "language_mark": "en",
+   "facts": [
+    "2026-12-21 16:51:54",
+    "跨平台框架释放阔屏潜能：Kuikly 在 Pura X Max 阔折叠 UI 的适配实践",
+    "帮助开发者统一构建和管理后端服务和云资源，提供包括计算、弹性伸缩、存储等Serverless能力，降本增效，安全可靠。",
+    "鸿蒙生态性能优化实战合集：从体验检测到系统级攻关",
+    "投诉邮箱：devComplaint@huawei.com"
+   ],
+   "use": "counted",
+   "best": {"0.17.0": 5, "0.18.0": 5, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.17.0": [
+     {"facts_found": [], "computer_load": 4.7, "exit": 0, "capture_status": "partial", "first_cause": "limit time"},
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.3,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "csp_policy_unsupported"
+     }
+    ],
+    "0.18.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.5,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "csp_policy_unsupported"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.3,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "csp_policy_unsupported"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.8},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.3}
+    ]
+   },
+   "words_also_in_browser": 1.0
+  },
+  {
+   "page": "21",
+   "address": "https://bizmeka.com/",
+   "class": "other",
+   "site_type": "software",
+   "english": false,
+   "language_mark": "ko",
+   "facts": [
+    "기능은 덜어내고, 꼭 필요한 기능만 담았습니다.",
+    "회사 문서는 중앙에서 통합 관리,",
+    "카톡은 그만! 업무 특화 기업전용 메신저",
+    "스마트한 업무의 시작, 비즈메카 EZ",
+    "유료결제전에 사용해 볼 수 있나요?"
+   ],
+   "use": "counted",
+   "best": {"0.17.0": 3, "0.18.0": 3, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.17.0": [
+     {
+      "facts_found": [2, 3, 4],
+      "computer_load": 4.0,
+      "exit": 0,
+      "capture_status": "static",
+      "first_cause": "scripts_not_started other"
+     },
+     {
+      "facts_found": [2, 3, 4],
+      "computer_load": 5.0,
+      "exit": 0,
+      "capture_status": "static",
+      "first_cause": "scripts_not_started other"
+     }
+    ],
+    "0.18.0": [
+     {
+      "facts_found": [2, 3, 4],
+      "computer_load": 3.9,
+      "exit": 0,
+      "capture_status": "static",
+      "first_cause": "scripts_not_started other"
+     },
+     {
+      "facts_found": [2, 3, 4],
+      "computer_load": 5.1,
+      "exit": 0,
+      "capture_status": "static",
+      "first_cause": "scripts_not_started other"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 3.9},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.9}
+    ]
+   },
+   "words_also_in_browser": 1.0
+  },
+  {
+   "page": "22",
+   "address": "https://www.onepet.com.br/solucoes/oneloop",
+   "class": "react",
+   "site_type": "shop",
+   "english": false,
+   "language_mark": "pt-BR",
+   "facts": [
+    "A comodidade dos gigantes na sua loja: Ofereça a mesma experiência de conveniência e recorrência que as maiores empresas do mundo usam para reter clientes.",
+    "Venda pacotes de serviços recorrentes de forma simples. Monte planos mensais de banho e tosa, tratamentos estéticos ou hotelaria e garanta a fidelidade do cliente o ano todo.",
+    "O cliente cai na tentação de levar o pet em outro lugar por preço",
+    "Cliente blindado dentro do seu ecossistema por já ter um pacote contratado",
+    "Seu negócio PET é: (selecione um ou mais)"
+   ],
+   "use": "counted",
+   "best": {"0.17.0": 0, "0.18.0": 5, "browser": 5},
+   "result": "better",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.17.0": [
+     {
+      "facts_found": [],
+      "computer_load": 4.0,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "request_header authorization"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 4.7,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "request_header authorization"
+     }
+    ],
+    "0.18.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.1,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "browser_function WebSocket"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.8,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "browser_function WebSocket"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.0},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.8}
+    ]
+   },
+   "words_also_in_browser": 0.97
+  },
+  {
+   "page": "23",
+   "address": "https://readymag.com/readymag/navigating-design-career/",
+   "class": "react",
+   "site_type": "news",
+   "english": true,
+   "language_mark": "",
+   "facts": [
+    "This editorial was created by Readymag in partnership with You Creative Media.",
+    "Balancing client work and passion projects",
+    "Want to get monthly web design inspiration, valuable articles with career advice, and curated job openings right in your inbox? Join Readymag’s Newsletter.",
+    "Join their creative community on Instagram too.",
+    "and a free font pack"
+   ],
+   "use": "counted",
+   "best": {"0.17.0": 0, "0.18.0": 0, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.17.0": [
+     {
+      "facts_found": [],
+      "computer_load": 4.7,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 5.2,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     }
+    ],
+    "0.18.0": [
+     {
+      "facts_found": [],
+      "computer_load": 4.3,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 5.3,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 5.0},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 5.8}
+    ]
+   },
+   "words_also_in_browser": 0.34
+  },
+  {
+   "page": "24",
+   "address": "https://quantixa.net/",
+   "class": "vue",
+   "site_type": "software",
+   "english": true,
+   "language_mark": "",
+   "facts": [
+    "The Pareto Principle Using BI to Find the 20% of Customers Driving 80% of Sales.",
+    "The Pareto Pivot How 80% of Your BI Insight Hides in Metadata",
+    "Stop Guessing AB Testing Isn't Magic, It's Just the Chi-Squared Test.",
+    "Stop Hoarding Byte-Sized Trash 3 Rules for Tidier SQL Databases",
+    "Ditch the Pie Chart 3 Reasons Treemaps Handle Big Data Better"
+   ],
+   "use": "counted",
+   "best": {"0.17.0": 0, "0.18.0": 0, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.17.0": [
+     {
+      "facts_found": [],
+      "computer_load": 4.3,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 4.4,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     }
+    ],
+    "0.18.0": [
+     {
+      "facts_found": [],
+      "computer_load": 4.2,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 4.4,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.1},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.3}
+    ]
+   },
+   "words_also_in_browser": 0.6
+  },
+  {
+   "page": "25",
+   "address": "https://www.wuxiaworld.com/",
+   "class": "react",
+   "site_type": "games",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "'I wanted to live ordinarily, but you're the ones who provoked me first!'",
+    "The Overlord of Puluo follows a young man named Li Banfeng, whose mind does not quite work like everyone else’s.",
+    "Now, I have descended upon this world!",
+    "New Ability Every Ten Days: Becoming a Vampire Made Me Too OP",
+    "[You've chosen the bow.]"
+   ],
+   "use": "counted",
+   "best": {"0.17.0": 0, "0.18.0": 0, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.17.0": [
+     {
+      "facts_found": [],
+      "computer_load": 4.3,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "limit repeated_post"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 4.0,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "limit repeated_post"
+     }
+    ],
+    "0.18.0": [
+     {
+      "facts_found": [],
+      "computer_load": 5.0,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "limit repeated_post"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 4.1,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "limit repeated_post"
+     }
+    ],
+    "browser": [{"facts_found": [1, 2, 3, 4], "computer_load": 4.7}, {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.1}]
+   },
+   "words_also_in_browser": 0.38
+  },
+  {
+   "page": "26",
+   "address": "https://liiga.fi/fi/uutiset",
+   "class": "react",
+   "site_type": "media",
+   "english": false,
+   "language_mark": "fi",
+   "facts": [
+    "Tiedote: Liigan hallitus ja kuuden seuran yhteenliittymä tapasivat – Liiga jatkaa yhtiökokouksen voimassa olevan päätöksen mukaisesti kohti uutta sarjamuotoa",
+    "Ässien Johan Olofssonille yhden ottelun pelikielto",
+    "Jääkiekon SM-liiga Oy tiedottaa: Liiga käynnisti uuteen sarjaan liittyvästä irtiotosta juridisen selvityksen, hallitus ja osakkaat arvioivat vaikutusta sarjamuotouudistukseen",
+    "Ilveksen Dominik Lakatokselle ei pelikieltoa",
+    "Lukon Anton Olssonille ei pelikieltoa"
+   ],
+   "use": "counted",
+   "best": {"0.17.0": 5, "0.18.0": 5, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.17.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 3.9,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.8,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     }
+    ],
+    "0.18.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.0,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.9,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 3.9},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.5}
+    ]
+   },
+   "words_also_in_browser": 0.99
+  },
+  {
+   "page": "27",
+   "address": "https://www.mixamo.com/",
+   "class": "other",
+   "site_type": "games",
+   "english": true,
+   "language_mark": "",
+   "facts": [
+    "Empowering creativity with animated 3D characters.",
+    "Bring your projects to life with 3D characters, skeletal rigs, and animations, ready for use in film, games, interactive experiences and illustration.",
+    "Do more with 3D&AR tools from Adobe.",
+    "Design and share immersive augmented reality experiences, no coding required.",
+    "Design in 3D for branding, product shots, packaging design, and creative work."
+   ],
+   "use": "counted",
+   "best": {"0.17.0": 5, "0.18.0": 5, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.17.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 3.9,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "content_not_confirmed"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.5,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "content_not_confirmed"
+     }
+    ],
+    "0.18.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.3,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "content_not_confirmed"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.6,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "content_not_confirmed"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.2},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.8}
+    ]
+   },
+   "words_also_in_browser": 0.52
+  },
+  {
+   "page": "28",
+   "address": "https://www.bankid.com/en/business/about-the-service?mtm_campaign=start&mtm_kwd=button-about-service",
+   "class": "react",
+   "site_type": "finance",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "In just 18 months, Cervera's online sales increased significantly, from 92 million to 500 million. The reasons behind this are the improved customer experience and increased customer awareness.",
+    "Business / About the service / Digital ID card",
+    "Add-ons for increased security",
+    "Business / About the service / Descriptive texts",
+    "Safe today. Quantum-safe tomorrow."
+   ],
+   "use": "counted",
+   "best": {"0.17.0": 5, "0.18.0": 5, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.17.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.0,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.8,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     }
+    ],
+    "0.18.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 3.9,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.5,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 3.9},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.7}
+    ]
+   },
+   "words_also_in_browser": 0.98
+  },
+  {
+   "page": "29",
+   "address": "https://palpitos.bet.ar/",
+   "class": "vue",
+   "site_type": "games",
+   "english": false,
+   "language_mark": "es",
+   "facts": [
+    "disfruta los juegos de casino",
+    "El juego compulsivo es perjudicial para la salud",
+    "Pálpitos autorizado por Caja Popular de Ahorros de la Provincia de Tucumán",
+    "resultados: (0-0) 0-0",
+    "Pedí tu saldo virtual aquí"
+   ],
+   "use": "counted",
+   "best": {"0.17.0": 3, "0.18.0": 3, "browser": 4},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.17.0": [
+     {
+      "facts_found": [2, 3, 5],
+      "computer_load": 3.9,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     },
+     {
+      "facts_found": [2, 3, 5],
+      "computer_load": 4.2,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     }
+    ],
+    "0.18.0": [
+     {
+      "facts_found": [2, 3, 5],
+      "computer_load": 4.3,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     },
+     {
+      "facts_found": [2, 3, 5],
+      "computer_load": 4.4,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     }
+    ],
+    "browser": [{"facts_found": [1, 2, 3, 5], "computer_load": 4.1}, {"facts_found": [1, 2, 3, 5], "computer_load": 4.5}]
+   },
+   "words_also_in_browser": 0.99
+  },
+  {
+   "page": "30",
+   "address": "https://www.power.dk/kampagne/aktuelt/",
+   "class": "angular",
+   "site_type": "media",
+   "english": false,
+   "language_mark": "da",
+   "facts": [
+    "Mobil, fitness, smartwatch og foto",
+    "Se alle skarpe priser på PC, tablet & gaming",
+    "Se alle skarpe priser på mobil & fitness",
+    "iPhone og mobiler på udsalg",
+    "Støvsuger og husholdning på udsalg"
+   ],
+   "use": "counted",
+   "best": {"0.17.0": 3, "0.18.0": 0, "browser": 5},
+   "result": "worse",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.17.0": [
+     {
+      "facts_found": [1, 4, 5],
+      "computer_load": 4.1,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "browser_function indexedDB"
+     },
+     {
+      "facts_found": [1, 4, 5],
+      "computer_load": 4.1,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "browser_function indexedDB"
+     }
+    ],
+    "0.18.0": [
+     {
+      "facts_found": [],
+      "computer_load": 4.2,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "captcha recaptcha"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 4.1,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "captcha recaptcha"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.1},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.3}
+    ]
+   },
+   "words_also_in_browser": 0.63
+  },
+  {
+   "page": "31",
+   "address": "https://psiphon.ca/",
+   "class": "react",
+   "site_type": "software",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "Psiphon tries several connection methods for you and uses an available option that works on the network you are using.",
+    "Access news, social media, and any website — even behind firewalls.",
+    "Psiphon's clients and core tunnelling technology are open source. Anyone can inspect the code, understand how it works, or contribute to its development.",
+    "From $2.88 USD per month.",
+    "Psiphon is designed to work across all types of networks, from open networks to heavily restricted and censored ones. Performance can vary depending on local network conditions."
+   ],
+   "use": "counted",
+   "best": {"0.17.0": 5, "0.18.0": 5, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.17.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 3.6,
+      "exit": 0,
+      "capture_status": "static",
+      "first_cause": "scripts_not_started other"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.6,
+      "exit": 0,
+      "capture_status": "static",
+      "first_cause": "scripts_not_started other"
+     }
+    ],
+    "0.18.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 3.6,
+      "exit": 0,
+      "capture_status": "static",
+      "first_cause": "scripts_not_started other"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.6,
+      "exit": 0,
+      "capture_status": "static",
+      "first_cause": "scripts_not_started other"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 3.6},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.8}
+    ]
+   },
+   "words_also_in_browser": 1.0
+  },
+  {
+   "page": "32",
+   "address": "https://www.ey.gov.tw/",
+   "class": "other",
+   "site_type": "news",
+   "english": false,
+   "language_mark": "zh-tw",
+   "facts": [
+    "視察臺鐵元旦連假疏運及行車安全改善 卓揆慰勉同仁辛勞 籲釐清事故原因 降低未來行車安全風險",
+    "出席行政院長與商業領袖座談會 卓揆：115年經濟成長率創48年新高 持續落實「增福利、減負擔」政策 讓全民共享經濟紅利",
+    "優化全民運動與賽會環境計畫",
+    "韌性防疫安全網資訊基盤計畫",
+    "校園安全韌性2000計畫"
+   ],
+   "use": "counted",
+   "best": {"0.17.0": 4, "0.18.0": 4, "browser": 4},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.17.0": [
+     {
+      "facts_found": [1, 3, 4, 5],
+      "computer_load": 3.6,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "scripts_not_started other"
+     },
+     {
+      "facts_found": [1, 3, 4, 5],
+      "computer_load": 6.1,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "scripts_not_started other"
+     }
+    ],
+    "0.18.0": [
+     {
+      "facts_found": [1, 3, 4, 5],
+      "computer_load": 3.6,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "scripts_not_started other"
+     },
+     {
+      "facts_found": [1, 3, 4, 5],
+      "computer_load": 4.8,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "scripts_not_started other"
+     }
+    ],
+    "browser": [{"facts_found": [1, 3, 4, 5], "computer_load": 3.8}, {"facts_found": [1, 3, 4, 5], "computer_load": 5.0}]
+   },
+   "words_also_in_browser": 0.35
+  },
+  {
+   "page": "33",
+   "address": "https://www.uobgroup.com/",
+   "class": "other",
+   "site_type": "finance",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "Our online form services are currently undergoing maintenance. For urgent matters, please call our contact centre at 1800 222 2121.",
+    "Building the Future of ASEAN for individuals and businesses",
+    "UOB is a leading Asian bank helping individuals and businesses grow and achieve their goals across ASEAN.",
+    "Guided by Asian principles of prudence, enterprise and commitment for more than 90 years, we are committed to building a better future for ASEAN.",
+    "We are a Bank that strives to build a brighter future by doing what is right for our customers, colleagues and community in ASEAN."
+   ],
+   "use": "counted",
+   "best": {"0.17.0": 5, "0.18.0": 5, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.17.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.2,
+      "exit": 0,
+      "capture_status": "static",
+      "first_cause": "scripts_not_started other"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.8,
+      "exit": 0,
+      "capture_status": "static",
+      "first_cause": "scripts_not_started other"
+     }
+    ],
+    "0.18.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.0,
+      "exit": 0,
+      "capture_status": "static",
+      "first_cause": "scripts_not_started other"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.7,
+      "exit": 0,
+      "capture_status": "static",
+      "first_cause": "scripts_not_started other"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 3.9},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.8}
+    ]
+   },
+   "words_also_in_browser": 0.89
+  },
+  {
+   "page": "34",
+   "address": "https://www.sportsnet.ca/hockey/nhl/games/8f1374e6-610c-4555-be7f-9f96ae5ff311/",
+   "class": "other",
+   "site_type": "games",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "Toronto Maple Leafs (13-21-7, in the Atlantic Division) vs. Los Angeles Kings (17-17-3, in the Pacific Division)",
+    "Los Angeles; Wednesday, 10 p.m. EST",
+    "LINE: Kings -180, Maple Leafs +146; over/under is 6.5",
+    "The web browser you are using is no longer fully supported by Sportsnet.",
+    "For the best SN Livetracker experience, please update your browser."
+   ],
+   "use": "fell out",
+   "best": {"0.17.0": 2, "0.18.0": 2, "browser": 2},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.17.0": [
+     {
+      "facts_found": [4, 5],
+      "computer_load": 4.1,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     },
+     {
+      "facts_found": [4, 5],
+      "computer_load": 6.1,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     }
+    ],
+    "0.18.0": [
+     {
+      "facts_found": [4, 5],
+      "computer_load": 4.0,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     },
+     {
+      "facts_found": [4, 5],
+      "computer_load": 5.4,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     }
+    ],
+    "browser": [{"facts_found": [4, 5], "computer_load": 4.0}, {"facts_found": [4, 5], "computer_load": 5.5}]
+   },
+   "words_also_in_browser": 0.94
+  },
+  {
+   "page": "35",
+   "address": "https://misskey.io/",
+   "class": "vue",
+   "site_type": "company",
+   "english": false,
+   "language_mark": "ja-JP",
+   "facts": ["他のサーバーを探す", "タイムラインを見てみる", "特定商取引法に基づく表記", "プライバシーポリシー"],
+   "use": "counted",
+   "best": {"0.17.0": 0, "0.18.0": 0, "browser": 4},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.17.0": [
+     {
+      "facts_found": [],
+      "computer_load": 4.5,
+      "exit": 0,
+      "capture_status": "static",
+      "first_cause": "scripts_not_started other"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 4.8,
+      "exit": 0,
+      "capture_status": "static",
+      "first_cause": "scripts_not_started other"
+     }
+    ],
+    "0.18.0": [
+     {
+      "facts_found": [],
+      "computer_load": 4.6,
+      "exit": 0,
+      "capture_status": "static",
+      "first_cause": "scripts_not_started other"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 4.9,
+      "exit": 0,
+      "capture_status": "static",
+      "first_cause": "scripts_not_started other"
+     }
+    ],
+    "browser": [{"facts_found": [1, 2, 3, 4], "computer_load": 4.7}, {"facts_found": [1, 2, 3, 4], "computer_load": 4.5}]
+   },
+   "words_also_in_browser": 0.0
+  },
+  {
+   "page": "36",
+   "address": "https://www.viaggiaresicuri.it/approfondimenti-insights/documentidiviaggio",
+   "class": "angular",
+   "site_type": "other",
+   "english": false,
+   "language_mark": "it",
+   "facts": [
+    "Documenti per viaggi all'estero di minori",
+    "Se richiesto dal Paese di destinazione, il passaporto deve essere accompagnato da un visto.",
+    "Solo pochi Paesi accettano la Carta di Identità italiana valida per l’espatrio. Anche la carta d’identità deve essere valida almeno per tutta la durata della permanenza all’estero.",
+    "in Italia: consulta questo sito e la Circolare del Ministero dell’Interno 4/2017.",
+    "Per documentati motivi d’urgenza, i Comuni italiani potranno rilasciare un documento di identità provvisorio cartaceo valido per l’espatrio, in vista della scadenza delle carte di identità cartacee."
+   ],
+   "use": "counted",
+   "best": {"0.17.0": 5, "0.18.0": 5, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.17.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.0,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": ""
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.6,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": ""
+     }
+    ],
+    "0.18.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 3.9,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": ""
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.6,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": ""
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 3.9},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.8}
+    ]
+   },
+   "words_also_in_browser": 1.0
+  },
+  {
+   "page": "37",
+   "address": "https://lomibet.com/prematch/home",
+   "class": "react",
+   "site_type": "games",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "Insert the events name or at least one team in the form below",
+    "Counter-Strike: GO (CS:GO)",
+    "Markets with boosted odds available!",
+    "No bet has been selected. To select a bet, please click on the respective odds",
+    "Insert the code to load or check it here"
+   ],
+   "use": "counted",
+   "best": {"0.17.0": 5, "0.18.0": 5, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.17.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 3.9,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "browser_function WebSocket"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.3,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "browser_function WebSocket"
+     }
+    ],
+    "0.18.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.1,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "browser_function WebSocket"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.4,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "browser_function WebSocket"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.0},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.3}
+    ]
+   },
+   "words_also_in_browser": 0.99
+  },
+  {
+   "page": "38",
+   "address": "https://www.bir.gov.ph/",
+   "class": "react",
+   "site_type": "finance",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "Per Republic Act No. 12214",
+    "Advisory on Availability/Accessibility of All BIR Systems/Network. more",
+    "Tax Advisory: To clarify and address the numerous queries relative to the electronic submission of Audited Financial Statements and other required attachments through the Electronic Audited Financial Statement (eAFS). more",
+    "The Online Registration and Update System (ORUS) facilitates the end-to-end process of taxpayer registration and updating of information.",
+    "The Electronic Tax Clearance for Bidding Purposes and Tax Compliance Verification Certificate (eTCBP-TCVC) allows taxpayers to submit applications for Tax Clearance and Tax ..."
+   ],
+   "use": "counted",
+   "best": {"0.17.0": 0, "0.18.0": 0, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.17.0": [
+     {
+      "facts_found": [],
+      "computer_load": 4.4,
+      "exit": 0,
+      "capture_status": "static",
+      "first_cause": "script_error other"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 4.8,
+      "exit": 0,
+      "capture_status": "static",
+      "first_cause": "script_error other"
+     }
+    ],
+    "0.18.0": [
+     {
+      "facts_found": [],
+      "computer_load": 4.2,
+      "exit": 0,
+      "capture_status": "static",
+      "first_cause": "script_error other"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 4.5,
+      "exit": 0,
+      "capture_status": "static",
+      "first_cause": "script_error other"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.2},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.8}
+    ]
+   },
+   "words_also_in_browser": 0.69
+  },
+  {
+   "page": "39",
+   "address": "https://semarangkota.go.id/id/layanan",
+   "class": "vue",
+   "site_type": "travel",
+   "english": false,
+   "language_mark": "id",
+   "facts": [
+    "Laporan dan Pengandalian Gratifikasi Dinas Kesehat",
+    "Informasi Ketersediaan Bed di RSUD Mijen",
+    "Stok Darah di PMI Kota Semarang",
+    "SISTEM INFORMASI GEOSPASIAL WARGA KOTA SEMARANG",
+    "Sistem Informasi Manajemen Perizinan Online PAUD &"
+   ],
+   "use": "counted",
+   "best": {"0.17.0": 5, "0.18.0": 5, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.17.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 5.0,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "browser_function Worker"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.8,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "browser_function Worker"
+     }
+    ],
+    "0.18.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.5,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "browser_function Worker"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.6,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "browser_function Worker"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.1},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.7}
+    ]
+   },
+   "words_also_in_browser": 0.61
+  },
+  {
+   "page": "40",
+   "address": "https://cognius.app/",
+   "class": "react",
+   "site_type": "software",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "From a few honest answers to a conversation that keeps going.",
+    "Open the insight of the day",
+    "What you reach for when it gets heavy.",
+    "You can see all of it, and change it",
+    "What Cognius is — and what it isn't."
+   ],
+   "use": "counted",
+   "best": {"0.17.0": 5, "0.18.0": 5, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.17.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.2,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.5,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     }
+    ],
+    "0.18.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.1,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.4,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.1},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.4}
+    ]
+   },
+   "words_also_in_browser": 0.55
+  },
+  {
+   "page": "41",
+   "address": "https://www.hopscotch.in/products/50427/winterwear+-+50427?funnel=Discover&funnel_tile=CT11900&funnel_section=New&section=New&subsection=CT11900&from_screen=home&from_section=New",
+   "class": "other",
+   "site_type": "company",
+   "english": false,
+   "language_mark": "en",
+   "facts": [
+    "₹1,025 ₹2,279 (55% off)",
+    "₹919 ₹1,149 (20% off)",
+    "₹1,019 ₹1,199 (15% off)",
+    "Ruffle Hood Quilted Long Coat",
+    "Textured Long Coat with Bag"
+   ],
+   "use": "counted",
+   "best": {"0.17.0": 3, "0.18.0": 3, "browser": 3},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.17.0": [
+     {
+      "facts_found": [1, 3, 4],
+      "computer_load": 4.8,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     },
+     {
+      "facts_found": [1, 3, 4],
+      "computer_load": 6.2,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     }
+    ],
+    "0.18.0": [
+     {
+      "facts_found": [1, 2, 4],
+      "computer_load": 4.7,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     },
+     {
+      "facts_found": [1, 2, 4],
+      "computer_load": 6.3,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     }
+    ],
+    "browser": [{"facts_found": [1, 2, 4], "computer_load": 4.7}, {"facts_found": [1, 2, 4], "computer_load": 6.4}]
+   },
+   "words_also_in_browser": 0.99
+  },
+  {
+   "page": "42",
+   "address": "https://officialmegabaja.com/",
+   "class": "other",
+   "site_type": "other",
+   "english": false,
+   "language_mark": "id",
+   "facts": [
+    "[line about a private person, removed]",
+    "MEGA BAJA KALIMALANG ( CV PUSAT BAJA )",
+    "MEGA BAJA CIKARANG ( CV CILEGON STEEL )",
+    "MEGA BAJA CIBARUSAH ( CV CILEGON STEEL )",
+    "MEGA BAJA JAKARTA KOTA ( CV PUSAT BAJA )"
+   ],
+   "use": "counted",
+   "best": {"0.17.0": 0, "0.18.0": 0, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.17.0": [
+     {
+      "facts_found": [],
+      "computer_load": 4.1,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 6.2,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     }
+    ],
+    "0.18.0": [
+     {
+      "facts_found": [],
+      "computer_load": 4.1,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 6.4,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.2},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 6.3}
+    ]
+   },
+   "words_also_in_browser": 1.0
+  },
+  {
+   "page": "43",
+   "address": "https://qrscanner.live/",
+   "class": "react",
+   "site_type": "health",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "From health to productivity, we offer a suite of tools designed to simplify your routine.",
+    "A family of intuitive apps that work together in the background—simplifying your tasks, organizing your moments, and quietly enhancing each day without ever demanding your attention.",
+    "Hourly Forecast - Stay informed about daily updates and plan your trip with confidence.",
+    "Behind the Tools: Our Team",
+    "A bunch of nerdy developers and designers just want to make your day easier."
+   ],
+   "use": "counted",
+   "best": {"0.17.0": 5, "0.18.0": 5, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.17.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.0,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": ""
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.2,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": ""
+     }
+    ],
+    "0.18.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.1,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": ""
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.0,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": ""
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.1},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.1}
+    ]
+   },
+   "words_also_in_browser": 0.84
+  },
+  {
+   "page": "44",
+   "address": "https://www.hongkongdisneyland.com/hkdl/world-of-frozen/",
+   "class": "angular",
+   "site_type": "travel",
+   "english": true,
+   "language_mark": "en_US",
+   "facts": [
+    "Olaf thinks he's found the warmest spot in all of Arendelle, and it's the winter market, ushering in the new year with a fresh Winterfest look.",
+    "A warm spot needs warm treats, and Olaf believes warm tummies make warm hearts.",
+    "Royal Greetings Around Every Corner",
+    "Frozen Ever After – Presented by Blue Cross",
+    "Wandering Oaken's Sliding Sleighs"
+   ],
+   "use": "counted",
+   "best": {"0.17.0": 5, "0.18.0": 5, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.17.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 3.9,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "browser_function URL"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 6.4,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "browser_function URL"
+     }
+    ],
+    "0.18.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.1,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "request_method PUT"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 5.4,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "request_method PUT"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 3.9},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 5.8}
+    ]
+   },
+   "words_also_in_browser": 1.0
+  },
+  {
+   "page": "45",
+   "address": "https://www.forticloud.com/",
+   "class": "angular",
+   "site_type": "software",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "Over 40 Service and Management portals to build your perfect Cloud Solution.",
+    "Register your hardware and software licenses to manage your assets.",
+    "Setup multitenancy to consolidate multiple FortiCloud accounts with FortiCloud Organizations Units (OUs).",
+    "Get answers to questions, collaborate, and share insights and experiences.",
+    "Find technical documentation of Fortinet products and services."
+   ],
+   "use": "counted",
+   "best": {"0.17.0": 5, "0.18.0": 5, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.17.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.0,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "csp_policy_unsupported"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.4,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "csp_policy_unsupported"
+     }
+    ],
+    "0.18.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.0,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "csp_policy_unsupported"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.4,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "csp_policy_unsupported"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.1},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.4}
+    ]
+   },
+   "words_also_in_browser": 0.99
+  },
+  {
+   "page": "46",
+   "address": "https://www.kanopy.com/en/about-us",
+   "class": "vue",
+   "site_type": "media",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "At Kanopy we believe in the power of film to bridge cultural boundaries and bring people together. Start watching today and expand your worldview with us.",
+    "Kanopy Kids: Educational, Enriching, Entertaining",
+    "Kanopy and Libraries: A Perfect Combination",
+    "Stream films anytime, anywhere on your preferred devices",
+    "Free for you—brought to you by your library."
+   ],
+   "use": "counted",
+   "best": {"0.17.0": 5, "0.18.0": 5, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.17.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 3.7,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.9,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     }
+    ],
+    "0.18.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 3.9,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.5,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 3.8},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.8}
+    ]
+   },
+   "words_also_in_browser": 0.96
+  },
+  {
+   "page": "47",
+   "address": "https://www.sutori.com/en/teachers",
+   "class": "other",
+   "site_type": "education",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "Bring teamwork into class assignments. Group projects are hassle-free and sharing is easy.",
+    "➡️ How are you feeling this morning?",
+    "Students can embed a variety of media, organize and structure content, and share their work in a slick alternative to the traditional slide deck.",
+    "...including Docs, Drawings, Forms, Sheets, Slides, and Maps!",
+    "We believe technology should work for all learners. Sutori works on any web browser and any device."
+   ],
+   "use": "counted",
+   "best": {"0.17.0": 0, "0.18.0": 0, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.17.0": [
+     {
+      "facts_found": [],
+      "computer_load": 4.3,
+      "exit": 1,
+      "capture_status": "refused",
+      "first_cause": "URL page content was not produced by the bounded JavaScript engine (script_error other)"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 4.5,
+      "exit": 1,
+      "capture_status": "refused",
+      "first_cause": "URL page content was not produced by the bounded JavaScript engine (script_error other)"
+     }
+    ],
+    "0.18.0": [
+     {
+      "facts_found": [],
+      "computer_load": 4.2,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 4.8,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.4},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.9}
+    ]
+   },
+   "words_also_in_browser": 0.5
+  },
+  {
+   "page": "48",
+   "address": "https://www.starfocus.online/season/drama/couple",
+   "class": "vue",
+   "site_type": "finance",
+   "english": true,
+   "language_mark": "",
+   "facts": [
+    "Byeon Woo Seok&Kim Hye Yoon",
+    "Kim Yoon sik&Park Si woo",
+    "A Dog and a Plane",
+    "Yun Qi&Hao Yi Ran",
+    "The Journey To Killing You"
+   ],
+   "use": "counted",
+   "best": {"0.17.0": 5, "0.18.0": 5, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.17.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.1,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 5.5,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     }
+    ],
+    "0.18.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.0,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 5.8,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.1},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 5.2}
+    ]
+   },
+   "words_also_in_browser": 0.91
+  },
+  {
+   "page": "49",
+   "address": "https://compragamer.com/ayuda/faq/posventa-garantias-y-devoluciones",
+   "class": "angular",
+   "site_type": "company",
+   "english": false,
+   "language_mark": "es",
+   "facts": [
+    "Mi producto dejó de funcionar.",
+    "¿Cómo puedo saber el estado de mi service?",
+    "¿Cómo saco un turno para llevar mi producto?",
+    "¿Cómo sé cuánto tiempo tiene de garantía mi compra?",
+    "¿Realizan servicio de mantenimiento / limpieza?"
+   ],
+   "use": "counted",
+   "best": {"0.17.0": 5, "0.18.0": 5, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.17.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.3,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 5.5,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     }
+    ],
+    "0.18.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.3,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 5.1,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.0},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 5.2}
+    ]
+   },
+   "words_also_in_browser": 1.0
+  },
+  {
+   "page": "50",
+   "address": "https://revma.com/",
+   "class": "other",
+   "site_type": "media",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "Revma is an affordable and complete online professional streaming solution. With guaranteed reliability, 24/7 support, professional audio processing and integrated listener reports.",
+    "Open new streams in few seconds, manage all your stations from one place.",
+    "A complete streaming package designed for demanding radio groups:",
+    "Compatible with the most popular audio Ad-providers for alternate Ads for your online streams",
+    "Copyright © 2024 RCS. All Rights Reserved. All marks and logos are trademarks or registered trademarks of RCS. Other trademarks are the property of their respective owners."
+   ],
+   "use": "counted",
+   "best": {"0.17.0": 5, "0.18.0": 5, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.17.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.0,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 5.8,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     }
+    ],
+    "0.18.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 3.9,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 6.1,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.2},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.8}
+    ]
+   },
+   "words_also_in_browser": 0.76
+  },
+  {
+   "page": "51",
+   "address": "https://delta.chat/",
+   "class": "other",
+   "site_type": "news",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "Use in-chat Mini Apps for gaming, polls, calendars, shopping lists and more",
+    "Video calls, audio calls and messages with audited end-to-end encryption",
+    "Keep your chats on your device, and not in someone else's cloud",
+    "November 2026 - FOSDEM 2027 and Delta Chat Community Day(s)",
+    "November 2026 - Pinned messages, Liquid Glass, resilient decentralized onboarding and security-hardening efforts"
+   ],
+   "use": "counted",
+   "best": {"0.17.0": 5, "0.18.0": 5, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.17.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.3,
+      "exit": 0,
+      "capture_status": "static",
+      "first_cause": "scripts_not_started other"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.0,
+      "exit": 0,
+      "capture_status": "static",
+      "first_cause": "scripts_not_started other"
+     }
+    ],
+    "0.18.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.2,
+      "exit": 0,
+      "capture_status": "static",
+      "first_cause": "scripts_not_started other"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.1,
+      "exit": 0,
+      "capture_status": "static",
+      "first_cause": "scripts_not_started other"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.1},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.0}
+    ]
+   },
+   "words_also_in_browser": 0.95
+  },
+  {
+   "page": "52",
+   "address": "https://www.flysafair.co.za/fares/fuel-surcharge",
+   "class": "vue",
+   "site_type": "travel",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "Fuel is one of the single biggest expenses in running an airline. When prices rise suddenly, it has an immediate impact on the cost of operating flights.",
+    "Cape Town (CPT) - East London (ELS)",
+    "Calculated per route based on route length",
+    "The surcharge applies to all flights departing after 12 March 2026. We'll review it regularly and remove it if fuel prices stabilise.",
+    "The airline chose to introduce a separate, transparent surcharge so customers can clearly see the impact of fuel costs. When prices stabilise, the surcharge can be reduced or removed."
+   ],
+   "use": "counted",
+   "best": {"0.17.0": 5, "0.18.0": 5, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.17.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.0,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "browser_function indexedDB"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.6,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "browser_function indexedDB"
+     }
+    ],
+    "0.18.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.1,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "browser_function indexedDB"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 6.1,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "browser_function indexedDB"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.1},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.8}
+    ]
+   },
+   "words_also_in_browser": 1.0
+  },
+  {
+   "page": "53",
+   "address": "https://alfagift.id/",
+   "class": "vue",
+   "site_type": "shop",
+   "english": false,
+   "language_mark": "en",
+   "facts": [
+    "Tenang, jangan panik. Kami coba bereskan dulu ya.",
+    "Gratis biaya pengiriman tanpa batas maksimal",
+    "Dapatkan poin untuk setiap pembelanjaan di Alfagift atau toko Alfamart",
+    "Alfagift, Toko Belanja Online Grocery Terlengkap dari Alfamart",
+    "Beragam Promo Alfagift Super Hemat"
+   ],
+   "use": "counted",
+   "best": {"0.17.0": 4, "0.18.0": 4, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.17.0": [
+     {
+      "facts_found": [2, 3, 4, 5],
+      "computer_load": 4.6,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "limit timers"
+     },
+     {
+      "facts_found": [2, 3, 4, 5],
+      "computer_load": 4.0,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "limit timers"
+     }
+    ],
+    "0.18.0": [
+     {
+      "facts_found": [2, 3, 4, 5],
+      "computer_load": 4.9,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "limit timers"
+     },
+     {
+      "facts_found": [2, 3, 4, 5],
+      "computer_load": 4.2,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "limit timers"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.7},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.4}
+    ]
+   },
+   "words_also_in_browser": 0.98
+  },
+  {
+   "page": "54",
+   "address": "https://www.supercook.com/",
+   "class": "vue",
+   "site_type": "shop",
+   "english": true,
+   "language_mark": "en-us",
+   "facts": [
+    "lemon lime apple banana orange raisins pineapple mango date peach craisins coconut pear pomegranate watermelon +90 More",
+    "salmon cod smoked salmon tilapia tuna steak halibut whitefish sea bass red snapper fish fillets trout catfish mahi mahi surimi swordfish +90 More",
+    "rolled oats white rice quinoa brown rice quick-cooking oats long-grain rice basmati cooked rice breakfast cereal risotto rice rice cereal couscous wild rice jasmine rice semolina +90 More",
+    "white wine red wine whisky vodka beer rum orange liqueur cider tequila sherry gin bitters brandy mirin white rum +90 More"
+   ],
+   "use": "counted",
+   "best": {"0.17.0": 0, "0.18.0": 0, "browser": 4},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.17.0": [
+     {
+      "facts_found": [],
+      "computer_load": 4.2,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "browser_function CustomEvent"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 4.9,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "browser_function CustomEvent"
+     }
+    ],
+    "0.18.0": [
+     {
+      "facts_found": [],
+      "computer_load": 4.2,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "browser_function CustomEvent"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 5.1,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     }
+    ],
+    "browser": [{"facts_found": [1, 2, 3, 4], "computer_load": 4.2}, {"facts_found": [1, 2, 3, 4], "computer_load": 4.8}]
+   },
+   "words_also_in_browser": 0.64
+  },
+  {
+   "page": "55",
+   "address": "https://www.flosports.tv/",
+   "class": "angular",
+   "site_type": "news",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "50th Annual Ken Cole Invitational",
+    "Today 9:30 PM UTC",
+    "College Cheer & Dance’s Biggest Stage Returns to Orlando",
+    "Who Takes No. 1 In The Final FloRugby Club Power Rankings Of 2026?",
+    "2027 Tulsa Shootout Results: Race Winners, Standings And Daily Updates"
+   ],
+   "use": "fell out",
+   "best": {"0.17.0": 2, "0.18.0": 2, "browser": 2},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.17.0": [
+     {
+      "facts_found": [3, 4],
+      "computer_load": 3.7,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "browser_function Worker"
+     },
+     {
+      "facts_found": [3, 4],
+      "computer_load": 4.1,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "browser_function Worker"
+     }
+    ],
+    "0.18.0": [
+     {
+      "facts_found": [3, 4],
+      "computer_load": 3.9,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "browser_function Worker"
+     },
+     {
+      "facts_found": [3, 4],
+      "computer_load": 4.3,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "browser_function Worker"
+     }
+    ],
+    "browser": [{"facts_found": [3, 4], "computer_load": 3.8}, {"facts_found": [3, 4], "computer_load": 4.1}]
+   },
+   "words_also_in_browser": 0.7
+  },
+  {
+   "page": "56",
+   "address": "https://www.khela88.fun/viptiers/vip-tier",
+   "class": "vue",
+   "site_type": "other",
+   "english": false,
+   "language_mark": "en",
+   "facts": [
+    "এখনকার স্টেটাস",
+    "বিশেষ আমন্ত্রণ",
+    "দুই মাস ধরে নিষ্ক্রিয়",
+    "1. ভিআইপি প্রোগ্রাম কি?",
+    "6. কিভাবে প্রদত্ত রিবেট গণনা করা হয়?"
+   ],
+   "use": "counted",
+   "best": {"0.17.0": 5, "0.18.0": 5, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.17.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.0,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 5.3,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     }
+    ],
+    "0.18.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.1,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 5.7,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.1},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 5.8}
+    ]
+   },
+   "words_also_in_browser": 1.0
+  },
+  {
+   "page": "57",
+   "address": "https://www.lebensfreunde.de/",
+   "class": "angular",
+   "site_type": "travel",
+   "english": false,
+   "language_mark": "de",
+   "facts": [
+    "Wir glauben daran, dass jeder sein Glück selbst in die Hand nehmen kann und dass die meisten Dinge im Leben gemeinsam mehr Spaß und Glück bringen.",
+    "Es ist sehr bereichernd, eine Vielfalt an Beziehungen zu pflegen. Vielleicht geht eine neue Bekanntschaft in eine wertvolle Freundschaft über oder es springt der Funke über?",
+    "Über 300.000 Mitglieder deutschlandweit",
+    "Swinging London: Lebensfreunde auf Städtereise weiterlesen",
+    "Essen Frankfurt am Main Duisburg Köln"
+   ],
+   "use": "counted",
+   "best": {"0.17.0": 5, "0.18.0": 5, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.17.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.5,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "request_method PUT"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.0,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "request_method PUT"
+     }
+    ],
+    "0.18.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.3,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "request_method PUT"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.0,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "request_method PUT"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.4},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.6}
+    ]
+   },
+   "words_also_in_browser": 0.99
+  },
+  {
+   "page": "58",
+   "address": "https://finnhub.io/docs/api/earnings-call-transcripts-api",
+   "class": "other",
+   "site_type": "finance",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "1 2 3 4 5 6 7 8 9 10 11 12 13 14",
+    "1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24",
+    "import finnhub finnhub_client = finnhub.Client(api_key=\"\") print(finnhub_client.earnings_calendar(_from=\"2021-06-10\", to=\"2021-06-30\", symbol=\"\", international=False))",
+    "import finnhub finnhub_client = finnhub.Client(api_key=\"\") print(finnhub_client.bond_yield_curve('10y'))",
+    "import finnhub finnhub_client = finnhub.Client(api_key=\"\") print(finnhub_client.stock_uspto_patent('NVDA', _from=\"2020-06-01\", to=\"2021-06-10\"))"
+   ],
+   "use": "counted",
+   "best": {"0.17.0": 5, "0.18.0": 5, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.17.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.1,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.8,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     }
+    ],
+    "0.18.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.2,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 4.4,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.3},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.6}
+    ]
+   },
+   "words_also_in_browser": 1.0
+  },
+  {
+   "page": "59",
+   "address": "https://openstax.org/blog/math-is-more-than-a-final-answer",
+   "class": "other",
+   "site_type": "education",
+   "english": true,
+   "language_mark": "en-US",
+   "facts": [
+    "The OpenStax TeamMar 26, 2026",
+    "Now, beginning with Elementary Algebra 2e, Assignable includes enhanced math assessment capabilities that evaluate students’ mathematical reasoning, not just surface-level answers, starting at just $29 per student, per semester.",
+    "The grading system recognizes equivalent forms and identifies structural errors as seen here in screenshots of feedback provided and solution detail.",
+    "For instructors using Elementary Algebra 2e, this means greater grading precision without added complexity.",
+    "OpenStax's editorial team regularly adds new materials and features to OpenStax Assignable, our LMS-integrated teaching and learning platform, in response to student needs and instructor feedback."
+   ],
+   "use": "counted",
+   "best": {"0.17.0": 0, "0.18.0": 0, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.17.0": [
+     {
+      "facts_found": [],
+      "computer_load": 4.3,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 4.6,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     }
+    ],
+    "0.18.0": [
+     {
+      "facts_found": [],
+      "computer_load": 4.7,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     },
+     {
+      "facts_found": [],
+      "computer_load": 4.6,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "ephemeral_storage_only"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.1},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.8}
+    ]
+   },
+   "words_also_in_browser": 0.51
+  },
+  {
+   "page": "60",
+   "address": "https://mibait.com/",
+   "class": "angular",
+   "site_type": "health",
+   "english": false,
+   "language_mark": "es",
+   "facts": [
+    "Todas tus recargas incluyen llamadas y mensajes a México, Estados Unidos y Canadá",
+    "Activa sin costo por 30 días",
+    "(se abre en una pestaña nueva)",
+    "Ahora también puedes recargar tu Bait en WALMART APP.",
+    "¿Tu línea termina en 9? Te quedan"
+   ],
+   "use": "counted",
+   "best": {"0.17.0": 2, "0.18.0": 2, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.17.0": [
+     {
+      "facts_found": [1, 5],
+      "computer_load": 4.7,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "browser_function Intl.DateTimeFormat"
+     },
+     {
+      "facts_found": [1, 5],
+      "computer_load": 6.4,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "browser_function Intl.DateTimeFormat"
+     }
+    ],
+    "0.18.0": [
+     {
+      "facts_found": [1, 5],
+      "computer_load": 4.6,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "browser_function Intl.DateTimeFormat"
+     },
+     {
+      "facts_found": [1, 5],
+      "computer_load": 5.4,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "browser_function Intl.DateTimeFormat"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 4.5},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 6.3}
+    ]
+   },
+   "words_also_in_browser": 0.81
+  },
+  {
+   "page": "61",
+   "address": "https://www.zooniverse.org/projects/meteonetwork/redata",
+   "class": "react",
+   "site_type": "news",
+   "english": true,
+   "language_mark": "",
+   "facts": [
+    "ANNOUNCEMENT (2 APRIL 2026): Take a look at the Research tab in the project details! We got news!",
+    "ANNOUNCEMENT (26 NOVEMBER 2026): Today marks the second anniversary of the project! Thank you all for your support!",
+    "Thank you and happy classifying!",
+    "The bulletin contains data collected from several meteorological stations, each workflow is related to one of them. Choose your favorite! Now we are digitizing the year 1909!",
+    "The preservation of these data, that risks being lost or deteriorated over time, is crucial."
+   ],
+   "use": "counted",
+   "best": {"0.17.0": 5, "0.18.0": 5, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.17.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 5.8,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "content_not_confirmed"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 5.0,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "content_not_confirmed"
+     }
+    ],
+    "0.18.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 5.0,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "content_not_confirmed"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 6.0,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "content_not_confirmed"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 5.7},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 6.2}
+    ]
+   },
+   "words_also_in_browser": 1.0
+  },
+  {
+   "page": "62",
+   "address": "https://boidu.dev/",
+   "class": "react",
+   "site_type": "media",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "[line from a personal site, removed]",
+    "[line from a personal site, removed]",
+    "[line from a personal site, removed]",
+    "Rang - The Color Accuracy Game",
+    "Every Tom and Jerry Frame in Order"
+   ],
+   "use": "reserve, never loaded"
+  },
+  {
+   "page": "63",
+   "address": "https://1cmycloud.com/",
+   "class": "other",
+   "site_type": "software",
+   "english": false,
+   "language_mark": "ru",
+   "facts": [
+    "Проектируйте интерфейс в веб-среде разработки",
+    "Готов к использованию через одну минуту",
+    "Для полного контроля данных своей инфраструктуры",
+    "Приступайте к разработке Через 1 минуту, установка и настройка среды разработки не требуется, все инструменты доступны сразу, а запуск приложения – по клику.",
+    "Используйте API, чтобы автоматизировать взаимодействие с облаком. Легко управляйте тысячами приложений через программный интерфейс (API)."
+   ],
+   "use": "counted",
+   "best": {"0.17.0": 5, "0.18.0": 5, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.17.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 5.0,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 6.5,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     }
+    ],
+    "0.18.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 5.0,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 5.0,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 5.9},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 6.2}
+    ]
+   },
+   "words_also_in_browser": 0.99
+  },
+  {
+   "page": "64",
+   "address": "https://engagemedia.tv/blog/tribune19-exclusive-live-ai-commentary-inventory",
+   "class": "react",
+   "site_type": "media",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "Concentrated attention windows around match minutes, race laps, breaking-news pushes and awards moments.",
+    "Brand-safe context — sports, news and tentpole events, with editorial-grade voice control.",
+    "Programmatic display wrapping the booth experience.",
+    "All transacted through the pipes you already run with us — oRTB 2.6, VAST 4.2 and the rest of the Engage stack. No new integration, no new contract.",
+    "KisanHub: A New Era of Agricultural Education on Connected TV"
+   ],
+   "use": "reserve, never loaded"
+  },
+  {
+   "page": "65",
+   "address": "https://www.hyundai.com.br/",
+   "class": "other",
+   "site_type": "software",
+   "english": false,
+   "language_mark": "pt-BR",
+   "facts": [
+    "Valida até 31/12/2026",
+    "Por R$ 183.990 à vista",
+    "• Camera de ré • Serviço de carro conectado Bluelink • Seis airbags",
+    "Por R$ 99.740 à vista",
+    "Das opções marcadas, desejo receber informações da HMB, sua Rede de Concessionárias e Banco Hyundai, sobre ofertas, lançamentos, serviços, pesquisas, eventos e comunicação institucional."
+   ],
+   "use": "counted",
+   "best": {"0.17.0": 1, "0.18.0": 5, "browser": 5},
+   "result": "better",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.17.0": [
+     {
+      "facts_found": [5],
+      "computer_load": 5.5,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     },
+     {
+      "facts_found": [5],
+      "computer_load": 5.4,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     }
+    ],
+    "0.18.0": [
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 5.9,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     },
+     {
+      "facts_found": [1, 2, 3, 4, 5],
+      "computer_load": 5.7,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 5.7},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 6.5}
+    ]
+   },
+   "words_also_in_browser": 0.55
+  },
+  {
+   "page": "66",
+   "address": "https://www.ksztone.com/",
+   "class": "react",
+   "site_type": "jobs-and-property",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "Multinational users across more than 12 countries",
+    "Online users cover Thailand, Vietnam, Indonesia, Malaysia, Philippines, Turkey, Brazil, Mexico, Colombia, Egypt ...",
+    "Create tools to free imagination",
+    "Share your thoughts and feelings naturally.",
+    "Understand what you love, bring you what you love."
+   ],
+   "use": "reserve, never loaded"
+  },
+  {
+   "page": "67",
+   "address": "https://snu.ac.kr/",
+   "class": "other",
+   "site_type": "software",
+   "english": false,
+   "language_mark": "ko",
+   "facts": [
+    "[line about a private person, removed]",
+    "장학으로 여는 배움, 국경을 넘어 이어지도록… SPF 아카데믹 심포지엄",
+    "의류학과, 고고미술사학과, 지구환경과학부의 실습 수업을 통해 학생들이 전공 지식을 현장에서 어떻게 배우고 익히는지 살펴봤다.",
+    "영상 속 비트에 맞춰 손가락을 움직여서",
+    "환경안전원에서는 학내 연구실 안전문화 확산과 구성원들의 안전의식 향상을 위해 2026년 SNU 연구실 안전 동영상 공모전을 개최합니다."
+   ],
+   "use": "reserve, never loaded"
+  },
+  {
+   "page": "68",
+   "address": "https://www.iqiyi.com/v_jhfxb3i9uo.html",
+   "class": "react",
+   "site_type": "media",
+   "english": false,
+   "language_mark": "zh",
+   "facts": ["黄金会员首月低至12元", "更新至5集/共17集，非会员下周一18:00更新", "龙太子与女仙相恋千年", "鸿蒙生两仪仙侠局中局"],
+   "use": "reserve, never loaded"
+  },
+  {
+   "page": "69",
+   "address": "https://www.fortnumandmason.com/stories/fortnums-royal-warrants",
+   "class": "react",
+   "site_type": "company",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "CELEBRATING FORTNUM'S TWO ROYAL WARRANTS",
+    "Fortnum’s Grocers and Tea Merchants",
+    "The Making of Our New Royal Warrants",
+    "Q: How long do Royal Warrants last?",
+    "Coronations Gone By with Fortnum's"
+   ],
+   "use": "reserve, never loaded"
+  },
+  {
+   "page": "70",
+   "address": "https://www.lotusexchange2.co/sports/cricket/4",
+   "class": "vue",
+   "site_type": "games",
+   "english": false,
+   "language_mark": "en",
+   "facts": [
+    "Rajasthan Royals SRL vs. Lucknow Super Giants SRL",
+    "Hyderabad Kingsmen Srl vs. Islamabad United SRL",
+    "Adelaide Strikers v Melbourne Stars",
+    "Gujarat Titans SRL vs. Royal Challengers Bangalore SRL",
+    "Kolkata Knight Riders SRL vs. Rajasthan Royals SRL"
+   ],
+   "use": "reserve, never loaded"
+  },
+  {
+   "page": "71",
+   "address": "https://premierbetzone.co.ao/sports/events/Futebol/209",
+   "class": "other",
+   "site_type": "games",
+   "english": false,
+   "language_mark": "en-EN",
+   "facts": [
+    "02.01 12:30 ID: 1950",
+    "02.01 15:00 ID: 2388",
+    "02.01 15:00 ID: 2690",
+    "02.01 17:30 ID: 2494",
+    "03.01 16:30 ID: 2717"
+   ],
+   "use": "reserve, never loaded"
+  },
+  {
+   "page": "72",
+   "address": "https://chitchat.team/general/about-us",
+   "class": "angular",
+   "site_type": "games",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "As a trusted and reliable online sportsbook, Satsport is committed to providing a superior platform that allows players to connect with their favorite sport games on a deeper level.",
+    "Safe and Secure Access: You will enjoy secure connections and player protection and will also be playing games that are tested by a third party to ensure fairness.",
+    "Great Welcome Bonus: Get rewarded with a handsome match bonus when you make your first deposit with us at Satsport",
+    "Professional Support: You can trust our customer support team to be available at all times and offer fast and friendly assistance. Have a question? The support team has the answer!",
+    "© 2025 Satsport. All rights reserved."
+   ],
+   "use": "counted",
+   "best": {"0.17.0": 2, "0.18.0": 2, "browser": 5},
+   "result": "equal",
+   "refused_by_the_site": [],
+   "loads": {
+    "0.17.0": [
+     {
+      "facts_found": [2, 4],
+      "computer_load": 5.8,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     },
+     {
+      "facts_found": [2, 4],
+      "computer_load": 5.0,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     }
+    ],
+    "0.18.0": [
+     {
+      "facts_found": [2, 4],
+      "computer_load": 5.0,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     },
+     {
+      "facts_found": [2, 4],
+      "computer_load": 6.2,
+      "exit": 0,
+      "capture_status": "partial",
+      "first_cause": "script_error other"
+     }
+    ],
+    "browser": [
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 5.9},
+     {"facts_found": [1, 2, 3, 4, 5], "computer_load": 6.5}
+    ]
+   },
+   "words_also_in_browser": 0.98
+  },
+  {
+   "page": "73",
+   "address": "https://flareflow.tv/",
+   "class": "vue",
+   "site_type": "travel",
+   "english": true,
+   "language_mark": "en",
+   "facts": [
+    "Move Aside! I'm the Real Witch Princess",
+    "Tiny Matchmakers Daddy’s Secret Heirs",
+    "The Alpha King’s Fated Healer",
+    "I'd Rather Marry the Beast Than You",
+    "Off-Duty, No Heavenly Emergency"
+   ],
+   "use": "reserve, never loaded"
+  },
+  {
+   "page": "74",
+   "address": "https://www.ol.fr/fr/football/masculin-pro/actualites",
+   "class": "angular",
+   "site_type": "news",
+   "english": false,
+   "language_mark": "fr",
+   "facts": [
+    "20 déc. 2026 — Coupe de France",
+    "OL - AS Nancy Lorraine : Les Lyonnais s'imposent aux tirs au but et filent en 16es de finale !",
+    "Pour son entrée en lice dans la compétition, découvrez les chiffres clés de l'OL en Coupe de France.",
+    "Rémi Himbert avant OL - Nancy : « C'est un match à élimination directe, on le prend très sérieusement »",
+    "13 déc. 2026 - L1 McDonald's"
+   ],
+   "use": "reserve, never loaded"
+  },
+  {
+   "page": "75",
+   "address": "https://www.tootukassa.ee/et/jalus/kiirelt-katte/juurdepaasetavus",
+   "class": "angular",
+   "site_type": "community",
+   "english": false,
+   "language_mark": "et",
+   "facts": [
+    "Lisaks on võimalik info juurdepääsetavust parandada oma arvutit brauseri- ja operatsioonisüsteemi tasemel seadistades. Alljärgnevalt ülevaade põhilistest abivahenditest.",
+    "Antud avaldus kehtib domeenide https://www.tootukassa.ee ja https://atp.tootukassa.ee kohta. Kui jääte hätta, võtke meiega ühendust info@tootukassa.ee",
+    "Avalike teenuste veebide ja rakenduste ligipääsetavuse järelevalvet teostab Tarbijakaitse ja Tehnilise Järelevalve Amet.",
+    "E-post: info@ttja.ee",
+    "Koostasime esmase ligipääsetavuse teatise välispartneri tehtud hindamise põhjal 17. septembril 2024."
+   ],
+   "use": "reserve, never loaded"
+  }
+ ]
+}

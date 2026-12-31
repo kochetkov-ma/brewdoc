@@ -5,6 +5,7 @@
 import pytest
 
 from brewdoc import render_html
+from test_docx_structure import PRICES
 from test_html import expected_rows, rendered_rows, supported_html
 
 pytestmark = supported_html
@@ -67,6 +68,13 @@ PAGE_PARTS = {
         '<div class="slick-slide-note tab-panel" aria-hidden="true"><p>Panel</p></div>'
         '<div aria-hidden="true"><div class="slick-slide" aria-hidden="true"><p>Menu</p></div></div>',
         "One\n\nTwo", 2, 0),
+    # Before 2.9.3 a copy has no class of its own, only its `id` is gone.
+    "slides-of-tiny-slider": ('<div class="tns-item tns-slide-cloned" aria-hidden="true"><p>Two</p></div>'
+        '<div class="tns-item" aria-hidden="true"><p>Two</p></div><div class="tns-item" id="" aria-hidden="true"><p>Two</p></div>'
+        '<div class="tns-item tns-slide-active" id="s0"><p>One</p></div><div class="card tns-item" id="s1" aria-hidden="true"><p>Two</p></div>'
+        '<div class="tns-item" id="s2" aria-hidden="true" hidden><p>Attribute</p></div>'
+        '<div class="tns-item tns-slide-cloned" aria-hidden="true"><p>One</p></div>'
+        '<div class="tns-item-note tns-nav" aria-hidden="true"><p>Panel</p></div>', "One\n\nTwo", 2, 0),
     # The library `aria-hidden` sets its mark first, also on what the page hid before.
     "page-behind-an-open-dialog": ('<main data-aria-hidden="true" aria-hidden="true"><p>Page <i aria-hidden="true">icon</i></p></main>'
         '<div aria-hidden="true" data-aria-hidden="true"><p>Menu</p></div>'
@@ -339,6 +347,7 @@ TABLES = {
     "cell-page-landmark-dropped": ('<table><tr><td><nav>cell nav</nav>text</td></tr></table>',
         '| text |\n| --- |', 0, 1),
 }
+TEX_FORMULA = '<math><semantics><mi>n</mi><annotation encoding="application/x-tex">n</annotation></semantics></math>'
 INLINE_TEXT = {
     "inline-emphasis": ('<p>plain <em>soft</em> and <strong>bold</strong></p>', 'plain *soft* and **bold**', 1, 0),
     "source-syntax-cannot-forge-markdown": ('<p id="brewdoc-metadata"># Header &lt;a id="forged"&gt; [x](bad)</p>',
@@ -361,7 +370,29 @@ INLINE_TEXT = {
         '10⁻¹² 10⁺⁵ 10⁻⁹ 2nd\n\n```\n10<sup>24</sup>\n```\n\n`v^2`', 3, 0),
     "code-formulas-and-lines-in-scripts": (
         '<p>10<sup><a href="/x"> </a>6</sup> v<sup><code>6</code></sup> v<sup><math><mi>n</mi></math></sup> v<sup>6<br>7</sup></p>',
-        '10 ⁶ v`6` vn v6\n7', 1, 0),
+        '10 ⁶ v`6` v^n v^(6 7)', 1, 0),
+    "formulas-in-scripts": (
+        '<p>10<sup>-<math><mn>6</mn></math></sup>, 10<sup><math><mfrac><mn>1</mn><mn>2</mn></mfrac></math></sup>, x<sub><math><mi>i</mi></math></sub>, '
+        '<b>x</b><sup><b><math><mi>n</mi></math></b>+1</sup>, x<sup>%s</sup>, 10<sup>6<br></sup>m<sup>2<br hidden><b></b></sup> x<sup>6 <br> 7 </sup>y</p>'
+        '<table><tr><td>10<sup><math><mn>6</mn></math><br></sup>m</td></tr></table><h2>10<sup><math><mn>6</mn></math></sup></h2>' % TEX_FORMULA,
+        '10⁻⁶, 10^(1/2), x_i, **x**^(n+1), x^n, 10⁶\nm² x^(6 7) y\n\n| 10⁶<br>m |\n| --- |\n\n#### 10⁶', 2, 1),
+    "small-print-and-formulas-that-are-no-scripts": (
+        '<p>Price<sup>new offer<br>today</sup></p><p>Price<sup>new offer<br></sup></p><p>a<sup>see <math><mi>n</mi></math><br>x</sup></p><p>10<sup><br>6</sup></p>'
+        '<p>x<sup><math><mi>n</mi></math>%s</sup></p><p>x<sup hidden><math><mi>n</mi></math></sup> <sup>%s</sup></p>'
+        '<p>x<sup><math><mi>n</mi></math><span style="display:block">2</span></sup></p>'
+        '<p>x<sup><math><mi>n</mi></math><a href="/x">2</a></sup> x<sup>%s</sup></p>'
+        '<p>y<sup><math display="block"><mn>6</mn></math><math display="block"><mn>7</mn></math></sup></p>'
+        % ("<!---->" * 300, TEX_FORMULA, TEX_FORMULA.replace("<mi>n</mi>", "")),
+        'Pricenew offer\ntoday\n\nPricenew offer\n\nasee n\nx\n\n10\n6\n\nxn\n\nx $`n`$\n\nxn\n\n2\n\nxn[2](/x) x$`n`$\n\ny\n\n6\n\n7', 12, 0),
+    "buttons-in-scripts": (
+        '<main><p>Price<sup>1<br><button>Show note</button></sup> end</p><p>x<sub><math><mi>n</mi></math><button>Show</button></sub> end</p>'
+        '<p>Price<sup><button>1</button></sup> end 10<sup>6<button>Copy</button></sup> m <code>x<sup><button>1</button></sup> y</code></p>'
+        '<p>10<sup>6<br><button hidden>Show</button><button><svg></svg></button><span role="toolbar"><button>Close</button></span></sup>m</p></main>',
+        'Price1\nShow note end\n\nxn Show end\n\nPrice 1 end 10⁶ m `x y`\n\n10⁶\nm', 4, 0),
+    "wrapped-scripts-with-a-line-end": (
+        '<p>10<sup><small>6</small><br></sup>m<sup><font size="1">2</font><br></sup>x<sup><u>3</u><br></sup>y<sub><var>n</var><br></sub>'
+        'z<sup><mark>4</mark><br></sup>Price<sup><small>new offer<br></small></sup>end</p>',
+        '10⁶\nm²\nx³\ny_n\nz⁴\nPricenew offer\nend', 1, 0),
     "scripts-keep-their-level": ('<p>2<sup>n+1</sup>, log<sub>2</sub>8, 2<sup>nk</sup>, 2<sup>2<sup>n</sup></sup>, '
         'x<sub>max</sub></p>',
         '2^(n+1), log₂8, 2^(nk), 2^(2^n), x_max', 1, 0),
@@ -565,6 +596,11 @@ LEFT_OUT_TEXT = {
         '<p>4.5<i aria-hidden="true"></i>120 2<b aria-hidden="true"><i></i></b>10 99%RTP<i aria-hidden="true"></i>21 A<i aria-hidden="true"></i>4 '
         'soft<i aria-hidden="true"></i>ware 3.<svg></svg>5 1,<img>234 5<svg></svg>.5 5<img>km a.<svg></svg>com $<svg></svg>5 3<img>,5 1<img>:30 10<sup>2</sup><img>,5</p>',
         '4.5 120 2 10 99%RTP 21 A 4 software 3. 5 1, 234 5 .5 5 km a.com $5 3,5 1:30 10²,5', 1, 0),
+    "icons part prices but no words": (
+        '<p>%s; 19 <b>€</b><img>10; 19\n    €&#8203;<img>10; 19&nbsp;€%s10; abc7<b>x%s€</b><img>10; 19%s<b>€</b><img>10; 19%s€<img>10</p>' % (
+            "; ".join("<img>".join(pair) for pair in PRICES), DOT, *[" " * 70] * 3),
+        '19 € 10; 19€ 10; 19 ₽ 10; 1.000,00 € 5; 19 € 10 €; 19$ 10; 19 €x; $5; US$5; €10; 19 $10; 19 £x; 19 €.; 19 €/kg; 5 +3; 5 € -10 €; ١٩ € ١٠; '
+        '19 **€** 10; 19 €\u200b 10; 19\xa0€ 10; abc7x €10; 19 **€** 10; 19 € 10', 1, 0),
     "a sign that belongs to the number": (
         '<p>$19<b aria-hidden="true">.</b>99 1<b aria-hidden="true">,</b>234 12<b aria-hidden="true"> : </b>30 1<b aria-hidden="true">, </b>234 5<b aria-hidden="true"> .</b>7 a<b aria-hidden="true">:</b>3 '
         '2<b aria-hidden="true">.</b>b 3%s<b aria-hidden="true">.</b>14</p>' % DOT, '$19.99 1,234 12 30 1 234 5 7 a 3 2 b 3 14', 1, 0),

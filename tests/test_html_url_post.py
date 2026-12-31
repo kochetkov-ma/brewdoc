@@ -22,7 +22,7 @@ from inspection_contract import readable_markdown
 from test_html_js_content import native_supported
 from test_html_timeout import _replace_worker
 from test_html_url import pdf_bytes
-from test_html_url_connections import A, ANY, B, CLIENT, FARES, FROM_A, GRANT, OPEN, PRIVATE, Server, ahead_of, answer, arrivals, hop, idle, soon, together
+from test_html_url_connections import A, ANY, B, CLIENT, FARES, FROM_A, GRANT, OPEN, Server, ahead_of, answer, arrivals, hop, idle, soon, together
 
 pytestmark = native_supported
 MIB = 1048576
@@ -133,6 +133,7 @@ def allow(names):
 
 
 OWN_D, OTHER_D = ("a.test", "/d"), ("b.test", "/d")
+WAF = "https://a1.edge.sdk.awswaf.com"
 SIGNED = "Access-Control-Allow-Credentials: true"
 NAMED = answer(b"ok", GRANT, SIGNED, "Set-Cookie: session=1; Secure")
 INCLUDE = {"credentials": "include"}
@@ -185,6 +186,9 @@ SENT = {  # name: (requests of the page, answers, (text shown, what left, receip
         [post("/d", "a=1"), post("/d", "a=2"), post("/d?b", "a=1"), post("/d", "a=1", headers={"X-Client": "web"}), {"url": "/d"}], {},
         ("ok;" * 5, [sent(A + "/d", b"a=1"), sent(A + "/d", b"a=2"), sent(A + "/d?b", b"a=1"),
                          sent(A + "/d", b"a=1", **{"x-client": "web"}), ("GET", A + "/d", ANY, b"")], tally(4, 0, OWN_D))),
+    "same-one-with-another-token": (
+        [post("/d", "a=1", headers={"Authorization": "Bearer " + token}) for token in ("x", "y", "x")], {},
+        ("ok;ok;ok;", [sent(A + "/d", b"a=1", authorization="Bearer x"), sent(A + "/d", b"a=1", authorization="Bearer y")], tally(2, 0, OWN_D))),
     "same-one-in-another-spelling": (
         [post("/d|?|", "a=1", headers={"X-Client": "web"}), post("/d%7C?%7C", "a=1", headers={"X-Client": " web "})], {},
         ("ok;ok;", [sent(A + "/d%7C?%7C", b"a=1", **{"x-client": "web"})], tally(1, 0, ("a.test", "/d%7C")))),
@@ -269,9 +273,17 @@ FAILS_ALONE = {  # name: (requests before the other content, answers, (text show
         [post("/d", "a=1")], {A + "/d": answer(b"\xe9" * (5 * MIB)).replace(b"text/plain", b"text/plain; charset=iso-8859-1", 1)},
         ("failed;", [sent(A + "/d", b"a=1")], tally(1, 0, OWN_D))),
     "boundary-grown-by-a-part": ([post("/d", "a=1", "multipart/form-data; boundary=" + "0" * 99999)], {}, ("failed;", [], tally(0, 1))),
-    "other-port": ([post(A + ":8443/d", "a=1"), post(A + ":8443/d#top", "a=1"), post(A + ":8443/e", "a=1")], {}, ("failed;" * 3, [], tally(0, 2))),
+    "other-port": ([post(A + ":25/d", "a=1"), post(A + ":25/d#top", "a=1"), post(A + ":25/e", "a=1")], {}, ("failed;" * 3, [], tally(0, 2))),
     "other-port-and-a-header-that-browsers-drop": (
-        [post(A + ":8443/d", "a=1"), post(A + ":8443/d", "a=1", headers={"Host": "a.test"})], {}, ("failed;" * 2, [], tally(0, 1))),
+        [post(A + ":25/d", "a=1"), post(A + ":25/d", "a=1", headers={"Host": "a.test"})], {}, ("failed;" * 2, [], tally(0, 1))),
+    "results-of-a-bot-check": (  # Only a script file of its host, and hosts of another name, may be asked.
+        [post(WAF + path, "a=1") for path in (
+            "/a1/mp_verify?region=eu", "/a1/report", "/a1/telemetry", "/voucher", "/a1/verify", "/a1/mp_verify/", "/a1/%6dp_verify", "/a1/reports")]
+        + [post("https://notawswaf.com/report", "a=1")],
+        {"https://notawswaf.com/report": OPEN},
+        ("failed;" * 8 + "ok;", [sent("https://notawswaf.com/report", b"a=1")], tally(1, 8, ("notawswaf.com", "/report")))),
+    "redirect-to-results-of-a-bot-check": (
+        [{"url": "/go"}], {A + "/go": hop(WAF + "/a1/voucher")}, ("failed;", [("GET", A + "/go", ANY, b"")], None)),
     "insecure-address": ([post("http://a.test/d", "a=1")], {}, ("failed;", [], tally(0, 1))),
     "body-above-the-limit": ([post("/d", "a" * MIB), post("/d", "a" * (MIB + 1))], {},
                              ("ok;failed;", [sent(A + "/d", b"a" * MIB)], tally(1, 1, OWN_D))),
@@ -310,19 +322,21 @@ PLAIN_FARES = "# Fares\n\n" + "Lisbon to Porto costs 25 EUR. " * 39 + "Lisbon to
 INSIDE = "https://inside.test/d"  # A public name whose DNS answer is a private address.
 TO_PRIVATE = {"get": {"url": "https://10.0.0.1/d"}, "get-by-name": {"url": INSIDE}, "post": post("https://10.0.0.1/d", "a=1"),
               "post-by-name": post(INSIDE, "a=1"), "post-with-a-question": post(INSIDE, "{}", JSON),
-              "post-to-a-name-of-the-own-network": post("https://printer.local/d", "{}", JSON)}
+              "post-to-a-name-of-the-own-network": post("https://printer.local/d", "{}", JSON),
+              "get-of-a-name-of-the-own-network": {"url": "https://printer.local/d"}, "get-led-to-such-a-name": {"url": "/led"}}
 
 
-@pytest.mark.parametrize("text,render_js,by_get,by_post", [
-    (FARES, "always", (1, PRIVATE, "refused"), (0, PLAIN_FARES + "\n\nfailed;ok;", "partial")),
-    (SPARSE, "implicit", (0, PLAIN_CONTACT, "partial"), (0, PLAIN_CONTACT + "\n\nfailed;ok;", "partial"))], ids=["complete-page", "sparse-page"])
-def test_post_to_a_private_address_fails_alone_and_never_connects(monkeypatch, text, render_js, by_get, by_post):
+@pytest.mark.parametrize("text,render_js,expected", [
+    (FARES, "always", (0, PLAIN_FARES + "\n\nfailed;ok;", "partial")),
+    (SPARSE, "implicit", (0, PLAIN_CONTACT + "\n\nfailed;ok;", "partial"))], ids=["complete-page", "sparse-page"])
+def test_request_to_a_private_address_fails_alone_and_never_connects(monkeypatch, text, render_js, expected):
     # GIVEN a page that asks a private address, by number or by name, and then loads its other content
     found, reached = {}, []
     # WHEN each way is rendered with POST allowed
     for name, request in TO_PRIVATE.items():
         with monkeypatch.context() as patch:
-            server = Server(patch, {A + "/": page(request, AFTER, text=text), A + "/app.js": SCRIPT}, {"inside.test": ("10.0.0.5",)})
+            server = Server(patch, {A + "/": page(request, AFTER, text=text), A + "/app.js": SCRIPT, A + "/led": hop("https://printer.local/d")},
+                            {"inside.test": ("10.0.0.5",)})
             connect = htmlurl._connect
             patch.setattr(htmlurl, "_connect", lambda url, *rest: reached.append(url) or connect(url, *rest))
             code, receipt, markdown = htmlurl._run_url(A + "/", render_js=render_js, body_only=True)
@@ -330,10 +344,10 @@ def test_post_to_a_private_address_fails_alone_and_never_connects(monkeypatch, t
         reached += [host for host in server.lookups if host.endswith(".local")]
         acquisition = receipt["acquisition"]
         found[name] = (code, readable_markdown(markdown).strip() or receipt["reason"], acquisition["capture_status"]), acquisition.get("post")
-    # THEN a GET ends as before, a POST costs only itself, no connection goes there and no name of the own network is looked up
+    # THEN each request costs only itself, no connection goes there and no name of the own network is looked up
     assert (found, [url for url in reached if not url.startswith(A + "/")]) == (
-        {name: (by_post, tally(0, 1)) if name.startswith("post") else (by_get, None) for name in TO_PRIVATE}, []), \
-        "a body must not open the way to a private address, nor cost the page its text"
+        {name: (expected, tally(0, 1) if name.startswith("post") else None) for name in TO_PRIVATE}, []), \
+        "no request may open the way to a private address, nor cost the page its text"
 
 
 SILENT = b"HTTP/1.1 100 Continue\r\nContent-Length: 0\r\n\r\n"  # The real answer never follows.
@@ -438,17 +452,17 @@ def test_followed_page_shares_what_was_sent(monkeypatch):
 
 
 def test_every_way_out_reports_what_was_sent(monkeypatch, tmp_path):
-    # GIVEN addresses that end in a document, a refusal before, during or after the scripts, or a page that needs no scripts
+    # GIVEN addresses that end in a document, a refusal before or after the scripts, or a page that needs no scripts
     ready, wrong = page(post("/d", "a=1"), text=FARES), tmp_path / "folder.md"
     wrong.mkdir()
     pdf = answer(pdf_bytes(tmp_path)).replace(b"text/plain", b"application/pdf")
     none, one, always, plain = None, tally(1, 0, OWN_D), {"render_js": "always"}, {"render_js": "implicit"}
     ways = {  # name: (answers, options, (exit code, how the page was read, receipt entry))
         "document": ({A + "/": pdf}, always, (0, "not_applied", none)),
-        "missing-page": ({A + "/": answer(b"no", status="404 Not Found")}, always, (1, "refused", none)),
+        "missing-page": ({A + "/": answer(b"no", status="404 Not Found")}, always, (0, "partial", none)),
         "refused-address": ({}, always | {"url": "ftp://a.test/"}, (1, "refused", none)),
         "refused-output": ({A + "/": ready}, always | {"out": wrong}, (1, "refused", one)),
-        "refused-after-sending": ({A + "/": page(post("/d", "a=1"), {"url": "https://10.0.0.1/"}, text=FARES)}, always, (1, "refused", one)),
+        "refused-request-after-sending": ({A + "/": page(post("/d", "a=1"), {"url": "https://10.0.0.1/"}, text=FARES)}, always, (0, "partial", one)),
         "page-that-needs-no-scripts": ({A + "/": ready}, plain, (0, "static", none)),
     }
     found = {}
@@ -467,6 +481,7 @@ NEVER_LEAVES = {  # name: (script of the page that calls `show`, text shown, fir
     "beacon": ("show(navigator.sendBeacon('/d','a=1'))", "true;", None, None),
     "unreadable-to-the-page": ("fetch('%s/d',{method:'POST',body:'a=1',mode:'no-cors'}).then(reply=>show(reply.type))" % B, "opaque;", None, None),
     "stream": ("fetch('/d',{method:'POST',duplex:'half',body:new Blob(['a=1']).stream()}).catch(error=>show(error.name))", "TypeError;", OPTION, None),
+    "cloned-stream": ("fetch(new Request('/d',{method:'POST',body:new Blob(['a=1']).stream()}).clone()).catch(error=>show(error.name))", "TypeError;", OPTION, None),
     "malformed-options": ("fetch('/d',{method:'POST',body:'a=1',redirect:'error'}).catch(error=>show(error.name))", "TypeError;", OPTION, tally(0, 1)),
     "request-rebuilt-from-a-large-form": ("const f=new FormData();f.append('a','a'.repeat(1048576));new Request('/d',{method:'POST',body:f}).blob()"
                                           ".then(body=>fetch('/d',{method:'POST',body})).catch(error=>show(error.name))", "TypeError;", OPTION, None),
@@ -657,18 +672,20 @@ def test_post_has_a_connection_of_its_own(monkeypatch):
 
 
 def test_receipt_and_diagnostics_never_hold_what_was_sent(monkeypatch, capsys):
-    # GIVEN requests that succeed, are refused, break off or lack permission, each with a secret in every place
+    # GIVEN requests by GET and POST that succeed, are refused, break off or lack permission, each with a secret in every place
     def secret(url, kind=TEXT, **headers):
         """Return one POST with a secret in its query, fragment, body and own header."""
-        return post(url + "?key=secret-1#secret-2", "secret-3", headers={"Content-Type": kind, "X-Key": "secret-4"} | headers)
+        return post(url + "?key=secret-1#secret-2", "secret-3", headers={"Content-Type": kind, "X-Key": "secret-4", "Authorization": "Bearer secret-7"} | headers)
 
-    requests = [secret("/d"), secret("/broken"), secret("/moved"), secret(B + "/d", JSON), secret("/login", Cookie="secret-5"), secret(A + ":8443/d")]
+    requests = [secret("/d"), secret("/broken"), secret("/moved"), secret(B + "/d", JSON), secret("/login", Cookie="secret-5"), secret(A + ":25/d")]
+    requests += [{"url": url, "headers": {"Authorization": value}} for url, value in (
+        ("/ok", "Bearer secret-7"), ("/broken?key=secret-1", "Bearer secret-7"), (B + "/d", "secret-7"), ("/long", "secret-7" * 1025))]
     answers = {A + "/broken?key=secret-1": None, A + "/moved?key=secret-1": hop("/e?key=secret-6")}
     # WHEN the page is rendered with POST allowed
     server, _, receipt, text = capture(monkeypatch, {A + "/": page(*requests), **answers})
     # THEN the receipt names the places alone
     assert (text, receipt["acquisition"]["post"]["destinations"], re.findall(r"secret-\d", json.dumps(receipt)), capsys.readouterr()) == (
-        "ok;" + "failed;" * 3 + "ok;failed;", tally(0, 0, OWN_D, ("a.test", "/broken"), ("a.test", "/moved"), ("a.test", "/login"))["destinations"], [], ("", "")), \
+        "ok;" + "failed;" * 3 + "ok;failed;ok;" + "failed;" * 3, tally(0, 0, OWN_D, ("a.test", "/broken"), ("a.test", "/moved"), ("a.test", "/login"))["destinations"], [], ("", "")), \
         "a receipt is shared more freely than a form"
 
 
@@ -760,10 +777,10 @@ def test_refused_post_costs_little_memory(monkeypatch):
     def attempts(size, surplus):
         """Return three refused POSTs with values of this size, 75 good ones and five to other addresses."""
         big = "a" * size
-        return [post("/d", record={"url": A + ":81/" + big}), post("/d", record={"headers": {"x": big}}), post("/d", record={"headers": [big]}),
+        return [post("/d", record={"url": A + ":87/" + big}), post("/d", record={"headers": {"x": big}}), post("/d", record={"headers": [big]}),
                 *[post("/%d" % index) for index in range(75)], *[post("%s/more/%d" % (surplus, index)) for index in range(5)]]
 
-    pages = {"short": attempts(2000, A), "long": attempts(1000000, A), "refused-port": attempts(2000, A + ":81")}
+    pages = {"short": attempts(8193, A), "long": attempts(1000000, A), "refused-port": attempts(8193, A + ":87")}
     entries, found, count = [], {}, htmlurl._post_entry
     monkeypatch.setattr(htmlurl, "_post_entry", lambda budget: entries.append(len(pickle.dumps(budget["posts"]))) or count(budget))
     _replace_worker(monkeypatch, STAND_IN)

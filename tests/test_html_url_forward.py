@@ -6,17 +6,18 @@ import json
 import re
 import subprocess
 import sys
+import time
 
 import pytest
 
-from brewdoc import _htmldepth, cli, htmljs, htmltext, htmlurl
+from brewdoc import _htmldepth, _urlchoice, cli, htmljs, htmltext, htmlurl
 from brewdoc._html_runtime import LexborHTMLParser
 from brewdoc._urlpolicy import URLQuotaError
 from brewdoc.common import BrewdocError
 from inspection_contract import readable_markdown
 from table_contract import outcomes, refusal
 from test_html_js_content import native_supported
-from test_html_url import JS_SHELL, moved, ok, page_hop, pdf_bytes, played, scripted
+from test_html_url import moved, ok, page_hop, pdf_bytes, played, scripted
 from test_html_url_connections import Server, answer
 
 SITE = "https://site.test"
@@ -26,6 +27,10 @@ TEXT = "The ferry leaves at 9.\n"
 FOLLOW = '<a href="next">If you are not redirected automatically, follow this link</a>'
 CONVERTED = "html rendered: 1 chapters, 0 tables, 1 text regions, 0 column splits"
 REPEATED, PRIVATE = "URL redirect repeated", "URL private or special-use destination refused"
+REFUSED = "URL redirect target refused"
+
+
+LEADS = "If you are not redirected automatically, follow this link\n"
 
 
 def stub(content, body=FOLLOW, head=""):
@@ -49,11 +54,11 @@ def wire(monkeypatch, pages):
     return calls
 
 
-def followed(monkeypatch, start, pages):
+def followed(monkeypatch, start, pages, mode="implicit"):
     """Return code, stage, reason, hops and requests of one chain."""
     with monkeypatch.context() as patch:
         seen = wire(patch, pages)
-        code, receipt, _markdown = htmlurl._run_url(start, render_js="implicit")
+        code, receipt, _markdown = htmlurl._run_url(start, render_js=mode)
     acquisition = receipt["acquisition"]
     return code, acquisition["refusal_stage"], receipt["reason"], acquisition["redirect_count"], seen
 
@@ -84,44 +89,192 @@ def test_forwarding_page_may_lead_to_a_document(monkeypatch, tmp_path):
     assert (code, receipt["route"], calls) == (0, "pdf", [START, NEXT]), "a client redirect may end at a document"
 
 
-def test_client_redirect_passes_every_check_of_an_http_redirect(monkeypatch, tmp_path):
-    # GIVEN forwarding pages whose target or chain breaks one acquisition rule, and an earlier output
-    output = tmp_path / "page.md"
-    output.write_bytes(b"previous")
-    refused, generic = "URL redirect target refused", "URL captcha or bot challenge refused: generic (HTTP 200)"
+def test_client_redirect_passes_every_check_of_an_http_redirect(monkeypatch):
+    # GIVEN forwarding pages whose target or chain breaks one acquisition rule
+    box = '<div class="h-captcha"></div><script src="https://js.hcaptcha.com/1/api.js"></script>'
     metadata, forward = "https://169.254.169.254/latest", stub("0; url=next")
+    stopped, both = ["redirect_stopped"], [START, NEXT]
     table = {
-        "downgrade": ({START: stub("0; url=http://site.test/plain")}, ("redirect", "URL HTTPS downgrade refused", 0, [START])),
-        "loopback": ({START: stub("0; url=https://127.0.0.1/admin")}, ("dns", PRIVATE, 1, [START, "https://127.0.0.1/admin"])),
-        "private name": ({START: stub("0; url=https://intranet.test/")}, ("dns", PRIVATE, 1, [START, "https://intranet.test/"])),
-        "redirect after it": ({START: forward, NEXT: moved(metadata)}, ("dns", PRIVATE, 2, [START, NEXT, metadata])),
-        "script": ({START: stub("0; url=javascript:alert(1)")}, ("redirect", refused, 0, [START])),
-        "unparseable": ({START: stub("0; url=http://[")}, ("redirect", refused, 0, [START])),
-        "base with a port": ({START: stub("0; url=next", head='<base href="https://site.test:8080/">')},
-                             ("snapshot", "URL page base refused", 0, [START])),
-        "back to the start": ({START: moved("next"), NEXT: stub("0; url=/docs/")}, ("redirect", REPEATED, 1, [START, NEXT])),
-        "missing target": ({START: forward, NEXT: dict(page_hop("<p>Gone</p>"), status=404)},
-                           ("status", "URL HTTP status refused: 404", 1, [START, NEXT])),
-        "challenge behind": ({START: forward, NEXT: page_hop("<p>Please enable cookies</p>")},
-                             ("challenge", generic, 1, [START, NEXT])),
-        "challenge first": ({START: stub("0; url=next", "<p>Checking your browser</p>")}, ("challenge", generic, 0, [START])),
+        "private by HTTP": ({START: stub("0; url=http://127.0.0.1/admin")}, (stopped, 0, [START, "http://127.0.0.1/admin"])),
+        "loopback": ({START: stub("0; url=https://127.0.0.1/admin")}, (stopped, 0, [START, "https://127.0.0.1/admin"])),
+        "private name": ({START: stub("0; url=https://intranet.test/")}, (stopped, 0, [START, "https://intranet.test/"])),
+        "redirect after it": ({START: forward, NEXT: moved(metadata)}, (stopped, 0, [START, NEXT, metadata])),
+        "script": ({START: stub("0; url=javascript:alert(1)")}, (stopped, 0, [START])),
+        "unparseable": ({START: stub("0; url=http://[")}, (stopped, 0, [START])),
+        "back to the start": ({START: moved("next"), NEXT: stub("0; url=/docs/")}, (stopped, 1, both)),
+        "missing target": ({START: forward, NEXT: dict(page_hop(""), status=404)}, (stopped, 0, both)),
+        "challenge behind": ({START: forward, NEXT: page_hop(box)}, (["captcha"], 0, both)),
         "picture behind": ({START: forward, NEXT: ok((("Content-Type", "image/png"),), b"\x89PNG")},
-                           ("media", "URL content type refused: image/png", 1, [START, NEXT]))}
+                           (stopped, 0, both))}
 
     def follow(pages):
-        """Return the refusal of one chain, what it requested and the output on disk."""
+        """Return how one chain ended, its text, what the receipt names and what was requested."""
         with monkeypatch.context() as patch:
             seen = wire(patch, pages)
-            code, receipt, markdown = htmlurl._run_url(START, output, render_js="implicit")
+            code, receipt, markdown = htmlurl._run_url(START, render_js="implicit", body_only=True, links=False)
         acquisition = receipt["acquisition"]
-        return (code, markdown, output.read_bytes()), (
-            acquisition["refusal_stage"], receipt["reason"], acquisition["redirect_count"], seen)
+        return (code, acquisition["capture_status"], readable_markdown(markdown)), (
+            [error["category"] for error in acquisition["errors"]], acquisition["redirect_count"], seen)
 
     # WHEN URL acquisition follows each
     found, expected = outcomes(table, follow)
-    # THEN it refuses at the rule, opens no connection and keeps the old output
-    assert found == {name: ((1, "", b"previous"), facts) for name, facts in expected.items()}, \
+    # THEN it stops at the rule, opens no connection and prints the page that led there
+    assert found == {name: ((0, "partial", LEADS), facts) for name, facts in expected.items()}, \
         "markup must not reach a destination that a Location header could not"
+
+
+def test_chain_prints_the_page_that_says_most_about_its_end(monkeypatch, tmp_path):
+    # GIVEN chains that end at a login, an empty page, a captcha, a broken document or an output that is a folder
+    soon = "The map opens soon.\n"
+    data = '<script type="application/ld+json">{"@type":"Article","headline":"Kettles","articleBody":"Kettles from Lisbon since 1920"}</script>'
+    known = " ".join(["Copper pan with lid, made by hand in Braga."] * 8)
+    full = " ".join(["The ferry leaves at 9."] * 20)
+    lamp = "Desk lamp 19.99 EUR. " + " ".join(["It stands on oak and gives warm light."] * 7)
+    note, password = "<noscript><p>Order by phone 218 555 from Monday.</p></noscript>", "<form><input type=password></form>"
+    unfollowed = [("page_redirect_not_followed", NEXT), ("javascript_required", START)]
+    first, empty = stub("0; url=next", "<p>The map opens soon.</p>"), page_hop("<div></div>")
+    login = page_hop("<title>Login</title><form><p>Members</p><input type=password></form>")
+    box = page_hop('<div class="h-captcha"></div><script src="https://js.hcaptcha.com/1/api.js"></script>')
+    table = {
+        "login behind": ({START: first, NEXT: login}, None, ("Members\n", [("login_page", NEXT)], "login")),
+        "two empty pages behind": ({START: first, NEXT: stub("0; url=third", ""), THIRD: empty}, None, (soon, [("content_not_confirmed", START)], None)),
+        "two pages of labels": ({START: stub("0; url=next", "<button>One</button>"), NEXT: stub("0; url=third", "<button>Two</button>"), THIRD: empty},
+                                None, ("Two\n", [("content_not_confirmed", NEXT), ("labels_only", NEXT)], None)),
+        "page of labels between": ({START: first, NEXT: stub("0; url=third", "<button>Two</button>"), THIRD: empty}, None,
+                                   (soon, [("content_not_confirmed", START)], None)),
+        "captcha behind": ({START: first, NEXT: box}, None, (soon, [("captcha", START)], "hcaptcha")),
+        "broken PDF behind": ({START: first, NEXT: ok((("Content-Type", "application/pdf"),), b"%PDF-1.4 broken")}, None,
+                              (soon, [("redirect_stopped", NEXT)], None)),
+        "blank text behind": ({START: first, NEXT: ok((("Content-Type", "text/plain"),), b" ")}, None, (soon, [("redirect_stopped", NEXT)], None)),
+        "login behind a script": ({START: page_hop('<p>Please enable JavaScript</p><div id="root"></div><script>location.href="next"</script>'),
+                                   NEXT: page_hop("<title>Login</title><form><input type=password></form>")}, None, (
+            "Please enable JavaScript\n", [("page_redirect_not_followed", NEXT), ("content_not_confirmed", START)], "login")),
+        "error behind a note": ({START: first, NEXT: dict(page_hop("<p>No such page</p>"), status=404)}, None,
+                                (soon, [("redirect_stopped", NEXT)], None)),
+        "error behind a button": ({START: stub("0; url=next", "<button>Enter</button>"), NEXT: dict(page_hop("<p>No such page</p>"), status=404)}, None,
+                                  ("No such page\n", [("http_status_error", NEXT)], None)),
+        **{"data before " + name: ({START: stub("0; url=next", "", data), NEXT: target}, None, (
+            "Kettles\n\nKettles from Lisbon since 1920\n", [(category, place)], check)) for name, target, category, place, check in (
+                ("an error", dict(page_hop("<p>No such page</p>"), status=404), "redirect_stopped", NEXT, None),
+                ("an empty page", empty, "content_not_confirmed", START, None),
+                ("a captcha", dict(page_hop("<p>Verify</p>"), status=403, headers=(("Content-Type", "text/html"), ("cf-mitigated", "challenge"))),
+                 "redirect_stopped", NEXT, "cloudflare"),
+                ("a picture", ok((("Content-Type", "image/png"),), b"\x89PNG"), "redirect_stopped", NEXT, None))},
+        "data before a port": ({START: stub("0; url=https://site.test:25/", "", data)}, None, (
+            "Kettles\n\nKettles from Lisbon since 1920\n", [("redirect_stopped", "https://site.test:25/")], None)),
+        **{"long data and a script that opens " + name: ({START: page_hop(
+            '<script type="application/ld+json">{"@type":"Product","name":"Pan","description":"%s"}</script><div id="root"></div>%s'
+            '<script>location.href="next"</script>' % (known, more)), NEXT: target}, None, (text, marks, check))
+            for name, more, target, text, marks, check in (
+                ("a check", "", page_hop("<p>Checking your browser before accessing</p>"), "Pan\n\n%s\n" % known, unfollowed, "generic"),
+                ("a login", "", page_hop("<h1>Sign in</h1><p>Sign in to see your orders and prices of 2026.</p>" + password), "Pan\n\n%s\n" % known, unfollowed, None),
+                ("a lamp with a login", "", page_hop("<p>%s</p>%s" % (lamp, password)), lamp + "\n", [], None),
+                ("a short page", "", page_hop("<p>Basil 3</p>"), "Basil 3\n", [], None),
+                ("a full page", "", page_hop("<p>%s</p>" % full), full + "\n", [], None),
+                ("a short page, not a note", note, page_hop("<p>Basil 3</p>"), "Basil 3\n", [], None),
+                ("a check beside a note", note, page_hop("<p>Checking your browser before accessing</p>"), "Pan\n\n%s\n\nOrder by phone 218 555 from Monday.\n" % known,
+                 unfollowed, "generic"))},
+        "titled empty page behind": ({START: first, NEXT: page_hop("<title>Home</title>")}, None, (
+            soon, [("content_not_confirmed", START)], None)),
+        "output is a folder": ({START: first, NEXT: login}, tmp_path, ("output target is not a regular file", [("login_page", NEXT)], "login"))}
+
+    def follow(pages, out):
+        """Return the text or reason of one chain, what the receipt names and its check."""
+        with monkeypatch.context() as patch:
+            wire(patch, pages)
+            _code, receipt, markdown = htmlurl._run_url(START, out, render_js="implicit", body_only=True)
+        acquisition = receipt["acquisition"]
+        return readable_markdown(markdown) or receipt["reason"], [
+            (error["category"], error["resource_url"]) for error in acquisition["errors"]], acquisition["challenge"]
+
+    # WHEN URL acquisition follows each
+    found, expected = outcomes(table, follow)
+    # THEN an earlier page stands only for one without a word, and the receipt names the end
+    assert found == expected, "a chain must print what a reader can see of it"
+
+
+def test_check_behind_a_page_with_text_is_named_as_the_cause(monkeypatch):
+    # GIVEN pages with text that lead by markup or by a script to a bot check that answers 403
+    check = dict(page_hop("<p>Verify</p>"), status=403, headers=(("Content-Type", "text/html"), ("cf-mitigated", "challenge")))
+    ways = {"markup": stub("0; url=next", STORY), "script": page_hop(
+        '<p>Please enable JavaScript</p><div id="root"></div><script>location.href="next"</script>')}
+    texts = {"markup": TEXT, "script": "Please enable JavaScript\n"}
+
+    def follow(first):
+        """Return the printed text and what the receipt says about the check."""
+        with monkeypatch.context() as patch:
+            wire(patch, {START: first, NEXT: check})
+            code, receipt, markdown = htmlurl._run_url(START, render_js="always", body_only=True)
+        acquisition = receipt["acquisition"]
+        return code, readable_markdown(markdown), acquisition["capture_status"], acquisition["challenge"], acquisition["first_cause"]
+
+    # WHEN URL acquisition follows each
+    found = {name: follow(first) for name, first in ways.items()}
+    # THEN the text stays and the receipt names the check
+    assert found == {name: (0, text, "partial", "cloudflare", {
+        "kind": "captcha", "name": "cloudflare", "script_host": None, "script_line": None}) for name, text in texts.items()}, \
+        "a check behind a page must not be told as a mere error status"
+
+
+def test_pages_that_led_on_are_measured_once_and_not_all_tried_after_the_deadline(monkeypatch):
+    # GIVEN pages that lead on to an empty one, the last two without text beside a title
+    places = [START, NEXT, THIRD, SITE + "/docs/titled", SITE + "/docs/bare", SITE + "/docs/end"]
+    heads = ["", "", "", "<title>Shop</title><script>let a</script>", ""]
+    fields = "<form><input></form>"
+    chains = {"text": ["<p>One page with a few more words</p>", "<p>Two</p>", "<style>p{display:none}</style><p>Three</p>", fields, fields],
+              "title": [fields] * 5, "option": [fields, "<select><option>Lisbon</select>", "<p hidden>Three</p>", fields, fields], "nothing": [fields] * 5}
+    labels = {"description": '<meta name=description content="Lisbon">', "drawing": "<svg><text>Lisbon</text></svg>",
+              "frame": "<iframe srcdoc='<p>Lisbon</p>'></iframe>", "named-link": '<a href="/x" aria-label="Lisbon"></a>'}
+    chains |= {name: [fields, label, fields, fields, fields] for name, label in labels.items()}
+    log, best = [], htmlurl.printable_states
+
+    def spy(module, name):
+        """Record which page a function reads."""
+        real = getattr(module, name)
+        monkeypatch.setattr(module, name, lambda html, *args, **options: log.append((name, html)) or real(html, *args, **options))
+
+    spy(htmltext, "_check_depth")
+    for name in ("_snapshot", "_embedded_snapshot", "_labels_snapshot"):
+        spy(_urlchoice, name)
+    # The time is over when the earlier pages are asked for their text.
+    monkeypatch.setattr(htmlurl, "printable_states", lambda states, *_deadline: log.append(("end", "")) or best(states, 0.0))
+
+    def follow(texts, heads):
+        """Return the printed text, how often each page was measured before the end, and which work each cost after it."""
+        log.clear()
+        pages = {place: stub("0; url=" + after, text, head) for place, after, text, head in zip(places, places[1:], texts, heads)}
+        with monkeypatch.context() as patch:
+            wire(patch, pages | {places[-1]: page_hop("<div></div>")})
+            markdown = htmlurl._run_url(START, body_only=True)[2]
+        end = log.index(("end", ""))
+        reads = [[name for name, html in log[end:] if "url=" + after in html and name != "_check_depth"] for after in places[1:]]
+        return readable_markdown(markdown), [log[:end].count(("_check_depth", str(pages[place]["body"], "utf-8"))) for place in places[:-1]], reads
+
+    # WHEN URL acquisition ends at the empty page
+    found = {name: follow(texts, heads if name in ("text", "title") else [""] * 5) for name, texts in chains.items()}
+    # THEN the newest page with text or else with a label is printed, and no other is read again for that.
+    # The titled page equals its snapshot, which is measured too.
+    assert {name: found.pop(name)[0].strip() for name in labels} == {
+        "description": "Lisbon", "drawing": "Lisbon", "frame": "Lisbon", "named-link": "[Lisbon](https://site.test/x)"}, \
+        "a page that shows anything must be printed after the deadline too"
+    assert found == {"text": ("Two\n", [1, 1, 1, 2, 1], [[], ["_snapshot"], [], [], []]),
+                     "title": ("Shop\n", [1, 1, 1, 2, 1], [[], [], [], ["_labels_snapshot"], []]),
+                     "option": ("Lisbon\n", [1] * 5, [[], ["_labels_snapshot"], [], [], []]),
+                     "nothing": ("", [1] * 5, [[]] * 5)}, "earlier pages must neither cost the time limit nor be lost by it"
+
+
+def test_captcha_page_leads_nowhere_and_keeps_the_output(monkeypatch, tmp_path):
+    # GIVEN a page with nothing but a captcha that forwards, and an earlier output
+    output = tmp_path / "page.md"
+    output.write_bytes(b"previous")
+    box = '<div class="h-captcha"></div><script src="https://js.hcaptcha.com/1/api.js"></script>'
+    seen = wire(monkeypatch, {START: stub("0; url=next", box)})
+    # WHEN URL acquisition reads it
+    code, receipt, markdown = htmlurl._run_url(START, output, render_js="implicit")
+    # THEN nothing is printed, because nothing can be read
+    assert (code, receipt["reason"], markdown, output.read_bytes(), seen) == (
+        1, "URL page has no readable text, only a captcha or bot check: hcaptcha", "", b"previous", [START]), \
+        "a mere captcha must neither lead on nor replace the output"
 
 
 def mixed(hops):
@@ -131,7 +284,7 @@ def mixed(hops):
     return {START: stub("0; url=/0")} | chain | {"%s/%d" % (SITE, hops): page_hop(STORY)}
 
 
-THIRD = SITE + "/docs/third"
+THIRD, FAR_AWAY = SITE + "/docs/third", "http://other.test/docs/third"
 
 
 def test_client_redirects_chain_inside_the_shared_limit_with_every_check(monkeypatch):
@@ -143,34 +296,51 @@ def test_client_redirects_chain_inside_the_shared_limit_with_every_check(monkeyp
                 (0, None, CONVERTED, 2, [START, NEXT, THIRD])),
         "ten mixed": (mixed(9), (0, None, CONVERTED, 10, [START, *ten])),
         "eleven mixed": (mixed(10), (
-            1, "redirect", "URL redirect limit exceeded after 10 hops (last status 302)", 10, [START, *ten])),
+            0, None, CONVERTED + PARTIAL, 9, [START, *ten])),
         "eleven, last by markup": ({START: moved("/0")} | http | {SITE + "/9": stub("0; url=/end")}, (
-            1, "redirect", "URL redirect limit exceeded after 10 hops (last status 200)", 10, [START, *ten])),
+            0, None, CONVERTED + PARTIAL, 10, [START, *ten])),
         "loop off the start": ({START: forward, NEXT: stub("0; url=third"), THIRD: stub("0; url=next#top")},
-                               (1, "redirect", REPEATED, 2, [START, NEXT, THIRD])),
-        "back by HTTP": ({START: forward, NEXT: moved("/docs/")}, (1, "redirect", REPEATED, 1, [START, NEXT])),
-        "to itself by HTTP": ({START: forward, NEXT: moved("/docs/next")}, (1, "redirect", REPEATED, 1, [START, NEXT])),
+                               (0, None, CONVERTED + PARTIAL, 2, [START, NEXT, THIRD])),
+        "back by HTTP": ({START: forward, NEXT: moved("/docs/")}, (0, None, CONVERTED + PARTIAL, 0, [START, NEXT])),
+        "to itself by HTTP": ({START: forward, NEXT: moved("/docs/next")}, (0, None, CONVERTED + PARTIAL, 0, [START, NEXT])),
         "second hop private": ({START: forward, NEXT: stub("0; url=https://10.0.0.1/")},
-                               (1, "dns", PRIVATE, 2, [START, NEXT, "https://10.0.0.1/"])),
-        "second hop downgrade": ({START: forward, NEXT: stub("0; url=http://site.test/docs/third")},
-                                 (1, "redirect", "URL HTTPS downgrade refused", 1, [START, NEXT])),
+                               (0, None, CONVERTED + PARTIAL, 1, [START, NEXT, "https://10.0.0.1/"])),
+        "second hop by HTTP": ({START: forward, NEXT: stub("0; url=" + FAR_AWAY), FAR_AWAY: page_hop(STORY)},
+                               (0, None, CONVERTED, 2, [START, NEXT, FAR_AWAY])),
+        "second hop upgraded": ({START: forward, NEXT: stub("0; url=http://site.test/docs/third"), THIRD: page_hop(STORY)},
+                                (0, None, CONVERTED, 2, [START, NEXT, THIRD])),
         "second page has text": ({START: forward, NEXT: stub("0; url=third", STORY + "<p>%s</p>" % ("x" * 300))}, (
             0, None, CONVERTED.replace("1 text", "2 text"), 1, [START, NEXT]))}
     # WHEN URL acquisition follows each chain
     found, expected = outcomes(table, lambda pages: followed(monkeypatch, START, pages))
-    # THEN only a public chain of at most ten different addresses converts, each requested once
+    # THEN only a public chain of at most ten different addresses is followed, each requested once, else its last page is printed
     assert found == expected, "a later hop must pass the same checks as the first"
 
 
 def test_http_redirects_never_ask_for_an_address_again(monkeypatch):
     # GIVEN HTTP redirects whose targets differ from an earlier address in one part or in none
-    plain, query = "http://site.test/docs/", START + "?page=2"
+    plain, query, lower = "http://site.test/docs/", START + "?page=2", moved("http://site.test/docs/next")
+    away, shown = "http://www.site.test/docs/", CONVERTED + ". HTTP status 302" + PARTIAL
+
+    def sends(target):
+        """Return a redirect that carries a page."""
+        return dict(page_hop(STORY), status=302, headers=(("Content-Type", "text/html"), ("Location", target)))
+
     table = {
         "to itself": (START, {START: moved("/docs/")}, (1, "redirect", REPEATED, 0, [START])),
         "back to the start": (START, {START: moved("next"), NEXT: moved("/docs/")}, (1, "redirect", REPEATED, 1, [START, NEXT])),
         "another fragment": (START, {START: moved("#top")}, (1, "redirect", REPEATED, 0, [START])),
         "another query": (START, {START: moved("?page=2"), query: page_hop(STORY)}, (0, None, CONVERTED, 1, [START, query])),
-        "https instead of http": (plain, {plain: moved(START), START: page_hop(STORY)}, (0, None, CONVERTED, 1, [plain, START]))}
+        "https instead of http": (plain, {plain: moved(START), START: page_hop(STORY)}, (0, None, CONVERTED, 1, [plain, START])),
+        "same host upgraded": (START, {START: lower, NEXT: page_hop(STORY)}, (0, None, CONVERTED, 1, [START, NEXT])),
+        "same address by http": (START, {START: moved(plain), plain: page_hop(STORY)}, (0, None, CONVERTED, 1, [START, plain])),
+        "circle of https and http": (plain, {plain: moved(START), START: moved(plain)}, (1, "redirect", REPEATED, 1, [plain, START])),
+        "upgrade loop": (START, {START: lower, NEXT: moved(plain)}, (1, "redirect", REPEATED, 1, [START, NEXT])),
+        "www host by http": (START, {START: moved(away), away: page_hop(STORY)}, (0, None, CONVERTED, 1, [START, away])),
+        "page without a target": (START, {START: sends("")}, (0, None, shown, 0, [START])),
+        "page beside a script address": (START, {START: sends("javascript:go()")}, (0, None, shown, 0, [START])),
+        "page beside a target that is refused": (START, {START: sends("https://site.test:25/")}, (1, "redirect", REFUSED, 0, [START])),
+        "nothing without a target": (START, {START: moved("")}, (1, "redirect", REFUSED, 0, [START]))}
     # WHEN URL acquisition follows each
     found, expected = outcomes(table, lambda start, pages: followed(monkeypatch, start, pages))
     # THEN a repeated address refuses before its second request and a different one converts
@@ -199,8 +369,8 @@ EMPTY, WAITING = "URL page has no readable text", "URL page has no readable text
 
 
 @pytest.mark.parametrize("hop,mode,reason", [
-    (page_hop("<html><head><title>Fares</title></head><body></body></html>"), "implicit", EMPTY),
-    (page_hop("<div></div><script>1</script>"), "implicit", WAITING),
+    (page_hop("<html><head></head><body></body></html>"), "implicit", EMPTY),
+    (page_hop("<div></div><script>1</script>"), "implicit", EMPTY),
     (ok((("Content-Type", "text/markdown"),), b"\xef\xbb\xbf\r\n"), "implicit", EMPTY),
 ], ids=["empty-body", "scripts-in-auto", "byte-order-mark-and-blanks"])
 def test_page_without_text_refuses_and_keeps_the_output(monkeypatch, tmp_path, hop, mode, reason):
@@ -219,17 +389,105 @@ def test_page_without_text_refuses_and_keeps_the_output(monkeypatch, tmp_path, h
         b"previous", [START]), "an empty page must not look like a converted one"
 
 
-def test_page_nested_too_deeply_refuses_with_the_reason_of_the_converter(monkeypatch):
+def test_page_nested_too_deeply_prints_its_bare_text(monkeypatch):
     # GIVEN pages with more nested elements than conversion allows, without and with text
     results = []
     # WHEN URL acquisition converts them
-    for text in ("", "<p>Fares</p>"):
-        wire(monkeypatch, {START: page_hop("<div>" * 300 + text)})
-        code, receipt, _markdown = htmlurl._run_url(START, render_js=None)
-        results.append((code, receipt["reason"], receipt["hint"], receipt["acquisition"]["refusal_stage"]))
-    # THEN the limit is named, whether or not there is text
-    assert results == [(1, "HTML depth limit exceeded: 256", "The page or document is too large to convert completely.",
-                        "conversion")] * 2, "trying again later cannot help"
+    silent = ("<p hidden>SECRET<p>Fares &amp; times<div style='display: none'>SECRET<b>SECRET</b></div><script>SECRET</script>"
+              "<style>SECRET</style><textarea>SECRET</textarea><input value=SECRET><!-- SECRET --><select><option>SECRET</select>")
+    for levels, text in ((300, ""), (300, silent), (3000, silent)):
+        wire(monkeypatch, {START: page_hop("<div>" * levels + text)})
+        code, receipt, markdown = htmlurl._run_url(START, render_js=None, body_only=True)
+        results.append((code, receipt["reason"] if code else [error["category"] for error in receipt["acquisition"]["errors"]], markdown))
+    # THEN a page without text names the limit, and of the others only what a reader sees is printed
+    assert results == [(1, "HTML depth limit exceeded: 256", ""), *[(0, ["content_not_confirmed"], "Fares & times\n")] * 2], \
+        "a deep page must print neither nothing nor what it hides"
+
+
+def test_page_nested_too_deeply_keeps_values_and_hidden_parts(monkeypatch):
+    # GIVEN markup that bare text would turn into other values, behind 300 plain containers, and the same behind 300 lists
+    texts = {"10<sup>6</sup> units": "10⁶ units", "12<input>30": "12 30", "<del>25</del>19": "~~25~~19",
+             "<div>12</div><div>30</div>": "12\n\n30", "<table><tr><th>Tea<th>Fee<tr><td>12<td>300</table>":
+             "| Tea | Fee |\n| --- | --- |\n| 12 | 300 |", "<p><button>Buy</button>": "Buy",
+             "<script><!--<script></script>SECRET--></script>ok": "ok"}
+    found, bare = {}, {}
+    # WHEN URL acquisition converts them
+    for text in texts:
+        for opened, results in (("<div>", found), ("<ul><li>", bare)):
+            wire(monkeypatch, {START: page_hop("<p>Go</p>" + opened * 300 + text)})
+            _code, receipt, markdown = htmlurl._run_url(START, render_js=None, body_only=True)
+            results[text] = ([error["category"] for error in receipt["acquisition"]["errors"]], markdown.removeprefix("Go").strip())
+    # THEN the first print as usual, and bare text joins no numbers and shows nothing hidden
+    assert found == {text: (["content_not_confirmed"], markdown) for text, markdown in texts.items()}, "depth changes no value"
+    assert bare == {text: (["plain_text_only"], plain) for text, plain in zip(texts, (
+        "10 6 units", "12 30", "25 19", "12\n30", "Tea\nFee\n12\n300", "", "ok"))}, "bare text must not lie"
+
+
+def test_page_nested_too_deeply_shows_what_the_same_page_shows_without_the_nesting(monkeypatch):
+    # GIVEN hidden parts whose end tags also close, skip or miss inner elements, and what a class hides
+    table = {
+        "<div aria-hidden=true><ul><li><div>x</li></ul>icon</div><p>Price 25 EUR</p>": ("Price 25 EUR", "plain_text_only"),
+        "<div hidden><section><div>a</section>SECRET</div>Price": ("Price", "plain_text_only"),
+        "<div><div hidden>a<object></div></object></div>Price": ("Price", "content_not_confirmed"),
+        "<div hidden><div><template><div hidden></template></div>SECRET</div>ok": ("ok", "plain_text_only"),
+        "<template><p>T</p></template>Price": ("Price", "content_not_confirmed"),
+        "<span hidden><p>A</span>SECRET": ("", "plain_text_only"),
+        "<section><header><h2>Title</h2><p>Lead text</p></header><p>Body text</p></section>": (
+            "# Title\n\nLead text\n\nBody text", "content_not_confirmed"),
+        "<blockquote><p>Text</p><footer>Author</footer></blockquote>": ("> Text\n>\n> Author", "content_not_confirmed"),
+        "<style>.x{display:none}</style><div class=x>SECRET</div>ok": ("ok", "content_not_confirmed")}
+    lines = {**{text: plain for text, (plain, _mark) in [*table.items()][:-3]},  # a heading or rule ends a paragraph
+             "<p hidden>S<h2>Title</h2>": "Title", "<p hidden>S<hr>Price": "Price"}
+
+    def shown(opened, text):
+        """Return what is printed behind these open elements, and the marks of the receipt."""
+        wire(monkeypatch, {START: page_hop("<p>Go</p>" + opened + text)})
+        _code, receipt, markdown = htmlurl._run_url(START, render_js=None, body_only=True)
+        return markdown.removeprefix("Go").strip(), [error["category"] for error in receipt["acquisition"]["errors"]]
+
+    # WHEN URL acquisition converts them behind one container and behind 300, and those without marks behind 300 lists
+    found = {text: (shown("<div>", text), shown("<div>" * 300, text)) for text in table}
+    bare = {text: shown("<ul><li>" * 300, text) for text in lines}
+    # THEN depth neither loses text nor shows a hidden part
+    assert found == {text: ((plain, []), (plain, [mark])) for text, (plain, mark) in table.items()}, "an end tag in doubt must not decide"
+    assert bare == {text: (plain, ["plain_text_only"]) for text, plain in lines.items()}, "bare text must follow the same end tags"
+
+
+def test_page_that_broke_off_loses_only_the_number_that_may_go_on():
+    # GIVEN the ends of pages that broke off, with a mark before what may still change
+    rows = ("<pre>2024-01-01 0.5 1.0\n2024-01-02 0.5 |1.0", "<pre>12 300\n", "<a>1</a> <a>2</a> <a>|3</a>", "<a>1</a><a>|2</a>",
+            "<p>Fee |2 5", "<p>Fee |12 345 6", "<p>In 2024 |12", "<p>Sum |1&numsp;<b>2", "<p>Sum |1&comma;<b>2", "<p>Sum |1&rsquo;<b>2",
+            "<p>10 and |10<sup>6", "<p>|12\n345", "<p>Tea 12</p><p>x",
+            "[10,20,|30,40,", "[1.25,-3.5,|1.2", "<p>Years: 1900,1901,|1902,19", "[" + "100," * 90 + "|" + "100," * 6, "<p>Fee |1,234,5",
+            "<p>Fee |1.234.567,8", "<p>Fee |12&#44;5", "<p>In |31.12.202", "<p>At 09:15, |12:30:4", "<p>From |1,234.5-1,300.2",
+            "2024-01-02,|2024-01-0", "1/2/3/4/5/|6/7/8/9", "<p>Host |192.168.1.1", "7;8;|9")
+    # WHEN each is cut where it stops being certain
+    found = [(page := row.replace("|", ""))[:(end := _htmldepth._certain_end(page))] + "|" * (end < len(page)) + page[end:] for row in rows]
+    # THEN the numbers before the last one stay
+    assert found == [*rows], "a run of numbers is not one number"
+
+
+def test_bare_text_of_hostile_markup_takes_linear_time():
+    # GIVEN 50 KB of markup that a rescan per tag would make quadratic, behind 600 open elements
+    units = ("<b>", "</span>", "</b>", "<!--", "<b><i></b>", "<li><dd>", "<p hidden>", "</div><div>", "<table><tr><td>", "<a href='")
+    pages = {unit: "<div>" * 600 + unit * (50_000 // len(unit)) for unit in (*units, "1 ", "&nbsp;", "<style>", "<script><!--<script></script>")}
+    times = {}
+
+    def timed(read, unit, page):
+        """Return what one function makes of a page and note its processor time."""
+        begun = time.thread_time()
+        result = read(page)
+        times[read.__name__, unit] = time.thread_time() - begun
+        return result
+
+    # WHEN each is read as bare text, up to its certain end and without its containers
+    text = {unit: timed(_htmldepth._flat_text, unit, "<p>Fares</p>" + pages[unit]) for unit in units}
+    for unit, page in pages.items():
+        timed(_htmldepth._certain_end, unit, page)
+        timed(_htmldepth._shallow, unit, page)
+    # THEN the text before it stays, and one pass takes up to 0.03 s, where a rescan per tag takes over a second
+    assert (text, {row: seconds for row, seconds in times.items() if seconds >= 0.5}) == (dict.fromkeys(units, "Fares\n"), {}), \
+        "each tag may be read once"
 
 
 DEEP_PAGES = """
@@ -242,22 +500,22 @@ for unit in sys.argv[2:]:
     htmlurl._request = lambda url, *_args, **_options: {
         "status": 200, "headers": (("Content-Type", "text/html"),), "body": page.encode(), "entity": page.encode()}
     out.write_text(page)
-    print(unit, htmlurl._run_url("https://site.test/", render_js=None)[1]["reason"],
+    print(unit, htmlurl._run_url("https://site.test/", render_js=None, body_only=True)[2].strip(),
           service.run(out, out.with_suffix(".md"))[1]["reason"].rpartition(": HTML ")[2], sep="|", flush=True)
 """
 
 
-def test_pages_of_endless_nesting_refuse_at_once_instead_of_ending_the_process(tmp_path):
+def test_pages_of_endless_nesting_give_bare_text_at_once_instead_of_ending_the_process(tmp_path):
     # GIVEN pages of 100,000 open elements: some made the native parser take minutes, templates broke its stack
     units = ["<template>", "<div>", "<span>", "<b>", "<table><tr><td>", "<svg><g>", "<noscript>", "<ul><li>", "<dl><dd>",
              "<div><blockquote><ol><li><details>", "<svg><title><template>", "<!--><template>",
-             "<template><col><noframes>"]
+             "<template><col><noframes>", "<script><!--<script></script><textarea></script><template>"]
     # WHEN one process of its own converts each as online page and as local file
     done = subprocess.run([sys.executable, "-c", DEEP_PAGES, str(tmp_path), *units], capture_output=True, text=True,
-                          timeout=60)
-    # THEN the process survives, and every page is refused by the limit of the converter
+                          timeout=180)  # Without its guard the parser needs over 3 minutes.
+    # THEN the process survives, the page prints its text, and the file is refused by the limit of the converter
     assert (done.returncode, done.stdout.splitlines()) == (
-        0, ["%s|HTML depth limit exceeded: 256|HTML depth limit exceeded: 256" % unit for unit in units]), done.stderr
+        0, ["%s|Fares|HTML depth limit exceeded: 256" % unit for unit in units]), done.stderr
 
 
 def test_too_deep_state_of_a_page_before_its_last_one_is_only_left_out(monkeypatch):
@@ -277,9 +535,10 @@ def test_too_deep_state_of_a_page_before_its_last_one_is_only_left_out(monkeypat
     for earlier in ({"fullest": deep}, {}):
         played(monkeypatch, deep["html"], **earlier)
         refused.append(htmlurl._run_url(START, render_js="auto", body_only=True))
-    # THEN the good page is converted, the quota leaves only the empty page, and without a usable state the limit is named
+    # THEN the good page is converted, and in the other cases the bare text stays
     assert [(code, receipt["reason"], markdown) for code, receipt, markdown in (ended, limited, *refused)] == [
-        (0, CONVERTED, TEXT), (1, JS_SHELL, ""), *[(1, "HTML depth limit exceeded: 256", "")] * 2], \
+        (0, CONVERTED, TEXT), *[(0, "text passed through without normalization. Partial page capture. Some content may be missing.",
+                                              "The ferry leaves at 9.\n")] * 3], \
         "a state that cannot be parsed must neither refuse the page nor replace it"
 
 
@@ -298,6 +557,12 @@ def test_only_tags_that_stay_open_count_as_nesting(monkeypatch):
     # and one whose drawing is still open after a harmless part was measured
     rows["measured"] = (htmltext._check_depth, "<svg><foreignObject>" + "<i><b></i></b>" * 600 + "</foreignObject>"
                         + "<input>" * 3000 + "</x>" * 3000, "HTML depth limit exceeded: 256")
+    # and drawings that seem closed by crossed end tags right after a measurement, while the parser keeps them open
+    rows |= {"crossed-drawing %s %s" % (start, tag): (
+        htmltext._check_depth, start + "<b>" + "<i><b></i></b>" * 509 + end + tag * 3000 + "</x>" * 3000,
+        "HTML depth limit exceeded: 256")
+        for start, end in (("<svg><desc>", "</svg></b></desc>"), ("<math><mi>", "</math></b></mi>"))
+        for tag in ("<td>", "<input>", "<option>", "<tr>")}
 
     def early(page):
         assert "</x>" not in page, "the parser must never reach the unknown end tags"
@@ -327,6 +592,9 @@ def test_table_parts_outside_a_table_cost_one_measurement_however_many_they_are(
         # and tables that need no measurement, or are refused by their first one
         "few cells with end tags": ("<td>x</td>" * 300, ("no refusal", 0)),
         "ordinary table": ("<table>" + "<tr><td>x</td><td>y</td></tr>" * 3000 + "</table>", ("no refusal", 0)),
+        # Each icon seems to stay open, so the parser is asked again whenever the number of start tags has doubled
+        "icons before a closed table": ('<a href="/x"><svg><path d="M1 2"/></svg>x</a>' * 600 + "<table>"
+                                        + "<tr><td>x</td><td>y</td></tr>" * 3000 + "</table>", ("no refusal", 8)),
         "tables in tables": ("<table><tr><td>" * 600, (deep, 1)),
     }
     parsed = []
@@ -363,7 +631,6 @@ def test_page_that_stays_empty_after_its_scripts_refuses(monkeypatch):
 APP = SITE + "/app.js"
 WWW = "https://www.site.test"
 PARTIAL = ". Partial page capture. Some content may be missing."
-OPENS = EMPTY + " and its script opens another address: "
 NAMELESS = {APP: ok((("Content-Type", "text/javascript"),), b"function go(){location.href='/docs/next'}")}
 
 
@@ -378,18 +645,31 @@ def test_script_that_leaves_a_nearly_empty_page_is_followed_inside_its_site(monk
     story = page_hop(STORY)
     gone = {"status": 404, "headers": (("Content-Type", "text/html"),), "entity": b"gone", "body": b"gone"}
     note = "<main><p>One moment</p><div id=more></div></main>"
+    ferry = page_hop("<p>%s</p>" % ("The ferry leaves at 9 from the old pier. " * 9))
     long = "<main><p>%s</p><p>Loading...</p></main>" % ("word " * 60)
+    article = '<script type="application/ld+json">{"@type":"Article","headline":"Ferry","articleBody":"%s"}</script>' % ("The ferry leaves at 9. " * 20)
     stubs = {"%s/%d" % (SITE, index): leaving("location='/%d'" % (index + 1), note) for index in range(10)}
     table = {
         "at once": ({START: leaving("go()"), NEXT: story}, (0, None, CONVERTED, 1, [START, APP, NEXT])),
         "inline script alone": ({START: page_hop("<script>location.replace('/docs/next')</script>"), NEXT: story},
                                 (0, None, CONVERTED, 1, [START, NEXT])),
-        "inline script beside a label": ({START: page_hop("<p>Loading...</p><script>location='https://other.test/'</script>")}, (
-            0, None, CONVERTED + PARTIAL, 0, [START])),
+        "inline script beside a label": ({START: page_hop("<p>Loading...</p><script>location='https://other.test/'</script>"), "https://other.test/": story}, (
+            0, None, CONVERTED, 1, [START, "https://other.test/"])),
         "handler in mixed case": ({START: page_hop("<script src=/app.js></script><body onLoad=go()></body>"), NEXT: story},
                                   (0, None, CONVERTED, 1, [START, APP, NEXT])),
         "stopped at a limit": ({START: leaving("go();(function f(){setTimeout(f)})()"), NEXT: story},
                                (0, None, CONVERTED, 1, [START, APP, NEXT])),
+        **{"%s, with text of scripts" % name: ({START: leaving(code % ("document.body.innerHTML='<p>%s</p>'" % ("Boats and prices. " * 30))),
+                                                NEXT: target, "https://other.test/a": target}, (0, None, CONVERTED + PARTIAL, len(asked) // 3, [START, APP, *asked[:1]]))
+           for name, code, target, asked in (
+               ("left before it", "go();onload=()=>{%s}", ferry, [NEXT, 1, 1]),
+               ("left before it for a login", "go();onload=()=>{%s}", SIGN_IN, [NEXT]),
+               ("left before it for another site", "location='https://other.test/a';onload=()=>{%s}", ferry, []),
+               ("left after it", "onload=()=>{%s;go()}", ferry, []))},
+        "left before it for a notice, beside the same notice": (
+            {START: leaving("go();onload=()=>{document.body.insertAdjacentHTML('beforeend','<p>The ferry leaves at 9.</p>')}",
+                            "<div id=root></div><noscript>You need to enable JavaScript to run this app.</noscript>"), NEXT: page_hop("<p>You need to enable JavaScript to run this app.</p>")},
+            (0, None, CONVERTED + PARTIAL, 0, [START, APP, NEXT])),
         "twice": ({START: leaving("go()"), NEXT: leaving("location='/docs/third'"), THIRD: story},
                   (0, None, CONVERTED, 2, [START, APP, NEXT, APP, THIRD])),
         "twice, from a few words over an empty page": (
@@ -403,14 +683,16 @@ def test_script_that_leaves_a_nearly_empty_page_is_followed_inside_its_site(monk
         "back": ({START: leaving("go()"), NEXT: leaving("location='/docs/'", note.replace("One moment", "The ferry leaves at 9."))},
                  (0, None, CONVERTED + PARTIAL, 1, [START, APP, NEXT, APP])),
         "back to an empty page": ({START: leaving("go()"), NEXT: leaving("location='/docs/'")},
-                                  (1, "no_readable_text", EMPTY, 1, [START, APP, NEXT, APP])),
-        "to itself": ({START: leaving("location.reload()")}, (1, "no_readable_text", EMPTY, 0, [START, APP])),
-        "only its query": ({START: leaving("location.search='?page=2'")}, (1, "no_readable_text", EMPTY, 0, [START, APP])),
-        "only its path": ({START: leaving("location.pathname='/docs/next'")}, (1, "no_readable_text", EMPTY, 0, [START, APP])),
-        "to another site": ({START: leaving("location='https://other.test/a?token=secret'")}, (
-            1, "no_readable_text", OPENS + "https://other.test", 0, [START, APP])),
+                                  (1, "redirect", REPEATED, 1, [START, APP, NEXT, APP])),
+        "to itself": ({START: leaving("location.reload()")}, (1, "redirect", REPEATED, 0, [START, APP])),
+        "only its query": ({START: leaving("location.search='?page=2'")}, (1, "redirect", REPEATED, 0, [START, APP])),
+        "only its path": ({START: leaving("location.pathname='/docs/next'")}, (1, "redirect", REPEATED, 0, [START, APP])),
+        **{"to another site from " + name: ({START: leaving("location='https://other.test/a'", body), "https://other.test/a": story}, (
+            0, None, reason, 0, [START, APP])) for name, body, reason in (
+                ("a few words", "<main><p>Museum closed until spring</p></main>", CONVERTED),
+                ("an article in its data", article, CONVERTED.replace("1 text", "2 text") + PARTIAL))},
         "to a private address": ({START: leaving("location='https://intranet.test/'")}, (
-            1, "no_readable_text", OPENS + "https://intranet.test", 0, [START, APP])),
+            1, "dns", PRIVATE, 1, [START, APP, "https://intranet.test/"])),
         "to a private address by HTTP": ({START: leaving("go()", note), NEXT: moved("https://intranet.test/")}, (
             0, None, CONVERTED + PARTIAL, 0, [START, APP, NEXT, "https://intranet.test/"])),
         "to its www host and on": ({START: leaving("location='https://www.site.test/a'"), WWW + "/a": leaving("location='https://site.test/docs/next'"),
@@ -418,32 +700,86 @@ def test_script_that_leaves_a_nearly_empty_page_is_followed_inside_its_site(monk
             0, None, CONVERTED, 2, [START, APP, WWW + "/a", WWW + "/app.js", NEXT])),
         "to its www host and back": ({START: leaving("location='https://www.site.test/a'"), WWW + "/a": leaving("location='%s'" % START),
                                       WWW + "/app.js": NAMELESS[APP]}, (
-            1, "no_readable_text", OPENS + SITE, 1, [START, APP, WWW + "/a", WWW + "/app.js"])),
-        **{"to " + other: ({START: leaving("location='%s/a?token=secret'" % other)}, (
-            1, "no_readable_text", OPENS + other, 0, [START, APP])) for other in (
-                "https://m.site.test", "https://www.m.site.test", "http://www.site.test")},
-        "to another port of its www host": ({START: leaving("location='https://www.site.test:8443/'")}, (
-            1, "no_readable_text", EMPTY, 0, [START, APP])),
+            1, "redirect", REPEATED, 1, [START, APP, WWW + "/a", WWW + "/app.js"])),
+        **{"to " + other: ({START: leaving("location='%s/a?token=secret'" % other), other + "/a?token=secret": story}, (
+            0, None, CONVERTED, 1, [START, APP, other + "/a?token=secret"])) for other in (
+                "https://other.test", "https://m.site.test", "http://www.site.test")},
+        "to another port of its www host": ({START: leaving("location='https://www.site.test:25/'")}, (
+            1, "redirect", REFUSED, 0, [START, APP])),
         "to another site by HTTP": ({START: leaving("go()"), NEXT: moved("https://other.test/story"), "https://other.test/story": story}, (
             0, None, CONVERTED, 2, [START, APP, NEXT, "https://other.test/story"])),
         "to a private address by HTTP from an empty page": ({START: leaving("go()"), NEXT: moved("https://intranet.test/")}, (
             1, "dns", PRIVATE, 2, [START, APP, NEXT, "https://intranet.test/"])),
-        "to plain HTTP": ({START: leaving("location='http://site.test/docs/next'")}, (
-            1, "no_readable_text", OPENS + "http://site.test", 0, [START, APP])),
+        "to plain HTTP": ({START: leaving("location='http://site.test/docs/next'"), NEXT: story},
+                          (0, None, CONVERTED, 1, [START, APP, NEXT])),
         "too long": ({START: leaving("onload=()=>{document.body.innerHTML='<p>The ferry leaves at 9.</p>';location='/'+'a'.repeat(9e6)}")}, (
             0, None, CONVERTED + PARTIAL, 0, [START, APP])),
         "eleven stubs": (stubs | {START: leaving("location='/0'")}, (
             0, None, CONVERTED + PARTIAL, 10, [START, APP, *(url for stub in stubs for url in (stub, APP))])),
         "to a missing page": ({START: leaving("go()"), NEXT: gone},
-                              (1, "status", "URL HTTP status refused: 404", 1, [START, APP, NEXT])),
+                              (0, None, CONVERTED + ". HTTP status 404" + PARTIAL, 1, [START, APP, NEXT])),
         "to a missing page from a note": ({START: leaving("go()", note), NEXT: gone}, (
             0, None, CONVERTED + PARTIAL, 0, [START, APP, NEXT])),
+        **{"to a missing page from " + name: ({START: leaving("go()", body), NEXT: gone}, (
+            0, None, reason + PARTIAL, 0, [START, APP, NEXT])) for name, body, reason in (
+                ("text for readers without scripts", "<noscript>%s</noscript>" % STORY, CONVERTED),
+                ("an article in its data", article, CONVERTED.replace("1 text", "2 text")))},
         "from a page with text": ({START: leaving("go()", long), NEXT: story}, (
             0, None, CONVERTED.replace("1 text", "2 text") + PARTIAL, 0, [START, APP]))}
     # WHEN plain URL conversion runs their scripts
     found, expected = outcomes(table, lambda pages: followed(monkeypatch, START, NAMELESS | pages))
     # THEN only an empty page leads on, by the rules of a redirect, and a failed step costs nothing
     assert found == expected, "a stub that forwards by script must not pass for the document"
+
+
+DREAMWEAVER = """<html><head><title>Pier</title>
+<script language="JavaScript">\n\n<!--\nfunction MM_goToURL() { //v3.0
+  var i, args=MM_goToURL.arguments; document.MM_returnValue = false;
+  for (i=0; i<(args.length-1); i+=2) eval(args[i]+".location='"+args[i+1]+"'");\n}\n//-->\n</script></head>
+<body onLoad="MM_goToURL('parent','next');return document.MM_returnValue">\n</body></html>"""
+
+
+def test_empty_page_with_the_dreamweaver_form_is_followed_inside_its_site(monkeypatch):
+    # GIVEN the form that Dreamweaver wrote into empty pages, exact and with one thing changed
+    def page(old="", new=""):
+        """Return the page with one part replaced."""
+        assert old in DREAMWEAVER, "the changed part must exist"
+        return {START: page_hop(DREAMWEAVER.replace(old, new) if old else DREAMWEAVER), NEXT: page_hop(STORY)}
+
+    done, stays = (0, None, CONVERTED, 1, [START, NEXT]), (0, None, CONVERTED + PARTIAL, 0, [START])
+    table = {
+        "dreamweaver": (page(), "implicit", done), "dreamweaver-render-js-auto": (page(), "auto", done),
+        "dreamweaver-without-comment": (page("<!--\nfunction", "function"), "implicit", done),
+        "dreamweaver-www-host": (page("'next'", "'https://www.site.test/docs/next'") | {WWW + "/docs/next": page_hop(STORY)}, "implicit",
+                                 (0, None, CONVERTED, 1, [START, WWW + "/docs/next"])),
+        "dreamweaver-no-render-js": (page(), None, stays),
+        "dreamweaver-with-an-error-status": ({START: dict(page()[START], status=403), NEXT: page_hop(STORY)}, "implicit", (
+            0, None, CONVERTED + ". HTTP status 403" + PARTIAL, 0, [START])),
+        "dreamweaver-other-site": (page("'next'", "'https://other.test/a'"), "implicit", stays),
+        "dreamweaver-with-text": (page("\n</body>", STORY + "</body>"), "implicit", (0, None, CONVERTED, 0, [START])),
+        "dreamweaver-with-noscript": (page("\n</body>", "<noscript><p>Pears</p></noscript></body>"), "implicit", (0, None, CONVERTED, 0, [START])),
+        "dreamweaver-second-script": (page("</head>", "<script>var a=1</script></head>"), "implicit", stays),
+        "dreamweaver-two-pairs": (page("'next')", "'next','parent','third')"), "implicit", stays),
+        "dreamweaver-another-frame": (page("'parent'", "'opener'"), "implicit", stays),
+        "dreamweaver-escaped-address": (page("'next'", r"'n\x65xt'"), "implicit", stays),
+        "dreamweaver-changed-function": (page("i+=2", "i+=1"), "implicit", stays),
+        "dreamweaver-all-in-a-comment": (page("//v3.0\n", "//v3.0 "), "implicit", stays),
+        "dreamweaver-javascript-address": (page("'next'", "'javascript:alert(1)'"), "implicit", stays),
+        "dreamweaver-to-itself": (page("'next'", "'/docs/'"), "implicit", stays)}
+    # WHEN URL acquisition reads each
+    found, expected = outcomes(table, lambda pages, mode: followed(monkeypatch, START, pages, mode))
+    # THEN only the exact form on an empty page leads on, inside its site and not without scripts
+    assert found == expected, "no other page may be left because of its onload"
+
+
+def test_blanks_after_the_dreamweaver_call_are_read_once():
+    # GIVEN a call with 15,000 blanks before a wrong end, just under the size limit of such pages
+    html = DREAMWEAVER.replace('MM_returnValue">', "MM_returnValue" + " " * 15_000 + 'x">')
+    # WHEN the page is read
+    started = time.thread_time()
+    target = htmlurl._onload_target(html, START, ())
+    # THEN it leads nowhere and costs milliseconds, where a second search per blank took over half a second
+    assert (target, time.thread_time() - started < 0.2) == (None, True), "each blank must be read once"
 
 
 HOURS = "<main><table><tr><td>Mon</td><td>9-17</td></tr></table></main>"
@@ -487,7 +823,6 @@ def test_script_never_trades_the_words_of_a_page_for_a_login_or_an_old_browser_p
         "empty root, content": (market, "<p>%s</p>" % long, ("partial", 1, long), both),
         "empty root, notice without scripts": (market + "<noscript><p>Please enable JavaScript.</p></noscript>", SIGN_IN,
                                                ("partial", 0, "# Pear market\n\nPlease enable JavaScript."), both),
-        "empty root, only a notice": ("<p>Please enable JavaScript</p><div id=root></div>", SIGN_IN, ("refused", 1, ""), both),
         "list of links": (choice, "<p>%s</p>" % long, ("partial", 1, long), both),
         "list of links, ten other words": (choice.replace("</main>", garden + "</main>"), "<p>%s</p>" % long,
                                            *stays_on([START, APP], "English", "Pears, plums and figs from our garden")),
@@ -519,12 +854,77 @@ def test_script_never_trades_the_words_of_a_page_for_a_login_or_an_old_browser_p
     rows = {name: (body, target, (state, int(state[0] == "partial"), seen)) for name, (body, target, state, seen) in table.items()}
     # Words that the script wrote are the last state of the page itself: only its redirect is in doubt.
     rows["empty root, words of the script"] = splash, SIGN_IN, (("partial", 0, "Fresh pears and plums"), 0, both)
+    # Neither page holds more than a barrier, so the one with more words is printed, and the receipt names the login.
+    rows["empty root, only a notice"] = "<p>Please enable JavaScript</p><div id=root></div>", SIGN_IN, (
+        ("partial", 1, "# Login\n\nYour account"), 0, both)
     state, seen = stays_on([START, APP], "English", long)
     rows["list of links, article of the script"] = writes % ("<p>%s</p>" % long), "<p>%s</p>" % signs, (state, 0, seen)
     # WHEN plain URL conversion runs their scripts
     found, expected = outcomes(rows, follow)
     # THEN only a few words give way, only to content, and the receipt names the doubt
     assert found == expected, "a login page must not replace what the reader came for"
+
+
+NOTE = "If you are not redirected automatically, follow the link to example"
+
+
+@native_supported
+def test_page_that_is_only_a_note_that_it_leads_on_gives_way_only_to_content(monkeypatch):
+    # GIVEN pages with the usual note of such pages, or with text of their own beside a word about a redirect
+    note, both = NOTE.replace("link to example", "<a href=https://help.test/>link to example</a>"), [START, NEXT]
+    long = ("The ferry leaves at 9 from the old pier. " * 9).strip()
+    left, stays, kept = (("partial", 1, long), 1, both), (("static", 0), 0, [START]), (("partial", 0, NOTE), 1, both)
+    sends, price, far = "location='/docs/next'", "<p>Kettle 25 EUR</p>", [START, FAR_AWAY]
+    own = {
+        "flood": "The museum is closed until spring because of a flood in the cellar. You will be redirected to the main page.",
+        "office": "Our office has moved to Rua Augusta in Lisbon, second floor, ask for the porter. You are being redirected.",
+        "mail address": "Write to help@pears.test if the redirect to our new shop does not work, or ask at the front desk please.",
+        "withdrawn": "The page was withdrawn by its author at the request of a court. Redirecting to the start page.",
+        "waiting": "Verifying that you are human. This may take a few seconds. You will be redirected once finished, thanks.",
+        "words before": "Museum closed until spring. " + NOTE, "words after": NOTE + ". Museum closed until spring",
+        "number": NOTE.replace("If", "In 5 seconds, or if")}
+    guides = "Apache rewrite guide", "Nginx return guide", "Caddy handbook for beginners", "Traefik middleware"
+    table = {
+        "note": (sends, note, long, left), "note, login": (sends, note, SIGN_IN, kept),
+        "note, refusal": (sends, note, "Access denied", kept), "note, few words": (sends, note, STORY, kept),
+        "note, only in a click": ("function go(){%s}" % sends, note, long, ((*stays[0], NOTE), *stays[1:])),
+        "note, another site": ("location='%s'" % FAR_AWAY, note, long, (*left[:2], [START, FAR_AWAY])),
+        "note, login of another site": ("location='%s'" % FAR_AWAY, note, SIGN_IN, (*kept[:2], [START, FAR_AWAY])),
+        "note under a header": (sends, "<header><h1>Harbour museum</h1></header>" + note, long,
+                                ((*stays[0], "# Harbour museum\n\n" + NOTE), *stays[1:])),
+        "note beside a picture": (sends, note + "<img src=/a.png alt='Opening hours'>", long,
+                                  ((*stays[0], NOTE + "![Opening hours](%s/a.png)" % SITE), *stays[1:])),
+        "note beside text for readers without scripts": (sends, note + "<noscript><p>Museum closed until spring</p></noscript>", long,
+                                                         ((*stays[0], NOTE + "\n\nMuseum closed until spring"), *stays[1:])),
+        "note beside a picture for readers without scripts": (
+            sends, note + "<noscript><img src=/a.png alt='Museum closed until spring'></noscript>", long,
+            ((*stays[0], NOTE + "![Museum closed until spring](%s/a.png)" % SITE), *stays[1:])),
+        **{"%s, %s" % row[:2]: (sends if row[0] == "own site" else "location='%s'" % FAR_AWAY, "<noscript>%s</noscript>" % row[2], row[3], row[4])
+           for row in (
+               ("own site", "price without scripts, login", price, SIGN_IN, (("partial", 0, "Kettle 25 EUR"), 1, both)),
+               ("other site", "price without scripts, login", price, SIGN_IN, (("partial", 0, "Kettle 25 EUR"), 1, far)),
+               ("other site", "price without scripts, few words", price, STORY, (("partial", 0, "Kettle 25 EUR"), 1, far)),
+               ("other site", "price without scripts, content", price, long, (("static", 1, long), 0, far)),
+               ("other site", "note without scripts, few words", "<p>Please enable JavaScript</p><p>You are being redirected, <a href='%s'>click here</a></p>"
+                % FAR_AWAY, STORY, (("static", 1, TEXT.strip()), 0, far)))},
+        "note beside a counter for readers without scripts": (sends, note + "<noscript><img src=/a.png></noscript>", long, left),
+        "links": (sends, "<h1>Redirects</h1>" + "".join("<p><a href=/%d>%s</a></p>" % row for row in enumerate(guides)), long,
+                  ((*stays[0], "\n\n".join(("# Redirects", *guides))), *stays[1:])),
+        **{name: (sends, "<p>%s</p>" % text, long, ((*stays[0], text), *stays[1:])) for name, text in own.items()}}
+
+    def follow(code, body, target):
+        """Return state, hops and text of one start page, its doubts, and what was requested."""
+        with monkeypatch.context() as patch:
+            seen = wire(patch, {START: page_hop("<script>%s</script>%s" % (code, body)), **dict.fromkeys((NEXT, FAR_AWAY), page_hop("<div>%s</div>" % target))})
+            _code, receipt, markdown = htmlurl._run_url(START, render_js="implicit", body_only=True, links=False)
+        acquisition = receipt["acquisition"]
+        doubts = [error["category"] for error in acquisition["errors"]].count("content_not_confirmed")
+        return (acquisition["capture_status"], acquisition["redirect_count"], readable_markdown(markdown).strip()), doubts, seen
+
+    # WHEN plain URL conversion reads each
+    found, expected = outcomes(table, follow)
+    # THEN only the bare note gives way, only to content, and the receipt names the doubt
+    assert found == expected, "a note may be left, but never the text of a page or for a login"
 
 
 VALUE, COOKIE = "open7", "gate=open7"
@@ -550,6 +950,11 @@ def whole(attributes, reload="location.reload();"):
 def markup(html, *headers):
     """Return the raw answer that carries one HTML page."""
     return answer(html.encode(), *headers).replace(b"text/plain", b"text/html", 1)
+
+
+def refused(raw):
+    """Return the same raw answer with an error status."""
+    return raw.replace(b"200 OK", b"403 Forbidden", 1)
 
 
 def sent_on(target, *headers):
@@ -586,9 +991,9 @@ def read(*requests, cookie="gate", stored=None, reason=CONVERTED, text=TEXT, hop
             len(requests) - 1 if hops is None else hops, [("GET", *request) for request in requests], [])
 
 
-def unread(*requests, cookie="gate", stored=None, reason=WAITING, hops=None):
-    """Return the expected refusal after these (address, cookie) requests."""
-    return 1, reason, "", *read(*requests, cookie=cookie, stored=stored, hops=hops)[3:]
+def unread(*requests, cookie="gate", stored=None, reason=WAITING, hops=None, code=1, text=""):
+    """Return the expected refusal, or the title printed instead, after these (address, cookie) requests."""
+    return code, reason, text, *read(*requests, cookie=cookie, stored=stored, hops=hops)[3:]
 
 
 def test_page_that_only_sets_a_cookie_and_reloads_is_fetched_once_more_with_it(monkeypatch, capsys):
@@ -627,19 +1032,20 @@ def test_page_that_only_sets_a_cookie_and_reloads_is_fetched_once_more_with_it(m
         "back from the www host": (START, {START: markup(LITERAL), again: sent_on(www), www: sent_on(NEXT), (NEXT, COOKIE): story},
                                    read(first, again, (www, None), (NEXT, COOKIE))),
         "set by the server too": (START, {START: markup(LITERAL, SETS), again: story}, read(first, again)),
-        "proof of a bot check": (START, {START: markup(LITERAL.replace("gate=", "cf_clearance="))}, unread(first, cookie=ABSENT)),
+        "proof of a bot check": (START, {START: markup(LITERAL.replace("gate=", "cf_clearance="))}, unread(first, cookie=ABSENT, reason=REPEATED)),
         "proof beside a cookie of the server": (START, {START: markup(LITERAL.replace("gate=", "cf_clearance="), SETS), again: story},
-                                                unread(first, cookie=ABSENT, stored=1)),
+                                                read(first, again, cookie=ABSENT, stored=1)),
         "hidden cookie of the same name": (START, {START: markup(LITERAL, "Set-Cookie: gate=no; Path=/; HttpOnly"), again: story},
-                                           unread(first, cookie=ABSENT, stored=1)),
+                                           unread(first, (START, "gate=no"), cookie=ABSENT, stored=1, reason=REPEATED)),
         "name and value of 4,096 bytes": (START, {START: markup(LITERAL.replace(COOKIE, longest)), (START, longest): story},
                                           read(first, (START, longest))),
         "after ten redirects": (hops[0], dict(zip(hops, map(sent_on, [*hops[1:], START]))) | {START: markup(LITERAL), again: story},
-                                unread(*((url, None) for url in hops), first, cookie=ABSENT)),
-        "check page again": (START, {START: markup(LITERAL)}, unread(first, again)),
+                                unread(*((url, None) for url in hops), first, cookie=ABSENT,
+                                       reason="URL redirect limit exceeded after 10 hops (last status 200)")),
+        "check page again": (START, {START: markup(LITERAL)}, unread(first, again, reason=REPEATED)),
         "another check page behind it": (
             START, {START: markup(LITERAL), again: sent_on("next"), NEXT: markup(LITERAL.replace("gate=", "lane="))},
-            unread(first, again, (NEXT, COOKIE)))}
+            unread(first, again, (NEXT, COOKIE), reason=REPEATED))}
     # WHEN plain URL conversion reads each
     found, expected = outcomes(table, lambda start, answers: printed(monkeypatch, capsys, start, answers))
     # THEN one reload carries the cookie, only its own host sees it, and nothing printed shows the value
@@ -739,7 +1145,7 @@ def test_script_that_reloads_its_page_is_followed_only_after_a_new_cookie_of_the
         "server": ({START: markup(page % "", SETS), again: story}, read(first, code, again, cookie=ABSENT, stored=1, hops=1)),
         "server, file named from the base of the page": (
             {START: markup(names, SETS), again: story}, read(first, code, again, cookie=ABSENT, stored=1, hops=1)),
-        "server, for ever": ({START: markup(page % "", SETS)}, unread(first, code, again, code, cookie=ABSENT, stored=1, reason=EMPTY, hops=1)),
+        "server, for ever": ({START: markup(page % "", SETS)}, unread(first, code, again, code, cookie=ABSENT, stored=1, reason=REPEATED, hops=1)),
         "script that leads on to an address that leads back": (
             {START: markup(page.replace("reload()", "replace('next')") % ""), NEXT: sent_on("/docs/", SETS), again: story},
             unread(first, (APP, None), (NEXT, None), cookie=ABSENT, stored=1, reason=REPEATED, hops=1)),
@@ -775,12 +1181,12 @@ def test_script_that_reloads_its_page_is_followed_only_after_a_new_cookie_of_the
              (START, "seen=1; more=2; gate=open7"): markup(STORY * 2)},
             read(first, (APP, "seen=1"), (START, "seen=1"), cookie=ABSENT, stored=2, hops=1)),
         "literal cookie of 4,097 bytes": (
-            {START: markup(LITERAL.replace(COOKIE, larger)), (START, larger): story}, unread(first, cookie=ABSENT, reason=WAITING, hops=0)),
+            {START: markup(LITERAL.replace(COOKIE, larger)), (START, larger): story}, unread(first, cookie=ABSENT, reason=REPEATED, hops=0)),
         "guard cookie of 4,097 bytes": (
             {START: markup(guarded.replace(COOKIE, larger), SEEN), (START, "seen=1; " + larger): markup(STORY * 2)},
             read(first, cookie=ABSENT, stored=1)),
-        "script alone": ({START: markup(page % writes), again: story}, unread(first, (APP, None), cookie=ABSENT, reason=EMPTY, hops=0)),
-        "nobody": ({START: markup(page % "")}, unread(first, (APP, None), cookie=ABSENT, reason=EMPTY, hops=0))}
+        "script alone": ({START: markup(page % writes), again: story}, unread(first, (APP, None), cookie=ABSENT, reason=REPEATED, hops=0)),
+        "nobody": ({START: markup(page % "")}, unread(first, (APP, None), cookie=ABSENT, reason=REPEATED, hops=0))}
     # WHEN plain URL conversion runs their scripts
     found, expected = outcomes(table, lambda answers: printed(monkeypatch, capsys, START, {APP: script} | answers))
     # THEN only another cookie of the server makes the same address a new page, once per page, without data asked for, and never one that led there
@@ -810,8 +1216,7 @@ def test_page_that_scripts_open_after_they_spent_a_limit_is_refused_with_their_c
     # GIVEN a shell whose script loads something and then opens a page, and small limits
     shell = "<div id=root></div><script>Promise.allSettled([%s].map(u=>fetch(u))).then(()=>{location='/docs/next'})</script>"
     large = markup("<p>The ferry leaves at 9.</p>" + " " * 3000)
-    scripts = "A script of the page caused this. Use --render-js never to read the page without its scripts."
-    size = "Web pages may have 8 MiB and documents 32 MiB. Download the file and convert it from disk."
+    scripts = "A script of the page caused this. Open the page in a browser, save it as .html and convert that file."
 
     def limited(name, limit, loads):
         """Return reason, hint and first cause under one small limit."""
@@ -827,20 +1232,19 @@ def test_page_that_scripts_open_after_they_spent_a_limit_is_refused_with_their_c
 
     table = {
         "requests": ("_REQUEST_LIMIT", 3, "'/1','/2','/3'", ("URL request count limit exceeded: 3", scripts, spent("requests"))),
-        "bytes": ("_AGGREGATE_LIMIT", 5000, "'/data'", ("URL aggregate byte limit exceeded: 5000", scripts, spent("bytes"))),
-        "size of the page itself": ("_BODY_LIMIT", 2800, "'/data'", ("URL response byte limit exceeded: 2800", size, None))}
+        "bytes": ("_AGGREGATE_LIMIT", 5000, "'/data'", ("URL aggregate byte limit exceeded: 5000", scripts, spent("bytes")))}
     # WHEN plain URL conversion follows each
     found, expected = outcomes(table, limited)
-    # THEN a limit of the whole call names its scripts, and a page that is too large names itself
+    # THEN a limit of the whole call names its scripts
     assert found == expected, "the reader must learn what to change"
 
 
 def test_page_is_not_fetched_again_without_one_literal_cookie_and_a_reload(monkeypatch, capsys):
     # GIVEN check pages that differ in one point, pages without a check, and switched off scripts
     captcha = '<div class="g-recaptcha" data-sitekey="k"></div><script src="https://www.google.com/recaptcha/api.js"></script>'
-    waits = unread((START, None), cookie=ABSENT)
+    waits, runs = (unread((START, None), cookie=ABSENT, reason=reason) for reason in (WAITING, REPEATED))
     table = {
-        **{name: (LITERAL.replace(old, new), (), waits) for name, old, new in (
+        **{name: (LITERAL.replace(old, new), (), runs) for name, old, new in (
             ("computed value", '"gate=open7"', '"gate="+(3+4)'),
             ("literal cut by code", '"gate=open7"', '"gate=open7".slice(0,9)'),
             ("two cookies", "window.", 'document.cookie="lane=left; path=/";window.'),
@@ -850,7 +1254,6 @@ def test_page_is_not_fetched_again_without_one_literal_cookie_and_a_reload(monke
             ("letter outside ASCII", VALUE, "open7\u00e9"),
             ("name and value of 4,097 bytes", VALUE, VALUE.ljust(4093, "x")),
             ("date that deletes the cookie", "2099", "1999"),
-            ("frame beside the script", "</body>", "<iframe src=/a></iframe></body>"),
             ("empty element beside the script", "</body>", "<div></div></body>"),
             ("script for readers without scripts", "</body>", "<noscript><script>1</script></noscript></body>"),
             ("reload under a condition", "window.", "if(top===self)window."),
@@ -868,23 +1271,27 @@ def test_page_is_not_fetched_again_without_one_literal_cookie_and_a_reload(monke
             ("noscript that leads on", "</body>", '<noscript><meta http-equiv=refresh content="0; url=/plain"></noscript></body>'),
             ("script inside a noscript of the head", "<body><script>%s</script>" % CHECK,
              "<head><noscript><script>%s</script></noscript></head><body>" % CHECK),
-            ("title inside a noscript of the head", "<body>", "<head><noscript><title>Plain view</title></noscript></head><body>"),
             ("noscript with a comment", "</body>", "<noscript><!-- 1 --></noscript></body>"),
-            ("cookie without a reload", RELOAD, ""),
             ("reload without a cookie", LITERAL[LITERAL.index("document."):LITERAL.index("window.")], ""))},
-        **{"one text, " + name: (whole(attributes), (), waits) for name, attributes in (
+        **{"one text, " + name: (whole(attributes), (), runs) for name, attributes in (
             ("no path", "; max-age=86400"), ("path of a part", "; path=/shop"), ("domain", "; path=/; domain=site.test"),
             ("age of 0", "; path=/; max-age=0"), ("negative age", "; path=/; max-age=-1"), ("date that is near", "; path=/; " + FAR.replace("2099", "2029")),
-            ("age beside a date in the past", "; path=/; max-age=9; " + FAR.replace("2099", "1999")), ("age from a variable", '; path=/; max-age="+age+"'),
+            ("age beside a date in the past", "; path=/; max-age=9; " + FAR.replace("2099", "1999")),
             ("computed value", '"+(3+4)+"; path=/'), ("second cookie", '; path=/";document.cookie="lane=left; path=/'))},
+        "one text, age from a variable": (whole('; path=/; max-age="+age+"'), (), unread((START, None), cookie=ABSENT, reason=EMPTY)),
+        "cookie without a reload": (LITERAL.replace(RELOAD, ""), (), unread((START, None), cookie=ABSENT, reason=EMPTY)),
+        "title inside a noscript of the head": (LITERAL.replace("<body>", "<head><noscript><title>Plain view</title></noscript></head><body>"), (), unread(
+            (START, None), cookie=ABSENT, reason=CONVERTED + PARTIAL, code=0, text="Plain view\n")),
+        "frame beside the script": (LITERAL.replace("</body>", "<iframe src=/a></iframe></body>"), (), unread(
+            (START, None), cookie=ABSENT, reason=CONVERTED + PARTIAL, code=0, text="https://site.test/a\n")),
         "text for readers without scripts": (LITERAL.replace("</body>", "<noscript>%s</noscript></body>" % STORY), (), read((START, None), cookie=ABSENT)),
         "text beside the script": (LITERAL.replace("</body>", STORY + "</body>"), (), read((START, None), cookie=ABSENT)),
         "script that is only text": (LITERAL.replace("<script>", "<script type=text/plain>"), (), unread(
             (START, None), cookie=ABSENT, reason="URL page has no readable text")),
         "captcha": (LITERAL.replace("<body>", "<body>" + captcha), (), unread(
-            (START, None), cookie=ABSENT, reason="URL captcha or bot challenge refused: recaptcha (HTTP 200)")),
+            (START, None), ("https://www.google.com/recaptcha/api.js", None), cookie=ABSENT, hops=0, reason="URL page has no readable text, only a captcha or bot check: recaptcha")),
         "challenge in the title": (LITERAL.replace("<body>", "<title>Checking your browser</title><body>"), (), unread(
-            (START, None), cookie=ABSENT, reason="URL captcha or bot challenge refused: generic (HTTP 200)")),
+            (START, None), cookie=ABSENT, reason=CONVERTED + PARTIAL, code=0, text="Checking your browser\n")),
         "ordinary page": (STORY, (), read((START, None), cookie=ABSENT)),
         **{"%s, %s" % (name, " ".join(flags)): (page, flags, waits) for name, page in (("helper function", HELPER), ("literal", LITERAL))
            for flags in (("--no-render-js",), ("--render-js", "never"))}}
@@ -939,6 +1346,10 @@ def test_page_with_content_loads_again_once_after_its_guard_cookie_and_one_of_th
         "second answer that leads to itself": row(source, sent_on("?lang=pt"), keeps),
         "second answer that never comes": row(source, None, keeps),
         "no scripts": row(source, markup(new), stays, "--no-render-js"),
+        "error status": ({page: refused(markup(source, choice)), (page, both): markup(new)}, (), read(
+            first, cookie=ABSENT, stored=1, text=long.strip() + "\n", reason=CONVERTED + ". HTTP status 403" + PARTIAL)),
+        "error status of an empty page": ({page: refused(markup(LITERAL)), (page, COOKIE): markup(new)}, (), unread(
+            first, cookie=ABSENT, reason="URL HTTP status refused: 403")),
         "no cookie of the server": row(source, expected=bare, sets=()),
         "server set only a proof of a bot check": row(source, expected=bare, sets=("Set-Cookie: cf_clearance=1; Path=/",)),
         "server set only a cookie for another path": row(source, sets=("Set-Cookie: tongue=pt; Path=/shop",)),

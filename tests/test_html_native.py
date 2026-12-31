@@ -101,7 +101,7 @@ FAILURES = {
     'text that looks like a heap denial': ({}.__getitem__, 'throw new Error("out of memory; stack overflow")', {},
                                            ('Error: out of memory; stack overflow', False, False, False)),
     'import attributes': (VALUE.__getitem__, 'import {value} from "./value.js" with {type:"json"}', {'module': True},
-                          ('module import attributes are unsupported', False, False, False)),
+                          ('TypeError: module import attributes are unsupported', False, False, False)),
     'caught host refusal': (host_refusal, 'import("./large.js").catch(()=>{})', {},
                             ('resource: host source limit exceeded', True, False, False)),
 }
@@ -123,8 +123,9 @@ def test_native_failures_keep_their_true_category_whatever_the_page_does():
 
 
 @native_supported
-def test_native_job_limit_is_cumulative_across_pumps():
-    # GIVEN a page whose every native job is counted and queues the next one
+def test_native_job_limit_is_cumulative_across_pumps(monkeypatch):
+    # GIVEN a page whose every native job is counted and queues the next one, and ten times the usual processor time
+    monkeypatch.setattr(native, 'time', SimpleNamespace(thread_time=lambda: time.thread_time() / 10, monotonic=time.monotonic))
     pumps = []
     with Context({}.__getitem__) as context:
         context.eval('let ran=0;globalThis.read=()=>String(ran);'

@@ -14,10 +14,18 @@
     return found;
   };
   const { HTMLTableElement, HTMLTableRowElement, HTMLTableSectionElement: Section, HTMLFormElement, HTMLLabelElement, HTMLDetailsElement,
-    HTMLDialogElement, HTMLVideoElement, HTMLAudioElement, HTMLFieldSetElement } = { ...HTMLClasses, ...globalExports };
+    HTMLDialogElement, HTMLVideoElement, HTMLAudioElement, HTMLFieldSetElement, HTMLOutputElement, HTMLObjectElement } = { ...HTMLClasses, ...globalExports };
 
   // Loaders for old browsers look for this name before they add a script.
   reflect(HTMLClasses.HTMLScriptElement, { noModule: 'nomodule' }, true);
+
+  // A sheet names its element, so libraries find the one they wrote.
+  const sheetOf = saved(ownDescriptor(HTMLStyleElement.prototype, 'sheet').get);
+  reader(HTMLStyleElement, 'sheet', function () {
+    const sheet = sheetOf(this);
+    if (sheet && ownValue(sheet, 'ownerNode') !== this) setOwn(sheet, 'ownerNode', this, false);
+    return sheet;
+  });
 
   // Rows and cells. A table counts the rows of its head first and those of its foot last.
   const rowsOf = table => [...childrenNamed(table, /^thead$/).flatMap(part => childrenNamed(part, /^tr$/)),
@@ -25,9 +33,34 @@
     ...childrenNamed(table, /^tfoot$/).flatMap(part => childrenNamed(part, /^tr$/))];
   const insertAt = (list, index, name, parent) => {
     if (index < -1 || index > list.length) throw new DOMException('position is not in the table', 'IndexSizeError');
-    const made = parent.ownerDocument.createElement(name), next = index === -1 ? undefined : list[index];
+    const made = parent.ownerDocument.createElement(name), next = list[index];
     if (next) next.parentNode.insertBefore(made, next); else (list.at(-1)?.parentNode ?? parent).appendChild(made);
     return made;
+  };
+  // Pages add thousands of rows and cells at the end, so these are added without a list of those before.
+  const addTo = (parent, name) => {
+    const made = parent.ownerDocument.createElement(name);
+    parent.appendChild(made);
+    return made;
+  };
+  const insertInto = (parent, names, index, name) =>
+    index === -1 ? addTo(parent, name) : insertAt(childrenNamed(parent, names), index, name, parent);
+  const hasRow = part => {
+    let child = lastOf(part);
+    while (child && child.localName !== 'tr') child = childBefore(child);
+    return !!child;
+  };
+  // What holds the last row: the last foot with rows, else the last body or row of the table itself, else the last head.
+  const lastHolder = table => {
+    let body = null, head = null;
+    for (let child = lastOf(table); child; child = childBefore(child)) {
+      const name = child.localName;
+      if (name === 'tfoot' && hasRow(child)) return child;
+      if (!body && name === 'tr') body = table;
+      else if (!body && name === 'tbody' && hasRow(child)) body = child;
+      else if (!body && !head && name === 'thead' && hasRow(child)) head = child;
+    }
+    return body ?? head;
   };
   const removeAt = (list, index) => {
     const node = list.at(index);
@@ -54,15 +87,16 @@
     return part;
   });
   setMethod(HTMLTableElement.prototype, 'insertRow', function (index = -1) {
+    if (index === -1) return addTo(lastHolder(this) ?? childrenNamed(this, /^tbody$/).at(-1) ?? this.createTBody(), 'tr');
     const rows = rowsOf(this);
     return insertAt(rows, index, 'tr', rows.length ? this : childrenNamed(this, /^tbody$/).at(-1) ?? this.createTBody());
   });
   setMethod(HTMLTableElement.prototype, 'deleteRow', function (index) { removeAt(rowsOf(this), index); });
   reader(Section, 'rows', function () { return builtList(this, 'rows', part => childrenNamed(part, /^tr$/)); });
-  setMethod(Section.prototype, 'insertRow', function (index = -1) { return insertAt(childrenNamed(this, /^tr$/), index, 'tr', this); });
+  setMethod(Section.prototype, 'insertRow', function (index = -1) { return insertInto(this, /^tr$/, index, 'tr'); });
   setMethod(Section.prototype, 'deleteRow', function (index) { removeAt(childrenNamed(this, /^tr$/), index); });
   reader(HTMLTableRowElement, 'cells', function () { return builtList(this, 'cells', row => childrenNamed(row, /^t[dh]$/)); });
-  setMethod(HTMLTableRowElement.prototype, 'insertCell', function (index = -1) { return insertAt(childrenNamed(this, /^t[dh]$/), index, 'td', this); });
+  setMethod(HTMLTableRowElement.prototype, 'insertCell', function (index = -1) { return insertInto(this, /^t[dh]$/, index, 'td'); });
   setMethod(HTMLTableRowElement.prototype, 'deleteCell', function (index) { removeAt(childrenNamed(this, /^t[dh]$/), index); });
   reader(HTMLTableRowElement, 'rowIndex', function () { const table = this.closest('table'); return table ? rowsOf(table).indexOf(this) : -1; });
   reader(HTMLTableRowElement, 'sectionRowIndex', function () { return childrenNamed(this.parentNode ?? this, /^tr$/).indexOf(this); });
@@ -178,9 +212,41 @@
     return field;
   };
   reader(HTMLFormElement, 'elements', function () { return fieldsOf(this); });
+  reflect(HTMLFieldSetElement, { disabled: 'disabled' }, true);
+  // A disabled fieldset, select or optgroup disables what stands inside, except in the first legend of a fieldset.
+  const shuts = (parent, node) => {
+    if (!matches(/^(?:fieldset|select|optgroup)$/, parent.localName) || rawAttribute(parent, 'disabled') === null) return false;
+    if (parent.localName !== 'fieldset' || node.localName !== 'legend') return true;
+    for (let before = childBefore(node); before; before = childBefore(before)) if (before.localName === 'legend') return true;
+    return false;
+  };
+  // The answer for each parent is kept until the page changes, so a search does not walk up from every field.
+  const knownParents = oncePerChange(() => new WeakMap());
+  const isShut = node => {
+    const shutParents = knownParents(), way = hostList();
+    let shut = false;
+    for (let parent = node.parentNode; parent; node = parent, parent = node.parentNode) {
+      const known = weakGet(shutParents, parent);
+      way.push(node);
+      if (known !== undefined) { shut = known; break; }
+    }
+    for (let index = way.length - 1; index >= 0; index--) {
+      shut ||= shuts(way[index].parentNode, way[index]);
+      if (index) weakSet(shutParents, way[index], shut);
+    }
+    return shut;
+  };
+  const isDisabled = node => rawAttribute(node, 'disabled') !== null || isShut(node);
+  delete aliases.disabled;  // The selector library asks only for the attribute of the element itself.
+  delete aliases.enabled;
+  const canDisable = node => matches(/^(?:button|fieldset|input|optgroup|option|select|textarea)$/, node.localName);
+  pseudos.disabled = node => canDisable(node) && isDisabled(node);
+  pseudos.enabled = node => canDisable(node) && !isDisabled(node);
+  // No `name` or `type` here: with them `FormData` would send a fieldset.
+  for (const kind of [HTMLFieldSetElement, HTMLOutputElement, HTMLObjectElement]) reader(kind, 'form', function () { return formOf(this); });
   reader(HTMLFieldSetElement, 'elements', function () { return findBelow(this, 'fields', isField, true); });
   reader(HTMLFormElement, 'length', function () { return fieldsOf(this).length; });
-  reflect(HTMLFormElement, { action: 'action', method: 'method', target: 'target', enctype: 'enctype' });
+  reflect(HTMLFormElement, { action: 'action', method: 'method', target: 'target', enctype: 'enctype', name: 'name' });
   for (const name of ['reset', 'submit']) setMethod(HTMLFormElement.prototype, name, () => {});  // Nothing is ever sent.
   setMethod(HTMLFormElement.prototype, 'requestSubmit', function (submitter = null) {
     this.dispatchEvent(new eventKinds.SubmitEvent('submit', { bubbles: true, cancelable: true, submitter }));
@@ -199,6 +265,16 @@
   reader(HTMLInputElement, 'files', function () { return lowerCase(this.type ?? '') === 'file' ? noFiles : null; });
   reader(HTMLSelectElement, 'selectedOptions', function () { return NodeList.from(optionsOf(this)).filter(option => option.selected); });
   reader(HTMLSelectElement, 'length', function () { return optionsOf(this).length; });
+  const { get: optionList } = ownDescriptor(HTMLSelectElement.prototype, 'options');
+  reader(HTMLSelectElement, 'options', function () {
+    const list = applyFunction(optionList, this, []);
+    return defineProperty(list, 'namedItem', { configurable: true, writable: true, value(name) {
+      const wanted = asString(name);
+      for (let index = 0; wanted && index < list.length; index++)
+        if (rawAttribute(list[index], 'id') === wanted || rawAttribute(list[index], 'name') === wanted) return list[index];
+      return null;
+    } });
+  });
   reader(HTMLSelectElement, 'type', function () { return this.multiple ? 'select-multiple' : 'select-one'; });
   setMethod(HTMLSelectElement.prototype, 'add', function (option, before = null) {
     this.insertBefore(option, typeof before === 'number' ? optionsOf(this)[before] ?? null : before);
@@ -223,7 +299,7 @@
   });
   // A form field is checked for `required` and for a message of the page. No user types here, so no other rule can fail.
   const messages = new WeakMap();
-  const isMissing = field => field.hasAttribute('required') && !field.disabled && !(/^(?:checkbox|radio)$/i.test(field.type)
+  const isMissing = field => field.hasAttribute('required') && !isDisabled(field) && !(/^(?:checkbox|radio)$/i.test(field.type)
     ? field.checked : field.value);
   class ValidityState {
     #field;
@@ -249,7 +325,7 @@
   }
   for (const kind of fieldKinds) {
     defineProperty(kind.prototype, 'validity', { configurable: true, enumerable: true, get() { return new ValidityState(this); } });
-    defineProperty(kind.prototype, 'willValidate', { configurable: true, enumerable: true, get() { return !this.disabled; } });
+    defineProperty(kind.prototype, 'willValidate', { configurable: true, enumerable: true, get() { return !isDisabled(this); } });
     defineProperty(kind.prototype, 'validationMessage', { configurable: true, enumerable: true, get() {
       return weakGet(messages, this) || (isMissing(this) ? 'Please fill out this field.' : ''); } });
     setMethod(kind.prototype, 'setCustomValidity', function (message) { weakSet(messages, this, asString(message)); });

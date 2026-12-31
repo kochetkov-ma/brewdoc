@@ -18,9 +18,10 @@ from brewdoc._urlpolicy import _request_target
 MODES = {"html": "include", "script": "include", "module": "same-origin", "css": "same-origin"}
 _ATTRIBUTE_BYTES = 1024  # Browsers ignore a longer attribute.
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
-# Cookies that prove a passed bot check: Cloudflare, AWS, DataDome, Fastly, Anubis, Akamai, Kasada, HUMAN, Imperva, Sucuri.
+# Cookies that prove a passed bot check: Cloudflare, AWS, DataDome, Fastly, Anubis, Akamai, Kasada, HUMAN, Imperva,
+# Sucuri, Yandex, Vercel.
 _PROOF = re.compile(r"cf_clearance|aws-waf-token|datadome|_fs_ch_.*|techaro\.lol-anubis-.*|_abck|KP_UIDz.*|_px.*|reese84|"
-                    r"sucuri_cloudproxy_uuid_.*")
+                    r"sucuri_cloudproxy_uuid_.*|spravka|_vcrcs")
 _TRACKER = re.compile(TRACKER_COOKIES)
 _now = time.time  # A replay replaces this name, so call it only as `_now()`.
 
@@ -72,7 +73,7 @@ class CookieJar:
         if not _allows(page, url, mode):
             return ()
         parsed = (_parse(value, url, page) for name, value in headers if name.lower() == "set-cookie")
-        cookies = tuple(cookie for cookie in parsed if cookie)
+        cookies = tuple(cookie for cookie in parsed if cookie and not self._guards(cookie, url))
         self.apply(cookies)
         return cookies
 
@@ -80,7 +81,7 @@ class CookieJar:
         """Carry out one `document.cookie = text` of the page, or of this `page` in a chain of pages."""
         chain, page = page is not None, page or self._page
         cookie = _parse(text.encode("utf-8", "replace").decode("latin-1"), page, page)
-        if cookie and not cookie.hidden:
+        if cookie and not cookie.hidden and not self._guards(cookie, page):
             live = self._live()
             old = live.get(_key(cookie))
             if not (old and old.hidden):
@@ -112,6 +113,12 @@ class CookieJar:
     def _live(self) -> dict[tuple, Cookie]:
         return {key: cookie for key, cookie in self._cookies.items() if not _ended(cookie)}
 
+    def _guards(self, cookie: Cookie, url: str) -> bool:
+        """Tell whether a live `Secure` cookie bars one from an address without TLS, as in browsers: same name, hosts that overlap."""
+        return not url.startswith("https:") and any(
+            old.secure and old.name == cookie.name and _covers(old.path, cookie.path)
+            and (_inside(old.host, cookie.host) or _inside(cookie.host, old.host)) for old in self._live().values())
+
     def _matching(self, url: str, mode: str) -> list[Cookie]:
         """Return the cookies for one request, longest path first, then the oldest."""
         if not _allows(self._page or url, url, mode):
@@ -119,7 +126,7 @@ class CookieJar:
         host, path, secure = _host(url), _path(url), url.startswith("https:")
         return sorted((cookie for cookie in self._live().values()
                        if (host == cookie.host or cookie.wide and _inside(host, cookie.host))
-                       and (path == cookie.path or path.startswith(cookie.path.removesuffix("/") + "/"))
+                       and _covers(cookie.path, path)
                        and (secure or not cookie.secure)), key=lambda cookie: -len(cookie.path))
 
 
@@ -142,6 +149,10 @@ def _host(url: str) -> str:
 def _path(url: str) -> str:
     """Return the path as it is sent, because servers name it that way."""
     return _request_target(urlsplit(url)).partition("?")[0]
+
+
+def _covers(folder: str, path: str) -> bool:
+    return path == folder or path.startswith(folder.removesuffix("/") + "/")
 
 
 def _inside(host: str, above: str) -> bool:

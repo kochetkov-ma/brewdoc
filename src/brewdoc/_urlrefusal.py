@@ -14,19 +14,17 @@ _DAMAGED = "The server's answer was incomplete or damaged. Try again later."
 _LATER = "Try again later, or download the page and convert it from disk."
 _FAULT = "The server has a fault. Try again later."
 _UNLOCK = "Open the file in its program, save a copy without a password and convert that copy."
-_LARGE = "Web pages may have 8 MiB and documents 32 MiB. " + _DOWNLOAD
+_LARGE = "Documents may have 32 MiB, JSON and other data 8 MiB. " + _DOWNLOAD
 _NO_SCRIPTS = "Use --render-js never to read the page without its scripts."
 _OPTION = "Change the option named in the reason."
+_INSIDE = "URL private or special-use destination refused"
 _STATUS = "URL HTTP status refused: %d"
 # Every reason a receipt may show for a failed acquisition; `%` values come from BrewDoc, never from the page.
 REASONS = {
-    "--article is an HTML-only option": "The address is a document. Leave out --article.",
-    "--no-links is an HTML-only option": "The address is a document. Leave out --no-links.",
     "--sheet and --artifact are for local files only": "Leave them out, or download the file and convert it from "
                                                        "disk.",
     'render_js must be None, False, True, "auto" or "always"': _OPTION,
-    "fetch_css must be True or False": _OPTION,
-    "allow_post must be True or False": _OPTION,
+    "%s must be True or False": _OPTION,
     "user_agent must be printable ASCII text": _OPTION,
     "URL timeout must be a finite positive number": "Give --timeout a number of seconds, such as 30.",
     "URL timeout exceeds supported clock range (maximum %s seconds)": "Give --timeout a smaller number of seconds.",
@@ -35,18 +33,19 @@ REASONS = {
     "URL scheme refused": "Start the address with https://, for example https://example.com/.",
     "URL credentials refused": "Remove the user name and password. BrewDoc reads public pages only.",
     "URL host refused": "Check the host name in the address.",
-    "URL port refused": "Only the standard ports are read: 443 for https and 80 for http.",
+    "URL port refused": "This port belongs to another service, such as mail. Browsers do not open it either.",
     "URL DNS resolution failed": "No such host. Check the spelling and your connection.",
     "URL DNS deadline exceeded": "The host name was not found in time. Check your connection or raise --timeout.",
     "URL DNS worker failed": "The host name could not be looked up. Try again later.",
     "URL DNS response invalid": "The host name could not be looked up. Try again later.",
     "URL DNS address limit exceeded": "The host name has too many addresses.",
-    "URL private or special-use destination refused": "Private addresses are refused. Save the page as .html and "
-                                                     "convert the file.",
+    _INSIDE: "The address is inside your network. Only the address you type can be private: type it and add "
+             "--allow-private.",
     "URL connect failed": "The server does not accept a connection. Check the address or try again later.",
     "URL connection peer refused": "The connection reached another address than the host name has. Check your network.",
     "URL transport failed": "The connection broke off. Try again later.",
-    "URL TLS certificate refused": "The certificate is expired, not trusted or made for another name. Check the address.",
+    "URL TLS certificate refused": "The certificate is expired, not trusted or made for another name. Check the address. "
+                                   "If you know the site, --insecure skips this check.",
     "URL TLS failed": "No secure connection was possible. Try again later.",
     "URL deadline exceeded": "The page did not load in time. Raise --timeout or try again later.",
     "URL deadline exceeded while connecting": "The server does not answer. Check the address or raise --timeout.",
@@ -57,52 +56,55 @@ REASONS = {
     "URL aggregate byte limit exceeded: %d": _LARGE,
     "URL text snapshot byte limit exceeded: %d": _LARGE,
     "URL snapshot byte limit exceeded": _LARGE,
-    "URL request count limit exceeded: %d": _NO_SCRIPTS,
+    "URL request count limit exceeded: %d": _SAVE,
     "URL content encoding refused": "The server uses a compression that BrewDoc did not ask for. " + _DOWNLOAD,
     "URL content encoding damaged": _DAMAGED,
     "URL charset declared more than once": _SAVE,
     "URL %s encoding refused": "The text does not match its declared character set. " + _SAVE,
     "URL content type refused: %s": "BrewDoc reads web pages, Markdown, plain text and the supported documents.",
-    "URL %s content type refused": _NO_SCRIPTS,
+    "URL %s content type refused": _SAVE,
     "URL %s content does not match its media type": "The server names another format than it sends. " + _DOWNLOAD,
-    "URL document does not match its media type: labelled %s, holds %s":
-        "The server names the wrong format. Download the file, give its name the ending of what it holds and convert "
-        "it from disk.",
     "URL document format not recognized": "The content is no web page or supported document. Check the address.",
     "URL document format refused: old Office file": "BrewDoc does not read .doc, .ppt or .msg. Save the file as .docx "
                                                     "or .pptx.",
     "URL document is password-protected": _UNLOCK,
-    "URL content disposition refused": "The server sends a damaged file name. " + _DOWNLOAD,
     "URL duplicate %s header refused": "The server contradicts itself. " + _DOWNLOAD,
-    "URL page base refused": "The page builds its links on an address that BrewDoc cannot read. " + _SAVE,
     "URL redirect target refused": "The page forwards to an address that BrewDoc cannot read. Open it in a browser.",
     "URL redirect limit exceeded after %d hops (last status %d)": "Open the address in a browser and use the one it "
                                                                   "ends at.",
-    "URL redirect repeated": "The address forwards in a circle. " + _SAVE,
-    "URL HTTPS downgrade refused": "The secure page forwards to an insecure one. Check the http:// address yourself.",
+    "URL redirect repeated": "The page keeps reloading or forwarding. " + _SAVE,
+    "URL HTTPS downgrade refused": _SAVE,
     _STATUS: "The server refuses this request. Check the address.",
     "URL login page refused": "The page needs a login. " + _SAVE,
-    "URL captcha or bot challenge refused: %s (HTTP %d)": "The site blocks automated readers. " + _SAVE,
+    "URL page has no readable text, only a captcha or bot check: %s": "BrewDoc answers no such check. " + _SAVE,
     "URL page needs JavaScript; retry with --render-js auto": "Leave out --no-render-js and --render-js never.",
     "URL page content was not produced by the bounded JavaScript engine": _SAVE,
     "URL page shows only %s after its scripts": _SAVE,
     **dict.fromkeys((
-        "URL child request policy refused", "URL controlled XHR marker refused",
+        "URL answer to a bot check refused", "URL child request policy refused", "URL controlled XHR marker refused",
         "URL page request not permitted by its server", "URL request Origin refused",
         "URL request kind refused", "URL POST redirect refused",
-        "URL stylesheet origin refused", "URL stylesheet request repeated"), _NO_SCRIPTS),
+        "URL stylesheet origin refused", "URL stylesheet request repeated"), _SAVE),
     "URL HTML parser unavailable": "Web pages need CPython 3.12 to 3.15 and selectolax. Reinstall BrewDoc.",
     "URL page needs JavaScript and the engine is unavailable": _SAVE,
     "JavaScript engine unavailable": _NO_SCRIPTS,
     "JavaScript engine check failed": _NO_SCRIPTS,
-    "JavaScript engine crashed": _NO_SCRIPTS,
-    "JavaScript engine did not stop": _NO_SCRIPTS,
-    "JavaScript limit or safety rule stopped the page": _NO_SCRIPTS,
-    "JavaScript capture failed": _NO_SCRIPTS,
+    "JavaScript engine crashed": _SAVE,
+    "JavaScript engine did not stop": _SAVE,
+    "JavaScript limit or safety rule stopped the page": _SAVE,
+    "JavaScript capture failed": _SAVE,
     "URL page has no readable text": "The page is empty, or holds only menus, forms or images without a description.",
-    "URL page has no readable text and its script opens another address: %s":
-        "BrewDoc does not follow that step by itself. Convert the other address if you trust it.",
     "URL page has no readable text without its scripts": "Retry with --render-js always.",
+}
+# Reasons for which the best loaded state is printed after all -> its category in `errors`.
+_KEPT = {
+    "URL login page refused": "login_page",
+    "URL page shows only %s after its scripts": "notice_only",
+    "URL page has no readable text, only a captcha or bot check: %s": "captcha",
+    "URL page needs JavaScript and the engine is unavailable": "javascript_unavailable",
+    "URL redirect target refused": "redirect_stopped",
+    "URL redirect limit exceeded after %d hops (last status %d)": "redirect_stopped",
+    "URL redirect repeated": "redirect_stopped",
 }
 _STATUSES = {
     401: "The page needs a login. " + _SAVE, 403: "The site refuses automated readers. " + _SAVE,
@@ -158,14 +160,22 @@ text/css text/csv text/javascript text/rtf text/xml video/mp4 video/mpeg video/q
 """.split())
 
 
+def kept_category(error: Exception, stage: str, arrived: bool) -> str:
+    """Name why a page is only what was left to print. Without `arrived` the page to which it led did not load."""
+    if category := _KEPT.get(getattr(error, "cause", str(error))):
+        return category
+    return ("redirect_stopped" if not arrived else "javascript_unavailable" if stage == "prerequisites" else
+            "content_not_confirmed")
+
+
 def media_name(media: str) -> str:
     """Return a well-known media type as is; the server's own spelling never reaches a receipt."""
     return media if media in _MEDIA_NAMES else "unlisted type"
 
 
-def acquisition_refusal(error: Exception, stage: str, *, scripts: bool = False) -> BrewdocError:
+def acquisition_refusal(error: Exception, stage: str, *, scripts: bool = False, private: bool = False) -> BrewdocError:
     """Name a listed cause and its next step; any other text, such as a system message, shows only its stage.
-    `scripts` tells that the page's own scripts caused the refusal."""
+    `scripts`: the page's own scripts caused the refusal. `private`: --allow-private is on."""
     cause = getattr(error, "cause", str(error)) if isinstance(error, BrewdocError) else ""
     if stage == "conversion" and cause and cause not in REASONS:
         return conversion_refusal(cause)
@@ -177,8 +187,14 @@ def acquisition_refusal(error: Exception, stage: str, *, scripts: bool = False) 
     hint = REASONS[cause]
     if cause == _STATUS:
         hint = _STATUSES.get(error.http_status, _FAULT if error.http_status >= 500 else hint)
+    elif getattr(error, "unspecified", False):
+        hint = "This address names no computer. Use 127.0.0.1" + ("." if private else " and add --allow-private.")
+    elif getattr(error, "closed", False):
+        hint = "This address cannot be opened."
+    elif private and cause == _INSIDE:
+        hint = "--allow-private opens only the address you type, and no name may lead to the keys of a cloud."
     elif scripts:
-        hint = "A script of the page caused this. " + _NO_SCRIPTS
+        hint = "A script of the page caused this. " + _SAVE
     return BrewdocError(reason, hint)
 
 

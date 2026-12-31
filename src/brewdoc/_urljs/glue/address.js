@@ -83,7 +83,8 @@
     for (let index = 0; index < labels.length; index++) {
       const parts = listOf(labels[index], '\u3002');
       for (let at = 0; at < parts.length; at++) {
-        if (matches(/[\p{C}\p{Z}\ufffd]|^\p{M}|^xn--.*[^a-z0-9-]/u, parts[at])) throw invalidURL();
+        // Joiners inside a label stay, as Persian and Hindi names need them.
+        if (matches(/(?![\u200c\u200d])[\p{C}\p{Z}\ufffd]|^[\p{M}\u200c\u200d]|^xn--.*[^a-z0-9-]/u, parts[at])) throw invalidURL();
         done += (index || at ? '.' : '') + punycode(parts[at]);
       }
     }

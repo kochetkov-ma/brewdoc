@@ -24,7 +24,8 @@ PAGE = "https://example.com/page"
 SECRET = "/private/secret-7f3a"
 OFFICE = "application/vnd.openxmlformats-officedocument."
 STORY = "<main><p>The ferry leaves at 9.</p></main>"
-BLAMED = "A script of the page caused this. Use --render-js never to read the page without its scripts."
+BLAMED = "A script of the page caused this. Open the page in a browser, save it as .html and convert that file."
+FERRY, KETTLE = "The ferry leaves at 9.", "A steel kettle for two litres of water."
 SHELL = '<div id="root"></div><script src="/app.js"></script>'
 FED_SHELL = ('<html><head><title>Kettle</title><script type="application/ld+json">{"@type":"Product","description":"%s"}'
              '</script></head><body>%s</body></html>' % (" ".join(["A steel kettle for two litres of water."] * 8), SHELL))
@@ -32,16 +33,18 @@ FED_SHELL = ('<html><head><title>Kettle</title><script type="application/ld+json
 
 BEFORE_CONNECTING = {
     "no-scheme": ("example.com", {}, "url", "URL scheme refused", "https://example.com/"),
-    "port": ("http://example.com:8080/", {}, "url", "URL port refused", "443"),
+    "port": ("http://example.com:25/", {}, "url", "URL port refused", "another service"),
     "credentials": ("https://user:pw@example.com/", {}, "url", "URL credentials refused", "Remove the user name"),
     "space": ("https://example.com/a b", {}, "url", "URL syntax refused", "%20"),
-    "loopback": ("http://127.0.0.1/", {}, "dns", "URL private or special-use destination refused", "convert the file"),
+    "loopback": ("http://127.0.0.1/", {}, "dns", "URL private or special-use destination refused", "--allow-private"),
     "timeout": (PAGE, {"timeout": -1}, "timeout", "URL timeout must be a finite positive number", "--timeout"),
     "sheet": (PAGE, {"sheets": ["Fares"]}, "options", LOCAL_ONLY, "download the file"),
     "artifact": (PAGE, {"artifact_outputs": {"k": "a.json"}}, "options", LOCAL_ONLY, "download the file"),
     "mode": (PAGE, {"render_js": "bogus"}, "options", 'render_js must be None, False, True, "auto" or "always"', "option"),
     "styles": (PAGE, {"fetch_css": 1}, "options", "fetch_css must be True or False", "option"),
     "post": (PAGE, {"allow_post": "yes"}, "options", "allow_post must be True or False", "option"),
+    "certificate": (PAGE, {"insecure": 1}, "options", "insecure must be True or False", "option"),
+    "private": (PAGE, {"allow_private": 1}, "options", "allow_private must be True or False", "option"),
 }
 
 
@@ -63,22 +66,20 @@ def test_refusal_before_any_connection_names_the_cause_and_a_next_step(monkeypat
 
 ANSWERS = {
     "png": (ok((("Content-Type", "image/png"),), b"\x89PNG"), "URL content type refused: image/png", "supported documents"),
-    "unlisted-type": (ok((("Content-Type", "x-%s/evil" % SECRET),), b"x"), "URL content type refused: unlisted type",
+    "unlisted-type": (ok((("Content-Type", "x-%s/evil" % SECRET),), b"\0"), "URL content type refused: unlisted type",
                       "supported documents"),
-    "missing-page": (dict(page_hop("<p>x</p>"), status=404), "URL HTTP status refused: 404", "no such page"),
-    "forbidden": (dict(page_hop("<p>x</p>"), status=403), "URL HTTP status refused: 403", "save it as .html"),
-    "server-fault": (dict(page_hop("<p>x</p>"), status=503), "URL HTTP status refused: 503", "Try again later"),
-    "other-status": (dict(page_hop("<p>x</p>"), status=418), "URL HTTP status refused: 418", "Check the address"),
+    "missing-page": (dict(page_hop("<body></body>"), status=404), "URL HTTP status refused: 404", "no such page"),
+    "forbidden": (dict(page_hop("<body></body>"), status=403), "URL HTTP status refused: 403", "save it as .html"),
+    "server-fault": (dict(page_hop("<body></body>"), status=503), "URL HTTP status refused: 503", "Try again later"),
+    "other-status": (dict(page_hop("<body></body>"), status=418), "URL HTTP status refused: 418", "Check the address"),
     "shell": (page_hop(SHELL), "URL page needs JavaScript; retry with --render-js auto", "--no-render-js"),
-    "challenge": (page_hop("<p>Please enable cookies</p>"),
-                  "URL captcha or bot challenge refused: generic (HTTP 200)", "save it as .html"),
-    "charset": (ok((("Content-Type", "text/html; charset=iso-2022-kr"),), b"<p>x</p>"), "URL html encoding refused",
+    "only-a-blocking-captcha": (dict(page_hop('<div class="h-captcha"></div><script src="https://js.hcaptcha.com/1/api.js"></script>'), status=403),
+                                "URL HTTP status refused: 403", "save it as .html"),
+    "only-a-captcha": (page_hop('<div class="h-captcha"></div><script src="https://js.hcaptcha.com/1/api.js"></script>'),
+                       "URL page has no readable text, only a captcha or bot check: hcaptcha", "answers no such check"),
+    "charset": (ok((("Content-Type", "text/html; charset=foo"),), b"\x01\x02\xff"), "URL html encoding refused",
                 "character set"),
     "empty": (page_hop("<body></body>"), "URL page has no readable text", "empty"),
-    "base-port": (page_hop('<base href="https://example.com:8080/"><p>Fares</p>'), "URL page base refused",
-                  "The page builds"),
-    "base-scheme-beside-refresh": (page_hop('<base href="data:,"><p>Press refresh for new fares.</p>'),
-                                   "URL page base refused", "The page builds"),
 }
 
 
@@ -186,8 +187,8 @@ def test_missing_temporary_folder_is_named_with_the_setting_that_repairs_it(monk
     # WHEN the page is converted
     code, receipt, _markdown = htmlurl._run_url(PAGE, render_js=False)
     # THEN the refusal tells what to set and shows no path
-    assert (code, receipt["reason"], receipt["hint"], SECRET in json.dumps(receipt)) == (
-        1, "no folder for temporary files can be written", "Set TMPDIR to a folder that can be written.", False), \
+    assert (code, receipt["acquisition"]["refusal_stage"], receipt["reason"], receipt["hint"], SECRET in json.dumps(receipt)) == (
+        1, "conversion", "no folder for temporary files can be written", "Set TMPDIR to a folder that can be written.", False), \
         "a read-only container must not read like a network problem"
 
 
@@ -307,32 +308,42 @@ def test_engine_that_cannot_start_is_named_as_the_cause(monkeypatch):
 
 
 STOPPED = {
-    "crash": (lambda: BrewdocError("JS child crash refused"), STORY, "always", "JavaScript engine crashed"),
-    "no-stop": (lambda: BrewdocError("JS child cancellation unproved"), STORY, "always", "JavaScript engine did not stop"),
+    "crash": (lambda: BrewdocError("JS child crash refused"), STORY, "always", FERRY),
+    "no-stop": (lambda: BrewdocError("JS child cancellation unproved"), STORY, "always", FERRY),
     "limit": (lambda: BrewdocError("JS resource execution refused"), FED_SHELL, "implicit",
-              "JavaScript limit or safety rule stopped the page"),
+              KETTLE),
     "other-resource": (lambda: htmlurl.URLResourceError("JS resource response byte limit exceeded " + SECRET), STORY, "always",
-                       "JavaScript capture failed"),
+                       FERRY),
     "policy": (lambda: htmlurl.URLPolicyError("JS resource history origin invalid"), FED_SHELL, "implicit",
-               "JavaScript capture failed"),
+               KETTLE),
 }
 
 
-def test_engine_stop_refuses_a_readable_page_and_is_named_as_the_cause(monkeypatch):
+def test_engine_stop_leaves_a_readable_page_and_is_named_as_the_cause(monkeypatch):
     # GIVEN readable pages whose script run ends in an engine stop outside the four page quotas
     results = {}
     monkeypatch.setattr(htmljs, "_check_runtime", lambda **options: None)
     # WHEN their scripts run
-    for name, (make, html, mode, _reason) in STOPPED.items():
+    for name, (make, html, mode, text) in STOPPED.items():
         serve(htmlurl, monkeypatch, {PAGE: page_hop(html)})
         monkeypatch.setattr(htmljs, "render", failing(make))
         code, receipt, markdown = htmlurl._run_url(PAGE, render_js=mode)
-        results[name] = (code, receipt["acquisition"]["capture_status"], receipt["acquisition"]["refusal_stage"],
-                         receipt["reason"], receipt["hint"], markdown)
-    # THEN no partial result hides it, the listed reason is shown and the static mode is offered
-    assert results == {name: (1, "refused", "javascript", reason, BLAMED, "")
-                       for name, (_make, _html, _mode, reason) in STOPPED.items()}, \
-        "integrity and containment failures must stay refusals and be explained in the reader's words"
+        results[name] = (code, receipt["acquisition"]["capture_status"], receipt["acquisition"]["errors"][0]["category"],
+                         text in markdown, SECRET in json.dumps(receipt))
+    # THEN the page as loaded is printed, and the receipt says that the engine stopped
+    assert results == {name: (0, "partial", "engine_stopped", True, False) for name in STOPPED}, \
+        "a failed engine must neither cost the page nor pass for a complete run"
+
+
+def test_defect_of_our_own_stays_visible(monkeypatch):
+    # GIVEN a readable page and an engine call that fails by a mistake of BrewDoc
+    monkeypatch.setattr(htmljs, "_check_runtime", lambda **options: None)
+    monkeypatch.setattr(htmljs, "render", failing(lambda: ValueError(SECRET)))
+    serve(htmlurl, monkeypatch, {PAGE: page_hop(STORY)})
+    # WHEN its scripts run
+    code, receipt, markdown = htmlurl._run_url(PAGE, render_js="always")
+    # THEN no page hides it
+    assert (code, receipt["reason"], markdown) == (1, "URL acquisition refused during javascript", ""), "a defect must be seen"
 
 
 def test_every_reason_that_url_code_raises_is_in_the_closed_list():

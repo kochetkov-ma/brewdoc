@@ -19,6 +19,7 @@ from types import SimpleNamespace
 import pytest
 
 from brewdoc import _standalone, cli, htmljs, htmlurl
+from table_contract import refusal
 
 
 def test_child_command_selects_the_bundle_or_the_isolated_interpreter(tmp_path, monkeypatch):
@@ -41,6 +42,18 @@ def test_child_command_selects_the_bundle_or_the_isolated_interpreter(tmp_path, 
     # THEN a bundle calls itself, and only Windows DNS bypasses the virtual environment
     assert actual == {(platform, frozen, operation): [*prefix, "--brewdoc-internal", operation, *operands[operation]]
                       for (platform, frozen, operation), prefix in expected.items()}, "no child may evaluate interpreter code"
+
+
+def test_dns_child_takes_every_host_name_as_one_operand():
+    # GIVEN names that servers have, and operands that could be read as something else
+    hosts = {**dict.fromkeys(("my_site.example.com", "_a.example.com", "a-.example.com", "-a.localhost", "2606:4700::1"), "no refusal"),
+             "a b": "Invalid internal host", "b\u00fccher.example": "Invalid internal host"}
+    # WHEN each is handed to the child
+    found = {host: refusal(_standalone.child_command, "dns", host, "443", "43210") for host in hosts}
+    command = _standalone.child_command("dns", "-a.localhost", "443", "43210")
+    operands = _standalone._child_arguments("dns", command[-3:])
+    # THEN only signs outside host names are refused, and a leading hyphen makes no option
+    assert (found, operands) == (hosts, ("-a.localhost", 443, 43210)), "a page must not be lost by its host name"
 
 
 def test_dns_lookup_bounds_its_child_and_names_every_refusal(tmp_path, monkeypatch):

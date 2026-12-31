@@ -4,10 +4,11 @@
 
 from __future__ import annotations
 
+import encodings.idna
 import ipaddress
 import re
 import time
-from urllib.parse import quote, urlsplit, urlunsplit
+from urllib.parse import quote, unquote, urlsplit, urlunsplit
 
 from brewdoc import __version__
 from brewdoc.common import BrewdocError
@@ -15,19 +16,26 @@ from brewdoc.common import BrewdocError
 # Every request names this client, and page scripts read it from `navigator.userAgent`.
 _USER_AGENT = "Mozilla/5.0 (compatible; BrewDoc/%s)" % __version__.rpartition(".")[0]
 _BODY_LIMIT = 8 * 1048576
+# Ports of other services that browsers never open: "port blocking" of the Fetch Standard.
+_BLOCKED_PORTS = frozenset(map(int, (
+    "0 1 7 9 11 13 15 17 19 20 21 22 23 25 37 42 43 53 69 77 79 87 95 101 102 103 104 109 110 111 113 115 117 119 123 135 137 "
+    "139 143 161 179 389 427 465 512 513 514 515 526 530 531 532 540 548 554 556 563 587 601 636 989 990 993 995 1719 1720 "
+    "1723 2049 3659 4045 4190 5060 5061 6000 6566 6665 6666 6667 6668 6669 6679 6697 10080").split()))
+_DOTS = re.compile("[.\u3002\uff0e\uff61]")
+_KEPT_LETTERS = re.compile("([\u00df\u03c2\u200c\u200d])")  # The `idna` codec replaces or drops them. Browsers keep them, joiners only in some scripts.
 _HEADER_LIMIT = 16 * 1024
 # The only script stops that keep the acquired HTML, with the snapshot kind and error category of each.
-QUOTA_LABELS = {"storage": "initial_html_storage_fallback", "timers": "initial_html_timer_fallback",
-                "jobs": "initial_html_job_fallback", "script_size": "initial_html_script_size_fallback"}
+QUOTA_LABELS = {"storage": "initial_html_storage_fallback", "jobs": "initial_html_job_fallback",
+                "script_size": "initial_html_script_size_fallback", "bytes": "initial_html_bytes_fallback"}
 # Headers whose identical copies mean one value; repeated framing or encoding headers stay ambiguous.
 _REPEATABLE = frozenset({"content-type", "content-length", "content-disposition", "location"})
 # Headers that browsers leave out of a request of a page: the forbidden names of the Fetch Standard, and `User-Agent`.
 _DROPPED = re.compile(
     r"cookie2?|set-cookie|host|origin|referer|user-agent|proxy-.*|sec-.*|access-control-request-.*|via|date|dnt|te|trailer|"
     r"expect|upgrade|connection|keep-alive|content-length|transfer-encoding|accept-(?:charset|encoding)")
-# Those, and all that name a user, the sender or another method: a page never sets them.
+# Those, and all that name the sender or another method: a page never sets them.
 _NEVER = re.compile(
-    _DROPPED.pattern + r"|set-cookie2|authorization|forwarded|x-forwarded-.*|x-real-ip|"
+    _DROPPED.pattern + r"|set-cookie2|forwarded|x-forwarded-.*|x-real-ip|"
     r"x-http-method(?:-override)?|x-method-override")
 _NO_CREDENTIAL = re.compile(r"(?:(?:basic|bearer|jwt|token)\s*)?(?:null|undefined)?", re.I)
 # Values that a browser sends to another site without asking it; every other header needs its permission.
@@ -136,12 +144,42 @@ def _plain_path(path: str) -> str:
     return "/" + "/".join(kept + [""] * (name in (".", "..")))
 
 
+def _port(scheme: str, port: int | None = None) -> int:
+    """Return the port of an address, or without one that of its scheme."""
+    return port or (443 if scheme == "https" else 80)
+
+
+def _host_label(label: str) -> str:
+    """Write one label of a host in ASCII as browsers do: the codec would turn `ß` into `ss`, which is another site."""
+    if not label.isascii():
+        label = "".join(piece if _KEPT_LETTERS.fullmatch(piece) else encodings.idna.nameprep(piece)
+                        for piece in _KEPT_LETTERS.split(label))
+    if label.isascii():
+        return label
+    if label.startswith("xn--"):
+        raise UnicodeError("label starts with an ACE prefix")
+    return "xn--" + label.encode("punycode").decode("ascii")
+
+
+def _number_host(host: str) -> str:
+    """Write an IPv4 address in any spelling that browsers read, such as `127.1` or `0x7f.1`, with four decimal numbers."""
+    parts = host.split(".")
+    if not re.fullmatch(r"[0-9]+|0x[0-9a-f]*", parts[-1]):
+        return host
+    if len(parts) > 4 or not all(re.fullmatch(r"0[0-7]*|[1-9][0-9]*|0x[0-9a-f]*", part) for part in parts):
+        raise ValueError("host is no IPv4 address")
+    *first, last = (int(part[2:] or "0", 16) if part.startswith("0x") else int(part, 8 if part[0] == "0" else 10) for part in parts)
+    if max(first, default=0) > 255 or last >= 256 ** (4 - len(first)):
+        raise ValueError("host is no IPv4 address")
+    return str(ipaddress.IPv4Address(last + sum(number << 24 - 8 * index for index, number in enumerate(first))))
+
+
 def _validate_url(url: str) -> str:
     """Canonicalize one unambiguous HTTP(S) URL without changing its query values."""
     if (not isinstance(url, str) or not url or len(url.encode("utf-8", "surrogatepass")) > 8192
             or any(ord(char) <= 32 or ord(char) == 127 or char.isspace()
                    or 0xD800 <= ord(char) <= 0xDFFF for char in url)
-            or "\\" in url or re.search(r"%(?![0-9A-Fa-f]{2})", url)):
+            or "\\" in url):
         raise URLSyntaxError("URL syntax refused")
     try:
         parts = urlsplit(url)
@@ -149,34 +187,37 @@ def _validate_url(url: str) -> str:
             raise URLPolicyError("URL scheme refused")
         if "@" in parts.netloc:
             raise URLPolicyError("URL credentials refused")
-        host = parts.hostname
+        # `hostname` would make a last `\u03a3` the letter `\u03c2`, which is another site.
+        host = urlsplit("//" + parts.netloc.replace("\u03a3", "\u03c3")).hostname or ""
         port = parts.port
-        expected = 443 if parts.scheme == "https" else 80
+        if ":" not in host:
+            host = _DOTS.sub(".", unquote(host, errors="strict").replace("\u03a3", "\u03c3").lower())
         if not host or "%" in host or host.endswith(".."):
             raise URLPolicyError("URL host refused")
-        if parts.netloc.endswith(":") or port not in (None, expected):
+        if port in _BLOCKED_PORTS:
             raise URLPolicyError("URL port refused")
-        if ":" in host:
+        if "]" in parts.netloc:
             host = "[%s]" % ipaddress.IPv6Address(host).compressed
         else:
-            host = host.rstrip(".").encode("idna").decode("ascii").lower()
+            host = ".".join(map(_host_label, host.rstrip(".").split("."))).lower()
             if not host or len(host) > 253 or any(not re.fullmatch(
-                    r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label) for label in host.split(".")):
+                    r"[a-z0-9_-]{1,63}", label) for label in host.split(".")):
                 raise URLPolicyError("URL host refused")
-            if re.fullmatch(r"[0-9.]+", host) or host.startswith("0x"):
-                host = str(ipaddress.IPv4Address(host))
-        explicit_port = parts.netloc.rsplit(":", 1)[-1]
-        if port is not None and explicit_port != str(expected):
-            raise URLPolicyError("URL port refused")
+            host = _number_host(host)
+        if port not in (None, _port(parts.scheme)):
+            host += ":%d" % port
         return urlunsplit((parts.scheme, host, _plain_path(parts.path), parts.query, parts.fragment))
     except (ValueError, UnicodeError) as exc:
         raise URLSyntaxError("URL host refused") from exc
 
 
 def _browser_target(value: str) -> str:
-    """Percent-encode whitespace in a redirect target like a browser before validation."""
+    """Percent-encode whitespace in a redirect target like a browser before validation. A `\\` means `/`, but not in the query."""
     value = value.translate(dict.fromkeys(map(ord, "\t\n\r"))).strip("".join(map(chr, range(33))))
-    return "".join(quote(char, safe="") if ord(char) <= 32 or ord(char) == 127 or char.isspace() else char
+    path = re.match(r"[^?#]*", value)[0]
+    if not re.match(r"(?!https?:)[a-z][a-z0-9+.-]*:", path, re.I):
+        value = path.replace("\\", "/") + value[len(path):]
+    return "".join(quote(char, safe="") if ord(char) <= 32 or ord(char) == 127 or char.isspace() or char == "\\" else char
                    for char in value)
 
 
@@ -209,7 +250,7 @@ def _refused_header(headers: dict[str, object]) -> str | None:
     for name, value in headers.items():
         # Many servers read `_`, and some read any other sign in a name, as `-`.
         if (not re.fullmatch(r"[!#$%&'*+.^_`|~0-9a-z-]{1,64}", name) or _NEVER.fullmatch(re.sub("[^0-9a-z]", "-", name))
-                or type(value) is not str or not re.fullmatch(r"[\t\x20-\x7e]{0,1024}", value)):
+                or type(value) is not str or not re.fullmatch(r"[\t\x20-\x7e]{0,8192}", value)):
             return name
     return "" if sum(len(name) + len(value) for name, value in headers.items()) > _HEADER_LIMIT else None
 
@@ -222,7 +263,7 @@ def _needs_permission(headers: dict[str, str]) -> list[str]:
 
 def _permits(status: int, headers: tuple[tuple[str, str], ...], origin: str, names: list[str],
              credentials: bool = False) -> bool:
-    """Read the answer to a CORS preflight. For a request with credentials it must name all, and `*` permits nothing."""
+    """Read the answer to a CORS preflight. `*` never permits `authorization`, and for a request with credentials nothing."""
     try:
         allowed = _header(headers, "access-control-allow-origin")
         if credentials and (allowed == "*" or _header(headers, "access-control-allow-credentials") != "true"):
@@ -231,7 +272,8 @@ def _permits(status: int, headers: tuple[tuple[str, str], ...], origin: str, nam
         return False
     listed = {item.strip().lower() for key, value in headers if key.lower() == "access-control-allow-headers"
               for item in value.split(",")}
-    return 200 <= status < 300 and allowed in ("*", origin) and ("*" in listed and not credentials or listed.issuperset(names))
+    needed = {"authorization"}.intersection(names) if "*" in listed and not credentials else names
+    return 200 <= status < 300 and allowed in ("*", origin) and listed.issuperset(needed)
 
 
 def _request_target(parts) -> str:

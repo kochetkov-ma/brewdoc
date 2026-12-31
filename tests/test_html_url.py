@@ -180,7 +180,7 @@ def test_duplicate_cors_headers_reach_the_js_policy_owner_unchanged(htmlurl, mon
     # GIVEN an API response with ambiguous CORS grants.
     headers = (("Access-Control-Allow-Origin", "*"), ("Access-Control-Allow-Origin", "https://other.test"))
     response = {"status": 200, "headers": headers, "entity": b"data", "body": b"data"}
-    monkeypatch.setattr(htmlurl, "_request", lambda *args: dict(response))
+    monkeypatch.setattr(htmlurl, "_request", lambda *args, **options: dict(response))
     assert len(headers) == 2, "The ambiguity must contain two original header fields."
     # WHEN guarded acquisition completes its transport and byte policy.
     captured = htmlurl._fetch("https://example.com/data", kind="api", origin="https://other.test")
@@ -258,7 +258,7 @@ def test_non_success_and_unapproved_redirect_statuses_refuse_without_retry(htmlu
     def refusal(status):
         """Return the reason and the requests of one answer."""
         hop = {"status": status, "headers": (HTML_TYPE, ("Location", "/other")), "entity": b"", "body": b""}
-        monkeypatch.setattr(htmlurl, "_request", lambda url, *args: (calls.append((status, url)), hop)[1])
+        monkeypatch.setattr(htmlurl, "_request", lambda url, *args, **options: (calls.append((status, url)), hop)[1])
         with pytest.raises(BrewdocError) as refused_status:
             htmlurl._fetch(PAGE)
         return str(refused_status.value)
@@ -293,7 +293,17 @@ def test_pinned_https_connection_verifies_hostname_and_keeps_tls_required(htmlur
 def test_valid_url_keeps_its_resource_and_normalizes_only_host_and_default_port(htmlurl):
     # GIVEN absolute HTTP addresses with an escaped path, a query, a fragment, a Unicode or IPv6 host and default ports
     urls = {"https://ExAmPle.COM:443/docs?token=secret#part": "https://example.com/docs?token=secret#part",
+            "https://my_site.Example.com./": "https://my_site.example.com/", "https://-a-.example.com/100%?q=%": "https://-a-.example.com/100%?q=%",
+            "http://nas:8443/a/../b": "http://nas:8443/b", "http://example.com:443/": "http://example.com:443/",
+            "https://example.com:/": "https://example.com/", "https://[2606:4700:4700::1111]:0444/": "https://[2606:4700:4700::1111]:444/",
             "http://example.com:80": "http://example.com/", "https://example.com/a%2Fb?q=a%26b": "https://example.com/a%2Fb?q=a%26b",
+            "https://fa\u00df.de/": "https://xn--fa-hia.de/", "https://\u03b2\u03cc\u03bb\u03bf\u03c2.com/": "https://xn--nxasmm1c.com/",
+            "https://a\u200cb\u3002de/": "https://xn--ab-j1t.de/", "https://a\u200db.de/": "https://xn--ab-m1t.de/",
+            **dict.fromkeys(("https://a.de./", "https://a.de\u3002/", "https://a.de\uff0e/", "https://a.de\uff61/"), "https://a.de/"),
+            **dict.fromkeys(("https://\u0392\u038c\u039b\u039f\u03a3/", "https://%CE%92%CE%8C%CE%9B%CE%9F%CE%A3/"), "https://xn--nxasmq6b/"),
+            "https://\u0395\u039b\u039b\u0386\u03a3-\u039d\u0388\u0391.gr/": "https://xn----olbeqq0bas6c.gr/", "https://exam%70le.com/": "https://example.com/",
+            **dict.fromkeys(("http://127.1/", "http://2130706433/", "http://0177.0.0.1/", "http://0x7f.1/", "http://127.0x1/", "http://0x7f000001/",
+                             "http://%31%32%37.1/", "http://127.0.0.1./"), "http://127.0.0.1/"),
             "https://b\u00fccher.example/\u6771\u4eac": "https://xn--bcher-kva.example/\u6771\u4eac",
             "https://[2606:4700:4700::1111]:443/": "https://[2606:4700:4700::1111]/",
             "https://example.com/" + "a" * 8172: "https://example.com/" + "a" * 8172,
@@ -304,7 +314,7 @@ def test_valid_url_keeps_its_resource_and_normalizes_only_host_and_default_port(
             "https://example.com" + "/a" * 1500 + "/.." * 1499: "https://example.com/a/"}
     # WHEN each is validated
     found = {url: htmlurl._validate_url(url) for url in urls}
-    # THEN only dot segments go, as in browsers, and all else stays exact, up to 8,192 bytes
+    # THEN only the host and dot segments change, as in browsers, which refuse a joiner between Latin letters, up to 8,192 bytes
     assert found == urls, "normalization must not reinterpret what the reader asked for"
 
 
@@ -314,13 +324,13 @@ SCHEME, HOST_REFUSED, SYNTAX = "URL scheme refused", "URL host refused", "URL sy
 def test_unsafe_or_ambiguous_url_is_refused(htmlurl):
     # GIVEN unsupported, ambiguous, malformed and oversized addresses, each with its reason
     urls = {"file:///etc/passwd": SCHEME, "ftp://example.com/a": SCHEME, "//example.com/a": SCHEME, "https:///a": HOST_REFUSED,
-            "https://user:password@example.com/": "URL credentials refused", "https://example.com:444/": "URL port refused",
-            "http://example.com:443/": "URL port refused", "https://example.com:/": "URL port refused",
-            "https://example.com:invalid/": HOST_REFUSED, "https://example.com/%GG": SYNTAX, "https://example.com/%": SYNTAX,
+            "https://user:password@example.com/": "URL credentials refused", "https://example.com:25/": "URL port refused",
+            "http://example.com:6667/": "URL port refused", "https://example.com:65536/": HOST_REFUSED,
+            "https://example.com:invalid/": HOST_REFUSED, "https://a%3a25/": HOST_REFUSED, "https://a%2fb/": HOST_REFUSED, "https://%ff.de/": HOST_REFUSED, "https://a..b/": HOST_REFUSED, "https://a.\u3002/": HOST_REFUSED, "https://a\uff0e\uff61/": HOST_REFUSED, "https://\u3002/": HOST_REFUSED,
             "https://example.com/\nsecret": SYNTAX, "https://example.com/\x00secret": SYNTAX,
-            "https://example.com\\@evil.example/": SYNTAX, "https://127.1/": HOST_REFUSED, "https://2130706433/": HOST_REFUSED,
-            "https://0177.0.0.1/": HOST_REFUSED, "https://0x7f000001/": HOST_REFUSED, "https://[fe80::1%25en0]/": HOST_REFUSED,
-            "https://example.com:444/a/../b": "URL port refused", "https://u:p@example.com/%2e%2e/": "URL credentials refused",
+            "https://example.com\\@evil.example/": SYNTAX, "https://1.2.3.256/": HOST_REFUSED, "https://4294967296/": HOST_REFUSED,
+            "https://08.1/": HOST_REFUSED, "https://1_0.0.0.1/": HOST_REFUSED, "https://1.2.3.4.5/": HOST_REFUSED, "https://xn--\u00df.de/": HOST_REFUSED, "https://%s\u00df.de/" % ("a" * 60): HOST_REFUSED, "https://[fe80::1%25en0]/": HOST_REFUSED,
+            "https://example.com:25/a/../b": "URL port refused", "https://u:p@example.com/%2e%2e/": "URL credentials refused",
             "https://example.com/" + "a" * 8173: SYNTAX, "https://example.com/" + "\u00e9" * 4087: SYNTAX}
     found = {}
     # WHEN each is validated
@@ -520,7 +530,7 @@ def test_private_dns_hard_failure_preserves_existing_output_and_exact_safe_recei
             "soft_window_origin": None, "timeout_seconds": 30.0, "http_status": None, "redirect_count": 0,
             "challenge": None, "charset": None, "charset_source": None, "render_js": None,
         },
-        "hint": "Private addresses are refused. Save the page as .html and convert the file.",
+        "hint": "The address is inside your network. Only the address you type can be private: type it and add --allow-private.",
     }
     # THEN the whole refusal is sanitized and no snapshot or output is published
     assert (result, out.read_bytes(), sorted(path.name for path in tmp_path.iterdir())) == (
@@ -788,34 +798,22 @@ def test_document_runs_no_script_in_any_mode(htmlurl, monkeypatch, tmp_path, mod
     ), "documents must skip the engine and say so in the receipt"
 
 
-def test_url_document_magic_mismatch_refuses_at_media_with_the_claimed_route(htmlurl, monkeypatch, tmp_path):
-    # GIVEN a Word document that is labelled as a PDF
-    url = "https://example.com/files/report"
-    calls = serve(htmlurl, monkeypatch, {url: ok((("Content-Type", "application/pdf"),), docx_bytes(tmp_path / "source.docx"))})
-    assert calls == [], "acquisition starts without a request"
-    # WHEN static URL acquisition classifies the response
-    result = htmlurl._run_url(url)
-    # THEN the refusal has the fields of the claimed route and names both formats
-    assert (result, calls) == ((1, dict(refused(ROUTES[".pdf"], url, url, "media", url, http_status=200), **because(
-        "URL document does not match its media type: labelled a PDF (.pdf), holds a Word document (.docx)")), ""), [url]), \
-        "a contradiction must refuse under the claimed route"
-
-
-def test_url_document_with_article_refuses_at_options_after_classification(htmlurl, monkeypatch, tmp_path):
-    # GIVEN a PDF response requested in article mode
-    url = "https://example.com/files/report"
-    body = pdf_bytes(tmp_path)
-    calls = serve(htmlurl, monkeypatch, {url: ok((("Content-Type", "application/pdf"),), body)})
-    response = {"entity_bytes": len(body), "entity_sha256": sha256(body),
-                "body_bytes": len(body), "body_sha256": sha256(body)}
-    assert calls == [], "acquisition starts without a request"
-    # WHEN URL acquisition classifies the document
-    result = htmlurl._run_url(url, article=True)
-    # THEN article mode refuses with the trusted option message under the PDF route
-    assert (result, calls) == ((1, dict(
-        refused(ROUTES[".pdf"], url, url, "options", None, final_url=url, response=response, http_status=200),
-        **because("--article is an HTML-only option")), ""), [url]), \
-        "--article with a document URL must refuse at options with the detected route"
+def test_url_document_ignores_the_options_of_web_pages(htmlurl, monkeypatch, tmp_path):
+    # GIVEN a PDF, a text answer and the two options that only web pages have
+    url, pages = "https://example.com/files/report", {
+        "pdf": (("application/pdf", pdf_bytes(tmp_path)), ".pdf"), "json": (("application/json", b'{"fare": 25}'), ".txt")}
+    plain, results = {}, {}
+    # WHEN URL acquisition converts each without and with them
+    for name, ((media, body), _suffix) in pages.items():
+        serve(htmlurl, monkeypatch, {url: ok((("Content-Type", media),), body)})
+        plain[name] = htmlurl._run_url(url, body_only=True)[2]
+        for option in ({"article": True}, {"links": False}):
+            code, receipt, markdown = htmlurl._run_url(url, body_only=True, **option)
+            results[name, *option] = (code, receipt["route"], receipt["acquisition"]["errors"], markdown)
+    # THEN the text is the same, and the receipt names the ignored option
+    assert results == {(name, option): (0, ROUTES[suffix].name, [{"category": "option_not_applied", "resource_url": url}], plain[name])
+                       for name, (_answer, suffix) in pages.items() for option in ("article", "links")}, \
+        "an option that does not apply must not cost the text"
 
 
 def test_url_text_transcoded_past_the_document_cap_refuses_at_resource(htmlurl, monkeypatch):
@@ -856,7 +854,7 @@ def test_main_document_fetch_accepts_a_document_body_over_the_page_cap(htmlurl, 
     # GIVEN a 100-byte PDF response over the 64-byte page cap
     body = b"%PDF-" + b"a" * 95
     hop = ok((("Content-Type", "application/pdf"),), body)
-    monkeypatch.setattr(htmlurl, "_request", lambda *args: dict(hop))
+    monkeypatch.setattr(htmlurl, "_request", lambda *args, **options: dict(hop))
     monkeypatch.setattr(htmlurl, "_BODY_LIMIT", 64)
     assert len(body) == 100, "the body must exceed the page cap"
     # WHEN the main document fetch validates the response size
@@ -892,7 +890,7 @@ def test_redirect_location_whitespace_is_percent_encoded_before_validation(htmlu
     # GIVEN Location values with raw whitespace or bytes that http.client decoded as Latin-1
     site, start = "https://example.com", "https://example.com/start"
     targets = {"/a b": "/a%20b", "\t /a b\r\n": "/a%20b", "/caf\xc3\xa9 menu": "/caf\u00e9%20menu", "/a\xa0b": "/a%A0b",
-               "/x\u3000y": "/x%E3%80%80y"}
+               "/x\u3000y": "/x%E3%80%80y", "/a%": "/a%", "\\a\\b?c=\\d": "/a/b?c=%5Cd", "https:\\\\example.com\\@b": "/@b"}
     found = {}
     # WHEN acquisition follows each
     for location, target in targets.items():
@@ -900,7 +898,7 @@ def test_redirect_location_whitespace_is_percent_encoded_before_validation(htmlu
         found[location] = (htmlurl._fetch(start)["final_url"], calls)
     # THEN each target is written as a browser writes it
     assert found == {location: (site + target, [start, site + target]) for location, target in targets.items()}, \
-        "whitespace in a Location must not refuse the redirect"
+        "whitespace, `%` or `\\\\` in a Location must not refuse the redirect"
 
 
 def redirect_chain(last_status):
@@ -916,33 +914,23 @@ def test_url_refusal_reports_its_real_stage_and_redacted_failing_url(htmlurl, mo
     target, encoding, site = "URL redirect target refused", "URL html encoding refused", "https://example.com/"
     limit = "URL redirect limit exceeded after 10 hops (last status %d)"
 
-    def page_as(content_type):
-        """Answer the page under one content type."""
-        return {SECRET_URL: ok((("Content-Type", content_type),), b"<p>x</p>")}
-
     table = {
-        "lone percent": ({SECRET_URL: moved("/a%")}, ("redirect", target, SECRET_SHOWN, 1, 302, 0)),
-        "backslash": ({SECRET_URL: moved("/a\\b")}, ("redirect", target, SECRET_SHOWN, 1, 302, 0)),
-        "credentials": ({SECRET_URL: moved("https://user:pw@example.com/")}, ("redirect", target, SECRET_SHOWN, 1, 302, 0)),
+        "blocked port": ({SECRET_URL: moved("https://example.com:25/a")}, ("redirect", target, site[:-1] + ":25/a", 1, 302, 0)),
+        "credentials": ({SECRET_URL: moved("https://user:pw@example.com/")}, ("redirect", target, site, 1, 302, 0)),
         "no location": ({SECRET_URL: {"status": 302, "headers": (), "entity": b"", "body": b""}},
                         ("redirect", target, SECRET_SHOWN, 1, 302, 0)),
-        "downgrade": ({SECRET_URL: moved("http://example.com/plain")},
-                      ("redirect", "URL HTTPS downgrade refused", SECRET_SHOWN, 1, 302, 0)),
+        "circle": ({SECRET_URL: moved(SECRET_URL)}, ("redirect", "URL redirect repeated", SECRET_SHOWN, 1, 302, 0)),
+        "one byte too long by https": ({SECRET_URL: moved("http://example.com/".ljust(8192, "a"))},
+                                       ("redirect", target, "http://example.com/".ljust(8192, "a"), 1, 302, 0)),
         "missing page behind a redirect": (
             {SECRET_URL: moved("/next"), site + "next": dict(ok((HTML_TYPE,), b""), status=404)},
             ("status", "URL HTTP status refused: 404", site + "next", 2, 404, 1)),
-        "forbidden": ({SECRET_URL: dict(ok((HTML_TYPE,), b"<p>blocked</p>"), status=403)},
+        "forbidden": ({SECRET_URL: dict(ok((HTML_TYPE,), b""), status=403)},
                       ("status", "URL HTTP status refused: 403", SECRET_SHOWN, 1, 403, 0)),
-        "two file names": ({SECRET_URL: ok((OCTET, ("Content-Disposition", 'attachment; filename="a.pdf"'),
-                                            ("Content-Disposition", 'attachment; filename="b.pdf"')), b"%PDF-")},
-                           ("media", "URL duplicate content-disposition header refused", SECRET_SHOWN, 1, 200, 0)),
-        "replacement charset": (page_as("text/html; charset=iso-2022-kr"), ("encoding", encoding, SECRET_SHOWN, 1, 200, 0)),
-        "two charsets": (page_as("text/html; charset=utf-8; charset=koi8-r"),
-                         ("encoding", "URL charset declared more than once", SECRET_SHOWN, 1, 200, 0)),
-        "two types with charsets": (page_as("text/html; charset=utf-8, text/html; charset=koi8-r"),
-                                    ("encoding", "URL charset declared more than once", SECRET_SHOWN, 1, 200, 0)),
-        "eleven hops": (redirect_chain(302), ("redirect", limit % 302, site + "hop10", 11, 302, 10)),
-        "eleven hops, last 307": (redirect_chain(307), ("redirect", limit % 307, site + "hop10", 11, 307, 10))}
+        "no text at all": ({SECRET_URL: ok((("Content-Type", "text/html; charset=foo"),), b"\1\2\xff")},
+                           ("encoding", encoding, SECRET_SHOWN, 1, 200, 0)),
+        "eleven hops": (redirect_chain(302), ("redirect", limit % 302, site + "hop11", 11, 302, 10)),
+        "eleven hops, last 307": (redirect_chain(307), ("redirect", limit % 307, site + "hop11", 11, 307, 10))}
 
     def run_chain(hops):
         """Return the whole result of one chain."""
@@ -1009,23 +997,17 @@ def test_sub_request_refusal_keeps_the_main_document_status_and_redirect_count(h
     script = "https://example.com/app.js"
     body = b"<html><body><p>article</p></body></html>"
     calls = serve(htmlurl, monkeypatch, {url: moved("/page"), page: ok((HTML_TYPE,), body),
-                                         script: moved("http://example.com/app.js")})
+                                         script: moved("http://other.example/app.js")})
     monkeypatch.setattr(htmljs, "_check_runtime", lambda **options: None)
     monkeypatch.setattr(htmljs, "render", lambda source, final_url, fetch, *args, **options: fetch(
         {"kind": "script", "url": script}))
-    response = {"entity_bytes": len(body), "entity_sha256": sha256(body),
-                "body_bytes": len(body), "body_sha256": sha256(body)}
-    expected = dict(refused(ROUTES[".html"], url, url, "redirect", script, **JS_ENVELOPE, final_url=page,
-                            response=response, counts={"requests": 3, "promise_jobs": 0, "timer_callbacks": 0},
-                            http_status=200, redirect_count=1, charset="UTF-8", charset_source="default"),
-                    reason="URL HTTPS downgrade refused",
-                    hint="A script of the page caused this. Use --render-js never to read the page without its "
-                         "scripts.")
     assert calls == [], "acquisition starts without a request"
     # WHEN JS acquisition fails on the script's redirect
-    result = htmlurl._run_url(url, render_js=True)
+    code, receipt, _markdown = htmlurl._run_url(url, render_js=True)
+    capture = receipt["acquisition"]
     # THEN status and redirect count describe the 200 page after one redirect, not the 302 script
-    assert (result, calls) == ((1, expected, ""), [url, page, script]), \
+    assert (code, capture["http_status"], capture["redirect_count"], capture["final_url"], capture["errors"], calls) == (
+        0, 200, 1, page, [{"category": "engine_stopped", "resource_url": script}], [url, page, script]), \
         "sub-request errors must not overwrite the main-document status or redirect count"
 
 
@@ -1204,26 +1186,32 @@ def test_connect_slice_bounds_only_tcp_connect_while_tls_keeps_the_remaining_dea
         "the connect slice must not shorten the TLS handshake"
 
 
-def test_main_document_request_offers_browser_accept_and_gzip_then_decodes_the_body(htmlurl, monkeypatch):
-    # GIVEN a gzip-compressed HTML response behind one public address
-    body = b"<p>public</p>"
+SCRIPT_ACCEPT = "text/javascript, application/javascript, */*;q=0.1"
+
+
+@pytest.mark.parametrize("kind,media,body,accept", [
+    ("html", HTML_TYPE, b"<p>public</p>", "text/html,application/xhtml+xml,*/*;q=0.8"),
+    ("script", ("Content-Type", "text/javascript"), b"say('public')", SCRIPT_ACCEPT),
+    ("module", ("Content-Type", "text/javascript"), b"say('public')", SCRIPT_ACCEPT)], ids=["html", "script", "module"])
+def test_request_offers_browser_accept_and_gzip_then_decodes_the_body(htmlurl, monkeypatch, kind, media, body, accept):
+    # GIVEN a gzip-compressed response behind one public address
     entity = gzip.compress(body, mtime=0)
-    connection = served(entity, (HTML_TYPE, ("Content-Encoding", "gzip"), ("Content-Length", str(len(entity)))))
+    connection = served(entity, (media, ("Content-Encoding", "gzip"), ("Content-Length", str(len(entity)))))
     monkeypatch.setattr(htmlurl, "_dns_lookup", lambda *args: ("93.184.216.34",))
     monkeypatch.setattr(htmlurl, "_connect", lambda *args: connection)
     assert len(entity) == 33, "the synthetic gzip entity must stay fixed"
-    # WHEN static acquisition fetches the main document
-    captured = htmlurl._fetch("https://example.com/page")
+    # WHEN acquisition fetches it as a page, script or module
+    captured = htmlurl._fetch("https://example.com/page", kind=kind)
     # THEN the GET offers a browser-like Accept and gzip, and the body is decoded
     assert (connection.requests, captured) == (
         [("GET", "/page", {"Host": "example.com", "User-Agent": htmlurl._USER_AGENT,
-                           "Accept": "text/html,application/xhtml+xml,*/*;q=0.8",
+                           "Accept": accept,
                            "Accept-Encoding": "gzip", "Connection": "close"})],
-        {"status": 200, "headers": (HTML_TYPE, ("Content-Length", "13")), "entity": entity, "body": body,
+        {"status": 200, "headers": (media, ("Content-Length", "13")), "entity": entity, "body": body,
          "requested_url": "https://example.com/page", "final_url": "https://example.com/page",
          "entity_sha256": sha256(entity), "body_sha256": sha256(body), "redirects": (),
          "hops": (htmlurl._Hop("https://example.com/page", False, size=33),)},
-    ), "the main request must negotiate documents and gzip like a browser"
+    ), "each request must negotiate types and gzip like a browser"
 
 
 def test_url_receipt_names_the_decoding_charset_and_its_source(htmlurl, monkeypatch, tmp_path):
@@ -1264,7 +1252,7 @@ def test_url_receipt_names_the_decoding_charset_and_its_source(htmlurl, monkeypa
 
 # Issue #66 page check and --render-js auto. Pages reduce D0 live captures of 2026-10-19 to their
 # markers; synthetic project-authored markup, source site named beside each constant.
-CAPTCHA = "URL captcha or bot challenge refused: %s (HTTP %d)"
+ONLY_CAPTCHA = "URL page has no readable text, only a captcha or bot check: %s"
 LOGIN = "URL login page refused"
 STATIC_SHELL = "URL page needs JavaScript; retry with --render-js auto"
 JS_SHELL = "URL page content was not produced by the bounded JavaScript engine"
@@ -1390,6 +1378,11 @@ def scripted(htmlurl, monkeypatch, hops, html):
     return events
 
 
+def captcha_cause(name):
+    """Return the first cause of a page that shows this check."""
+    return {"kind": "captcha", "name": name, "script_host": None, "script_line": None}
+
+
 def played(monkeypatch, html, *asks, errors=(), running=0, **capture):
     """Replace the engine: request each (kind, address) as the page would, then return `html` as the final page.
     Policy refusals and timeouts end the run as in the real parent process; other failures become errors of the page."""
@@ -1420,48 +1413,98 @@ def played(monkeypatch, html, *asks, errors=(), running=0, **capture):
 
 
 @pytest.mark.parametrize("hops,final,shown,challenge,reason,redirect_count,charset_source", [
-    ({PAGE: moved("/showcaptcha?cc=1"), CAPTCHA_URL: page_hop(SMARTCAPTCHA)}, CAPTCHA_URL,
-     "https://example.com/showcaptcha?cc=[redacted]", "yandex-smartcaptcha",
-     CAPTCHA % ("yandex-smartcaptcha", 200), 1, "meta"),
-    ({PAGE: page_hop(LOGIN_FORM % "Sign in")}, PAGE, PAGE, "login", LOGIN, 0, "default"),
-    ({PAGE: page_hop(BUNKERWEB)}, PAGE, PAGE, "bunkerweb", CAPTCHA % ("bunkerweb", 200), 0, "default"),
-], ids=["captcha-behind-a-redirect", "login", "proof-of-work"])
-def test_static_page_check_refuses_captcha_challenge_and_login_pages_with_a_plain_reason(
+    ({PAGE: moved("/showcaptcha?cc=1"), CAPTCHA_URL: page_hop('<meta charset="utf-8"><form action="/checkcaptcha"></form>')}, CAPTCHA_URL,
+     "https://example.com/showcaptcha?cc=[redacted]", "yandex-smartcaptcha", ONLY_CAPTCHA % "yandex-smartcaptcha", 1, "meta"),
+], ids=["captcha-behind-a-redirect"])
+def test_static_page_check_refuses_an_empty_captcha_page_with_a_plain_reason(
         htmlurl, monkeypatch, hops, final, shown, challenge, reason, redirect_count, charset_source):
-    # GIVEN a captcha or login page answered with HTTP 200
+    # GIVEN a page with nothing but a captcha, answered with HTTP 200
     calls = serve(htmlurl, monkeypatch, hops)
-    expected = page_refused(shown, hops[final]["body"], "challenge", reason, redirect_count=redirect_count,
-                            challenge=challenge, charset_source=charset_source)
+    expected = page_refused(shown, hops[final]["body"], "no_readable_text", reason, redirect_count=redirect_count,
+                            challenge=challenge, charset_source=charset_source,
+                            first_cause=captcha_cause(challenge))
     assert calls == [], "acquisition starts without a request"
     # WHEN static URL acquisition checks the decoded page
     result = htmlurl._run_url(PAGE)
-    # THEN it refuses at challenge, names the challenge and keeps the main-document status
+    # THEN it refuses, names the challenge and keeps the main-document status
     assert (result, calls) == ((1, expected, ""), list(hops)), \
-        "a captcha or login page must refuse with its name instead of converting as content"
+        "a mere captcha must refuse with its name instead of converting as content"
 
 
-def test_non_success_html_names_a_recognized_challenge_and_otherwise_keeps_the_status_refusal(htmlurl, monkeypatch):
-    # GIVEN failed answers with a challenge, a page shell or an undecodable challenge
-    marked = ("cf-mitigated", "challenge")
+def test_error_status_prints_its_page_and_only_an_answer_without_text_is_refused(htmlurl, monkeypatch):
+    # GIVEN error statuses with a page, a shell, a check or nothing to print, and scripts that would fill any page
+    marked, guard, plain = ("cf-mitigated", "challenge"), ("Server", "ddos-guard"), ("Content-Type", "text/plain")
+    on = '<meta http-equiv="refresh" content="0;url=/next"><p>Moved</p>'
+    login = '<title>Login</title><form><label>Password</label><input type="password"></form>'
+
+    def shown(text, *before, challenge=None, asked=(PAGE,), ran=False):
+        """Return the outcome of a page that is printed."""
+        return 0, "partial", challenge, [*before, "http_status_error"], text, [*asked], ran
+
+    def nothing(status, challenge=None, ran=False):
+        """Return the outcome of an answer without text."""
+        return 1, "refused", challenge, ["status"], "URL HTTP status refused: %d" % status, [PAGE], ran
+
     table = {
-        "cloudflare header": (403, (HTML_TYPE, marked), "<p>blocked</p>", ("challenge", "cloudflare", CAPTCHA % ("cloudflare", 403))),
-        "bunkerweb": (403, (HTML_TYPE,), BUNKERWEB, ("challenge", "bunkerweb", CAPTCHA % ("bunkerweb", 403))),
-        "qrator status": (439, (HTML_TYPE,), "<p>blocked</p>", ("challenge", "qrator", CAPTCHA % ("qrator", 439))),
-        "shell": (404, (HTML_TYPE,), HN_SHELL, ("status", None, "URL HTTP status refused: 404")),
-        "undecodable": (403, (("Content-Type", "text/html; charset=iso-2022-kr"), marked), CLOUDFLARE,
-                        ("status", None, "URL HTTP status refused: 403"))}
+        "text": (404, HTML_TYPE, "<h1>Gone</h1><p>No such kettle</p>", shown("# Gone\n\nNo such kettle")),
+        "plain text": (500, plain, "database down", shown("database down")),
+        "labels": (404, HTML_TYPE, "<button>Back to the shop</button>", shown(
+            "Back to the shop", "content_not_confirmed", "labels_only")),
+        "login": (401, HTML_TYPE, login, shown("Password", "login_page", challenge="login")),
+        "empty": (404, HTML_TYPE, " ", nothing(404)),
+        "no text": (503, HTML_TYPE, "<div></div>", nothing(503)),
+        "data": (500, ("Content-Type", "application/json"), '{"a":1}', shown('{"a":1}')),
+        "type refused with 200 too": (500, ("Content-Type", "image/png"), "PNG", nothing(500)),
+        "charset that no browser decodes": (403, ("Content-Type", "text/html; charset=iso-2022-kr"), CLOUDFLARE, shown(
+            "Enable JavaScript and cookies to continue", "charset_guessed", challenge="cloudflare")),
+        "app shell": (404, HTML_TYPE, HN_SHELL, shown("Rust results", ran=True)),
+        "app shell that may be a check": (403, HTML_TYPE, HN_SHELL, shown(
+            "This page will only work with JavaScript enabled", "content_not_confirmed")),
+        "cloudflare header": (403, (HTML_TYPE, marked), "<p>blocked</p>", shown("blocked", challenge="cloudflare")),
+        "bunkerweb": (403, HTML_TYPE, BUNKERWEB, shown(
+            "# COMPUTING PROOF OF WORK\n\nYour browser is solving a small puzzle. No action needed, you will be redirected.",
+            challenge="bunkerweb")),
+        "qrator status": (439, HTML_TYPE, "<p>blocked</p>", shown("blocked", challenge="qrator")),
+        "only a check": (403, (HTML_TYPE, marked), "<div></div>", nothing(403, "cloudflare")),
+        "empty check": (403, (HTML_TYPE, marked), "", nothing(403, "cloudflare")),
+        "missing page behind a guard": (404, (HTML_TYPE, guard), "<p>No such kettle</p>", shown("No such kettle")),
+        "page that leads on": (404, HTML_TYPE, on, (0, "static", None, [], "Kettles", [PAGE, PAGE.replace("page", "next")], False)),
+        "redirect without a target": (302, HTML_TYPE, "<p>Moved</p>", (0, "partial", None, ["redirect_stopped"], "Moved", [PAGE], False)),
+        **{"redirect without a target, " + name: (302, media, body, (
+            1, "refused", None, ["redirect"], "URL redirect target refused", [PAGE], False)) for name, media, body in (
+                ("no text", HTML_TYPE, "<div></div>"),)},
+        "redirect without a target, JSON": (302, ("Content-Type", "application/json"), '{"a":1}', (
+            0, "partial", None, ["redirect_stopped"], '{"a":1}', [PAGE], False)),
+        "check that leads on": (403, (HTML_TYPE, marked), on, shown("Moved", challenge="cloudflare")),
+        "guard that leads on": (403, (HTML_TYPE, ("X-DataDome", "protected")), on, shown("Moved", challenge="datadome")),
+        "app shell that may be a check, scripts forced": (403, HTML_TYPE, HN_SHELL, "always", shown(
+            "This page will only work with JavaScript enabled", "content_not_confirmed")),
+        **{"%s with %d" % (mark[1], status): (status, (HTML_TYPE, mark), "<p>No such kettle</p>", shown("No such kettle")) for status, mark in (
+            (400, guard), (410, ("X-DataDome", "protected")), (451, ("Server", "QRATOR")), (500, guard))}}
 
-    def answered(status, headers, html):
-        """Return the whole result of one failed answer."""
-        serve(htmlurl, monkeypatch, {PAGE: dict(ok(headers, html.encode()), status=status)})
-        return htmlurl._run_url(PAGE)
+    def answered(status, headers, body, mode="implicit"):
+        """Return exit code, capture status, check, categories, text or reason, requests and whether scripts ran."""
+        ran = []
+        headers = headers if isinstance(headers[0], tuple) else (headers,)
+        calls = serve(htmlurl, monkeypatch, {PAGE: dict(ok(headers, body.encode()), status=status),
+                                             PAGE.replace("page", "next"): page_hop("<p>Kettles</p>")})
+        played(monkeypatch, RENDERED_HN)
+        from brewdoc import htmljs
+        render = htmljs.render
+        monkeypatch.setattr(htmljs, "render", lambda *args, **known: (ran.append(1), render(*args, **known))[1])
+        code, receipt, markdown = htmlurl._run_url(PAGE, render_js=mode, body_only=True)
+        found = receipt["acquisition"]
+        note = ". HTTP status %d. Partial page capture. Some content may be missing." % status
+        assert (found["http_status"], receipt["reason"].endswith(note)) == ((status, True) if found["capture_status"] == "partial" else (
+            found["http_status"], False)), "the receipt must name the status of a printed page"
+        assert found["mode"] == ("javascript" if ran else "static"), "the receipt must not name an engine that never ran"
+        return (code, found["capture_status"], found["challenge"], [error["category"] for error in found["errors"]],
+                readable_markdown(markdown).strip() or receipt["reason"], calls, bool(ran))
 
-    # WHEN static URL acquisition receives each
-    found, facts = outcomes(table, answered)
-    # THEN a recognized challenge is named and anything else keeps its status
-    assert found == {name: (1, dict(refused(ROUTES[".html"], PAGE, PAGE, stage, PAGE, http_status=table[name][0],
-                                            challenge=challenge), **because(reason)), "")
-                     for name, (stage, challenge, reason) in facts.items()}, "a failed page must never count as a shell"
+    # WHEN plain URL conversion receives each
+    found, expected = outcomes(table, answered)
+    # THEN a reader gets what the server sent, with its status, and no script runs where it might answer a check
+    assert found == expected, "an error status must cost neither the text nor the warning"
 
 
 def test_non_success_html_on_an_unsupported_html_runtime_keeps_the_status_refusal(htmlurl, monkeypatch):
@@ -1471,8 +1514,8 @@ def test_non_success_html_on_an_unsupported_html_runtime_keeps_the_status_refusa
     calls = serve(htmlurl, monkeypatch, {PAGE: dict(ok((HTML_TYPE, ("cf-mitigated", "challenge")),
                                                        CLOUDFLARE.encode()), status=403)})
     monkeypatch.setattr(htmltext, "_SUPPORTED_RUNTIME", False)
-    expected = dict(refused(ROUTES[".html"], PAGE, PAGE, "status", PAGE, http_status=403),
-                    **because("URL HTTP status refused: 403"))
+    expected = page_refused(PAGE, CLOUDFLARE.encode(), "status", "URL HTTP status refused: 403", http_status=403,
+                            charset=None, charset_source=None)
     assert (calls, htmltext.LexborHTMLParser is None) == ([], False), \
         "the parser stays importable; only runtime support is off"
     # WHEN static URL acquisition receives it
@@ -1482,13 +1525,15 @@ def test_non_success_html_on_an_unsupported_html_runtime_keeps_the_status_refusa
         "an unsupported HTML runtime must never parse a non-2xx page to name its challenge"
 
 
-def test_success_html_on_an_unsupported_html_runtime_refuses_at_prerequisites_before_decoding(htmlurl, monkeypatch):
-    # GIVEN an ordinary 200 article while the HTML runtime is unsupported but the parser imported
-    from brewdoc import htmltext
+@pytest.mark.parametrize("article", (ARTICLE, "<div>" * 600 + ARTICLE), ids=("flat", "deep"))
+def test_success_html_on_an_unsupported_html_runtime_refuses_at_prerequisites_before_decoding(htmlurl, monkeypatch, article):
+    # GIVEN a 200 article while the HTML runtime is unsupported, but the parser imported except where depth is measured
+    from brewdoc import _htmldepth, htmltext
 
-    calls = serve(htmlurl, monkeypatch, {PAGE: page_hop(ARTICLE)})
+    calls = serve(htmlurl, monkeypatch, {PAGE: page_hop(article)})
     monkeypatch.setattr(htmltext, "_SUPPORTED_RUNTIME", False)
-    expected = page_refused(PAGE, ARTICLE.encode(), "prerequisites", "URL HTML parser unavailable",
+    monkeypatch.setattr(_htmldepth, "LexborHTMLParser", None)
+    expected = page_refused(PAGE, article.encode(), "prerequisites", "URL HTML parser unavailable",
                             charset=None, charset_source=None)
     assert (calls, htmltext.LexborHTMLParser is None) == ([], False), \
         "the parser stays importable; only runtime support is off"
@@ -1499,14 +1544,14 @@ def test_success_html_on_an_unsupported_html_runtime_refuses_at_prerequisites_be
         "an unsupported HTML runtime must refuse a 2xx page at prerequisites, never parse or convert it"
 
 
-def test_static_shell_page_refuses_at_javascript_required_and_names_the_auto_retry(htmlurl, monkeypatch):
+def test_static_shell_page_shows_its_notice_in_doubt(htmlurl, monkeypatch):
     # GIVEN a page that holds only an empty root and a script, and an observable JS runtime
     calls = scripted(htmlurl, monkeypatch, {PAGE: page_hop(HN_SHELL)}, RENDERED_HN)
     assert calls == [], "acquisition starts without a request"
     # WHEN static URL acquisition checks it
-    result = htmlurl._run_url(PAGE)
-    # THEN it refuses without a look at the engine and points at the mode that can help
-    assert (result, calls) == ((1, page_refused(PAGE, HN_SHELL.encode(), "javascript_required", STATIC_SHELL), ""), [PAGE]), \
+    result = htmlurl._run_url(PAGE, body_only=True)
+    # THEN its notice is printed in doubt without a look at the engine
+    assert (printed_in_doubt(result), calls) == ((0, "This page will only work with JavaScript enabled\n", ["content_not_confirmed"], None), [PAGE]), \
         "an empty shell must not count as content"
 
 
@@ -1576,18 +1621,51 @@ def test_auto_keeps_an_ordinary_page_static(htmlurl, monkeypatch, tmp_path, mode
     ), "auto must stay static when the page is not a JavaScript shell"
 
 
-def test_auto_refuses_a_shell_that_the_engine_did_not_fill(htmlurl, monkeypatch):
+def test_page_without_text_prints_its_labels_but_no_values(htmlurl, monkeypatch):
+    # GIVEN a page of fields, buttons and frames, some hidden, whose fields hold values
+    fields = ('<label><textarea>SECRET</textarea></label><textarea placeholder="Your wish">SECRET</textarea><input value="SECRET" placeholder="Name">'
+              '<input type="hidden" value="SECRET"><input type="SUBMIT" value="Buy now"><button value="SECRET">Clear</button>'
+              '<iframe title="Map" src="/map?key=SECRET"></iframe><iframe hidden title="Counter"></iframe><iframe title="Tag" width="0" height="0"></iframe><div hidden><iframe title="Pixel"></iframe></div>')
+    serve(htmlurl, monkeypatch, {PAGE: page_hop(fields)})
+    # WHEN static URL acquisition reads it
+    result = htmlurl._run_url(PAGE, body_only=True)
+    # THEN each visible label is printed, and nothing that a field or an address holds
+    assert printed_in_doubt(result) == (
+        0, "Your wish\n\nName\n\nBuy now\n\nClear\n\nMap\n\n%s\n" % (PAGE.partition("?")[0].rsplit("/", 1)[0] + "/map"),
+        ["content_not_confirmed", "labels_only"], None), "labels must show without values"
+
+
+AWS_WAF_TEXT = ("# JavaScript is disabled\n\nIn order to continue, we need to verify that you're not a robot. This requires JavaScript. "
+                "Enable JavaScript and then reload the page.\n")
+
+
+def printed_in_doubt(result):
+    """Return exit code, text, error categories and challenge of a page that is printed as partial."""
+    code, receipt, markdown = result
+    acquisition = receipt["acquisition"]
+    assert (acquisition["capture_status"], acquisition["refusal_stage"]) == ("partial", None), "the page must be in doubt"
+    return code, readable_markdown(markdown), [error["category"] for error in acquisition["errors"]], acquisition["challenge"]
+
+
+def test_login_page_is_printed_with_its_name(htmlurl, monkeypatch):
+    # GIVEN a page with nothing but a login form
+    calls = serve(htmlurl, monkeypatch, {PAGE: page_hop(LOGIN_FORM % "Sign in")})
+    # WHEN static URL acquisition reads it
+    result = htmlurl._run_url(PAGE, body_only=True)
+    # THEN what a reader sees is printed, and the receipt names the login
+    assert (printed_in_doubt(result), calls) == ((0, "Sign in\n\nContinue\n", ["login_page", "labels_only"], "login"), [PAGE]), "a login page must not be refused"
+
+
+def test_auto_shows_the_notice_of_a_shell_that_the_engine_did_not_fill(htmlurl, monkeypatch):
     # GIVEN a static shell whose JS capture is still a shell
     events = scripted(htmlurl, monkeypatch, {PAGE: page_hop(HN_SHELL)}, HN_SHELL)
-    expected = page_refused(PAGE, HN_SHELL.encode(), "javascript_required", JS_SHELL, **(JS_ENVELOPE | {
-        "engine": RAN_ENGINE, "pending": SETTLED, "render_js": "auto",
-        "counts": {"requests": 1, "promise_jobs": 2, "timer_callbacks": 1}}))
     assert events == [], "acquisition starts without events"
     # WHEN URL acquisition runs JS on it
-    result = htmlurl._run_url(PAGE, render_js="auto")
-    # THEN it refuses with the JS shell reason and keeps the run's engine and work counts
-    assert (result, events) == ((1, expected, ""), ["runtime", PAGE, ("render", HN_SHELL, PAGE)]), \
-        "an empty JS capture must refuse instead of converting the shell"
+    result = htmlurl._run_url(PAGE, render_js="auto", body_only=True)
+    # THEN its notice is all there is to print, and the receipt says so
+    assert (printed_in_doubt(result), events) == (
+        (0, "This page will only work with JavaScript enabled\n", ["content_not_confirmed"], None), ["runtime", PAGE, ("render", HN_SHELL, PAGE)]), \
+        "an empty JS capture must not pass for a page with content"
 
 
 def test_static_shell_with_embedded_page_text_converts_a_partial_embedded_data_snapshot(htmlurl, monkeypatch, tmp_path):
@@ -1619,23 +1697,20 @@ def test_embedded_data_comes_from_the_static_source_when_the_capture_is_still_a_
     ), "a shell JS capture must fall back to embedded data from the static page, not the rendered DOM"
 
 
-@pytest.mark.parametrize("render_js,envelope,expected_events", [
-    ("implicit", {"render_js": "auto"}, [PAGE]), ("auto", {"render_js": "auto"}, ["runtime", PAGE]),
-    (True, JS_ENVELOPE, ["runtime", PAGE]),
+@pytest.mark.parametrize("render_js,expected_events", [
+    ("implicit", [PAGE]), ("auto", ["runtime", PAGE]), (True, ["runtime", PAGE]),
 ], ids=["default", "auto", "always"])
-def test_javascript_modes_refuse_a_challenge_before_running_any_script(
-        htmlurl, monkeypatch, render_js, envelope, expected_events):
+def test_javascript_modes_print_a_challenge_before_running_any_script(
+        htmlurl, monkeypatch, render_js, expected_events):
     # GIVEN a challenge that looks like a page shell, answered with HTTP 202, and an observable JS runtime
     html = aws_waf(AWS_WAF_GOKU)
     events = scripted(htmlurl, monkeypatch, {PAGE: dict(page_hop(html), status=202)}, RENDERED_HN)
-    expected = page_refused(PAGE, html.encode(), "challenge", CAPTCHA % ("aws-waf", 202), challenge="aws-waf",
-                            http_status=202, first_cause=UNSTARTED, **envelope)
     assert events == [], "acquisition starts without events"
     # WHEN URL acquisition checks the decoded page
-    result = htmlurl._run_url(PAGE, render_js=render_js)
-    # THEN the challenge is named with its status before any script runs
-    assert (result, events) == ((1, expected, ""), expected_events), \
-        "a challenge must refuse by its name, never as a JavaScript shell"
+    result = htmlurl._run_url(PAGE, render_js=render_js, body_only=True)
+    # THEN what it shows is printed under its name before any script runs
+    assert (printed_in_doubt(result), result[1]["acquisition"]["http_status"], events) == (
+        (0, AWS_WAF_TEXT, ["captcha"], "aws-waf"), 202, expected_events), "a challenge must be named, never read as a JavaScript shell"
 
 
 @pytest.mark.parametrize("render_js,envelope", [
@@ -1658,28 +1733,27 @@ def test_javascript_modes_check_the_runtime_before_any_request(htmlurl, monkeypa
     assert (result, calls) == ((1, expected, ""), []), "explicit JS must refuse before HTTP"
 
 
-def test_auto_without_a_started_engine_refuses_a_page_without_text(htmlurl, monkeypatch):
+def test_auto_without_a_started_engine_shows_the_page_in_doubt(htmlurl, monkeypatch):
     # GIVEN an empty shell and a loading placeholder, and an engine that is absent or gets no time to start
     from brewdoc import htmljs
 
     placeholder = '<main><p>Loading...</p></main><script src="app.js"></script>'
-    absent, missing = lambda: htmljs.JSUnavailableError("JS runtime unavailable"), "URL page needs JavaScript and the engine is unavailable"
-    table = {"empty root": (HN_SHELL, absent, ("prerequisites", missing)),
-             "placeholder": (placeholder, absent, ("prerequisites", missing)),
+    absent = lambda: htmljs.JSUnavailableError("JS runtime unavailable")
+    table = {"empty root": (HN_SHELL, absent, ("This page will only work with JavaScript enabled\n", ["javascript_unavailable"], None)),
+             "placeholder": (placeholder, absent, ("Loading...\n", ["javascript_unavailable"], None)),
              "placeholder without time": (placeholder, lambda: htmlurl.URLTimeoutError("startup deadline"),
-                                          ("javascript_required", JS_SHELL))}
+                                          ("Loading...\n", ["initial_html_timeout_fallback", "content_not_confirmed"], None))}
 
     def started(html, make):
-        """Return exit code, text, stage, reason and requests of one page."""
+        """Return the outcome and requests of one page."""
         calls = serve(htmlurl, monkeypatch, {PAGE: page_hop(html)})
         monkeypatch.setattr(htmljs, "_check_runtime", failing(lambda: make()))
-        code, receipt, markdown = htmlurl._run_url(PAGE, render_js="implicit")
-        return code, markdown, receipt["acquisition"]["refusal_stage"], receipt["reason"], calls
+        return *printed_in_doubt(htmlurl._run_url(PAGE, render_js="implicit", body_only=True)), calls
 
     # WHEN Auto detects the missing content
     found, facts = outcomes(table, started)
-    # THEN neither passes as a page, and nothing is requested twice
-    assert found == {name: (1, "", *fact, [PAGE]) for name, fact in facts.items()}, "a placeholder is no content"
+    # THEN each shows what it has in doubt, and nothing is requested twice
+    assert found == {name: (0, *fact, [PAGE]) for name, fact in facts.items()}, "a placeholder must not pass for content"
 
 
 @pytest.mark.parametrize("failure,expected", [
@@ -1688,9 +1762,9 @@ def test_auto_without_a_started_engine_refuses_a_page_without_text(htmlurl, monk
     (lambda js, url: url.URLTimeoutError("startup deadline"),
      (0, "Opening hours\n", "partial", "initial_html_timeout_fallback", "initial_html_timeout_fallback", True)),
     (lambda js, url: BrewdocError("engine identity differs"),
-     (1, "", "refused", None, "prerequisites", False)),
+     (0, "Opening hours\n", "partial", "static_html", "javascript_unavailable", True)),
 ], ids=["unavailable", "deadline", "integrity"])
-def test_auto_preserves_useful_static_text_only_for_recoverable_startup_failures(
+def test_auto_preserves_useful_static_text_when_the_engine_does_not_start(
         htmlurl, monkeypatch, failure, expected):
     # GIVEN visible opening hours and a separate empty target for a script
     from brewdoc import htmljs
@@ -1703,11 +1777,11 @@ def test_auto_preserves_useful_static_text_only_for_recoverable_startup_failures
     # WHEN the engine fails after the complete HTML arrives
     code, line, text = rendering_result(htmlurl._run_url(PAGE, render_js="implicit", body_only=True))
     capture = line["acquisition"]
-    # THEN a hard failure still refuses and a partial result carries a warning
+    # THEN the text stands, and the partial result names the failure and carries a warning
     assert (calls, code, text, capture["capture_status"], capture["snapshot"]["kind"],
             capture["errors"][0]["category"], line["reason"].endswith(PARTIAL_NOTICE)) == (
         [PAGE], *expected,
-    ), "Auto must preserve usable HTML only when startup failure allows recovery"
+    ), "Auto must preserve usable HTML whatever stops the engine"
 
 
 def test_auto_without_a_runtime_preserves_embedded_content_with_a_warning(htmlurl, monkeypatch, tmp_path):
@@ -1766,6 +1840,7 @@ def test_left_out_ads_and_banners_part_the_texts_around_them(htmlurl, monkeypatc
         "ad in a number": ("<p>Price 12%s34 EUR</p>" % ad, "Price 12 34 EUR"),
         "dialog between words": ("<div>Opening%shours</div>" % consent, "Opening hours"),
         "ad as a slide": ("<p>New</p>" + slide, "New"),
+        "ad as a slide of tiny-slider": ("<p>New</p>" + slide.replace("slick-slide", 'tns-item" id="s1'), "New"),
         "ad behind a dialog": ("<p>New</p>" + ad.replace("<ins", "<ins " + covered), "New"),
         "only a dialog": (consent, "Cookies"), "only a dialog behind another": (consent.replace("<div", "<div " + covered), "Cookies"),
         "only a closed dialog": (consent.replace("<div", '<div aria-hidden="true"'), "URL page has no readable text")}

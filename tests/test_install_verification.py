@@ -964,14 +964,14 @@ def pack_sized_npm(tmp_path, monkeypatch, size, name):
 
 
 @pytest.mark.parametrize("pack,limit,details", [
-    (prepare_sized_pair, 1_290_000, ["brewdoc.whl"]),
-    (prepare_sized_pair, 1_220_000, ["brewdoc.tar.gz"]),
-    (pack_sized_bundle, 18_600_000, ["brewdoc-linux-x64.tar.gz", "linux-x64"]),
-    (pack_sized_bundle, 17_800_000, ["brewdoc-macos-arm64.tar.gz", "macos-arm64"]),
-    (pack_sized_bundle, 17_400_000, ["brewdoc-windows-x64.zip", "windows-x64"]),
-    (pack_sized_bundle, 18_400_000, ["brewdoc-linux-arm64.tar.gz", "linux-arm64"]),
-    (pack_sized_bundle, 18_400_000, ["brewdoc-alpine-x64.tar.gz", "alpine-x64"]),
-    (pack_sized_bundle, 18_200_000, ["brewdoc-alpine-arm64.tar.gz", "alpine-arm64"]),
+    (prepare_sized_pair, 1_330_000, ["brewdoc.whl"]),
+    (prepare_sized_pair, 1_260_000, ["brewdoc.tar.gz"]),
+    (pack_sized_bundle, 18_900_000, ["brewdoc-linux-x64.tar.gz", "linux-x64"]),
+    (pack_sized_bundle, 18_100_000, ["brewdoc-macos-arm64.tar.gz", "macos-arm64"]),
+    (pack_sized_bundle, 17_700_000, ["brewdoc-windows-x64.zip", "windows-x64"]),
+    (pack_sized_bundle, 18_700_000, ["brewdoc-linux-arm64.tar.gz", "linux-arm64"]),
+    (pack_sized_bundle, 18_700_000, ["brewdoc-alpine-x64.tar.gz", "alpine-x64"]),
+    (pack_sized_bundle, 18_500_000, ["brewdoc-alpine-arm64.tar.gz", "alpine-arm64"]),
     (pack_sized_npm, 1_100_000, ["brewdoc-darwin-arm64.tgz"]),
 ], ids=["wheel", "sdist", "linux", "macos", "windows", "linux-arm64", "alpine-x64", "alpine-arm64", "npm-over-native"])
 def test_every_download_is_refused_one_byte_above_its_reviewed_limit(tmp_path, monkeypatch, pack, limit, details):

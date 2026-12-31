@@ -91,6 +91,41 @@ def test_recording_answers_only_known_requests(tool, tmp_path, answers, requests
     assert actual == expected, "the answers, gaps or header differences are wrong"
 
 
+KEYS = {"authorization": "Bearer %s", "x-api-key": "%s", "apikey": "%s", "x-csrf": "%s", "x-xsrf": "%s", "x-amz-signature": "%s", "cookie": "a=%s"}
+MASKED = PLAIN | dict.fromkeys(KEYS, "hidden") | {"rsc": "1"}
+
+
+def keyed(value):
+    """Return headers of which all but two hold this secret."""
+    return PLAIN | {name: form % value for name, form in KEYS.items()} | {"rsc": "1"}
+
+
+@pytest.mark.parametrize("held", [keyed("secret-1"), MASKED], ids=["recorded-in-clear", "recorded-masked"])
+def test_keys_of_a_page_are_masked_and_still_match(tool, tmp_path, held):
+    # GIVEN a recording that holds the keys of its page in clear or masked, beside an answer to a request without them
+    recording = tool.Recording([recorded("plain"), recorded("keyed", sent=held)], tmp_path)
+    # WHEN the candidate asks with other keys, once with one more header and once for an unknown address
+    given = [recording.ask("GET", SITE + path, keyed("secret-2") | more, b"") for path, more in (
+        ("/api", {}), ("/api", {"x-page": "7"}), ("/new", {}))]
+    # THEN the keys neither separate equal requests nor stand in a report
+    actual = [answer and answer["name"] for answer in given], recording.missing, recording.differences
+    assert actual == (["keyed", "plain", None], [gap("GET", SITE + "/new", sent=MASKED)],
+                      [{"request": f"GET {SITE}/api", "recorded": PLAIN, "sent": MASKED | {"x-page": "7"}}]), "a key was shown or changed the answer"
+
+
+def test_saved_page_holds_no_key_of_an_older_recording(tool, tmp_path):
+    # GIVEN a page whose answers and refusals hold keys in clear, and an answer without known headers
+    (tmp_path / "pages").mkdir()
+    page = {"url": SITE, "answers": [recorded("old", sent=keyed("secret-1")), recorded("unknown", sent=None)],
+            "refused": [gap("GET", SITE + "/new", sent=keyed("secret-1"))]}
+    # WHEN it is saved
+    tool.save_page(tmp_path, {"files": {}}, "shop", page)
+    # THEN the file differs only in the masked values
+    saved = json.loads((tmp_path / "pages/shop.json").read_text(encoding="utf-8"))
+    assert saved == {"url": SITE, "answers": [recorded("old", sent=MASKED), recorded("unknown", sent=None)],
+                     "refused": [gap("GET", SITE + "/new", sent=MASKED)]}, "a saved page must not keep a key"
+
+
 def loose(url, body, recorded_url, recorded_body):
     """Describe one POST that matched only without its clock value."""
     return {"method": "POST", "url": SITE + url, "request_body_sha256": hashlib.sha256(body).hexdigest(),
@@ -215,7 +250,7 @@ POST_ROW = loose("/api", b"id=1798320106755", "/api", b"id=T")
 POST_HEADERS = {"request": f"POST {SITE}/api", "recorded": PLAIN, "sent": {"cookie": "hidden"}}
 REAL_HEADERS = [{**POST_HEADERS, "sent": PLAIN | {"origin": SITE, "content-type": "text/plain;charset=UTF-8"}},
                 {"request": f"GET {SITE}/app.js", "recorded": {"accept": "text/javascript"},
-                 "sent": {"accept": "text/javascript, application/javascript"}}]
+                 "sent": {"accept": "text/javascript, application/javascript, */*;q=0.1"}}]
 REPORTS = {"loosened": [POST_ROW], "empty_scripts": [SITE + "/app.js"]}
 
 
@@ -325,8 +360,12 @@ def stored(method, path, text, status=200):
                   "  DELETE {site}/api | not sent: it has a body or changes data"], 1, id="requests-that-change-data-are-listed"),
     pytest.param([("GET", "/new", b"", ("cookie", "hidden"))], True, [], [],
                  ["INCOMPLETE {page}: 0 recorded, 1 impossible",
-                  "  GET {site}/new | not sent: the page sets cookies, name both versions with --env"], 1,
+                  "  GET {site}/new | not sent: the page uses cookies or keys, name both versions with --env"], 1,
                  id="a-single-request-with-a-cookie-is-never-recorded"),
+    pytest.param([("GET", "/new", b"", ("authorization", "hidden"))], True, [], [],
+                 ["INCOMPLETE {page}: 0 recorded, 1 impossible",
+                  "  GET {site}/new | not sent: the page uses cookies or keys, name both versions with --env"], 1,
+                 id="a-masked-key-is-never-sent"),
     pytest.param([("GET", "/new", b"")], False, [], [("GET", "/new", "ValueError: not a public address")],
                  ["INCOMPLETE {page}: 0 recorded, 1 impossible", "  GET {site}/new | ValueError: not a public address"], 1,
                  id="private-addresses-get-no-request"),
@@ -383,10 +422,10 @@ def visit(*requests, code=0, broken=()):
 
 PAGE = "GET", "/", None, {"Accept": "*/*"}
 DATA = "GET", "/data", None, {"Accept": "*/*"}
-KEYED = "GET", "/data", None, {"Accept": "*/*", "Cookie": "key=secret"}
-HIDDEN, QUESTION = PLAIN | {"cookie": "hidden"}, {"access-control-request-method": "POST"}
+KEYED = "GET", "/data", None, {"Accept": "*/*", "Cookie": "key=secret", "Authorization": "Bearer secret"}
+HIDDEN, QUESTION = PLAIN | {"cookie": "hidden", "authorization": "hidden"}, {"access-control-request-method": "POST"}
 PAGE_SENT, DATA_SENT = (("GET", SITE + path, PLAIN) for path in ("/", "/data"))
-KEYED_SENT = "GET", SITE + "/data", PLAIN | {"cookie": "key=secret"}
+KEYED_SENT = "GET", SITE + "/data", PLAIN | {"cookie": "key=secret", "authorization": "Bearer secret"}
 OLD_POST = [("OPTIONS", "/api", QUESTION, "old"), ("POST", "/api", PLAIN, "old")]
 OLD = [("GET", "/", PLAIN, "old"), *OLD_POST]
 
