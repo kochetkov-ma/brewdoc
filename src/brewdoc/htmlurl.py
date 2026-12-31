@@ -104,8 +104,8 @@ _CLOUD_KEYS = frozenset({"169.254.169.254", "169.254.170.2", "169.254.170.23", "
                          "169.254.42.42", "fd00:42::42"})
 _OFFICE = "application/vnd.openxmlformats-officedocument."
 _OPEN = "application/vnd.oasis.opendocument."
-_XHTML = "application/xhtml+xml"
-_MEDIA = {"text/html": ".html", _XHTML: ".html", "application/pdf": ".pdf", "application/x-pdf": ".pdf",
+_XHTML_TYPE = "application/xhtml+xml"
+_MEDIA = {"text/html": ".html", _XHTML_TYPE: ".html", "application/pdf": ".pdf", "application/x-pdf": ".pdf",
           _OFFICE + "wordprocessingml.document": ".docx",
           _OFFICE + "presentationml.presentation": ".pptx", _OFFICE + "spreadsheetml.sheet": ".xlsx",
           "application/vnd.ms-excel.sheet.macroenabled.12": ".xlsm",
