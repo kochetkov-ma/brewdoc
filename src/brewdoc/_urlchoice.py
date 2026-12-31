@@ -451,12 +451,36 @@ def _stands_for(scripted: bytes, url: str, content: str, settled: bool) -> bool:
     if rest is None:
         return True
     if errors:
-        shown = [node for node in _far_from_cookies(rest, errors) if not _inside(node, _ASIDE) and (
-            _AMOUNT.search(_text_of(node)) or not _TROUBLE.search(_text_of(node)))]
-        return any(word.isalnum() and word.lower() not in held for node in shown for word in _PARTS.findall(_text_of(node)))
+        return _new_beside_error(rest, errors, held)
     return bool(rest) and (settled or any(
         word.isdecimal() and word not in held for node in rest if not _inside(node, _CODE)
         for word in _PARTS.findall(_text_of(node))))
+
+
+def _new_beside_error(rest: list, errors: set, held: Counter) -> bool:
+    """Tell whether the texts beside an error hold a word that is not known and does not speak about the error."""
+    shown = [node for node in _far_from_cookies(rest, errors) if not _inside(node, _ASIDE) and (
+        _AMOUNT.search(_text_of(node)) or not _TROUBLE.search(_text_of(node)))]
+    return any(word.isalnum() and word.lower() not in held for node in shown for word in _PARTS.findall(_text_of(node)))
+
+
+def only_barrier(static: str, scripted: str, final_url: str, route_url: str, before_styles, styles, *, login: bool = False) -> bool:
+    """Tell whether scripts put only an error, a loading label or a `login` in place of content, and kept less than half of that."""
+    try:
+        old = _snapshot(static, final_url, sheets=before_styles and before_styles.copy(), scripting=True)[0]
+        # With what an open dialog covers, because that is printed too.
+        page = _snapshot(scripted, final_url, sheets=styles and styles.copy(), scripting=True, route_url=route_url, uncover=True)[0]
+    except BrewdocError:
+        return False  # Printing meets the same limit and names it.
+    held, shown = (Counter(readable_words(state)) for state in (old, page))
+    if 2 * (held & shown).total() >= held.total() or _lacks_text(page) or not holds_content(old, final_url):
+        return False
+    if login or not holds_content(page, route_url):
+        return True
+    _notice, rest, errors = _read_notice(page, route_url)
+    if errors and rest is not None:
+        return not _new_beside_error(rest, errors, held)
+    return bool(rest) and all(_SIGN_IN.match(_text_of(node)) for node in rest)
 
 
 def _inside(node, tags: frozenset) -> bool:
