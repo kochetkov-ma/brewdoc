@@ -43,7 +43,7 @@ Text in a text box follows the paragraph that holds the box.
 
 ## What is lost
 
-- Pictures, charts, diagrams and embedded objects. Only the name and the alternative text stay. Where one stood in the line, numbers and words stay apart: `2`, a picture and `10` print `2 10`. Punctuation stays attached, as in `4%` or `3,5`, except a point before a digit, as in `3 .5`, and a price stays apart from what follows: `19 €`, a picture and `10` print `19 € 10`. A `$`, `£` or `¥` with a space before it keeps the number after it. A raised or lowered text stays attached to what is before it, as in `10⁶`, but not to what follows: `10² 3`. A floating object leaves nothing.
+- Pictures, charts, diagrams and embedded objects. Only the name and the alternative text stay. Where one stood in the line, numbers and words stay apart: `2`, a picture and `10` print `2 10`. Punctuation stays attached, as in `4%` or `3,5`, except a point before a digit, as in `3 .5`, and a price whose sign stands right behind its digits stays apart from a number or word: `19 €`, a picture and `10` print `19 € 10`, but `19,- €` or `5 Mio. €` joins what follows. A `$`, `£` or `¥` with a space before it keeps the number after it. A raised or lowered text stays attached to what is before it, as in `10⁶`, but not to what follows: `10² 3`. A floating object leaves nothing.
 - Deleted text, comments, page headers and page footers.
 - Fonts, colors, underlines and the look of tables.
 - Tables of contents, because they repeat the headings.

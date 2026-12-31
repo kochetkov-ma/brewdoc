@@ -36,7 +36,7 @@ _SCRIPTS = {"sup": "super", "sub": "sub"}
 # A script holding one of these, or text in one of the others, is not one power, unit or index.
 _NOT_SCRIPT = _BREAKS | _PREFORMATTED | {"br", "table"}
 _OWN_TEXT = frozenset({"code", "math"})
-_SCRIPT_WRAPPERS = frozenset({"b", "i", "em", "strong", "span"})
+_SCRIPT_WRAPPERS = frozenset({"b", "i", "em", "strong", "span", "small", "font", "u", "var", "mark"})
 _BUTTON_SCOPES = _HEADINGS | {"article", "main", "section", "li", "p", "figure", "dt", "dd",
                               "td", "th", "caption"}
 # A header-less, caption-less table with one of these in a cell is page layout, not data.
@@ -138,6 +138,8 @@ def _formula_script(node, before: str) -> tuple[str, int] | None:
         tag = current.tag
         if next(seen) >= 300:
             return None
+        if tag == "button" and _button_label(current, {})[0]:
+            return None                                # the walk writes the label
         if tag == "-text":
             texts.append(_SPACE.sub(" ", current.text()))
         elif tag == "-comment" or _dropped(current):
@@ -230,8 +232,8 @@ def _inline(node, contexts: list[dict], parts: list) -> bool:
     breaks = 0
     if node.tag == "-text":
         content = _SPACE.sub(" ", node.text())
-    elif node.tag in _SCRIPTS and _is_script(node):
-        content = _script(node, _last_character(parts))
+    elif node.tag in _SCRIPTS and _is_script(node) and (content := _script(node, _last_character(parts))).strip():
+        pass                                           # one without text may hold a button
     elif node.tag in _SCRIPTS and (script := _formula_script(node, _last_character(parts))):
         content, breaks = script
     elif node.tag == "math":

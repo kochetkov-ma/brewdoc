@@ -384,6 +384,15 @@ INLINE_TEXT = {
         '<p>y<sup><math display="block"><mn>6</mn></math><math display="block"><mn>7</mn></math></sup></p>'
         % ("<!---->" * 300, TEX_FORMULA, TEX_FORMULA.replace("<mi>n</mi>", "")),
         'Pricenew offer\ntoday\n\nPricenew offer\n\nasee n\nx\n\n10\n6\n\nxn\n\nx $`n`$\n\nxn\n\n2\n\nxn[2](/x) x$`n`$\n\ny\n\n6\n\n7', 12, 0),
+    "buttons-in-scripts": (
+        '<main><p>Price<sup>1<br><button>Show note</button></sup> end</p><p>x<sub><math><mi>n</mi></math><button>Show</button></sub> end</p>'
+        '<p>Price<sup><button>1</button></sup> end 10<sup>6<button>Copy</button></sup> m <code>x<sup><button>1</button></sup> y</code></p>'
+        '<p>10<sup>6<br><button hidden>Show</button><button><svg></svg></button><span role="toolbar"><button>Close</button></span></sup>m</p></main>',
+        'Price1\nShow note end\n\nxn Show end\n\nPrice 1 end 10⁶ m `x y`\n\n10⁶\nm', 4, 0),
+    "wrapped-scripts-with-a-line-end": (
+        '<p>10<sup><small>6</small><br></sup>m<sup><font size="1">2</font><br></sup>x<sup><u>3</u><br></sup>y<sub><var>n</var><br></sub>'
+        'z<sup><mark>4</mark><br></sup>Price<sup><small>new offer<br></small></sup>end</p>',
+        '10⁶\nm²\nx³\ny_n\nz⁴\nPricenew offer\nend', 1, 0),
     "scripts-keep-their-level": ('<p>2<sup>n+1</sup>, log<sub>2</sub>8, 2<sup>nk</sup>, 2<sup>2<sup>n</sup></sup>, '
         'x<sub>max</sub></p>',
         '2^(n+1), log₂8, 2^(nk), 2^(2^n), x_max', 1, 0),

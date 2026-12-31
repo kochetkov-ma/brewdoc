@@ -403,6 +403,8 @@ STATIC_ROWS = [
     pytest.param('<p>Name</p><input value="x"/><button>Send</button><select><option>A</option>'
                  '</select><textarea>t</textarea><p>Body</p>',
                  'Name\n\nBody\n', 2, 0, id="form-controls-dropped"),
+    pytest.param('<p>10<sup><small>6</small><br/></sup>m Price<sup>1<button>Show</button></sup> end</p>',
+                 '10⁶ m Price¹ end\n', 1, 0, id="buttons-and-line-ends-in-scripts"),
     pytest.param('<form><label>Email</label><input value="x"/><button>Send</button><p>Note</p></form>',
                  'Email\n\nNote\n', 2, 0, id="form-text-kept-as-prose"),
     pytest.param('<ul><li><table><tr><td>A</td></tr></table></li></ul>',
