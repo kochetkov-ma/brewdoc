@@ -381,7 +381,7 @@ def test_bare_text_of_hostile_markup_takes_linear_time():
     started = time.process_time()
     # WHEN each is read as bare text
     text = [_htmldepth._flat_text("<p>Fares</p>" + "<div>" * 600 + unit * (1_000_000 // len(unit))) for unit in units]
-    for unit in (*units, "1 ", "&nbsp;", "<script><!--<script></script>"):
+    for unit in (*units, "1 ", "&nbsp;", "<style>", "<script><!--<script></script>"):
         page = "<div>" * 600 + unit * (1_000_000 // len(unit))
         _htmldepth._certain_end(page), _htmldepth._shallow(page)
     # THEN the text before it stays, in a time that only one pass allows

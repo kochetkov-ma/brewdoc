@@ -170,7 +170,7 @@ _LISTS = frozenset("ul ol dl menu".split())
 _BREAKS = _HEADINGS | frozenset("""b big blockquote br center code dd div dl dt em embed hr i img li menu nobr ol p pre ruby s
     small span strong strike sub sup table tt u ul var""".split())
 _INSETS = frozenset("foreignobject desc title mi mo mn ms mtext annotation-xml".split())
-_RULE = re.compile(r"([^{}]*+)\{([^{}]*+)\}")
+_RULE = re.compile(r"(?<![^{}])([^{}]*+)\{([^{}]*+)\}")
 _NAMES = re.compile(r"[\w-]++")
 _MEANING = re.compile("hidden|display|visib|role|&", re.I)
 
