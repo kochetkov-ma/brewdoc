@@ -192,8 +192,8 @@ def test_page_with_its_own_promise_class_is_partial_only_when_work_may_be_missin
 
 
 def test_attribute_that_links_to_itself_costs_one_step(monkeypatch):
-    # GIVEN a page whose attribute has itself as its next node, on a clock that moves only while the host counts text
-    counted, invoke, spent = [], native.Context._invoke, [0]
+    # GIVEN a page whose attribute has itself as its next node, on a clock that moves with each look and each field of a copy once the text was counted
+    counted, invoke, spent, preflight = [], native.Context._invoke, [0], native.preflight
 
     def step(context, name, arguments, **options):
         """Note each count of the text."""
@@ -205,6 +205,19 @@ def test_attribute_that_links_to_itself_costs_one_step(monkeypatch):
         spent[0] += bool(counted)
         return spent[0]
 
+    def slow_copies():
+        """Charge two seconds for each field that a copy of the page reads."""
+        library = preflight()
+        read = library.JS_GetOwnProperty
+
+        def reading(*arguments):
+            spent[0] += 2 * bool(counted)
+            return read(*arguments)
+
+        library.JS_GetOwnProperty = reading
+        return library
+
+    monkeypatch.setattr(native, "preflight", slow_copies)
     monkeypatch.setattr(native.Context, "_invoke", step)
     monkeypatch.setattr(native, "time", SimpleNamespace(monotonic=time.monotonic, thread_time=used))
     script = ("const p=document.querySelector('p'),own=p.getAttributeNode('title');"
