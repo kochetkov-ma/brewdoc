@@ -101,6 +101,10 @@ Both loads of each version gave the same. The candidate printed little more than
 printed a part of the campaign page. The browser showed all five facts in both loads. Both versions marked the page `partial` and ended with exit code 0. The receipt of
 the candidate names the captcha.
 
+After the opening we found the cause and fixed it. A browser skips one faulty CSS declaration of this page, but in the candidate it stopped the page's whole
+script, because the new `ownerNode` let that script run further. In five live loads per version the fixed build finds the same 3 facts as 0.17.0 every time. The
+numbers of this page stay those of `c61c16d`.
+
 ## The better pages
 
 | Page | Address | Class | Facts | 0.17.0 | 0.18.0 | Browser | First cause in 0.17.0 | First cause in 0.18.0 |
