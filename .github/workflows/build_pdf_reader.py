@@ -224,12 +224,11 @@ def expected(name: str, package: Package) -> tuple[dict[str, bytes], list[str]]:
     folder = f"{name}/cmap/"
     maps = {member.removeprefix(folder).removesuffix(".json.gz"): gzip.decompress(data)
             for member, data in packed.items() if member.startswith(folder) and member.endswith(".json.gz")}
-    files = {package.license: packed[package.license]}
-    if maps:
-        files |= {"cmap/README.txt": packed[folder + "README.txt"], **character_maps(maps)}
-    modules = {module + ".py": packed.get(f"{name}/{module}.py") for module in package.modules}
-    problems = [f"{name}/{file} is not in the source" for file, data in modules.items() if data is None]
-    files |= {file: renamed(data) for file, data in modules.items() if data is not None}
+    wanted = {package.license: package.license, **{f"{module}.py": f"{name}/{module}.py" for module in package.modules}}
+    wanted |= {"cmap/README.txt": folder + "README.txt"} if maps else {}
+    problems = [f"{member} is not in the source" for member in wanted.values() if member not in packed]
+    files = character_maps(maps) if maps else {}
+    files |= {file: renamed(packed[member]) if file.endswith(".py") else packed[member] for file, member in wanted.items() if member in packed}
     for edit in package.edits:
         text = files.get(edit.file, b"").decode()
         if (found := text.count(edit.old)) == 1:
@@ -315,7 +314,10 @@ def upgrade(project: str, version: str = "") -> None:
     needed = "".join(re.findall(r"pdfminer\.six==([\w.]+)", " ".join(plumber["info"]["requires_dist"])))
     answer = plumber if name == "pdfplumber" else released(project, version or needed)
     package, number = PACKAGES[name], answer["info"]["version"]
-    [(source, sha256)] = [(file["url"], file["digests"]["sha256"]) for file in answer["urls"] if file["packagetype"] == "sdist"]
+    sources = [(file["url"], file["digests"]["sha256"]) for file in answer["urls"] if file["packagetype"] == "sdist"]
+    if len(sources) != 1 or answer["info"]["yanked"]:
+        raise SystemExit(f"{project} {number}: nothing written, it is withdrawn or has no single source archive")
+    [(source, sha256)] = sources
     new, copy = package._replace(source=source, source_sha256=sha256), copied(name)
     files, problems = expected(name, new)
     old, terms = {file: unpacked(file, data) for file, data in copy.items()}, []
@@ -328,14 +330,14 @@ def upgrade(project: str, version: str = "") -> None:
     if modules := imported(old) ^ imported(files):
         problems.append(f"{name} imports other modules: {', '.join(sorted(modules))}")
     miner = number if name == "pdfminer" else PACKAGES["pdfminer"].version
-    if needed not in ("", miner):
-        problems.append(f"pdfplumber {plumber['info']['version']} needs pdfminer.six {needed}, not {miner}")
+    if needed != miner:
+        problems.append(f"pdfplumber {plumber['info']['version']} needs pdfminer.six {needed or 'in no exact version'}, not {miner}")
     title = f"{project} {package.version} -> {number}"
     if problems:
         raise SystemExit("\n- ".join((f"{title}: nothing written\n{source}\n{sha256}", *problems)))
     new = new._replace(copy_sha256=identity(files | {file: data for file, data in copy.items() if file.endswith(".xz")}))
     check(name, new, True)
-    for path in (Path(__file__), VENDOR / "THIRD_PARTY_NOTICES.txt"):
+    for path in (VENDOR / "THIRD_PARTY_NOTICES.txt", Path(__file__)):        # the pins last, so that a rerun repairs a stop
         text = path.read_text(encoding="utf-8").replace(f"{project} {package.version},", f"{project} {number},")
         for before, after in ((package.source, source), (package.source_sha256, sha256), (package.copy_sha256, new.copy_sha256)):
             text = text.replace(before, after)

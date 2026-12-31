@@ -107,17 +107,19 @@ pinned one, after the tests if it fits. It changes nothing in the repository. To
     uv run --no-project --python 3.12.16 python .github/workflows/build_pdf_reader.py --upgrade pdfminer.six
 
 and then the same with `pdfplumber`. A version may follow the name. The command writes the copy, its pins in the script and its
-address, hash and version in `THIRD_PARTY_NOTICES.txt`. Then run the tests and compare converted PDFs with the released version.
+address, hash and version in `THIRD_PARTY_NOTICES.txt`. Then it loads every character map: if that fails, all is written already
+and `git diff` shows it. Then run the tests and compare converted PDFs with the released version.
 
 If something needs a person, the command writes nothing, ends with 1 and names it:
 
 - An edit has no place any more, or two: change it in `build_pdf_reader.py`, and what the notices say about it.
 - A module is gone, or the package imports other modules: change the list of modules or remove the import with an edit.
-- pdfplumber needs another pdfminer.six: upgrade that one first, without a version.
+- pdfplumber needs another pdfminer.six: upgrade that one first, without a version. If it needs no exact one any more, change
+  that check.
 - License, copyright or character maps are other ones: read them and change the notices.
 
-If other modules, terms or maps are right, put the address and hash shown into the script and the notices and run it with
-`--write`. It writes the copy and ends with 1 and the hash of the new copy, which belongs into the script too.
+If other modules, terms or maps are right, put the address and hash shown into the script and the notices, the version into the
+notices too, and run the script with `--write`. It writes the copy and ends with 1 and the hash of the new copy, which belongs into the script too.
 
 ## Channels and publisher setup
 
