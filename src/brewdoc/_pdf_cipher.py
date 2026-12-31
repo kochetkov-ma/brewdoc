@@ -159,4 +159,6 @@ class Arcfour:
     """RC4 under the name that pdfminer calls."""
 
     def __init__(self, key: bytes) -> None:
+        if not key:
+            raise ValueError("Invalid key size (0) for RC4.")
         self.encrypt = self.decrypt = partial(_rc4, key)

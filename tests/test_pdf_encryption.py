@@ -8,7 +8,6 @@ from collections import Counter
 
 from brewdoc import _pdf_cipher, service
 from brewdoc.inspection import _inspect_document
-from table_contract import refusal
 from test_contract import NOT_APPLICABLE, PDF_NOT_CARRIED, PDF_OMISSIONS, SCHEMA_TWO, zero_tally
 from test_inspect_pdf import _aes, _pdf, _stream
 from test_pdf_pages_captions import page_heading
@@ -310,9 +309,8 @@ def encrypted_picture(reason):
 NO_LINK = "PDF object unreadable: Invalid IV size (5) for CBC.; PDF revision unreadable: ValueError: Invalid IV size (5) for CBC."
 NO_VALUE = "- Page 1: a form value is damaged or stored as a stream; it is missing."
 CUT_PICTURE = "its encrypted bytes are cut"
-# Python words this error itself, and its versions differ.
-NO_KEY = refusal(lambda key: 0 % len(key), b"", error=ZeroDivisionError)
-NO_CIPHER = "PDF revision unreadable: ZeroDivisionError: %s; PDF source object was not semantically inspected" % NO_KEY
+NO_KEY = "Invalid key size (0) for RC4."
+NO_CIPHER = "PDF revision unreadable: ValueError: %s; PDF source object was not semantically inspected" % NO_KEY
 PAGE_OF_A_CUT = printed(gaps(CUT_PAGE, "inventory"), incomplete(CUT_PAGE), LINKED, PICTURED, places=PLACES[:2])
 WITHOUT_TEXT = 1, SCANNED, RECOGNIZE, refused, ([LINK.decode()] * 2, [(place, "picture") for place in PLACES[:2]], [], {})
 AES = {"aes-128": md5_security(b"AESV2"), "aes-256": aes_256_security()}
