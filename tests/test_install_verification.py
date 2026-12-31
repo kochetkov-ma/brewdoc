@@ -790,8 +790,7 @@ def test_copied_pdf_reader_imports_only_copied_modules_and_holds_every_character
     # THEN only the map reader, the cipher and names of unused drawing code and types lie outside, and the pieces are 148 whole maps without a gap
     assert (outside, len(index), {script: b"".join(parts) for script, parts in pieces.items()} == families,
             {(part[:1], part[-1:]) for parts in pieces.values() for part in parts}, set(checksums)) == (
-        {"brewdoc._pdf_maps", f"{parent}.pdfminer", "cryptography.hazmat.backends", "cryptography.hazmat.primitives.ciphers", "PIL", "pygame",
-         "pandas.core.frame"},
+        {"brewdoc._pdf_maps", "brewdoc._pdf_cipher", f"{parent}.pdfminer", "PIL", "pygame", "pandas.core.frame"},
         148, True, {(b"{", b"}")}, {True}), "no copy may import a module that was left out, and no map may be lost"
 
 
