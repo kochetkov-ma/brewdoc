@@ -102,13 +102,13 @@
 
   const setAdd = saved(Set.prototype.add), setEach = saved(Set.prototype.forEach);
   const setSize = saved(Object.getOwnPropertyDescriptor(Set.prototype, 'size').get);
-  // Getters run, as in browsers. `room.left` counts entries and the bytes of texts and data.
-  function cloneValue(value, room = { __proto__: null, left: Infinity }) {
+  // Getters run, as in browsers. `room` counts entries and the bytes of texts and data.
+  function cloneValue(value, room = Infinity) {
     const seen = hostMap();
     // Routers look for this class and name, and leave the page after any other error.
     const refuse = () => { throw new PageException('value cannot be cloned', 'DataCloneError'); };
-    const take = size => { if ((room.left -= size) < 0) refuse(); };
-    const takeText = text => { if (room.left < Infinity) take(text.length > room.left ? text.length : utf8Bytes(text)); };
+    const take = size => { if ((room -= size) < 0) refuse(); };
+    const takeText = text => { if (room < Infinity) take(text.length > room ? text.length : utf8Bytes(text)); };
     const copy = item => {
       if (typeof item === 'string') takeText(item);
       if (typeof item === 'function' || typeof item === 'symbol' || item instanceof DOMEventTarget) refuse();
@@ -116,10 +116,8 @@
       const known = seen.get(item);
       if (known) return known;
       const keep = result => { seen.set(item, result); return result; };
-      const key = copyKey(item);
-      if (key) return keep(key);
       if (item instanceof asDate) return keep(new asDate(timeOf(item)));
-      if (item instanceof RegExp) { takeText(asString(item.source)); return keep(new RegExp(item.source, item.flags)); }
+      if (item instanceof RegExp) return keep(new RegExp(item.source, item.flags));
       if (item instanceof ArrayBuffer) { take(item.byteLength); return keep(item.slice(0)); }
       if (ArrayBuffer.isView(item))
         return keep(new item.constructor(copy(item.buffer), item.byteOffset, item.length ?? item.byteLength));
@@ -127,7 +125,7 @@
         take(item.size);
         return keep(item instanceof File ? new File([item], item.name, item) : new Blob([item], item));
       }
-      if (item instanceof Error) { takeText(asString(item.message)); return keep(error(item.name, item.message)); }
+      if (item instanceof Error) return keep(error(item.name, item.message));
       if (item instanceof Map) {
         take(mapSize(item));
         const result = keep(new Map());

@@ -99,21 +99,10 @@ ENGINE = {"name": "quickjs-ng", "version": {"Windows": "0.18.0"}.get(platform.sy
 
 ROUTE = ('history.pushState(null,"","/items/");setTimeout(()=>fetch("price").then(r=>r.text()).then(t=>'
          'document.getElementById("offer").textContent=t),20)')
-# The upgrade of a database makes a store with an index, and the page then runs the rest with the open database.
-DATABASE = """const show=text=>document.getElementById("offer").textContent=text,opened=indexedDB.open("shop",1);
-opened.onupgradeneeded=()=>opened.result.createObjectStore("seats",{keyPath:"id"}).createIndex("place","place");
-opened.onsuccess=()=>{const change=opened.result.transaction("seats","readwrite"),seats=change.objectStore("seats");%s}"""
-BY_INDEX = DATABASE % """seats.put({id:1,place:"window",price:30});seats.put({id:2,place:"aisle",price:20});seats.put({id:3,place:"window",price:35});
-change.oncomplete=()=>{opened.result.transaction("seats").objectStore("seats").index("place").getAll("window").onsuccess=event=>
-    show("Seats "+event.target.result.map(seat=>seat.id+": "+seat.price+" EUR").join(", "))}"""
-# Seven records of 1 MiB fit beside their keys, and the eighth goes above the limit of 8 MiB.
-FULL = DATABASE % """let kept=0;for(let id=1;id<=9;id++)seats.put({id,place:"window",photo:new Uint8Array(1048576)}).onsuccess=()=>kept++;
-change.onabort=()=>show("Kept "+kept+", then "+change.error.name)"""
 # Vite's own check for old browsers, then the page that depends on it.
 VITE = """</script><script type="module">import'data:text/javascript,if(!import.meta.resolve)throw Error("import.meta.resolve not supported")';
 import.meta.url;import("_").catch(()=>1);(async function*(){})().next();window.__vite_is_modern_browser=true</script>
 <script type="module">document.getElementById("offer").textContent=window.__vite_is_modern_browser?"Modern seat map":'Old seat map'"""
-NO_ROOM = {"kind": "browser_function", "name": "indexedDB", "script_host": "fixture.test", "script_line": 3}
 
 HALF = b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 22\r\n\r\nSeat 30 EUR"
 # Takes the place of the DNS child: it reports that it runs, and then waits for good.
@@ -179,14 +168,11 @@ def _serve(monkeypatch, script):
     (ROUTE, ["--no-render-js"], None, "static", None, 0, [PAGE], "Loading...\n"),
     (ROUTE, ["--render-js", "auto"], "auto", "settled", None, 1, [PAGE, PRICE], "Seat 30 EUR\n"),
     (ROUTE, ["--render-js"], "always", "settled", None, 1, [PAGE, PRICE], "Seat 30 EUR\n"),
-    # Storage in memory alone makes a capture partial, without a cause.
-    (BY_INDEX, [], "auto", "partial", None, 0, [PAGE], "Seats 1: 30 EUR, 3: 35 EUR\n"),
-    (FULL, [], "auto", "partial", NO_ROOM, 0, [PAGE], "Kept 7, then QuotaExceededError\n"),
     (VITE, [], "auto", "settled", None, 0, [PAGE], "Modern seat map\n"),
-], ids=["default", "static", "auto", "always", "database-read-by-index", "database-above-its-limit", "vite-check-with-a-data-import"])
+], ids=["default", "static", "auto", "always", "vite-check-with-a-data-import"])
 def test_native_worker_renders_what_page_scripts_bring(
         monkeypatch, capsys, script, flags, mode, status, cause, timers, urls, expected):
-    # GIVEN a loading placeholder and scripts that fetch a price after a route change, use a database or import a data: module
+    # GIVEN a loading placeholder and scripts that fetch a price after a route change or import a data: module
     calls = _serve(monkeypatch, script)
     assert calls == [], "The transport starts unused."
     # WHEN the CLI selects a page capture mode
@@ -194,7 +180,7 @@ def test_native_worker_renders_what_page_scripts_bring(
     output = capsys.readouterr()
     line, _, body = output.out.partition("\n")
     acquisition = json.loads(line)["acquisition"]
-    # THEN only real script execution can publish the text, and a full database costs no text and is named
+    # THEN only real script execution can publish the text, and nothing is left to name
     assert (code, acquisition["render_js"], acquisition["capture_status"], acquisition["first_cause"], acquisition["engine"],
             acquisition["counts"]["timer_callbacks"], calls, readable_projection(body), output.err) == (
         0, mode, status, cause, None if status == "static" else ENGINE, timers, urls, expected, "",

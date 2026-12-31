@@ -137,7 +137,7 @@
     defineProperty(pageDocument, 'URL', { get: () => placeOf().href });
     defineProperty(pageDocument, 'baseURI', { get() { readBase(); return baseURL || route.href; } });
     function change(data, url, push) {
-      const saved = cloneValue(data, { __proto__: null, left: 1048576 });
+      const saved = cloneValue(data, 1048576);
       const next = url == null || url === '' ? route : anchorURL(url, pageDocument.baseURI);
       if (next.protocol + '//' + next.host !== initial.origin || next.username || next.password ||
           utf8Bytes(next.href) > 8192 || next !== route && matches(/%(?![0-9a-f]{2})/i, next.href))

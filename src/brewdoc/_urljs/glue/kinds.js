@@ -229,7 +229,8 @@
       }
     })) expose(name, value);
     // Names that pages only compare with. Nothing here is an instance of them.
-    for (const name of ['CanvasRenderingContext2D', 'MediaQueryList', 'Path2D', 'ResizeObserverEntry', 'SVGGraphicsElement', 'SVGPathElement', 'SVGSVGElement', 'StyleSheet', 'Window'])
+    for (const name of ['CanvasRenderingContext2D', 'IDBCursor', 'IDBDatabase', 'IDBIndex', 'IDBKeyRange', 'IDBObjectStore', 'IDBTransaction',
+      'MediaQueryList', 'Path2D', 'ResizeObserverEntry', 'SVGGraphicsElement', 'SVGPathElement', 'SVGSVGElement', 'StyleSheet', 'Window'])
       expose(name, { [name]: class {} }[name]);
     defineProperty(hostGlobal, 'visualViewport', { configurable: true, value: Object.assign(new DOMEventTarget(), { width: windowWidth, height: 768,
       scale: 1, offsetLeft: 0, offsetTop: 0, pageLeft: 0, pageTop: 0 }) });

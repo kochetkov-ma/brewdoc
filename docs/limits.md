@@ -135,17 +135,16 @@ Tables in `.odt` and `.odp`:
 | Page after its scripts, [without embedded files](web-javascript.md#what-happens-when-something-fails) if larger, and any text that they hand over at once | 8 MiB |
 | Memory for scripts | 384 MiB |
 | Memory of the engine process | 768 MiB |
-| Stack for thousands of nested calls. Deeper ones get a `RangeError` | 8 MiB |
-| Promise jobs and messages, also of `indexedDB`. Each message is a step | 50,000 |
+| Stack for thousands of nested calls. A deeper one gets a `RangeError` | 8 MiB |
+| Promise jobs and messages. Each message is its own step | 50,000 |
 | Timers that ran | 800 |
-| Timers waiting at once | 1,000 |
+| Timers waiting at the same time | 1,000 |
 | Stored keys | 200 |
 | Stored text | 1 MiB |
-| Records and indexes of `indexedDB`. More undoes the transaction | 8 MiB |
 
-The 2 s cannot stop a huge built-in call, like a giant sort. It runs until the total wait or 45 s are over, then you get the page as loaded, also if a container lacks memory for the engine.
+The 2 s cannot stop one huge built-in call, such as a giant sort. It runs until the total wait or the 45 s are over, then you get the page as loaded, also if a container has too little memory for the engine.
 
-Of cookies scripts write between requests, the last 1,000 count, up to 1 MiB.
+Of the cookies that scripts write between two requests, the last 1,000 count, up to 1 MiB.
 
 ## Inspection report
 

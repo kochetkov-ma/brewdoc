@@ -97,7 +97,7 @@ After 12 seconds of real time from the start of the call, or half of `--timeout`
 - `resource_encoding_unsupported`: A loaded file is binary, or not UTF-8 without a header that names its encoding
 - `csp_policy_unsupported`: BrewDoc ignores the page's `Content-Security-Policy`
 - `ephemeral_storage_only`: Browser storage used
-- `browser_function_unavailable`: A script waited for a `Worker`, loaded a `FontFace` (both always fail) or filled `indexedDB`. `first_cause` names it if nothing else failed
+- `browser_function_unavailable`: A script used a `Worker`, `indexedDB` or `FontFace`, not just tested for it. These always fail. `first_cause` names it if nothing else failed
 - `inline_style_only`: Only an element's own styles are known
 - `page_redirect_not_followed`: A script opened an address and BrewDoc [stayed](web.md#redirects)
 - `scroll_loading_limited`: Endless list stopped after five more parts

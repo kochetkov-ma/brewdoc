@@ -231,11 +231,6 @@ NAMES = {
          **dict.fromkeys(("short start", "nothing", "uneven", "padding 0", "padding 17", "first padding byte", "last but one"), "OperationError true"),
          **dict.fromkeys(("deriveBits", "deriveKey", "exportKey", "generateKey", "sign", "unwrapKey", "verify", "wrapKey"), "NotSupportedError true"),
          "right": 0, "made": "TypeError"}),
-    # Sites keep keys in a database, which copies them. A copy decrypts, too.
-    "key-copy": ("(async()=>{const how={name:'AES-CBC',iv:new Uint8Array(16)},k=await crypto.subtle.importKey('raw',new Uint8Array(32),'AES-CBC',false,['decrypt','encrypt']),"
-        "{key}=structuredClone({key:k});out([key===k,key instanceof CryptoKey,key.type,key.extractable,key.algorithm,key.usages,"
-        "[...new Uint8Array(await crypto.subtle.decrypt(how,key,await crypto.subtle.encrypt(how,k,new Uint8Array([4,2]))))]])})()",
-        [False, True, "secret", False, {"name": "AES-CBC", "length": 256}, ["encrypt", "decrypt"], [4, 2]]),
     "stream": ("const s=new ReadableStream({start(c){c.enqueue('a');c.enqueue('b');c.close()}}),r=s.getReader(),seen=[s.locked];"
         "(async()=>{for(let i=0;i<3;i++){const {done,value}=await r.read();seen.push([done,value??null])}out(seen)})()",
         [True, [False, "a"], [False, "b"], [True, None]]),
@@ -865,7 +860,7 @@ def test_browser_names_answer_as_pages_expect():
     # THEN each name gives the expected values, nothing is left open, and each incomplete surface is named once
     assert (found, captured["capture_status"], captured["errors"], captured["pending"], requests) == (
         expected, "partial", [{"category": name, "resource_url": None} for name in (
-            "inline_style_only", "ephemeral_storage_only", *["browser_function_unavailable"] * 2)],
+            "inline_style_only", "ephemeral_storage_only", *["browser_function_unavailable"] * 3)],
         IDLE, ["https://site.test/data"]), "a missing or wrong name stops the whole page"
 
 

@@ -86,14 +86,12 @@
   const handlerOwner = (target, name) => windowHandlers[name] && target.localName === 'body' ? hostGlobal : target;
   level0.get = (target, name) => handlerOf(handlerOwner(target, name), name);
   level0.set = (target, name, value) => { setHandler(handlerOwner(target, name), name, value); };
-  // Says whether a listener failed.
   function callListeners({ node, target }, event, type, capture) {
     const phases = mapGet(weakGet(wm, node) ?? new Map(), type);
     const listeners = phases ? capture ? phases.capture : phases.bubble : new Map();
     // The handler of an attribute was there before any listener.
     const written = !capture && handlerOf(node, 'on' + type) && !heldHandler(node, 'on' + type).listener;
-    if (!written && !mapSize(listeners)) return false;
-    let threw = false;
+    if (!written && !mapSize(listeners)) return;
     setOwn(event, 'eventPhase', node === target ? 2 : capture ? 1 : 3);
     setOwn(event, 'currentTarget', node);
     setOwn(event, 'target', target);
@@ -110,9 +108,8 @@
       try {
         if (typeof listener === 'function') applyFunction(listener, node, [event]);
         else listener.handleEvent(event);
-      } catch (reason) { threw = true; fail(reason); }
+      } catch (reason) { fail(reason); }
     }
-    return threw;
   }
   function sendEvent(event) {
     if (nesting >= NESTING_LIMIT) throw new RangeError('Maximum call stack size exceeded');
