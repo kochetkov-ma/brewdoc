@@ -129,6 +129,9 @@ def test_chain_prints_the_page_that_says_most_about_its_end(monkeypatch, tmp_pat
     data = '<script type="application/ld+json">{"@type":"Article","headline":"Kettles","articleBody":"Kettles from Lisbon since 1920"}</script>'
     known = " ".join(["Copper pan with lid, made by hand in Braga."] * 8)
     full = " ".join(["The ferry leaves at 9."] * 20)
+    lamp = "Desk lamp 19.99 EUR. " + " ".join(["It stands on oak and gives warm light."] * 7)
+    note, password = "<noscript><p>Order by phone 218 555 from Monday.</p></noscript>", "<form><input type=password></form>"
+    unfollowed = [("page_redirect_not_followed", NEXT), ("javascript_required", START)]
     first, empty = stub("0; url=next", "<p>The map opens soon.</p>"), page_hop("<div></div>")
     login = page_hop("<title>Login</title><form><p>Members</p><input type=password></form>")
     box = page_hop('<div class="h-captcha"></div><script src="https://js.hcaptcha.com/1/api.js"></script>')
@@ -160,12 +163,17 @@ def test_chain_prints_the_page_that_says_most_about_its_end(monkeypatch, tmp_pat
         "data before a port": ({START: stub("0; url=https://site.test:25/", "", data)}, None, (
             "Kettles\n\nKettles from Lisbon since 1920\n", [("redirect_stopped", "https://site.test:25/")], None)),
         **{"long data and a script that opens " + name: ({START: page_hop(
-            '<script type="application/ld+json">{"@type":"Product","name":"Pan","description":"%s"}</script><div id="root"></div>'
-            '<script>location.href="next"</script>' % known), NEXT: target}, None, (text, marks, check)) for name, target, text, marks, check in (
-                ("a check", page_hop("<p>Checking your browser before accessing</p>"), "Pan\n\n%s\n" % known,
-                 [("page_redirect_not_followed", NEXT), ("javascript_required", START)], "generic"),
-                ("a short page", page_hop("<p>Basil 3</p>"), "Basil 3\n", [], None),
-                ("a full page", page_hop("<p>%s</p>" % full), full + "\n", [], None))},
+            '<script type="application/ld+json">{"@type":"Product","name":"Pan","description":"%s"}</script><div id="root"></div>%s'
+            '<script>location.href="next"</script>' % (known, more)), NEXT: target}, None, (text, marks, check))
+            for name, more, target, text, marks, check in (
+                ("a check", "", page_hop("<p>Checking your browser before accessing</p>"), "Pan\n\n%s\n" % known, unfollowed, "generic"),
+                ("a login", "", page_hop("<p>Sign in to continue</p>" + password), "Pan\n\n%s\n" % known, unfollowed, None),
+                ("a lamp with a login", "", page_hop("<p>%s</p>%s" % (lamp, password)), lamp + "\n", [], None),
+                ("a short page", "", page_hop("<p>Basil 3</p>"), "Basil 3\n", [], None),
+                ("a full page", "", page_hop("<p>%s</p>" % full), full + "\n", [], None),
+                ("a short page, not a note", note, page_hop("<p>Basil 3</p>"), "Basil 3\n", [], None),
+                ("a check beside a note", note, page_hop("<p>Checking your browser before accessing</p>"), "Pan\n\n%s\n\nOrder by phone 218 555 from Monday.\n" % known,
+                 unfollowed, "generic"))},
         "titled empty page behind": ({START: first, NEXT: page_hop("<title>Home</title>")}, None, (
             soon, [("content_not_confirmed", START)], None)),
         "output is a folder": ({START: first, NEXT: login}, tmp_path, ("output target is not a regular file", [("login_page", NEXT)], "login"))}

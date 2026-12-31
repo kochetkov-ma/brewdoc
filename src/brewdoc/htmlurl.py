@@ -671,6 +671,8 @@ def _read_response(response, deadline: float, limit: int | None = None, *, text:
         codings = [coding for packing in reversed(packings) if (coding := _CODINGS[packing]) and entity]
         for coding in codings:
             body = _decoded(body, coding, deadline, limit, load, flaws)
+        if unknown and body.startswith(b"\x28\xb5\x2f\xfd"):  # zstd under another name
+            raise _error("URL content encoding refused", "encoding")
         coding = codings[-1] if codings else None
         # Some servers pack a stored gzip answer once more and name one coding. No text starts with these bytes.
         if text and coding == "gzip" and body.startswith(b"\x1f\x8b\x08"):
@@ -2276,8 +2278,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                             # Auto would print words for readers without scripts, so no login or few words replace them.
                             unscripted = [word for word in _unscripted(_fallback_in_body(static), final_url, target)
                                           if word.isalnum()] if render_js == "auto" else ()
-                            if _shell_content(static):  # An empty word stands for data: any page replaces it, but no check or login.
-                                unscripted = [*unscripted, ""]
+                            if _shell_content(static):  # An empty word stands for data, also with such words beside it.
+                                unscripted = [""]
                             followed = lead(target, words.union(unscripted), unsure or bool(words), least)
                             if not followed[0]:
                                 return followed
@@ -2455,7 +2457,9 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                 raise opened or _no_text_refusal(source, rendered=acquisition["engine"] is not None)
             if words_before and check.asks:  # A check takes the place of no words.
                 raise _captcha_refusal(check.captcha)
-            compare(covered, route_url)
+            # Data alone gives way to any page but a check, a login or a few words of a barrier.
+            if words_before != {""} or check.captcha or check.kind == "login" or _says_little(_page_parts(covered)[0]):
+                compare(covered, route_url)
             del covered
             if scripted and _shows_loading(snapshot):
                 acquisition["capture_status"] = "partial"

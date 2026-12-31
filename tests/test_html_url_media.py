@@ -435,6 +435,7 @@ def test_page_that_leads_on_keeps_the_doubt_about_its_charset(monkeypatch):
         "a guess on the way must stay in the receipt"
 
 
+ZSTD = b"\x28\xb5\x2f\xfd\x04\x58\x79\x00\x00<p>Porto 25</p>\xca\xfb\x88\x01"
 REFUSED = {
     "pdf behind junk": ("/a", (typed("application/pdf"),), lambda path: b"junk" + pdf_bytes(path), "media",
         "URL .pdf content does not match its media type", "pdf"),
@@ -443,6 +444,7 @@ REFUSED = {
     "pdf cut": ("/a.pdf", (typed("application/pdf"), ("Content-Length", "9000")), pdf_bytes, "bytes", "URL response length mismatch", "html"),
     **{name: ("/a", encoded(name), lambda path: HTML, "encoding", "URL content encoding refused", "html")
        for name in ("br", "zstd", "compress", "x-compress", "dcb", "dcz", "utf8, BR")},
+    "zstd under an unknown name": ("/a", encoded("utf8"), lambda path: ZSTD, "encoding", "URL content encoding refused", "html"),
     "doc": ("/a", (typed("application/msword"),), lambda path: compound("WordDocument"), "media",
         "URL document format refused: old Office file", "html"),
     "msg as xls": ("/a", (typed("application/vnd.ms-excel"),), lambda path: compound("__properties_version1.0"), "media",
