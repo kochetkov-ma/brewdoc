@@ -93,7 +93,7 @@ def choose(page: View, last: View | None, fullest: View | None, run: Run | None,
             if not gain and not (gain is False and check.kind is None and not check.asks and outgrown(page, new)):
                 return as_loaded("withdrawn", check.captcha or login, doubt=doubt)
         if before.thin and (check.kind or late() or not enriched(page, new)):  # Row 4. The comparison itself takes seconds.
-            return as_loaded("withdrawn", check.captcha or login)
+            return as_loaded("withdrawn", check.captcha or login, doubt=bool(check.captcha or login))
         waited = plain and run.timers_ignored and (login or _scripts_lost_text(page, new, strict=True))
         if waited:  # Row 5: a timer that never ran could have shown the text again. A mere label still gives way in row 10a.
             new, kind, dropped, check = page, "initial_html_content_fallback", check.captcha, before

@@ -152,10 +152,10 @@ def verdict(known: Evidence, ending: Rescued | Failed | None = None, after: Iter
               first,
               cause("limit", "repeated_post") if known.repeated else None,
               cause("scripts_not_started") if known.idle else None,
-              cause("loading_text") if known.waits and picked.kind == "javascript_dom" else None)
+              cause("loading_text") if known.waits else None)
     if isinstance(ending, Failed):
         status, errors, count, lacks = "refused", [], 0, [(ending.stage, ending.address)]
-    elif lacks or known.waits or _captcha(shown) or met and not (kept and dropped):
+    elif lacks or known.waits or met or _captcha(shown):
         status = "partial"
     elif kept:
         status = "static"
