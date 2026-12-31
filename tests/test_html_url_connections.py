@@ -251,6 +251,26 @@ def test_page_that_is_still_loading_at_the_time_limit_prints_what_came(monkeypat
         ("no length", "length", "chunks"), (part, ("page_cut", A + "/")))}, "a page that is only slow must print the part that came"
 
 
+def test_page_with_an_unknown_packing_is_awaited_to_its_end(monkeypatch):
+    # GIVEN a page without a length, which pauses longer than one whose length is in doubt may
+    page = b"<h1>Tea</h1><p>Fee: 25 EUR</p>"
+    server = Server(monkeypatch, {A + "/": answer(b"", "Content-Encoding: utf8", length=False)})
+
+    def pausing(raw):
+        """Send the page after a pause."""
+        yield raw + page[:12]
+        threading.Event().wait(0.3)
+        yield page[12:]
+
+    server.pieces, budget = pausing, htmlurl._new_budget(htmlurl._Connections())
+    monkeypatch.setattr(htmlurl, "_QUIET_SECONDS", 0.01)
+    # WHEN URL acquisition reads it
+    body = htmlurl._fetch(A + "/", budget=budget)["body"]
+    budget["connections"].close()
+    # THEN the name puts no doubt on where the page ends
+    assert (body, budget["notes"]) == (page, {("headers_contradict", A + "/")}), "silence must not end a page that only names a wrong packing"
+
+
 HINTS = b"HTTP/1.1 103 Early Hints\r\nLink: </a.css>; rel=preload\r\nContent-Length: 0\r\n\r\n"
 SWITCHED = b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: h2c\r\n\r\n"
 

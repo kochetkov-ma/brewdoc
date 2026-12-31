@@ -627,7 +627,7 @@ def _read_response(response, deadline: float, limit: int | None = None, *, text:
     if lengths and min(lengths) > limit and (flaws is None or limit > _BODY_LIMIT):  # A page is cut at its limit.
         raise _too_large(limit)
     # A length that is no number says nothing about the end, so silence has to.
-    unsure = flaws and not lengths and all(name.lower() != "transfer-encoding" for name, _ in headers)
+    unsure = bool(flaws) and not lengths and all(name.lower() != "transfer-encoding" for name, _ in headers)
     if unknown := {*packings} - _CODINGS.keys():  # Only of a page. Set here, because it puts no doubt on the length.
         flaws["headers_contradict"], packings = True, [packing for packing in packings if packing not in unknown]
     received, size = io.BytesIO(), 0
