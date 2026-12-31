@@ -18,7 +18,7 @@ import zipfile
 import pytest
 import truststore
 
-from brewdoc import _urlfetch, _urlnet, _urlpolicy, run, selfcheck, service
+from brewdoc import _urlchain, _urlfetch, _urlnet, _urlpolicy, run, selfcheck, service
 from inspection_contract import readable_markdown, rendering_result
 from brewdoc._urlrefusal import _STATUSES, REASONS
 from brewdoc.common import BrewdocError
@@ -155,7 +155,7 @@ def test_run_url_redacts_receipt_fragments_without_changing_runtime_or_identity(
                 "entity_sha256": hashlib.sha256(body).hexdigest(),
                 "headers": (("Content-Type", "text/html"),)}
 
-    monkeypatch.setattr(htmlurl, "_open_page", fetch)
+    monkeypatch.setattr(_urlchain, "_open_page", fetch)
 
     def render(source, final_url, *args, **options):
         rendered_urls.append(final_url)
@@ -271,7 +271,7 @@ def test_non_success_and_unapproved_redirect_statuses_refuse_without_retry(htmlu
         hop = {"status": status, "headers": (HTML_TYPE, ("Location", "/other")), "entity": b"", "body": b""}
         monkeypatch.setattr(_urlnet, "_request", lambda url, *args, **options: (calls.append((status, url)), hop)[1])
         with pytest.raises(BrewdocError) as refused_status:
-            htmlurl._open_page(PAGE)
+            _urlchain._open_page(PAGE)
         return str(refused_status.value)
 
     # WHEN acquisition receives each
@@ -869,7 +869,7 @@ def test_main_document_fetch_accepts_a_document_body_over_the_page_cap(htmlurl, 
     monkeypatch.setattr(_urlpolicy, "_BODY_LIMIT", 64)
     assert len(body) == 100, "the body must exceed the page cap"
     # WHEN the main document fetch validates the response size
-    captured = htmlurl._open_page("https://example.com/report")
+    captured = _urlchain._open_page("https://example.com/report")
     # THEN the post-read check uses the document cap for the main document
     assert captured == dict(hop, headers=(("Content-Type", "application/pdf"), ("Content-Length", "100")),
                             requested_url="https://example.com/report", final_url="https://example.com/report",
@@ -906,7 +906,7 @@ def test_redirect_location_whitespace_is_percent_encoded_before_validation(htmlu
     # WHEN acquisition follows each
     for location, target in targets.items():
         calls = serve(htmlurl, monkeypatch, {start: moved(location), site + target: ok((HTML_TYPE,), b"<p>x</p>")})
-        found[location] = (htmlurl._open_page(start)["final_url"], calls)
+        found[location] = (_urlchain._open_page(start)["final_url"], calls)
     # THEN each target is written as a browser writes it
     assert found == {location: (site + target, [start, site + target]) for location, target in targets.items()}, \
         "whitespace, `%` or `\\\\` in a Location must not refuse the redirect"
@@ -1201,7 +1201,7 @@ SCRIPT_ACCEPT = "text/javascript, application/javascript, */*;q=0.1"
 
 
 @pytest.mark.parametrize("load,media,body,accept", [
-    (lambda url: importlib.import_module("brewdoc.htmlurl")._open_page(url), HTML_TYPE, b"<p>public</p>", "text/html,application/xhtml+xml,*/*;q=0.8"),
+    (_urlchain._open_page, HTML_TYPE, b"<p>public</p>", "text/html,application/xhtml+xml,*/*;q=0.8"),
     (lambda url: _urlfetch._fetch(url, kind="script"), ("Content-Type", "text/javascript"), b"say('public')", SCRIPT_ACCEPT),
     (lambda url: _urlfetch._fetch(url, kind="module"), ("Content-Type", "text/javascript"), b"say('public')", SCRIPT_ACCEPT)], ids=["html", "script", "module"])
 def test_request_offers_browser_accept_and_gzip_then_decodes_the_body(monkeypatch, load, media, body, accept):

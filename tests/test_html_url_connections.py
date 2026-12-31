@@ -21,7 +21,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from brewdoc import __version__, _standalone, _urlfetch, _urlnet, _urlpolicy, htmljs, htmlurl
+from brewdoc import __version__, _standalone, _urlchain, _urlfetch, _urlnet, _urlpolicy, htmljs, htmlurl
 from brewdoc._urlcookie import CookieJar
 from brewdoc._urlpolicy import _needs_permission
 from brewdoc.common import BrewdocError
@@ -212,7 +212,7 @@ def test_page_with_repeated_framing_headers_neither_waits_nor_shares_its_connect
         raw = "\r\n".join(["HTTP/1.1 200 OK", "Content-Type: text/html", *framing, "", ""]).encode() + body
         server = Server(monkeypatch, {A + "/": raw})
         budget, started = _urlfetch._new_budget(_urlnet._Connections()), time.monotonic()
-        text = htmlurl._open_page(A + "/", deadline=started + 10, budget=budget)["body"]
+        text = _urlchain._open_page(A + "/", deadline=started + 10, budget=budget)["body"]
         quick = time.monotonic() - started < 5
         _urlfetch._fetch(A + "/1", deadline=started + 10, budget=budget, kind="api")
         results[name] = (text, quick, sorted(note for note, _url in budget["notes"]), [number for number, *_ in server.seen])
@@ -241,7 +241,7 @@ def test_page_that_is_still_loading_at_the_time_limit_prints_what_came(monkeypat
         server = Server(monkeypatch, {A + "/": raw})
         server.pieces, budget = halting, _urlfetch._new_budget(_urlnet._Connections())
         try:
-            results[name] = (htmlurl._open_page(A + "/", deadline=time.monotonic() + 0.5, budget=budget)["body"], *budget["notes"])
+            results[name] = (_urlchain._open_page(A + "/", deadline=time.monotonic() + 0.5, budget=budget)["body"], *budget["notes"])
         except BrewdocError as exc:
             results[name] = str(exc)
         over.set()
@@ -265,7 +265,7 @@ def test_page_with_an_unknown_packing_is_awaited_to_its_end(monkeypatch):
     server.pieces, budget = pausing, _urlfetch._new_budget(_urlnet._Connections())
     monkeypatch.setattr(_urlnet, "_QUIET_SECONDS", 0.01)
     # WHEN URL acquisition reads it
-    body = htmlurl._open_page(A + "/", budget=budget)["body"]
+    body = _urlchain._open_page(A + "/", budget=budget)["body"]
     budget["connections"].close()
     # THEN the name puts no doubt on where the page ends
     assert (body, budget["notes"]) == (page, {("headers_contradict", A + "/")}), "silence must not end a page that only names a wrong packing"

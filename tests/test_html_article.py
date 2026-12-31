@@ -12,7 +12,7 @@ import pytest
 from inspection_contract import rendering_bytes, rendering_result, rendering_stdout
 
 import brewdoc
-from brewdoc import _htmltree, cli, htmljs, htmltext, htmlurl
+from brewdoc import _htmltree, _urlchain, cli, htmljs, htmltext
 from test_contract import refused_receipt, zero_tally
 from test_html import (ARTICLE_OMISSION, HTML_OMISSIONS, LINKS_OMISSION, expected_document, expected_receipt,
                        expected_refusal, supported_html)
@@ -542,7 +542,7 @@ def frozen_url(monkeypatch, source, render_js):
                 "body_sha256": hashlib.sha256(body).hexdigest(),
                 "entity_sha256": hashlib.sha256(body).hexdigest()}
 
-    monkeypatch.setattr(htmlurl, "_open_page", fetch)
+    monkeypatch.setattr(_urlchain, "_open_page", fetch)
     monkeypatch.setattr(htmljs, "_check_runtime", lambda **options: None)
     monkeypatch.setattr(htmljs, "render", lambda *args, **options: {
         "html": source, "capture_status": "partial", "errors": [{"category": "script", "resource_url": None}],

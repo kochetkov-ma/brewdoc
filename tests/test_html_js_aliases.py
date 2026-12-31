@@ -4,7 +4,7 @@
 
 import pytest
 
-from brewdoc import htmlurl
+from brewdoc import _urlchain, htmlurl
 from brewdoc._urlpage import _page_check
 from inspection_contract import rendering_result
 from table_contract import outcomes
@@ -97,7 +97,7 @@ def test_auto_starts_scripts_only_for_an_empty_visible_target():
 def test_stored_reference_writes_respect_script_and_target_identity(monkeypatch, mode, markup, script, expected):
     # GIVEN one catalog target and a literal selector in an inline script
     body = (_PAGE % (markup, script)).encode()
-    monkeypatch.setattr(htmlurl, "_open_page", lambda url, **options: _html_response(body, **options))
+    monkeypatch.setattr(_urlchain, "_open_page", lambda url, **options: _html_response(body, **options))
     _replace_worker(monkeypatch, SIMULATED_CLOCK)
     assert body.count(b'id="rows"') == 1, "the selector must initially identify one element"
     # WHEN rendering with the normal settling window

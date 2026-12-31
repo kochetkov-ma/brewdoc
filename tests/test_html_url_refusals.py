@@ -11,7 +11,7 @@ import time
 import zipfile
 from pathlib import Path
 
-from brewdoc import _urlnet, _urlrefusal, htmljs, htmlurl, output, selfcheck
+from brewdoc import _urlchain, _urlnet, _urlrefusal, htmljs, htmlurl, output, selfcheck
 from brewdoc.common import BrewdocError
 from brewdoc.service import LOCAL_ONLY
 from test_cli import encrypt
@@ -140,7 +140,7 @@ def test_text_outside_the_closed_list_never_reaches_the_receipt(monkeypatch):
     results = {}
     # WHEN each ends an acquisition
     for name, (make, _stage) in INTERNAL.items():
-        monkeypatch.setattr(htmlurl, "_open_page", failing(make))
+        monkeypatch.setattr(_urlchain, "_open_page", failing(make))
         code, receipt, _markdown = htmlurl._run_url(PAGE)
         results[name] = (code, receipt["reason"], receipt["acquisition"]["refusal_stage"], SECRET in json.dumps(receipt))
     # THEN only the stage is shown

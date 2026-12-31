@@ -15,7 +15,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from brewdoc import _urlfetch, _urlnet, cli, htmljs, htmlurl
+from brewdoc import _urlchain, _urlfetch, _urlnet, cli, htmljs, htmlurl
 from brewdoc.common import BrewdocError
 from inspection_contract import readable_markdown
 
@@ -114,7 +114,7 @@ def test_early_refusal_names_the_effective_time_limits_before_io(url, options, r
     # GIVEN an earlier output and observable network and engine boundaries
     output, calls = tmp_path / "article.md", []
     output.write_bytes(b"previous output\n")
-    monkeypatch.setattr(htmlurl, "_open_page", lambda *args, **options: calls.append("network"))
+    monkeypatch.setattr(_urlchain, "_open_page", lambda *args, **options: calls.append("network"))
     monkeypatch.setattr(htmljs, "_check_runtime", lambda **options: calls.append("runtime"))
     # WHEN the address or the timeout is refused
     code, receipt, markdown = htmlurl._run_url(url, output, **options)
@@ -182,7 +182,7 @@ def test_scripts_get_their_share_of_the_time_from_the_start_of_the_request(page,
         return {"html": "<p>Kettle 25 EUR</p>", "capture_status": "settled", "errors": [], "pending": {}, "counts": {}}
 
     monkeypatch.setattr(htmlurl.time, "monotonic", lambda: clock[0])
-    monkeypatch.setattr(htmlurl, "_open_page", fetch)
+    monkeypatch.setattr(_urlchain, "_open_page", fetch)
     monkeypatch.setattr(_urlfetch, "_fetch", fetch)
     monkeypatch.setattr(htmljs, "_check_runtime", lambda **options: None)
     monkeypatch.setattr(htmljs, "render", capture)
@@ -231,7 +231,7 @@ def test_timing_stop_keeps_the_page_text_and_drops_an_unfinished_write(monkeypat
     body = (b"<html><body><p>Initial article</p><script>document.querySelector('p').textContent='Updated article';"
             b"document.write('<p>Uncommitted buffer</p>');while(true){}</script></body></html>")
     requests = []
-    monkeypatch.setattr(htmlurl, "_open_page", lambda url, **options: (requests.append(url), _html_response(body, **options))[1])
+    monkeypatch.setattr(_urlchain, "_open_page", lambda url, **options: (requests.append(url), _html_response(body, **options))[1])
     _replace_worker(monkeypatch, LOOPING_PAGE % "processor")
     # WHEN the running script is interrupted
     code, receipt, markdown = htmlurl._run_url(URL, render_js=True)
@@ -263,7 +263,7 @@ xhr.open('GET','/data');xhr.send();
             raise htmlurl._error("URL deadline exceeded", "timeout", htmlurl.URLTimeoutError)
         return _html_response(body, **options)
 
-    monkeypatch.setattr(htmlurl, "_open_page", fetch)
+    monkeypatch.setattr(_urlchain, "_open_page", fetch)
     monkeypatch.setattr(_urlfetch, "_fetch", fetch)
     # WHEN the page is captured
     code, receipt, markdown = htmlurl._run_url(URL, render_js=True)
@@ -293,7 +293,7 @@ def test_failed_worker_never_becomes_a_timeout_fallback_and_is_reaped(source, re
     # GIVEN a complete page, an earlier output and a worker that fails
     output = tmp_path / "article.md"
     output.write_bytes(b"previous output\n")
-    monkeypatch.setattr(htmlurl, "_open_page", lambda url, **options: _html_response(b"<p>Initial article</p>", **options))
+    monkeypatch.setattr(_urlchain, "_open_page", lambda url, **options: _html_response(b"<p>Initial article</p>", **options))
     processes = _replace_worker(monkeypatch, source)
     # WHEN the page is captured
     code, receipt, markdown = htmlurl._run_url(URL, output, render_js=True)

@@ -240,7 +240,7 @@ def test_url_snapshot_identity_enters_inspection_before_report_serialization(tmp
         return report, payloads
 
     monkeypatch.setattr(service, "_inspect_document", observe)
-    monkeypatch.setattr(htmlurl, "_open_page", lambda *args, **options: {
+    monkeypatch.setattr("brewdoc._urlchain._open_page", lambda *args, **options: {
         "final_url": "https://fixture.test/frozen", "status": 200, "redirects": (),
         "headers": (("Content-Type", "text/html; charset=utf-8"),), "entity": body,
         "body": body, "entity_sha256": hashlib.sha256(body).hexdigest(),
