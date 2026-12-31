@@ -130,8 +130,9 @@ _CONVERSIONS = tuple((re.compile(pattern, re.S), hint) for pattern, hint in (
      "The pages are images. Run an OCR program on the file first, then convert its PDF."),
     (r"(no readable text)\b.*", "The document is empty or holds only images, drawings or hidden parts."),
     (r"(no (?:page|slide)s): .*", "The document is empty. Open it in its own program to check it."),
-    # Quoted names come from the document, so only the words around them count.
-    (r"(sheet )'.*' (cannot be rendered completely): .*; select smaller sheets with --sheet",
+    # Quoted names come from the document, so only the words around them count. The text of a limit holds no quote:
+    # `.*` in its place would read the rest again for each repeat inside a name.
+    (r"(sheet )'.*' (cannot be rendered completely): [^']*; select smaller sheets with --sheet",
      "The sheet is too large or too complex. Download the file and choose other sheets with --sheet."),
     (r"(sheet )'.*' (cannot be rendered completely): .*",
      "The sheet is damaged. Download the workbook, open it in its own program and save it again, or choose other "
