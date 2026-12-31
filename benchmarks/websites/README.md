@@ -62,8 +62,11 @@ python3 benchmarks/websites/replay.py compare before.json after.json
   request waits long enough to be counted. BrewDoc loads files in parallel. If a
   page needs one address in two ways, for example as a script and as a module, or
   directly and through a redirect, timing decides which gets the first answer.
-- `--render-js always` runs the page scripts on every page, as `brewdoc --render-js always`
-  does. Without it the tool repeats plain `--url`. Compare only runs of the same mode.
+- `--render-js always` runs the scripts of every page that may run them, as
+  `brewdoc --render-js always` does. A page with an error status other than 404, such as
+  403, keeps them off. Without the option Auto chooses the pages, as with plain `--url`.
+  POST stays off in both unless you add `--allow-post`. Compare only runs of the same
+  mode. `record --env` loads whole pages in the mode of the run.
 - `adapt replay.py` in an error means that this version no longer has a function that
   the tool uses or replaces. It looks for the replaced ones in every loaded BrewDoc module.
 - `--page TEXT` selects pages. `--repeat 3` runs each page three times and exits

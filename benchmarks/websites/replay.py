@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 import gzip
 import hashlib
 import http.client
+import importlib
 import importlib.util
 import inspect
 import io
@@ -212,13 +213,24 @@ def replay_page(store: Path, page_id: str, out: Path, soft: float, timeout: floa
     """Convert one page inside the candidate's interpreter and save Markdown, receipt and requests.
     `live` is the time limit of one request: then the site gives what the page file lacks, and the file keeps it."""
     import brewdoc
-    from brewdoc import _urlpolicy, htmljs, htmlurl  # `htmlurl` loads `htmljs` late, but its names are replaced now.
+    from brewdoc import _urlpolicy, htmlurl
 
-    jar = ["_now"] * bool(holders("CookieJar"))  # Not up to 0.15.1.
-    places = {name: holders(name) for name in ("_connect", "_dns_lookup", "_SOFT_WINDOW", "child_command", *jar)}
+    importlib.import_module("brewdoc.htmljs")  # `htmlurl` loads it late, but its names are replaced now.
+
+    names = ["_connect", "_dns_lookup", "_SOFT_WINDOW", "child_command"]
+    try:
+        importlib.import_module("brewdoc._urlcookie")
+        names.append("_now")
+    except ModuleNotFoundError as error:  # No cookies up to 0.15.1.
+        if error.name != "brewdoc._urlcookie":
+            raise
+    places = {name: holders(name) for name in names}
     used = (htmlurl, "_run_url"), (_urlpolicy, "_error"), (_urlpolicy, "URLResourceError"), (_urlpolicy, "BrewdocError")
     if gone := [name for name, found in places.items() if not found] + [name for module, name in used if not hasattr(module, name)]:
         raise SystemExit(f"BrewDoc {brewdoc.__version__} has no {', '.join(gone)}: adapt replay.py to this candidate")
+    command, *others = {id(module.child_command): module.child_command for module in places["child_command"]}.values()
+    if others:
+        raise SystemExit(f"BrewDoc {brewdoc.__version__} has different child_command: adapt replay.py to this candidate")
     sends_post = "allow_post" in inspect.signature(htmlurl._run_url).parameters
     if post and not sends_post:
         raise SystemExit(f"BrewDoc {brewdoc.__version__} cannot send POST: run it without --allow-post")
@@ -239,7 +251,7 @@ def replay_page(store: Path, page_id: str, out: Path, soft: float, timeout: floa
         connection.sock = RecordedSocket(f"{scheme}://{host}", recording, refuse)
         return connection
 
-    command, marker = htmljs.child_command, out / "clock"
+    marker = out / "clock"
 
     def child(operation, *arguments):
         python, *rest = command(operation, *arguments)
@@ -459,6 +471,13 @@ def run_page(python: Path, store: Path, page_id: str, folder: Path, soft: float,
                        stdin=subprocess.DEVNULL, stdout=errors, stderr=errors, check=False)
 
 
+def page_options(flags: list[str]) -> dict:
+    """Return the options of `replay_page` that the flags of `run_page` name."""
+    chosen = dict(flag.partition("=")[::2] for flag in flags)
+    return {"post": "allow-post" in chosen, "delay": int(chosen.get("delay", 0)), "live": float(chosen.get("live", 0)),
+            "render_js": chosen.get("render-js", "implicit")}
+
+
 def needs_session(page: dict, gaps: list[dict]) -> bool:
     """Tell whether an answer of the page sets a cookie or a missed request held a value that `hidden` masks."""
     names = {name.lower() for answer in page["answers"] for name, _ in answer.get("headers", [])}
@@ -479,7 +498,8 @@ def best_answers(page: dict) -> dict[tuple, int]:
     return rates
 
 
-def record_whole(store: Path, page_id: str, page: dict, versions: tuple[Path, ...], timeout: float) -> tuple[dict | None, str]:
+def record_whole(store: Path, page_id: str, page: dict, versions: tuple[Path, ...], timeout: float,
+                 *flags: str) -> tuple[dict | None, str]:
     """Load a page anew with each version, which starts without cookies; return the page and what to report.
     The second version gets the answers of the first where it asks the same, so that both share one session."""
     with tempfile.TemporaryDirectory() as name:
@@ -492,7 +512,7 @@ def record_whole(store: Path, page_id: str, page: dict, versions: tuple[Path, ..
         for turn, version in enumerate(versions):
             folder = draft / f"{turn}"
             time.sleep(PAUSE)  # A new process does not know when the last one asked.
-            run_page((version / "bin/python").absolute(), draft, page_id, folder, *LIVE_WINDOWS, live=timeout)
+            run_page((version / "bin/python").absolute(), draft, page_id, folder, *LIVE_WINDOWS, *flags, live=timeout)
             if not (folder / "ran.json").exists():
                 return None, f"old recording kept, {version} crashed: {(folder / 'stderr').read_text()[-300:].strip()}"
             if json.loads((folder / "ran.json").read_text(encoding="utf-8"))["exit"]:
@@ -525,6 +545,7 @@ def record(store: Path, result: dict, retry: bool, timeout: float, versions: tup
     """Fetch the misses of one result into the store; return lines and 0 when a new replay can go further.
     A page that uses cookies or keys is recorded again as a whole with both `versions`, once unless `retry` asks for more."""
     manifest, recorder, lines, added = verify_store(store), Recorder(timeout), [], 0
+    mode = f"render-js={result.get('render_js', 'implicit')}"  # Of the run, whose POST stays off here.
     for page_id, judged in result["pages"].items():
         if not judged["missing"]:
             continue
@@ -532,7 +553,7 @@ def record(store: Path, result: dict, retry: bool, timeout: float, versions: tup
         session = needs_session(page, judged["missing"])
         sendable = any(not for_post(gap) and not gap["request_body_sha256"] for gap in judged["missing"])
         if session and versions and sendable and (retry or not page.get("whole")):
-            fresh_page, report = record_whole(store, page_id, page, versions, timeout)
+            fresh_page, report = record_whole(store, page_id, page, versions, timeout, mode)
             time.sleep(PAUSE)
             if fresh_page:
                 for item in fresh_page["answers"]:
@@ -722,7 +743,7 @@ def main() -> int:
     run.add_argument("--repeat", type=int, default=1)
     run.add_argument("--allow-post", action="store_true", help="let the candidate send POST requests of page scripts")
     run.add_argument("--delay", type=int, default=0, metavar="MS", help="let each answer wait 0 to MS ms, by a hash of its address")
-    run.add_argument("--render-js", choices=("always",), help="run page scripts on every page instead of plain --url")
+    run.add_argument("--render-js", choices=("always",), help="run the scripts of every page that may run them; by default Auto chooses the pages")
     run.add_argument("--soft-window", type=float, default=120)
     run.add_argument("--timeout", type=float, default=300)
     gaps = commands.add_parser("record", help="fetch requests that a run missed, exit 1 when nothing was added")
@@ -752,10 +773,7 @@ def main() -> int:
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["_page"]:
-        chosen = dict(flag.partition("=")[::2] for flag in sys.argv[7:])
-        replay_page(Path(sys.argv[2]), sys.argv[3], Path(sys.argv[4]), float(sys.argv[5]), float(sys.argv[6]),
-                    "allow-post" in chosen, delay=int(chosen.get("delay", 0)), live=float(chosen.get("live", 0)),
-                    render_js=chosen.get("render-js", "implicit"))
+        replay_page(Path(sys.argv[2]), sys.argv[3], Path(sys.argv[4]), float(sys.argv[5]), float(sys.argv[6]), **page_options(sys.argv[7:]))
     elif sys.argv[1:2] == ["_worker"]:
         run_worker(*sys.argv[2:])
     else:

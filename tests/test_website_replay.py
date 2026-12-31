@@ -18,7 +18,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from brewdoc import __version__, htmlurl
+from brewdoc import __version__, _standalone, htmljs, htmlurl
 from table_contract import refusal
 from test_html_js_content import native_supported
 
@@ -62,8 +62,9 @@ def test_capture_runs_one_frozen_page(tmp_path):
     ran = subprocess.run([sys.executable, "-I", str(SCRIPT.with_name("capture.py")), str(tmp_path / "pages.json"), str(tmp_path / "out"),
                           "--modes", "static", "--passes", "1"], capture_output=True, text=True, check=False)
     # THEN the page is converted, and its text holds the first fact only
+    assert ran.returncode == 0, ran.stderr
     result = json.loads((tmp_path / "out/pass-1/shop/static/result.json").read_text(encoding="utf-8"))
-    assert (ran.returncode, result["exit"], result["errors"], result.get("readable_literals")) == (0, 0, [], [0]), ran.stderr
+    assert (result["exit"], result["errors"], result.get("readable_literals")) == (0, [], [0]), "the page or its facts are wrong"
 
 
 def gap(method, url, body=b"", sent=PLAIN):
@@ -304,42 +305,100 @@ CONNECTION = {"_connect", "_dns_lookup"}
 GONE = f"BrewDoc {__version__} has no %s: adapt replay.py to this candidate"
 
 
-@pytest.mark.parametrize("here, sibling, gone, refused, expected", [
-    pytest.param(CONNECTION, set(), [], "no refusal", [CONNECTION, set()], id="names-in-htmlurl"),
-    pytest.param(set(), CONNECTION, [], "no refusal", [set(), CONNECTION], id="names-moved-to-a-sibling"),
-    pytest.param({"_connect"}, CONNECTION, [], "no refusal", [{"_connect"}, CONNECTION], id="htmlurl-imports-one-of-the-moved-names"),
-    pytest.param(set(), {"_connect"}, [], GONE % "_dns_lookup", [set(), set()], id="one-name-in-no-place"),
-    pytest.param(CONNECTION, set(), ["_run_url"], GONE % "_run_url", [set(), set()], id="entry-is-gone"),
+@pytest.mark.parametrize("here, sibling, gone, refused, asked", [
+    pytest.param(CONNECTION, set(), [], "no refusal", (1, 1), id="names-in-htmlurl"),
+    pytest.param(set(), CONNECTION, [], "no refusal", (1, 1), id="names-moved-to-a-sibling"),
+    pytest.param({"_connect"}, CONNECTION, [], "no refusal", (1, 2), id="htmlurl-imports-one-of-the-moved-names"),
+    pytest.param(set(), {"_connect"}, [], GONE % "_dns_lookup", (0, 0), id="one-name-in-no-place"),
+    pytest.param(CONNECTION, set(), ["_run_url"], GONE % "_run_url", (0, 0), id="entry-is-gone"),
 ])
-def test_names_are_replaced_wherever_a_module_reads_them(tool, tmp_path, monkeypatch, here, sibling, gone, refused, expected):
-    # GIVEN a version that holds the names of the connection in `htmlurl`, in a sibling, in both or not at all
-    run = prepare(tool, tmp_path, monkeypatch, lambda *_, **__: (0, {}, ""))
+def test_names_are_replaced_wherever_a_module_reads_them(tool, tmp_path, monkeypatch, here, sibling, gone, refused, asked):
+    # GIVEN a version that holds the names of the connection in `htmlurl`, in a sibling, in both or not at all, and uses every copy
+    addresses, texts, places = [], [], (htmlurl, SimpleNamespace(**dict.fromkeys(sibling, "original")))
+
+    def candidate(_url, _out, **_):
+        addresses.extend(place._dns_lookup("shop.example", 443, 9.0, None) for place in places if hasattr(place, "_dns_lookup"))
+        for place in [place for place in places if hasattr(place, "_connect")]:
+            connection = place._connect(SITE + "/more.js", "93.184.216.34", 9.0, 9.0, None)
+            connection.request("GET", "/more.js")
+            texts.append(connection.getresponse().read())
+        return 0, {}, ""
+
+    run = prepare(tool, tmp_path, monkeypatch, candidate)
     for module, name in [*((module, name) for name in CONNECTION for module in tool.holders(name)), *((htmlurl, name) for name in gone)]:
         monkeypatch.delattr(module, name)
-    places = htmlurl, SimpleNamespace(**dict.fromkeys(sibling, "original"))
     monkeypatch.setitem(sys.modules, "brewdoc._sibling", places[1])
     for name in here:
         monkeypatch.setattr(htmlurl, name, "original", raising=False)
     # WHEN a page is replayed
     message = refusal(run, error=SystemExit)
-    # THEN every copy is replaced, and a name in no place stops the tool before it replaces anything
-    replaced = [{name for name in CONNECTION if getattr(place, name, "original") != "original"} for place in places]
-    assert (message, replaced) == (refused, expected), "a copy was missed or the error is unclear"
+    # THEN every copy answers from the recording, and a name in no place stops the tool before the candidate runs
+    assert (message, addresses, texts) == (refused, [("93.184.216.34",)] * asked[0], [MORE] * asked[1]), "a copy was missed or the error is unclear"
 
 
-@pytest.mark.parametrize("jar, gone, expected", [
-    pytest.param(None, ["CookieJar"], None, id="version-without-a-jar"),
-    pytest.param(SimpleNamespace(_now=time.time), [], 1798320106.755, id="version-with-a-jar"),
+@pytest.mark.parametrize("gone, other, refused, started", [
+    pytest.param([], {}, "no refusal", 1, id="names-in-both-modules"),
+    pytest.param([htmljs], {}, "no refusal", 1, id="htmljs-calls-it-through-its-module"),
+    pytest.param([], {"child_command": print}, f"BrewDoc {__version__} has different child_command: adapt replay.py to this candidate", 0,
+                 id="two-functions-of-that-name"),
 ])
-def test_cookies_end_by_the_time_of_the_recording(tool, tmp_path, monkeypatch, jar, gone, expected):
-    # GIVEN a version with or without the cookie module
-    for module, name in [(module, name) for name in gone for module in tool.holders(name)]:
-        monkeypatch.delattr(module, name)
-    monkeypatch.setitem(sys.modules, "brewdoc._urlcookie", jar)
+def test_script_worker_starts_with_the_clock_of_the_recording(tool, tmp_path, monkeypatch, gone, other, refused, started):
+    # GIVEN a version whose modules hold the command of the worker in one place, in several or with two meanings
+    commands = []
+    run = prepare(tool, tmp_path, monkeypatch, lambda *_, **__: commands.append(_standalone.child_command("js", "3", "4")) or (0, {}, ""))
+    _python, _isolated, *original = _standalone.child_command("js", "3", "4")
+    for module in gone:
+        monkeypatch.delattr(module, "child_command")
+    monkeypatch.setitem(sys.modules, "brewdoc._sibling", SimpleNamespace(**other))
     # WHEN a page is replayed
-    prepare(tool, tmp_path, monkeypatch, without_post)()
-    # THEN a jar reads the time of the recording in seconds
-    assert getattr(jar, "_now", lambda: None)() == expected, "the clock of the jar is wrong"
+    message = refusal(run, error=SystemExit)
+    # THEN the tool starts the original command itself, or refuses to choose between two
+    expected = [_python, "-I", str(SCRIPT), "_worker", "1798320106755", str(tmp_path / "clock"), *original]
+    assert (message, commands) == (refused, [expected] * started), "the worker has another command or the error is unclear"
+
+
+JAR = "brewdoc._urlcookie"
+
+
+@pytest.mark.parametrize("arrange, refused, expected", [
+    pytest.param(lambda patch: patch.setitem(sys.modules, JAR, None), "no refusal", None, id="version-without-a-jar"),
+    pytest.param(lambda patch: patch.setitem(sys.modules, JAR, SimpleNamespace(_now=time.time)), "no refusal", 1798320106.755, id="version-with-a-jar"),
+    pytest.param(lambda patch: patch.delitem(sys.modules, JAR), "no refusal", 1798320106.755, id="jar-that-loads-late"),
+    pytest.param(lambda patch: patch.setitem(sys.modules, JAR, SimpleNamespace()), GONE % "_now", None, id="jar-without-this-clock"),
+])
+def test_cookies_end_by_the_time_of_the_recording(tool, tmp_path, monkeypatch, arrange, refused, expected):
+    # GIVEN a version with or without the cookie module, in which no module names the class of the jar
+    import brewdoc
+    monkeypatch.setattr(brewdoc, "_urlcookie", brewdoc._urlcookie)  # A late import binds the new module here.
+    for module in tool.holders("CookieJar"):
+        monkeypatch.delattr(module, "CookieJar")
+    arrange(monkeypatch)
+    # WHEN a page is replayed
+    message = refusal(prepare(tool, tmp_path, monkeypatch, without_post), error=SystemExit)
+    # THEN a jar reads the time of the recording in seconds, and one without its clock stops the tool
+    assert (message, getattr(sys.modules[JAR], "_now", lambda: None)()) == (refused, expected), "the clock of the jar is wrong"
+
+
+@native_supported
+@pytest.mark.parametrize("options, mode, saved", [
+    pytest.param([], "auto", {}, id="plain-url"),
+    pytest.param(["--render-js", "always"], "always", {"render_js": "always"}, id="scripts-on-every-page"),
+])
+def test_command_line_gives_the_mode_to_the_candidate_and_the_result(tool, tmp_path, monkeypatch, options, mode, saved):
+    # GIVEN a store with one page and an environment; only the block of the network is left out
+    prepare(tool, tmp_path, monkeypatch, None)
+    (tmp_path / "manifest.json").write_text(json.dumps({"format": tool.FORMAT, "files": {}, "pages": ["shop"]}), encoding="utf-8")
+    monkeypatch.setattr(tool, "offline", lambda command: command)
+    monkeypatch.setattr(tool, "require_offline", lambda _python: None)
+    monkeypatch.setattr(sys, "argv", ["replay.py", "run", "--store", str(tmp_path), "--env", sys.prefix, "--json", str(tmp_path / "after.json"),
+                                      "--work", str(tmp_path / "work"), *options])
+    # WHEN the page is replayed through the command line
+    code = tool.main()
+    # THEN the candidate ran in that mode, and only the other mode is named in the result
+    receipt = json.loads((tmp_path / "work/0/shop/receipt.json").read_text(encoding="utf-8"))
+    result = json.loads((tmp_path / "after.json").read_text(encoding="utf-8"))
+    actual = code, receipt["acquisition"]["render_js"], {name: result[name] for name in result.keys() & {"render_js", "allow_post"}}
+    assert actual == (0, mode, saved), "the mode was lost on the way"
 
 
 def test_answer_that_was_packed_twice_reaches_the_candidate_packed_twice(tool, tmp_path):
@@ -484,6 +543,7 @@ def slow():
 KEPT = "INCOMPLETE shop: old recording kept, "
 
 
+@pytest.mark.parametrize("saved, mode", [({}, "implicit"), ({"render_js": "always", "allow_post": True}, "always")], ids=["older-result", "always"])
 @pytest.mark.parametrize("missed, before, after, gone, sent, kept, line, code", [
     pytest.param(gap("GET", SITE + "/data"), visit(PAGE, DATA, code=1), visit(PAGE, KEYED, KEYED), {},
                  [PAGE_SENT, DATA_SENT, KEYED_SENT, KEYED_SENT],
@@ -501,10 +561,10 @@ KEPT = "INCOMPLETE shop: old recording kept, "
                  [*OLD, ("OPTIONS", "/data", QUESTION, "1")], "REPLAY AGAIN shop: 1 recorded, 0 impossible", 0,
                  id="the-question-before-a-post-is-fetched-alone"),
 ])
-def test_page_that_sets_cookies_is_recorded_as_a_whole(tool, tmp_path, monkeypatch, missed, before, after, gone, sent, kept, line, code):
+def test_page_that_sets_cookies_is_recorded_as_a_whole(tool, tmp_path, monkeypatch, missed, before, after, gone, sent, kept, line, code, saved, mode):
     # GIVEN a page with a cookie from its server, one gap, two versions and at most one address that no longer answers well
     prepare(tool, tmp_path, monkeypatch, None)
-    asked, versions = [], {"before": before, "after": after}
+    asked, modes, versions = [], [], {"before": before, "after": after}
 
     def fetch(method, url, headers, _timeout):
         asked.append((method, url, headers))
@@ -513,10 +573,11 @@ def test_page_that_sets_cookies_is_recorded_as_a_whole(tool, tmp_path, monkeypat
     def answered():
         return 200, [("Set-Cookie", "key=secret")], str(len(asked)).encode()
 
-    def run_page(python, store, page_id, folder, soft, timeout, *, live):
+    def run_page(python, store, page_id, folder, soft, timeout, *flags, live):
         folder.mkdir()
         monkeypatch.setattr(htmlurl, "_run_url", versions[python.parts[-3]])
-        tool.replay_page(store, page_id, folder, soft, timeout, live=live)
+        tool.replay_page(store, page_id, folder, soft, timeout, **tool.page_options([*flags, f"live={live}"]))
+        modes.append(json.loads((folder / "receipt.json").read_text(encoding="utf-8"))["render_js"])
 
     for name, stand_in in (("fetch", fetch), ("run_page", run_page), ("PAUSE", 0)):
         monkeypatch.setattr(tool, name, stand_in)
@@ -526,16 +587,16 @@ def test_page_that_sets_cookies_is_recorded_as_a_whole(tool, tmp_path, monkeypat
     page = json.dumps({"url": SITE, "recorded_ms": 0, "answers": old}).encode()
     (tmp_path / "pages/shop.json").write_bytes(page)
     (tmp_path / "manifest.json").write_text(json.dumps({"format": tool.FORMAT, "files": {"pages/shop.json": tool.digest(page)}}), encoding="utf-8")
-    run = {"pages": {"shop": {"missing": [missed]}}}
+    run = {"pages": {"shop": {"missing": [missed]}}, **saved}
     # WHEN the gaps are recorded
     summary = tool.record(tmp_path, run, False, 10, (Path("before"), Path("after")))
     # THEN each version asks the site only for what is new, and the store holds the whole page without a cookie sent
     tool.verify_store(tmp_path)
     names = {tool.digest(text.encode()): text for text in ("old", "1", "2", "3", "4")}
     answers = json.loads((tmp_path / "pages/shop.json").read_text(encoding="utf-8"))["answers"]
-    actual = {"asked": asked, "summary": (summary[0][:1], summary[1]), "answers": [
+    actual = {"asked": asked, "modes": [*modes], "summary": (summary[0][:1], summary[1]), "answers": [
         (item["method"], item["url"].removeprefix(SITE), item["sent"], names[item["body_sha256"]]) for item in answers]}
-    assert actual == {"asked": sent, "summary": ([line], code), "answers": kept}, "the requests, the store or the summary is wrong"
+    assert actual == {"asked": sent, "modes": [mode for version in (before, after) if version], "summary": ([line], code), "answers": kept}, "the requests, the store or the summary is wrong"
     # AND the same gap does not start another recording of that page
     again = tool.record(tmp_path, run, False, 10, (Path("before"), Path("after")))
     assert again[1] == 1, "a loop of run and record must end"
