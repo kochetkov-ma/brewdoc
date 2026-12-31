@@ -106,7 +106,7 @@ def _worker(live: bool) -> int:
                    body=_stage(response["body"], anchors))
         return response
 
-    def check(html: str, *args, **kwargs) -> htmlurl.PageCheck:
+    def check(html: str, *args, **kwargs):
         """Keep classification order across initial, stylesheet and post-render checks."""
         result = classify(html, *args, **kwargs)
         checks.append({"html": _stage(html.encode(), anchors), "decision": result.kind,

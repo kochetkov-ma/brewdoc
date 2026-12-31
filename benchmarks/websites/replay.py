@@ -202,21 +202,23 @@ class RecordedSocket:
             end.close()
 
 
+def holders(name: str) -> list:
+    """Return every loaded module of the candidate that holds a name, because each importer reads its own copy."""
+    return [module for path, module in sorted(sys.modules.items()) if path.startswith("brewdoc.") and hasattr(module, name)]
+
+
 def replay_page(store: Path, page_id: str, out: Path, soft: float, timeout: float, post: bool = False, *,
-                delay: int = 0, live: float = 0) -> None:
+                delay: int = 0, live: float = 0, render_js: str = "implicit") -> None:
     """Convert one page inside the candidate's interpreter and save Markdown, receipt and requests.
     `live` is the time limit of one request: then the site gives what the page file lacks, and the file keeps it."""
     import brewdoc
-    from brewdoc import _urlpolicy, htmljs, htmlurl
+    from brewdoc import _urlpolicy, htmljs, htmlurl  # `htmlurl` loads `htmljs` late, but its names are replaced now.
 
-    try:
-        jar = importlib.import_module("brewdoc._urlcookie")
-    except ModuleNotFoundError:  # Up to 0.15.1.
-        jar = None
-    for module, name in ((htmlurl, "_connect"), (htmlurl, "_dns_lookup"), (htmlurl, "_SOFT_WINDOW"),
-                         (htmljs, "child_command"), *[(jar, "_now")] * bool(jar)):
-        if not hasattr(module, name):
-            raise SystemExit(f"{module.__name__}.{name} is gone: adapt replay.py to this candidate")
+    jar = ["_now"] * bool(holders("CookieJar"))  # Not up to 0.15.1.
+    places = {name: holders(name) for name in ("_connect", "_dns_lookup", "_SOFT_WINDOW", "child_command", *jar)}
+    used = (htmlurl, "_run_url"), (_urlpolicy, "_error"), (_urlpolicy, "URLResourceError"), (_urlpolicy, "BrewdocError")
+    if gone := [name for name, found in places.items() if not found] + [name for module, name in used if not hasattr(module, name)]:
+        raise SystemExit(f"BrewDoc {brewdoc.__version__} has no {', '.join(gone)}: adapt replay.py to this candidate")
     sends_post = "allow_post" in inspect.signature(htmlurl._run_url).parameters
     if post and not sends_post:
         raise SystemExit(f"BrewDoc {brewdoc.__version__} cannot send POST: run it without --allow-post")
@@ -245,11 +247,12 @@ def replay_page(store: Path, page_id: str, out: Path, soft: float, timeout: floa
             return [python, *rest]
         return [python, "-I", str(SCRIPT), "_worker", str(page["recorded_ms"]), str(marker), *rest[1:]]
 
-    htmlurl._connect, htmlurl._dns_lookup = connect, lambda *_args: ("93.184.216.34",)
-    htmlurl._SOFT_WINDOW, htmljs.child_command = soft, child
-    if jar:
-        jar._now = lambda: page["recorded_ms"] / 1000
-    code, receipt, _ = htmlurl._run_url(page["url"], str(out / "page.md"), render_js="implicit", timeout=timeout,
+    replaced = {"_connect": connect, "_dns_lookup": lambda *_args: ("93.184.216.34",), "_SOFT_WINDOW": soft, "child_command": child}
+    replaced["_now"] = lambda: page["recorded_ms"] / 1000
+    for name, found in places.items():
+        for module in found:
+            setattr(module, name, replaced[name])
+    code, receipt, _ = htmlurl._run_url(page["url"], str(out / "page.md"), render_js=render_js, timeout=timeout,
                                         **{"allow_post": post} if sends_post else {})
     with recording.lock:  # A load that nobody waited for may still run.
         ran = {"version": brewdoc.__version__, "folder": str(Path(brewdoc.__file__).parent), "exit": code,
@@ -647,6 +650,7 @@ def replay(options) -> int:
     listed = {page["id"]: page for page in known["pages"]}
     chosen = [name for name in manifest["pages"] if not options.page or any(part in name for part in options.page)]
     flags = ["allow-post"] * options.allow_post + [f"delay={options.delay}"] * bool(options.delay)
+    flags += [f"render-js={options.render_js}"] * bool(options.render_js)
 
     def one(job):
         name, turn = job
@@ -681,6 +685,8 @@ def replay(options) -> int:
         result["allow_post"] = True
     if options.delay:
         result["delay_ms"] = options.delay
+    if options.render_js:
+        result["render_js"] = options.render_js
     options.json.write_text(json.dumps(result, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"BrewDoc {version}, source {ran}")
     for name, page in pages.items():
@@ -716,6 +722,7 @@ def main() -> int:
     run.add_argument("--repeat", type=int, default=1)
     run.add_argument("--allow-post", action="store_true", help="let the candidate send POST requests of page scripts")
     run.add_argument("--delay", type=int, default=0, metavar="MS", help="let each answer wait 0 to MS ms, by a hash of its address")
+    run.add_argument("--render-js", choices=("always",), help="run page scripts on every page instead of plain --url")
     run.add_argument("--soft-window", type=float, default=120)
     run.add_argument("--timeout", type=float, default=300)
     gaps = commands.add_parser("record", help="fetch requests that a run missed, exit 1 when nothing was added")
@@ -747,7 +754,8 @@ if __name__ == "__main__":
     if sys.argv[1:2] == ["_page"]:
         chosen = dict(flag.partition("=")[::2] for flag in sys.argv[7:])
         replay_page(Path(sys.argv[2]), sys.argv[3], Path(sys.argv[4]), float(sys.argv[5]), float(sys.argv[6]),
-                    "allow-post" in chosen, delay=int(chosen.get("delay", 0)), live=float(chosen.get("live", 0)))
+                    "allow-post" in chosen, delay=int(chosen.get("delay", 0)), live=float(chosen.get("live", 0)),
+                    render_js=chosen.get("render-js", "implicit"))
     elif sys.argv[1:2] == ["_worker"]:
         run_worker(*sys.argv[2:])
     else:

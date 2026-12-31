@@ -10,6 +10,7 @@ import importlib.util
 import json
 from pathlib import Path
 import queue
+import subprocess
 import sys
 import threading
 import time
@@ -17,7 +18,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from brewdoc import htmljs, htmlurl
+from brewdoc import __version__, htmlurl
+from table_contract import refusal
 from test_html_js_content import native_supported
 
 SCRIPT = Path(__file__).resolve().parents[1] / "benchmarks/websites/replay.py"
@@ -49,6 +51,19 @@ def test_capture_names_the_method_of_every_request():
     # THEN each gets the method that leaves
     assert found == {"page": "GET", "file": "GET", "question": "OPTIONS", "check": "HEAD", "search-of-0.14.0": "POST",
                      "post": "POST", "post-without-body": "POST"}, "a POST must not pass as a GET in the evidence"
+
+
+def test_capture_runs_one_frozen_page(tmp_path):
+    # GIVEN a page with a fixed answer
+    page = {"id": "shop", "url": SITE + "/", "anchors": ["Mint 7", "Pear 8"],
+            "frozen": {SITE + "/": {"status": 200, "content_type": "text/html", "body": "<main><h1>Shop</h1><p>Mint 7</p></main>"}}}
+    (tmp_path / "pages.json").write_text(json.dumps([page]), encoding="utf-8")
+    # WHEN the tool captures it in a process of its own
+    ran = subprocess.run([sys.executable, "-I", str(SCRIPT.with_name("capture.py")), str(tmp_path / "pages.json"), str(tmp_path / "out"),
+                          "--modes", "static", "--passes", "1"], capture_output=True, text=True, check=False)
+    # THEN the page is converted, and its text holds the first fact only
+    result = json.loads((tmp_path / "out/pass-1/shop/static/result.json").read_text(encoding="utf-8"))
+    assert (ran.returncode, result["exit"], result["errors"], result.get("readable_literals")) == (0, 0, [], [0]), ran.stderr
 
 
 def gap(method, url, body=b"", sent=PLAIN):
@@ -230,8 +245,9 @@ MORE = (b"fetch('/api',{method:'POST',body:'id='+Date.now()}).then(answer=>answe
 
 def prepare(tool, folder, monkeypatch, candidate):
     """Store one page, let the stand-in play BrewDoc and return the call that replays the page."""
-    for module, name in ((htmlurl, "_connect"), (htmlurl, "_dns_lookup"), (htmlurl, "_SOFT_WINDOW"), (htmljs, "child_command")):
-        monkeypatch.setattr(module, name, getattr(module, name))  # The tool replaces them for good.
+    for name in ("_connect", "_dns_lookup", "_SOFT_WINDOW", "child_command", "_now"):
+        for module in tool.holders(name):
+            monkeypatch.setattr(module, name, getattr(module, name))  # The tool replaces them for good.
     monkeypatch.setattr(htmlurl, "_run_url", candidate)
     answers = [{**recorded("script", path="/app.js", sent={"accept": "text/javascript"}), "body_sha256": hashlib.sha256(b"").hexdigest()},
                {**recorded("post", "POST", body=b"id=T"), "body_sha256": "stock"},
@@ -243,7 +259,7 @@ def prepare(tool, folder, monkeypatch, candidate):
     (folder / "bodies" / answers[0]["body_sha256"]).write_bytes(b"")
     (folder / "pages/shop.json").write_text(json.dumps(
         {"url": SITE, "recorded_ms": 1798320106755, "answers": [{**item, "status": 200, "headers": []} for item in answers]}), encoding="utf-8")
-    return lambda *options: tool.replay_page(folder, "shop", folder, 60, 90, *options)
+    return lambda *options, **mode: tool.replay_page(folder, "shop", folder, 60, 90, *options, **mode)
 
 
 POST_ROW = loose("/api", b"id=1798320106755", "/api", b"id=T")
@@ -254,25 +270,26 @@ REAL_HEADERS = [{**POST_HEADERS, "sent": PLAIN | {"origin": SITE, "content-type"
 REPORTS = {"loosened": [POST_ROW], "empty_scripts": [SITE + "/app.js"]}
 
 
-@pytest.mark.parametrize("candidate, options, texts, differences, reports", [
-    pytest.param(without_post, [], [""], [], {}, id="old-version-as-before"),
-    pytest.param(with_post, [], [""], [], {}, id="new-version-without-the-option"),
-    pytest.param(with_post, [True], ["", "stock 7"], [POST_HEADERS], REPORTS, id="new-version-with-the-option"),
-    pytest.param(whole_page, [True], ["stock 7\n", SITE + "/more.js"], REAL_HEADERS, REPORTS | {"headers_unknown": 2},
+@pytest.mark.parametrize("candidate, options, mode, texts, differences, reports", [
+    pytest.param(without_post, [], {}, [""], [], {}, id="old-version-as-before"),
+    pytest.param(with_post, [], {}, [""], [], {}, id="new-version-without-the-option"),
+    pytest.param(with_post, [], {"render_js": "always"}, [""], [], {}, id="scripts-on-every-page"),
+    pytest.param(with_post, [True], {}, ["", "stock 7"], [POST_HEADERS], REPORTS, id="new-version-with-the-option"),
+    pytest.param(whole_page, [True], {}, ["stock 7\n", SITE + "/more.js"], REAL_HEADERS, REPORTS | {"headers_unknown": 2},
                  marks=native_supported, id="real-page-that-loads-a-file-ahead"),
 ])
-def test_page_sends_post_only_with_the_option(tool, tmp_path, monkeypatch, candidate, options, texts, differences, reports):
+def test_page_sends_post_only_with_the_option(tool, tmp_path, monkeypatch, candidate, options, mode, texts, differences, reports):
     # GIVEN a recorded page with an empty script and one POST answer
     import brewdoc
     run = prepare(tool, tmp_path, monkeypatch, candidate)
     # WHEN it is replayed
-    run(*options)
+    run(*options, **mode)
     # THEN the POST is answered and the reports are written only with the option, and no file shows the cookie
     actual = [json.loads((tmp_path / name).read_text(encoding="utf-8")) for name in ("ran.json", "receipt.json")]
     assert actual == [
         {"version": brewdoc.__version__, "folder": str(Path(brewdoc.__file__).parent), "exit": 0, "missing": [],
          "headers_unknown": 0, "header_differences": differences, **reports},
-        {"render_js": "implicit", "timeout": 90, "texts": texts}], "the requests or the reports are wrong"
+        {"render_js": "implicit", "timeout": 90, "texts": texts, **mode}], "the requests or the reports are wrong"
 
 
 def test_option_is_refused_for_a_version_without_post(tool, tmp_path, monkeypatch):
@@ -283,12 +300,41 @@ def test_option_is_refused_for_a_version_without_post(tool, tmp_path, monkeypatc
     assert str(refused.value) == f"BrewDoc {brewdoc.__version__} cannot send POST: run it without --allow-post", "the error is unclear"
 
 
-@pytest.mark.parametrize("jar, expected", [
-    pytest.param(None, None, id="version-without-a-jar"),
-    pytest.param(SimpleNamespace(_now=time.time), 1798320106.755, id="version-with-a-jar"),
+CONNECTION = {"_connect", "_dns_lookup"}
+GONE = f"BrewDoc {__version__} has no %s: adapt replay.py to this candidate"
+
+
+@pytest.mark.parametrize("here, sibling, gone, refused, expected", [
+    pytest.param(CONNECTION, set(), [], "no refusal", [CONNECTION, set()], id="names-in-htmlurl"),
+    pytest.param(set(), CONNECTION, [], "no refusal", [set(), CONNECTION], id="names-moved-to-a-sibling"),
+    pytest.param({"_connect"}, CONNECTION, [], "no refusal", [{"_connect"}, CONNECTION], id="htmlurl-imports-one-of-the-moved-names"),
+    pytest.param(set(), {"_connect"}, [], GONE % "_dns_lookup", [set(), set()], id="one-name-in-no-place"),
+    pytest.param(CONNECTION, set(), ["_run_url"], GONE % "_run_url", [set(), set()], id="entry-is-gone"),
 ])
-def test_cookies_end_by_the_time_of_the_recording(tool, tmp_path, monkeypatch, jar, expected):
+def test_names_are_replaced_wherever_a_module_reads_them(tool, tmp_path, monkeypatch, here, sibling, gone, refused, expected):
+    # GIVEN a version that holds the names of the connection in `htmlurl`, in a sibling, in both or not at all
+    run = prepare(tool, tmp_path, monkeypatch, lambda *_, **__: (0, {}, ""))
+    for module, name in [*((module, name) for name in CONNECTION for module in tool.holders(name)), *((htmlurl, name) for name in gone)]:
+        monkeypatch.delattr(module, name)
+    places = htmlurl, SimpleNamespace(**dict.fromkeys(sibling, "original"))
+    monkeypatch.setitem(sys.modules, "brewdoc._sibling", places[1])
+    for name in here:
+        monkeypatch.setattr(htmlurl, name, "original", raising=False)
+    # WHEN a page is replayed
+    message = refusal(run, error=SystemExit)
+    # THEN every copy is replaced, and a name in no place stops the tool before it replaces anything
+    replaced = [{name for name in CONNECTION if getattr(place, name, "original") != "original"} for place in places]
+    assert (message, replaced) == (refused, expected), "a copy was missed or the error is unclear"
+
+
+@pytest.mark.parametrize("jar, gone, expected", [
+    pytest.param(None, ["CookieJar"], None, id="version-without-a-jar"),
+    pytest.param(SimpleNamespace(_now=time.time), [], 1798320106.755, id="version-with-a-jar"),
+])
+def test_cookies_end_by_the_time_of_the_recording(tool, tmp_path, monkeypatch, jar, gone, expected):
     # GIVEN a version with or without the cookie module
+    for module, name in [(module, name) for name in gone for module in tool.holders(name)]:
+        monkeypatch.delattr(module, name)
     monkeypatch.setitem(sys.modules, "brewdoc._urlcookie", jar)
     # WHEN a page is replayed
     prepare(tool, tmp_path, monkeypatch, without_post)()
