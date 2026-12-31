@@ -21,7 +21,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from brewdoc import __version__, htmljs, htmlurl
+from brewdoc import __version__, _standalone, _urlpolicy, htmljs, htmlurl
 from brewdoc._urlcookie import CookieJar
 from brewdoc._urlpolicy import _needs_permission
 from brewdoc.common import BrewdocError
@@ -567,7 +567,7 @@ def test_answer_size_is_digits_only_and_its_framing_is_certain(monkeypatch):
 def test_chunk_size_check_is_not_the_only_limit(monkeypatch):
     # GIVEN a chunk size check that accepts a negative size, as http.client of Python 3.12 does, before a long body
     monkeypatch.setattr(htmlurl._Response, "_read_next_chunk_size", lambda self: int(self.fp.readline(), 16))
-    monkeypatch.setattr(htmlurl, "_BODY_LIMIT", 20000)
+    monkeypatch.setattr(_urlpolicy, "_BODY_LIMIT", 20000)
     server = Server(monkeypatch, {A + "/1": answer(b"-1\r\n" + b"x" * 90000, "Transfer-Encoding: chunked", length=False)})
     assert server.seen == [], "nothing is requested yet"
     # WHEN the answer is read
@@ -850,7 +850,7 @@ def test_request_with_a_forbidden_method_never_leaves(monkeypatch, site, changes
 @native_supported
 def test_oversized_data_answer_fails_only_its_own_request(monkeypatch):
     # GIVEN a page that loads one answer above the size limit and one small answer
-    monkeypatch.setattr(htmlurl, "_BODY_LIMIT", 1000)
+    monkeypatch.setattr(_urlpolicy, "_BODY_LIMIT", 1000)
     # WHEN the real engine runs it
     text, sent, count = wire(monkeypatch, ask("/big") + ask("/small"), {A + "/big": answer(b"x" * 1001)})
     # THEN the page sees one failure and keeps the other answer
@@ -863,7 +863,7 @@ def test_oversized_data_answer_fails_only_its_own_request(monkeypatch):
     ids=["within-the-total", "beyond-the-total"])
 def test_bytes_of_an_oversized_data_answer_count_against_the_total(monkeypatch, sizes, left, expected):
     # GIVEN answers without a stated length, two of them above the size limit
-    monkeypatch.setattr(htmlurl, "_BODY_LIMIT", 1000)
+    monkeypatch.setattr(_urlpolicy, "_BODY_LIMIT", 1000)
     monkeypatch.setattr(htmlurl, "_AGGREGATE_LIMIT", left)
     urls = ["%s/%d" % (A, index) for index in range(3)]
     Server(monkeypatch, {url: answer(b"x" * (size + 1), length=False) if size else answer() for url, size in zip(urls, sizes)})
@@ -1394,7 +1394,7 @@ def outcome(monkeypatch, row, ahead_of_the_question):
 def test_load_gives_and_counts_the_same_as_a_request_at_the_question(monkeypatch):
     # GIVEN small limits
     monkeypatch.setattr(htmlurl, "_AGGREGATE_LIMIT", 2000)
-    monkeypatch.setattr(htmlurl, "_BODY_LIMIT", 1000)
+    monkeypatch.setattr(_urlpolicy, "_BODY_LIMIT", 1000)
     gc.disable()  # A load must go without it, because each may hold 8 MiB.
     try:
         # WHEN each request runs at the question of a script, and ahead of it
@@ -1452,7 +1452,7 @@ def held_up(monkeypatch, phase, begun):
         monkeypatch.setattr(ssl.SSLSocket, "do_handshake", shake)
     if phase == "lookup":
         monkeypatch.setattr(htmlurl, "_dns_lookup", DNS_LOOKUP)
-        monkeypatch.setattr(htmlurl, "child_command", lambda *_: [sys.executable, "-c", "import time; time.sleep(60)"])
+        monkeypatch.setattr(_standalone, "child_command", lambda *_: [sys.executable, "-c", "import time; time.sleep(60)"])
         monkeypatch.setattr(htmlurl.subprocess, "Popen", Child)
     return server, pair, lambda: ([stream.fileno() for stream in streams], [child.poll() is None for child in children])
 
@@ -1475,7 +1475,7 @@ def like_windows(monkeypatch):
 
     monkeypatch.setattr(socket.socket, "shutdown", silent)
     monkeypatch.setattr(socket, "close", close)
-    monkeypatch.setattr(htmlurl, "sys", types.SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(sys, "platform", "win32")
     return ended
 
 

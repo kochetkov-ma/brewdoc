@@ -310,9 +310,9 @@ def _refuse(_process):
     pytest.param(30, _refuse, "URL capture ended", id="refused-by-its-holder")])
 def test_dns_child_never_outlives_its_lookup(tmp_path, monkeypatch, seconds, act, refusal):
     # GIVEN a real child whose resolver blocks, and a holder that gets it at the start
-    probe, children = str(_blocked_dns_probe(tmp_path)), []
-    monkeypatch.setattr(htmlurl, "child_command", lambda *arguments: [
-        probe if part.endswith("_standalone.py") else part for part in _standalone.child_command(*arguments)])
+    probe, children, command = str(_blocked_dns_probe(tmp_path)), [], _standalone.child_command
+    monkeypatch.setattr(_standalone, "child_command", lambda *arguments: [
+        probe if part.endswith("_standalone.py") else part for part in command(*arguments)])
     # WHEN the time ends, the holder kills it or the holder does not want it any more
     with pytest.raises(htmlurl.BrewdocError) as raised:
         htmlurl._dns_lookup("localhost", 443, htmlurl.time.monotonic() + seconds, lambda process: children.append(process) or act(process))

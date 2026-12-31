@@ -15,7 +15,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from brewdoc import htmljs, htmlurl
+from brewdoc import _urljs, htmljs, htmlurl
 from brewdoc._urlcookie import CookieJar
 from brewdoc.common import BrewdocError
 from inspection_contract import readable_markdown
@@ -1008,7 +1008,7 @@ def test_refused_posts_never_start_later_and_free_their_places(monkeypatch):
     gate, budget, jar = threading.Event(), htmlurl._new_budget(htmlurl._Connections()), CookieJar(A + "/")
     server = Server(monkeypatch, {}, gates={A + "/late": gate})
     options = {"kind": "api", "method": "POST", "origin": A, "body": b"a"}
-    urls = [A + "/%d" % index for index in range(htmlurl.HINT_LIMIT - 1)]
+    urls = [A + "/%d" % index for index in range(_urljs.HINT_LIMIT - 1)]
     with ahead_of(budget) as ahead:
         ahead.hint(A + "/late", jar, kind="api")
         for url in urls:

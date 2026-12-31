@@ -10,7 +10,7 @@ import time
 
 import pytest
 
-from brewdoc import _htmldepth, _urlchoice, cli, htmljs, htmltext, htmlurl
+from brewdoc import _htmldepth, _urlchoice, _urlpage, cli, htmljs, htmltext, htmlurl
 from brewdoc._html_runtime import LexborHTMLParser
 from brewdoc._urlpolicy import URLQuotaError
 from brewdoc.common import BrewdocError
@@ -226,7 +226,7 @@ def test_pages_that_led_on_are_measured_once_and_not_all_tried_after_the_deadlin
     labels = {"description": '<meta name=description content="Lisbon">', "drawing": "<svg><text>Lisbon</text></svg>",
               "frame": "<iframe srcdoc='<p>Lisbon</p>'></iframe>", "named-link": '<a href="/x" aria-label="Lisbon"></a>'}
     chains |= {name: [fields, label, fields, fields, fields] for name, label in labels.items()}
-    log, best = [], htmlurl.printable_states
+    log, best = [], _urlchoice.printable_states
 
     def spy(module, name):
         """Record which page a function reads."""
@@ -235,9 +235,9 @@ def test_pages_that_led_on_are_measured_once_and_not_all_tried_after_the_deadlin
 
     spy(htmltext, "_check_depth")
     for name in ("_snapshot", "_embedded_snapshot", "_labels_snapshot"):
-        spy(_urlchoice, name)
+        spy(_urlpage, name)
     # The time is over when the earlier pages are asked for their text.
-    monkeypatch.setattr(htmlurl, "printable_states", lambda states, *_deadline: log.append(("end", "")) or best(states, 0.0))
+    monkeypatch.setattr(_urlchoice, "printable_states", lambda states, *_deadline: log.append(("end", "")) or best(states, 0.0))
 
     def follow(texts, heads):
         """Return the printed text, how often each page was measured before the end, and which work each cost after it."""

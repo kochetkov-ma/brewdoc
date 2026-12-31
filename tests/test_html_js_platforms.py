@@ -21,7 +21,7 @@ from pathlib import Path
 
 import pytest
 
-from brewdoc import cli, htmljs, htmlurl
+from brewdoc import _standalone, cli, htmljs, htmlurl
 from brewdoc._urlcookie import CookieJar
 from brewdoc._urljs import HEAP_LIMIT
 from brewdoc.inspection import readable_projection
@@ -371,7 +371,7 @@ def _hang(patch, *phases):
     servers = {phase: {"connect": _silent_place}.get(phase, _listener)() for phase in phases}
     ours = [stream for _, streams in servers.values() for stream in streams]
     phase_of, opened = {url.split("/")[2]: phase for phase, url in HANGING.items()}, {}
-    command = htmlurl.child_command
+    command = _standalone.child_command
 
     class Detour(socket.socket):
         """Lead a public address to its place in the test, and note how much the reader had when it asked for more."""
@@ -418,7 +418,7 @@ def _hang(patch, *phases):
     begun = {"open-read": reads, "tls-start": lambda: accepted("tls-start").recv(1),
              "connect": lambda: _until(connects), "lookup": lambda: accepted("lookup")}
     patch.setattr(socket, "socket", Detour)
-    patch.setattr(htmlurl, "child_command", lambda operation, *operands: [
+    patch.setattr(_standalone, "child_command", lambda operation, *operands: [
         *command(operation, *operands)[:-len(operands) - 3], "-c", SILENT_LOOKUP, str(servers["lookup"][0][1])])
     ahead = htmlurl._Ahead(htmlurl._new_budget(htmlurl._Connections()), time.monotonic() + 20)
     for phase in phases:

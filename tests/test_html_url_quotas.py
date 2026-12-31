@@ -7,7 +7,7 @@ import tracemalloc
 
 import pytest
 
-from brewdoc import htmljs, htmlurl
+from brewdoc import _urljs, _urlpolicy, htmljs, htmlurl
 from brewdoc._urljs import SCRIPT_LIMIT
 from brewdoc._urlpolicy import QUOTA_LABELS, URLQuotaError, URLTimeoutError
 from brewdoc.common import BrewdocError
@@ -84,8 +84,8 @@ def test_page_quota_keeps_only_acquired_html_that_has_content(monkeypatch, runti
 
 SUB_REQUESTS = {
     "module-answered-as-html": (SCRIPT, "module", {SCRIPT: ok((HTML_TYPE,), b"x=1")}, {}, "engine_stopped"),
-    "total-bytes": (SCRIPT, "script", {SCRIPT: script(b"x" * 900)}, {"_AGGREGATE_LIMIT": 1000}, LABELS["bytes"]),
-    "api-size": (SCRIPT, "api", {SCRIPT: ok((HTML_TYPE,), b"x" * 900)}, {"_BODY_LIMIT": 800}, "engine_stopped"),
+    "total-bytes": (SCRIPT, "script", {SCRIPT: script(b"x" * 900)}, {(htmlurl, "_AGGREGATE_LIMIT"): 1000}, LABELS["bytes"]),
+    "api-size": (SCRIPT, "api", {SCRIPT: ok((HTML_TYPE,), b"x" * 900)}, {(_urlpolicy, "_BODY_LIMIT"): 800}, "engine_stopped"),
 }
 
 
@@ -97,8 +97,8 @@ def test_refused_or_exhausted_sub_request_refuses_the_page_and_blames_its_script
         with monkeypatch.context() as patch:
             calls = wire(patch, {PAGE: page_hop(ARTICLE % SOURCE)} | pages)
             runtime(lambda source, url, fetch, *args, **options: fetch({"kind": kind, "url": address}))
-            for limit, value in limits.items():
-                patch.setattr(htmlurl, limit, value)
+            for (module, limit), value in limits.items():
+                patch.setattr(module, limit, value)
             code, receipt, markdown = htmlurl._run_url(PAGE, render_js="always", body_only=True)
         results[name] = (code, receipt["acquisition"]["capture_status"], receipt["acquisition"]["errors"],
                          TEXT in readable_markdown(markdown), "connect" in calls)
@@ -115,8 +115,8 @@ def test_oversized_script_is_the_typed_size_quota(monkeypatch, runtime, kind, lo
     pages |= {SCRIPT: moved(location)} if location else {}
     wire(monkeypatch, pages)
     runtime(lambda source, url, fetch, *args, **options: fetch({"kind": kind, "url": SCRIPT}))
-    monkeypatch.setattr(htmlurl, "SCRIPT_LIMIT", 800)
-    assert htmlurl._BODY_LIMIT > 800, "only the limit of a script may refuse it"
+    monkeypatch.setattr(_urljs, "SCRIPT_LIMIT", 800)
+    assert _urlpolicy._BODY_LIMIT > 800, "only the limit of a script may refuse it"
     # WHEN scripts are forced
     code, receipt, _markdown = htmlurl._run_url(PAGE, render_js="always")
     acquisition = receipt["acquisition"]

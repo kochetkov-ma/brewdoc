@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from brewdoc import htmljs, htmlurl
+from brewdoc import _urljs, htmljs, htmlurl
 from brewdoc._urljs import HEAP_LIMIT
 from inspection_contract import readable_markdown, rendering_result
 from brewdoc.htmljs import render
@@ -1027,7 +1027,7 @@ def test_request_301_fails_alone(monkeypatch, hints, more):
     script = 'for(let i=0;i<300;i++)fetch("/data/"+i).catch(()=>{})'
     source, calls = ok((HTML_TYPE,), ('<html><body>%s<script>%s</script></body></html>' % (SHOP + more, script)).encode()), []
     monkeypatch.setattr(htmlurl, '_request', lambda url, *args, **options: (calls.append(url), dict(source))[1])
-    monkeypatch.setattr(htmlurl, 'HINT_LIMIT', hints)
+    monkeypatch.setattr(_urljs, 'HINT_LIMIT', hints)
     found = []
     # WHEN its scripts run with room for all of them, and with the real limit
     for limit in (301, htmlurl._REQUEST_LIMIT):

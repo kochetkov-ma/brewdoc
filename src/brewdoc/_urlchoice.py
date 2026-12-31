@@ -14,13 +14,13 @@ from dataclasses import dataclass
 from functools import cached_property
 from itertools import pairwise
 
-from brewdoc import htmltext
+from brewdoc import _urlpage, htmltext
 from brewdoc._htmltree import _BREAKS
 from brewdoc._urlnotice import (_AGREE, _AMOUNT, _CONSENT_NAMES, _COOKIES, _DIALOGS, _NOTICE_WORDS, _WORD, _far_from_cookies,
                                  _read_notice, _text_of, holds_content)
-from brewdoc._urlpage import (_EMBEDDED_TEXT_LIMIT, _OLD_BROWSER, _SPARSE_TEXT_LIMIT, _embedded_snapshot,
-                              _fallback_in_body, _inherited, _labels_snapshot, _lacks_text, _main_area, _page_body, _page_check, _page_nodes, _page_parts, _page_units,
-                              _says_little, _snapshot, _UNFILLED, _unscripted, _WORDS)
+from brewdoc._urlpage import (_EMBEDDED_TEXT_LIMIT, _OLD_BROWSER, _SPARSE_TEXT_LIMIT,
+                              _fallback_in_body, _inherited, _lacks_text, _main_area, _page_body, _page_check, _page_nodes, _page_parts, _page_units,
+                              _says_little, _UNFILLED, _unscripted, _WORDS)
 from brewdoc.common import BrewdocError, new_tally
 
 _MARK = re.compile(r"<\w+>")
@@ -166,7 +166,7 @@ def _scripts_lost_text(static: str, scripted: str, final_url: str, route_url: st
     or if `strict` from anywhere in a page of any size."""
     def read(html: str, sheets, route: str | None):
         """Return the body that conversion would read, its main section and the address of links to nowhere."""
-        page, base = _snapshot(html, final_url, sheets=sheets and sheets.copy(), scripting=True, route_url=route)
+        page, base = _urlpage._snapshot(html, final_url, sheets=sheets and sheets.copy(), scripting=True, route_url=route)
         body = _page_body(page)
         return body, body and _main_area(body), base.partition("#")[0]
     body, area, base = read(static, before_styles, None)
@@ -198,11 +198,11 @@ class State:
 
     def printed(self) -> tuple[bytes, str]:
         """Return the snapshot that is printed, with what an open dialog covers, and its base."""
-        return _snapshot(self.html, self.url, sheets=self.sheets(), scripting=self.scripted, route_url=self.route, uncover=True)
+        return _urlpage._snapshot(self.html, self.url, sheets=self.sheets(), scripting=self.scripted, route_url=self.route, uncover=True)
 
     def labels(self, bare: bool = False) -> str | None:
         """Return what `_labels_snapshot` finds."""
-        return _labels_snapshot(self.html, self.url, self.sheets(), self.scripted, bare)
+        return _urlpage._labels_snapshot(self.html, self.url, self.sheets(), self.scripted, bare)
 
     @cached_property
     def too_deep(self) -> bool:
@@ -219,7 +219,7 @@ class State:
         if not _WORDED.search(self.html):
             return ""
         try:
-            if not _lacks_text(self.printed()[0]) or not self.scripted and _DATA.search(self.html) and _embedded_snapshot(self.html, 1):
+            if not _lacks_text(self.printed()[0]) or not self.scripted and _DATA.search(self.html) and _urlpage._embedded_snapshot(self.html, 1):
                 return "text"
             return "labels" if self.labels() else ""
         except BrewdocError:
@@ -259,7 +259,7 @@ def printable_states(states: list[State], deadline: float = math.inf) -> Iterato
                     continue
                 try:
                     if labels := state.labels():
-                        yield state, *_snapshot(labels, state.url), "javascript_dom" if state.scripted else "static_html", True
+                        yield state, *_urlpage._snapshot(labels, state.url), "javascript_dom" if state.scripted else "static_html", True
                 except BrewdocError:
                     continue
             continue
@@ -271,9 +271,9 @@ def printable_states(states: list[State], deadline: float = math.inf) -> Iterato
                 page, base = state.printed()
                 kind = "javascript_dom" if state.scripted else "static_html"
                 if _lacks_text(page) or not (state.scripted or holds_content(page, state.route)):
-                    data = None if state.scripted else _embedded_snapshot(state.html, 1)
-                    if data and holds_content(_snapshot(data, state.url)[0], state.url):
-                        (page, base), kind = _snapshot(data, state.url), "embedded_data"
+                    data = None if state.scripted else _urlpage._embedded_snapshot(state.html, 1)
+                    if data and holds_content(_urlpage._snapshot(data, state.url)[0], state.url):
+                        (page, base), kind = _urlpage._snapshot(data, state.url), "embedded_data"
                     elif _lacks_text(page):
                         continue
                 check = _page_check(state.html, state.url, (), sheets=state.sheets(), scripting=state.scripted)
@@ -288,7 +288,7 @@ def printable_states(states: list[State], deadline: float = math.inf) -> Iterato
 def _converts(html: str, final_url: str, route_url: str, sheets) -> bool:
     """Tell whether conversion of a page after its scripts succeeds and finds something to read."""
     try:
-        page = _snapshot(html, final_url, sheets=sheets and sheets.copy(), scripting=True, route_url=route_url)[0]
+        page = _urlpage._snapshot(html, final_url, sheets=sheets and sheets.copy(), scripting=True, route_url=route_url)[0]
         htmltext._html_content(page.decode("utf-8"), new_tally())
     except BrewdocError:
         return False
@@ -304,7 +304,7 @@ def _shell_content(static: str, unseen: bool = False) -> tuple[str, str] | None:
         page = parser.html
         if sum(len(word) for unit in _page_units(_page_body(page))[0] for word in unit) >= _EMBEDDED_TEXT_LIMIT:
             return page, "initial_html_content_fallback"
-    summary = _embedded_snapshot(static)
+    summary = _urlpage._embedded_snapshot(static)
     if unseen and (not summary or len(_words(_page_units(_page_body(summary))[0])) < len(
             _words(_page_units(_page_body(static))[0]))):
         return static, "static_html"
@@ -313,9 +313,9 @@ def _shell_content(static: str, unseen: bool = False) -> tuple[str, str] | None:
 
 def text_before(static: str, url: str) -> tuple[str, str] | None:
     """Return what a page says without its scripts, however short, and its snapshot kind. No check may take its place."""
-    for html, kind in ((static, "static_html"), (_embedded_snapshot(static, 1), "embedded_data")):
+    for html, kind in ((static, "static_html"), (_urlpage._embedded_snapshot(static, 1), "embedded_data")):
         # Words in <noscript> count only as embedded data.
-        if html and readable_words(page := _snapshot(html, url)[0]) and holds_content(page, url):
+        if html and readable_words(page := _urlpage._snapshot(html, url)[0]) and holds_content(page, url):
             return html, kind
     return None
 
@@ -357,8 +357,8 @@ def _unfilled(text: str) -> bool:
 
 def outgrown(static: str, scripted: str, final_url: str, route_url: str, before_styles, styles) -> bool:
     """Tell whether scripts put content in place of a page of a few words, such as a breadcrumb that they translate."""
-    page, base = _snapshot(scripted, final_url, sheets=styles and styles.copy(), scripting=True, route_url=route_url)
-    old, start = _snapshot(_fallback_in_body(static), final_url, sheets=before_styles and before_styles.copy())
+    page, base = _urlpage._snapshot(scripted, final_url, sheets=styles and styles.copy(), scripting=True, route_url=route_url)
+    old, start = _urlpage._snapshot(_fallback_in_body(static), final_url, sheets=before_styles and before_styles.copy())
     had = [part for unit in _page_units(_page_body(old), start.partition("#")[0], skip=_unfilled)[0] for part in unit]
     least = len(had) if len(had) == len(_page_parts(old, start)[0]) else max(len(had), _LABELS)
     return (_says_little(had) and len(_page_parts(page, base)[0]) >= _OUTGROWN * least
@@ -368,11 +368,11 @@ def outgrown(static: str, scripted: str, final_url: str, route_url: str, before_
 def enriched(static: str, scripted: str, final_url: str, route_url: str, before_styles, styles) -> bool:
     """Tell whether scripts kept all text of a thin page and added some that is no notice, error, login, dialog or button."""
     # Style sheets may ask for scripts, so both views of the static page count: `first` with them, `old` without.
-    first = _snapshot(static, final_url, sheets=before_styles and before_styles.copy(), scripting=True)
+    first = _urlpage._snapshot(static, final_url, sheets=before_styles and before_styles.copy(), scripting=True)
     if not _converts(scripted, final_url, route_url, styles):
         return False
-    last = _snapshot(scripted, final_url, sheets=styles and styles.copy(), scripting=True, route_url=route_url)
-    page, old = last[0], _snapshot(static, final_url, sheets=before_styles and before_styles.copy())[0]
+    last = _urlpage._snapshot(scripted, final_url, sheets=styles and styles.copy(), scripting=True, route_url=route_url)
+    page, old = last[0], _urlpage._snapshot(static, final_url, sheets=before_styles and before_styles.copy())[0]
     if (_lost(*(_page_units(_page_body(state), base.partition("#")[0])[0] for state, base in (first, last)))
             or _loses_value(_page_body(old), _page_body(page))):
         return False
@@ -467,7 +467,7 @@ def _stands_for(scripted: bytes, url: str, content: str, settled: bool) -> bool:
 def only_label(scripted: str, final_url: str, route_url: str, styles) -> bool:
     """Tell whether all that a page prints after its scripts is a fixed label."""
     try:
-        page = _snapshot(scripted, final_url, sheets=styles and styles.copy(), scripting=True, route_url=route_url, uncover=True)[0]
+        page = _urlpage._snapshot(scripted, final_url, sheets=styles and styles.copy(), scripting=True, route_url=route_url, uncover=True)[0]
         if len(readable_words(page)) > _BARRIER:  # Spares long pages the conversion.
             return False
         blocks = htmltext._html_content(page.decode("utf-8"), new_tally())[1]

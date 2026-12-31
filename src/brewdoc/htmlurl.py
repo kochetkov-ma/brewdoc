@@ -35,7 +35,6 @@ import truststore
 
 from brewdoc.common import BrewdocError, _joined_url
 from brewdoc._compound import read_compound
-from brewdoc._standalone import child_command
 from brewdoc._htmldepth import _certain_end, _flat_text, _open_number, _shallow
 from brewdoc._html_encoding import (_CONTROL, _ENCODINGS, _REFUSED_LABELS, _codec, _decode_anyway, _decode_bytes, _fitting_label,
                                      _label, _shifted, _utf16_text)
@@ -46,24 +45,23 @@ from brewdoc._urlcookie import MODES, Cookie, CookieJar
 from brewdoc._urlcss import MAX_CSS, stylesheet_hrefs
 from brewdoc._urlpage import (_EMBEDDED_TEXT_LIMIT, _RECEIPT_ERROR_LIMIT, _TRACKERS, _acquisition, _captcha_refusal, _chosen_link,
                               _client_redirect, _failed_startup, _fallback_in_body, _guarded_reload, _html_syntax, _lacks_text,
-                              _no_text_refusal, _onload_target, _own_host, _page_base, _page_check, _page_parts, _page_refusal,
+                              _no_text_refusal, _onload_target, _own_host, _page_base, _page_parts, _page_refusal,
                               _primary_collapsed, _quiet, _REDIRECTS, _record_partial, _reload_cookie, _runnable_scripts, _says_little,
                               _script_gain, _script_redirect, _sheet_url, _shows_loading, _site_key, _snapshot, _unscripted,
                               _status_refusal)
 from brewdoc._urlchoice import (State, _converts, _scripts_lost_text, _shell_content, _stands_for, enriched, may_replace,
-                                only_label, outgrown, printable_states, readable_words, text_before)
+                                only_label, outgrown, readable_words, text_before)
 from brewdoc._urlnotice import holds_content, only_notice
-from brewdoc._urljs import HINT_LIMIT, SCRIPT_LIMIT
 from brewdoc._urljs.causes import cause, spent_budget
-from brewdoc._urlpolicy import (_BODY_LIMIT, _SCRIPT_TYPES, _USER_AGENT, QUOTA_LABELS, URLPolicyError,
+from brewdoc._urlpolicy import (_SCRIPT_TYPES, _USER_AGENT, QUOTA_LABELS, URLPolicyError,
                                 URLPermissionError, URLQuotaError, URLResourceError, URLTimeoutError, _browser_headers,
                                 _browser_target, _error, _failed_again, _header, _needs_permission, _permits,
                                 _port, _refused_header, _remaining, _request_key, _request_target, _script_kind, _validate_url)
 from brewdoc._urlrefusal import acquisition_refusal, conversion_refusal, kept_category, media_name
-from brewdoc import htmltext
+from brewdoc import _standalone, _urlchoice, _urljs, _urlpage, _urlpolicy, htmltext, service
 from brewdoc.output import temporary_folder
 from brewdoc.service import (EXIT_FAIL, LOCAL_ONLY, ROUTES, _html_receipt_route,
-                             _line, run)
+                             _line)
 
 _AGGREGATE_LIMIT = 32 * 1048576
 _FACTS = ("final_url", "http_status", "redirect_count", "response", "charset", "charset_source")  # Of one answer in a receipt
@@ -243,7 +241,7 @@ def _dns_lookup(host: str, port: int, deadline: float,
     """Resolve in a terminable child so libc DNS cannot outlive the deadline. `hold` gets the child, and may kill it."""
     try:
         seconds = _remaining(deadline)
-        with subprocess.Popen(child_command("dns", host, str(port), str(os.getpid())),
+        with subprocess.Popen(_standalone.child_command("dns", host, str(port), str(os.getpid())),
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
             try:
                 if hold is not None:
@@ -605,7 +603,7 @@ def _read_response(response, deadline: float, limit: int | None = None, *, text:
                    load: _Load | None = None, flaws: dict | None = None, stream=None) -> tuple[bytes, bytes]:
     """Read a body within the byte limits. `text`: no packed file. `load` waits while the page holds too much.
     `flaws`, for a page, gets what is wrong. With lengths in doubt `stream` waits only shortly for more."""
-    limit = _BODY_LIMIT if limit is None else limit
+    limit = _urlpolicy._BODY_LIMIT if limit is None else limit
     if load:
         load.check()  # Headers that a cut ended look complete.
     headers = tuple(response.getheaders())
@@ -625,7 +623,7 @@ def _read_response(response, deadline: float, limit: int | None = None, *, text:
     if response.length == 0:  # An answer to HEAD, and 204 or 304, may state a length or chunks but has no body.
         response.close()
         return b"", b""
-    if lengths and min(lengths) > limit and (flaws is None or limit > _BODY_LIMIT):  # A page is cut at its limit.
+    if lengths and min(lengths) > limit and (flaws is None or limit > _urlpolicy._BODY_LIMIT):  # A page is cut at its limit.
         raise _too_large(limit)
     # A length that is no number says nothing about the end, so silence has to.
     unsure = bool(flaws) and not lengths and all(name.lower() != "transfer-encoding" for name, _ in headers)
@@ -1203,7 +1201,7 @@ def _unprintable(response: dict, url: str) -> BrewdocError:
     if not _no_parser():
         with contextlib.suppress(BrewdocError):  # An unreadable one keeps the plain reason.
             source = _bounded(_page_source(response["body"], response["headers"], _charset(response["headers"]))[0])
-            check = _page_check(source, url, response["headers"], blocked=_blocked(response["status"])).captcha
+            check = _urlpage._page_check(source, url, response["headers"], blocked=_blocked(response["status"])).captcha
     return _status_refusal(response["status"], check)
 
 
@@ -1383,7 +1381,7 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
             # Merged only here, because the checks above are about headers of the page's own scripts.
             options = own | {"page_headers": {**(page_headers or {}), "Cookie": carried}} if carried else own
             cap = (_AGGREGATE_LIMIT if kind == "html" else MAX_CSS - budget["css_bytes"] if kind == "css" else
-                   SCRIPT_LIMIT if kind in ("script", "module") else _BODY_LIMIT)
+                   _urljs.SCRIPT_LIMIT if kind in ("script", "module") else _urlpolicy._BODY_LIMIT)
             response = _request(current, deadline, _ACCEPT[kind], origin, requested_with and origin == site, connections,
                                 limit=None if kind == "html" else cap, **options)
             if kind == "css":
@@ -1431,7 +1429,7 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
                 runs = page and succeeded and _runs_scripts(response["headers"])
                 location = page and (_client_redirect(page, current, response["headers"]) or (
                     _onload_target(page, current, response["headers"]) if budget["scripts"] and runs else None))
-                if location and _blocked(response["status"]) and _page_check(
+                if location and _blocked(response["status"]) and _urlpage._page_check(
                         page, current, response["headers"], blocked=response["status"]).captcha:
                     location = None  # It may be the way to answer the check.
                 if location and (name := _check_target(current, location)):
@@ -1602,7 +1600,7 @@ class _Ahead:
         """Load what `fetch` will be asked for with the same address and options, and with the cookies of now."""
         key = _load_key(url, options)
         with self.changed:
-            if self.closed or key in self.loads or len(self.loads) >= HINT_LIMIT:
+            if self.closed or key in self.loads or len(self.loads) >= _urljs.HINT_LIMIT:
                 return
             load = self.loads[key] = _Load(self, url, cookies.copy(), options)
             # Without room it waits for its script, but keeps its cookies: they must not depend on timing.
@@ -1866,7 +1864,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
             path = Path(folder) / ("url-%s%s" % (url_hash[:16], suffix))
             path.write_bytes(snapshot)
             del snapshot
-            code, receipt, markdown = run(
+            code, receipt, markdown = service.run(
                 path, out, article=article and marked_up, body_only=body_only, links=links or not marked_up,
                 _inspection_source={"snapshot": acquisition["snapshot"],
                                     "requested_url": acquisition["requested_url"],
@@ -1914,14 +1912,14 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
             left = [*flat, *(state for state in sound if over and id(state) not in tried)]
             found = [(not state.step, len(text), place, state, text)
                      for place, state in enumerate(less.get(id(state), state) for state in left)
-                     if (text := _flat_text(state.html[:_BODY_LIMIT], state.scripted)).strip()]
+                     if (text := _flat_text(state.html[:_urlpolicy._BODY_LIMIT], state.scripted)).strip()]
             for *_, state, text in sorted(found, key=lambda item: item[:3], reverse=True):
                 yield state, text.encode("utf-8", "replace"), state.url, "javascript_dom" if state.scripted else "static_html", "plain_text_only"
 
         def printable() -> Iterator[tuple[State, str | bytes, str, str, str | None]]:
             """Yield all that can be printed with the category of what it lacks. Bare text comes before mere labels."""
             whole = True
-            for state, snapshot, base, kind, labels in printable_states(sound, deadline):
+            for state, snapshot, base, kind, labels in _urlchoice.printable_states(sound, deadline):
                 if labels and whole:
                     whole = False
                     yield from texts()
@@ -1946,7 +1944,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                 _record_partial(acquisition, category, resource and _display_url(resource) or acquisition["final_url"])
             if lack:
                 _record_partial(acquisition, lack, acquisition["final_url"])
-            if lack == "plain_text_only" and len(state.html) > _BODY_LIMIT:
+            if lack == "plain_text_only" and len(state.html) > _urlpolicy._BODY_LIMIT:
                 _record_partial(acquisition, "page_cut", acquisition["final_url"])
             if challenge := owner["challenge"] or pages[-1]["challenge"]:
                 acquisition["challenge"] = challenge
@@ -2009,7 +2007,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
         acquisition.update(_facts(response, final_url, response["redirects"]))
         if not _succeeded(response["status"]):  # An error page takes the place of no text, but of a title or label.
             states = [state for before in budget["pages"] for state in before["states"] if not state.too_deep]
-            if (words_before or any(not labels for *_, labels in printable_states(states, deadline))
+            if (words_before or any(not labels for *_, labels in _urlchoice.printable_states(states, deadline))
                     or _sent and any(text_before(state.html, state.url) for state in states)):
                 raise _unprintable(response, final_url)
         suffix, label = _media_suffix(response["body"], response["headers"], final_url)
@@ -2025,7 +2023,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
             if not snapshot.removeprefix(codecs.BOM_UTF8).strip():
                 raise _error("URL page has no readable text", "no_readable_text")
             if words_before and suffix in _TEXT:
-                compare(("<p>%s</p>" % escape(snapshot[:_BODY_LIMIT].decode("utf-8", "replace"))).encode(), final_url)
+                compare(("<p>%s</p>" % escape(snapshot[:_urlpolicy._BODY_LIMIT].decode("utf-8", "replace"))).encode(), final_url)
             acquisition["capture_status"] = "not_applied" if render_js == "always" else "static"
             snapshot_kind = "document"
         else:
@@ -2046,8 +2044,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
             if blocked or not runs:  # Scripts may answer an unknown check, and no browser runs them in a file.
                 render_js, implicit = None, False
                 acquisition.update(inert)
-            check = _page_check(source, final_url, response["headers"], render_js=render_js, own=own,
-                                scripting=render_js == "always", blocked=blocked)
+            check = _urlpage._page_check(source, final_url, response["headers"], render_js=render_js, own=own,
+                                         scripting=render_js == "always", blocked=blocked)
             may_load_again = (runs and _succeeded(response["status"]) and check.kind is None and not check.captcha
                               and budget["reload"] and not budget["reloaded"])
             if may_load_again and (cookie := _guarded_reload(source, final_url, jar.shown())):
@@ -2066,8 +2064,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                 budget["css_cache"] = dict.fromkeys(map(_request_key, (*redirects, final_url)))
                 styles = _stylesheets(parser, final_url, budget, deadline, scripting, jar)
                 if styles:
-                    check = _page_check(source, final_url, response["headers"], render_js=render_js, sheets=styles,
-                                        parser=parser, scripting=scripting, own=own, blocked=blocked)
+                    check = _urlpage._page_check(source, final_url, response["headers"], render_js=render_js, sheets=styles,
+                                                 parser=parser, scripting=scripting, own=own, blocked=blocked)
                 del parser
             page["states"][0] = replace(page["states"][0], styles=styles)
             csp = any(key.lower() == "content-security-policy" for key, _ in response["headers"])
@@ -2107,7 +2105,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                     if check.sparse:
                         _record_partial(acquisition, "content_not_confirmed", acquisition["final_url"])
                     elif not kept:
-                        check = _page_check(source, final_url, (), sheets=styles, require_content=True)
+                        check = _urlpage._page_check(source, final_url, (), sheets=styles, require_content=True)
             if run_scripts:
                 stage = "javascript"
                 acquisition.update(javascript, first_cause=None)
@@ -2342,7 +2340,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                     if fullest and not _converts(fullest["html"], final_url, fullest.get("route_url", final_url), styles):
                         fullest = None
                 rendered_styles = styles.copy() if styles else styles
-                before, check = check, _page_check(
+                before, check = check, _urlpage._page_check(
                     source, final_url, (), before=check, sheets=rendered_styles, scripting=True, route_url=route_url,
                     require_content=implicit and snapshot_kind in ("initial_html_timeout_fallback", "initial_html_content_fallback",
                                                                    *QUOTA_LABELS.values()))
@@ -2356,8 +2354,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                     nonlocal source, route_url, rendered_styles, settled, check, snapshot_kind
                     earlier_route = fullest.get("route_url", final_url)
                     earlier_styles = styles.copy() if styles else styles
-                    earlier = _page_check(fullest["html"], final_url, (), before=before, sheets=earlier_styles, scripting=True,
-                                          route_url=earlier_route)
+                    earlier = _urlpage._page_check(fullest["html"], final_url, (), before=before, sheets=earlier_styles, scripting=True,
+                                                   route_url=earlier_route)
                     if earlier.kind is None and shows_content(fullest["html"], earlier_route):
                         source, route_url, rendered_styles = fullest["html"], earlier_route, earlier_styles
                         settled = False

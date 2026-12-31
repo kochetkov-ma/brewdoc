@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from brewdoc import htmlurl
+from brewdoc import htmlurl, service
 from brewdoc.common import BrewdocError
 from inspection_contract import readable_markdown
 from table_contract import outcomes
@@ -524,7 +524,7 @@ REFUSED = {
 
 def test_binary_or_damaged_content_refuses_before_conversion(monkeypatch, tmp_path):
     # GIVEN responses whose framing conflicts or whose bytes are neither text nor a supported document, and a converter that must not start
-    monkeypatch.setattr(htmlurl, "run", lambda *args, **options: pytest.fail("the converter must not start"))
+    monkeypatch.setattr(service, "run", lambda *args, **options: pytest.fail("the converter must not start"))
 
     def refuse(target, headers, build):
         """Return the refusal of one response and its requests."""

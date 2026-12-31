@@ -18,7 +18,7 @@ import zipfile
 import pytest
 import truststore
 
-from brewdoc import run, selfcheck
+from brewdoc import _urlpolicy, run, selfcheck, service
 from inspection_contract import readable_markdown, rendering_result
 from brewdoc._urlrefusal import _STATUSES, REASONS
 from brewdoc.common import BrewdocError
@@ -236,7 +236,7 @@ def test_response_entity_is_read_up_to_its_limit_and_refuses_beyond_it(htmlurl, 
         "declared too short": (b"ab", [("Content-Length", "1")], "URL response length mismatch"),
         "two lengths": (b"a", [("Content-Length", "1"), ("Content-Length", "2")], "URL duplicate content-length header refused"),
         "no gzip": (b"not-gzip", [("Content-Encoding", "gzip")], "URL content encoding damaged")}
-    monkeypatch.setattr(htmlurl, "_BODY_LIMIT", 64)
+    monkeypatch.setattr(_urlpolicy, "_BODY_LIMIT", 64)
 
     def read(entity, headers):
         """Return both byte strings of one response, or its refusal."""
@@ -642,13 +642,13 @@ def serve(htmlurl, monkeypatch, hops):
 def record_snapshots(htmlurl, monkeypatch):
     """Record the frozen snapshot name and bytes handed to local conversion."""
     snapshots = []
-    convert = htmlurl.run
+    convert = service.run
 
     def spy(path, out=None, **options):
         snapshots.append((path.name, path.read_bytes()))
         return convert(path, out, **options)
 
-    monkeypatch.setattr(htmlurl, "run", spy)
+    monkeypatch.setattr(service, "run", spy)
     return snapshots
 
 
@@ -849,7 +849,7 @@ def test_main_document_response_reads_up_to_the_document_cap_chosen_from_headers
     # GIVEN a 100-byte PDF over the 64-byte page cap but within the 128-byte document cap
     body = b"%PDF-" + b"a" * 95
     connection = served(body, (("Content-Type", "application/pdf"), ("Content-Length", "100")))
-    monkeypatch.setattr(htmlurl, "_BODY_LIMIT", 64)
+    monkeypatch.setattr(_urlpolicy, "_BODY_LIMIT", 64)
     monkeypatch.setattr(htmlurl, "_AGGREGATE_LIMIT", 128)
     monkeypatch.setattr(htmlurl, "_dns_lookup", lambda *args: ("93.184.216.34",))
     monkeypatch.setattr(htmlurl, "_connect", lambda *args: connection)
@@ -866,7 +866,7 @@ def test_main_document_fetch_accepts_a_document_body_over_the_page_cap(htmlurl, 
     body = b"%PDF-" + b"a" * 95
     hop = ok((("Content-Type", "application/pdf"),), body)
     monkeypatch.setattr(htmlurl, "_request", lambda *args, **options: dict(hop))
-    monkeypatch.setattr(htmlurl, "_BODY_LIMIT", 64)
+    monkeypatch.setattr(_urlpolicy, "_BODY_LIMIT", 64)
     assert len(body) == 100, "the body must exceed the page cap"
     # WHEN the main document fetch validates the response size
     captured = htmlurl._fetch("https://example.com/report")
