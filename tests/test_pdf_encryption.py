@@ -7,6 +7,7 @@ import re
 from collections import Counter
 
 from brewdoc import _pdf_cipher, service
+from brewdoc._pdf_cipher import Arcfour
 from brewdoc.inspection import _inspect_document
 from test_contract import NOT_APPLICABLE, PDF_NOT_CARRIED, PDF_OMISSIONS, SCHEMA_TWO, zero_tally
 from test_inspect_pdf import _aes, _pdf, _stream
@@ -20,25 +21,10 @@ LINK = b"https://example.invalid/harvests"                          # two whole 
 PAGE, METADATA = "Harvest of 2025: 42 tonnes\n", b"<note>Sown in May</note>"
 
 
-def _rc4(key, data):
-    """RC4 of its own, so that the tests need neither the reader's cipher nor a library that drops it."""
-    state, at, output = list(range(256)), 0, bytearray()
-    for index in range(256):
-        at = (at + state[index] + key[index % len(key)]) % 256
-        state[index], state[at] = state[at], state[index]
-    at = 0
-    for count, value in enumerate(data, 1):
-        index = count % 256
-        at = (at + state[index]) % 256
-        state[index], state[at] = state[at], state[index]
-        output.append(value ^ state[(state[index] + state[at]) % 256])
-    return bytes(output)
-
-
 def _twenty_times(key, data):
     """RC4 with the key and 19 changes of it, as revisions 3 and 4 hide their entries."""
     for change in range(20):
-        data = _rc4(bytes(value ^ change for value in key), data)
+        data = Arcfour(bytes(value ^ change for value in key)).encrypt(data)
     return data
 
 
@@ -66,7 +52,7 @@ def md5_security(method=None, bits=128, stated=None, user=b"", metadata=True):
         """Use the key of one object."""
         own = key + number.to_bytes(3, "little") + generation.to_bytes(2, "little") + (b"sAlT" if method == b"AESV2" else b"")
         own = hashlib.md5(own).digest()[:size + 5]
-        return _padded(own, data, number) if method == b"AESV2" else _rc4(own, data)
+        return _padded(own, data, number) if method == b"AESV2" else Arcfour(own).encrypt(data)
 
     kind = b"/V 4 /R 4 /StmF /C /StrF /C /CF << /C << /CFM /%s >> >>" % method if method else b"/V 2 /R 3"
     return encrypt, b"<< /Filter /Standard /P -4 /Length %d /O <%s> /U <%s> %s >>" % (

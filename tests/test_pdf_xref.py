@@ -8,7 +8,6 @@ from pathlib import Path
 
 import pytest
 
-from brewdoc import _pdf_xref
 from brewdoc._inspection_common import InspectionContext
 from brewdoc._inspection_pdf import _decode_stream
 from brewdoc.inspection import inspect_document

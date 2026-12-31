@@ -9,10 +9,9 @@ import re
 import shutil
 import subprocess
 import sys
-from importlib import import_module
 from itertools import accumulate
 
-from brewdoc import _pdf_layout, _pdf_lines, _pdf_maps, pdf, selfcheck, service
+from brewdoc import _pdf_lines, _pdf_maps, pdf, selfcheck, service
 from brewdoc._vendor.pdfminer.cmapdb import CMapDB
 from brewdoc.cli import main
 from brewdoc.inspection import inspect_document, readable_projection
@@ -378,12 +377,11 @@ EAST_ASIAN = {
 
 def test_predefined_character_maps_give_the_letters_of_east_asian_text(tmp_path, monkeypatch):
     # GIVEN Chinese, Japanese and Korean text in regional codes and in UTF-16, Japanese columns from right to left, and only the
-    # maps that come with the reader, wherever its modules live: no folder of the system and none that an earlier test loaded
-    maps = import_module(_pdf_layout.PDFPageInterpreter.__module__.replace("pdfinterp", "cmapdb")).CMapDB
+    # maps that come with the reader: no folder of the system and none that an earlier test loaded
     path, actual, expected = tmp_path / "east-asian.pdf", {}, {}
     monkeypatch.setenv("CMAP_PATH", str(tmp_path))
-    monkeypatch.setattr(maps, "_cmap_cache", {})
-    monkeypatch.setattr(maps, "_umap_cache", {})
+    monkeypatch.setattr(CMapDB, "_cmap_cache", {})
+    monkeypatch.setattr(CMapDB, "_umap_cache", {})
     for name, (*given, (cid, body, summary, texts, gaps)) in EAST_ASIAN.items():
         path.write_bytes(east_asian_pdf(*given))
         # WHEN the file is converted and inspected
