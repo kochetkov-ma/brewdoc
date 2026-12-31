@@ -222,6 +222,35 @@ def test_page_with_repeated_framing_headers_neither_waits_nor_shares_its_connect
                        **{name: (page, True, ["headers_contradict"], [1, 2]) for name in ("other length", "no number")}}, "framing must cost neither time nor certainty"
 
 
+def test_page_that_is_still_loading_at_the_time_limit_prints_what_came(monkeypatch):
+    # GIVEN servers that send a part of a page and the rest only after the time limit
+    part, rest, over, results = b"<h1>Tea</h1><p>Fee: 25 EUR</p>\n", b"<p>More</p>", threading.Event(), {}
+    framings = {"no length": (["Connection: close"], part), "length": (["Content-Length: 900"], part),
+                "chunks": (["Transfer-Encoding: chunked"], b"%x\r\n%s\r\n" % (len(part), part)), "nothing yet": (["Connection: close"], b"")}
+
+    def halting(raw):
+        """Send the rest once the client has given up."""
+        yield raw
+        over.wait(10)
+        yield rest
+
+    # WHEN one capture reads each page
+    for name, (framing, body) in framings.items():
+        over.clear()
+        raw = "\r\n".join(["HTTP/1.1 200 OK", "Content-Type: text/html", *framing, "", ""]).encode() + body
+        server = Server(monkeypatch, {A + "/": raw})
+        server.pieces, budget = halting, htmlurl._new_budget(htmlurl._Connections())
+        try:
+            results[name] = (htmlurl._fetch(A + "/", deadline=time.monotonic() + 0.5, budget=budget)["body"], *budget["notes"])
+        except BrewdocError as exc:
+            results[name] = str(exc)
+        over.set()
+        budget["connections"].close()
+    # THEN the way in which the server marks the end of a page does not matter
+    assert results == {"nothing yet": "URL deadline exceeded", **dict.fromkeys(
+        ("no length", "length", "chunks"), (part, ("page_cut", A + "/")))}, "a page that is only slow must print the part that came"
+
+
 HINTS = b"HTTP/1.1 103 Early Hints\r\nLink: </a.css>; rel=preload\r\nContent-Length: 0\r\n\r\n"
 
 

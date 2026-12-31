@@ -626,6 +626,8 @@ def _read_response(response, deadline: float, limit: int | None = None, *, text:
                     raise
                 break
             if not chunk:
+                if flaws is not None:
+                    _remaining(deadline)  # The watchdog ends a stream without a length just like its server.
                 break
             size += received.write(chunk)
             if load:
