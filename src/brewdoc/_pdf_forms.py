@@ -212,6 +212,7 @@ def add_form_values(page, found: list[str], tables) -> None:
     """Join the visible text, choices and boxes of a page's form fields to its glyphs; `tables()` finds the ruled tables."""
     full = "Page %d: more form fields than one page prints; some values are missing." % page.page_number
     damaged = "Page %d: a form value is damaged or stored as a stream; it is missing." % page.page_number
+    unread = "Page %d: an annotation is damaged; if it is a form field, its value is missing." % page.page_number
     # `page.annots` resolves the whole object graph and never ends on tagged files.
     entries = _resolved(page.page_obj.annots)
     if not isinstance(entries, list):
@@ -222,10 +223,13 @@ def add_form_values(page, found: list[str], tables) -> None:
     printed, seen, count = None, {}, 0
     notices = [full] if len(entries) > MAX_ANNOTATIONS else []
     for entry in entries[:MAX_ANNOTATIONS]:
+        notice = unread             # links, notes and fields share this list; an unreadable entry does not tell its kind
         try:
             widget = _resolved(entry)
-            if (not isinstance(widget, dict) or getattr(_resolved(widget.get("Subtype")), "name", "") != "Widget"
-                    or int(_number(widget.get("F"))) & (INVISIBLE | HIDDEN | NO_VIEW)):
+            if not isinstance(widget, dict) or getattr(_resolved(widget.get("Subtype")), "name", "") != "Widget":
+                continue
+            notice = damaged
+            if int(_number(widget.get("F"))) & (INVISIBLE | HIDDEN | NO_VIEW):
                 continue
             printed = printed or _Printed(page)
             box = _box(page, turn, widget.get("Rect"))
@@ -240,7 +244,7 @@ def add_form_values(page, found: list[str], tables) -> None:
             notices.append(full)
             break
         except (PSException, ValueError, OverflowError):
-            notices.append(damaged)
+            notices.append(notice)
     if seen:
         _join(page, seen, printed, tables(), notices, full)
     found += [notice for notice in dict.fromkeys(notices) if notice not in found]

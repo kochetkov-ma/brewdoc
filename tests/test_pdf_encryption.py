@@ -312,7 +312,7 @@ def encrypted_picture(reason):
 
 
 NO_LINK = "PDF object unreadable: Invalid IV size (5) for CBC.; PDF revision unreadable: ValueError: Invalid IV size (5) for CBC."
-NO_VALUE = "- Page 1: a form value is damaged or stored as a stream; it is missing."
+NO_ANNOTATION = "- Page 1: an annotation is damaged; if it is a form field, its value is missing."
 NO_TEXT = "- Page 2: no extractable text; no image or vector drawing objects detected."
 CUT_PICTURE = "its encrypted bytes are cut"
 NO_KEY = "Invalid key size (0) for RC4."
@@ -365,7 +365,7 @@ DAMAGED = {
         "link-empty": ("link", 0, printed({}, PICTURED, link=("", ""))),
         "link-of-5-bytes": ("link", 5, printed(
             gaps(NO_LINK, *(name for name in EVERY if name != "images")), incomplete(*NO_LINK.split("; ")), PICTURED,
-            link=(), places=PLACES[:1], texts=(), notes=[NO_VALUE])),
+            link=(), places=PLACES[:1], texts=(), notes=[NO_ANNOTATION])),
         "link-of-a-start-vector-alone": ("link", 16, printed({}, PICTURED, link=("", ""))),
         "link-without-a-whole-block": ("link", 20, printed({}, PICTURED, link=("", ""))),
         "link-cut-inside-a-block": ("link", 37, printed(
