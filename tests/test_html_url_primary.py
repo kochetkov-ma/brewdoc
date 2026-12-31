@@ -150,6 +150,7 @@ def test_page_shows_what_its_scripts_left(monkeypatch):
     plain, stood = {"mode": "implicit"} | earlier, (0, "partial", "javascript_dom", ["content_not_confirmed"], "Pear 8 EUR\n\nFig 5 EUR\n")
     login = "<title>Login</title>%s<form><label>Password</label><input type=password></form>"
     members = login % "<p>Members only</p>", (0, "partial", "javascript_dom", ["login_page"], "Members only\n\nPassword\n")
+    bare = (0, "partial", "javascript_dom", ["login_page"], "Password\n")
     support = offer % "<p>Something went wrong</p><p>Contact our support team if the problem persists.</p>"
     news = offer % "<h1>Ferry to Porto cancelled</h1><p>Please try again later.</p>", (
         0, "settled", "javascript_dom", [], "# Ferry to Porto cancelled\n\nPlease try again later.\n")
@@ -168,11 +169,13 @@ def test_page_shows_what_its_scripts_left(monkeypatch):
                 0, "settled", "javascript_dom", [],
                 "Something went wrong. Please try again later. Unable to load the prices. Please refresh the page.\n")),
         "error after more text": (CATALOG, offer % "<p>Something went wrong</p>", earlier, stood),
+        "loading after more text, over a section": (CATALOG + "<script></script>", "<main>Loading…</main><script></script>", earlier, (
+            0, "partial", FALLBACK, [FALLBACK], "Pear 8 EUR\n")),
         "login after more text": (CATALOG, members[0], earlier, members[1]),
         "login after the text of a shell, forced": (shell, members[0], earlier, members[1]),
         "login after the text of a shell": (shell, members[0], plain, members[1]),
-        "bare login after more text": (CATALOG, login % "", earlier, stood),
-        "bare login after the text of a shell, forced": (shell, login % "", earlier, stood),
+        "bare login after more text": (CATALOG, login % "", earlier, bare),
+        "bare login after the text of a shell, forced": (shell, login % "", earlier, bare),
         "error with a way to help after the text of a shell": (shell, support, plain, (
             0, "settled", "javascript_dom", [], "Something went wrong\n\nContact our support team if the problem persists.\n")),
         "news after more text": (CATALOG, offer % "<p>Sold out</p>", earlier, (0, "settled", "javascript_dom", [], "Sold out\n")),
@@ -235,7 +238,7 @@ def test_page_shows_what_its_scripts_left(monkeypatch):
             notice % "", notice % "Bus 5", {}, (0, "settled", "javascript_dom", [], "Bus 5\n"))}
     # WHEN each is converted
     found, expected = outcomes(table, lambda body, after, capture: shown(monkeypatch, body, after, **capture))
-    # THEN a page without text or with a mere error or label gives the page as loaded, and never as complete
+    # THEN a page without text or with a mere error or loading label gives the page as loaded, and never as complete
     assert found == expected, "text that the scripts replaced by nothing better must be printed in doubt"
 
 
@@ -285,7 +288,11 @@ def test_login_or_unusable_base_after_the_scripts_costs_no_text(monkeypatch):
     before = (0, "partial", "static_html", ["login_page"], "Pear 8 EUR\n")
     table = {
         "login": ("<title>Sign in</title>" + form, before),
-        "login with a label": ("<title>Sign in</title>" + form.replace("<input", "<label>Password</label><input"), before),
+        "login with a label": ("<title>Sign in</title>" + form.replace("<input", "<label>Password</label><input"), (
+            0, "partial", "javascript_dom", ["login_page"], "Password\n")),
+        "login with content in its labels": ("<title>Login</title>" + form.replace("<input", (
+            "<label><input type=radio>Pear 9 EUR</label><p><label>The ferry to Porto is cancelled until 3 May.</label></p><input")), (
+            0, "partial", "javascript_dom", ["login_page"], "Pear 9 EUR\n\nThe ferry to Porto is cancelled until 3 May.\n")),
         "login with a text": ("<title>Sign in</title><p>Members only</p>" + form, (
             0, "partial", "javascript_dom", ["login_page"], "Members only\n")),
         "help beside a login": ("<title>Login</title><h1>How to log in</h1><p>The card number stands on the back of the card.</p>" + form, (
@@ -300,7 +307,7 @@ def test_login_or_unusable_base_after_the_scripts_costs_no_text(monkeypatch):
 
     # WHEN each is converted
     found, expected = outcomes(table, lambda after: shown(monkeypatch, CATALOG, after))
-    # THEN the catalog stands only for a bare login form, and the receipt names it
+    # THEN the catalog stands only for a login without a word, and the receipt names it
     assert found == expected, "a page behind a login must not hide the catalog"
 
 
