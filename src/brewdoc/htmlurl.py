@@ -711,14 +711,14 @@ def _request(url: str, deadline: float, accept: str, origin: str | None = None, 
 def _request_once(url: str, deadline: float, accept: str, origin: str | None = None,
                   requested_with: bool = False, connections: _Connections | _Load | None = None, *,
                   body: bytes | None = None, limit: int | None = None, method: str = "GET",
-                  page_headers: dict[str, str] | None = None, places: list | None = None) -> dict:
-    """Perform one pinned request with bounded response buffers and owned cleanup. `places` collects where a page's POST went.
-    It never sends bytes twice, so a request on a kept connection that ends early fails."""
+                  page_headers: dict[str, str] | None = None, places: list | None = None, fresh: bool = False) -> dict:
+    """Perform one pinned request with bounded buffers and owned cleanup. `places` collects where a page's POST went.
+    It never sends bytes twice, so a request on a kept connection that ends early fails. `fresh` uses no kept one."""
     parts = urlsplit(url)
     kept = None if method == "POST" else connections  # A POST always gets a connection of its own.
     load = connections if isinstance(connections, _Load) else None
     candidates = _candidates(_resolve(parts.hostname, _port(parts.scheme, parts.port), deadline, connections))
-    connection = kept and kept.take(parts[:2])
+    connection = kept and not fresh and kept.take(parts[:2])
     watchdog = None
     stage = "connect"
     connect_end = min(deadline, time.monotonic() + _CONNECT_LIMIT)
@@ -1379,6 +1379,8 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
             visits.setdefault(_request_key(current), set()).add(carried)
             # Merged only here, because the checks above are about headers of the page's own scripts.
             options = own | {"page_headers": {**(page_headers or {}), "Cookie": carried}} if carried else own
+            if kind == "html" and response and response["status"] in _REDIRECTS:
+                options = options | {"fresh": True}  # Many servers close a connection some milliseconds after a redirect.
             cap = (_AGGREGATE_LIMIT if kind == "html" else MAX_CSS - budget["css_bytes"] if kind == "css" else
                    SCRIPT_LIMIT if kind in ("script", "module") else _BODY_LIMIT)
             response = _request(current, deadline, _ACCEPT[kind], origin, requested_with and origin == site, connections,
