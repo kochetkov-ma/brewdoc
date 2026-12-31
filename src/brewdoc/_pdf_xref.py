@@ -12,7 +12,7 @@ from itertools import count
 
 from brewdoc._vendor.pdfminer.pdfdocument import PDFBaseXRef, PDFDocument
 from brewdoc._vendor.pdfminer.pdfparser import PDFParser
-from brewdoc._vendor.pdfminer.pdftypes import PDFObjRef, PDFStream, decipher_all
+from brewdoc._vendor.pdfminer.pdftypes import PDFObjRef, PDFStream, decipher_all, resolve1
 from brewdoc._vendor.pdfminer.psparser import KWD, PSEOF, PSLiteral
 
 from brewdoc.common import BrewdocError
@@ -230,34 +230,6 @@ class _Section(PDFBaseXRef):
         raise KeyError(object_id)
 
 
-def _counted(kind):
-    """Let a security handler of pdfminer compute its key only while the file has few different ones."""
-    class Counted(kind):
-        _r6_password = getattr(kind, "_r6_password", None)      # bound to `kind`: the cache is that of the readable path
-
-        def __init__(self, view, *arguments):
-            self.view = view
-            super().__init__(*arguments)
-
-        def init_key(self):
-            entries = [self.docid[:1] if self.r < 5 else None, *(getattr(self, name, None) for name in (
-                "r", "p", "length", "o", "u", "oe", "ue", "encrypt_metadata"))]
-            keys = self.view.source.keys
-            if entries not in keys:
-                if len(keys) == MAX_KEYS:
-                    raise PDFSourceError("PDF has more than %d encryption keys: this older revision was not read" % MAX_KEYS,
-                                         self.view.location)
-                keys.append(entries)
-            super().init_key()
-            method = self.cfm[self.strf] if hasattr(self, "cfm") else self.decrypt_rc4
-            self.view.security = method.__name__, self.key, getattr(self, "encrypt_metadata", True)
-            del self.view
-    return Counted
-
-
-SECURITY_HANDLERS = {version: _counted(kind) for version, kind in PDFDocument.security_handler_registry.items()}
-
-
 class PDFRevision(PDFDocument):
     """Use independent native caches and checked resolution for one physical revision."""
 
@@ -273,9 +245,19 @@ class PDFRevision(PDFDocument):
         super().__init__(parser, fallback=False)
 
     def _initialize_password(self, password=""):
-        self.security_handler_registry = {version: partial(kind, self) for version, kind in SECURITY_HANDLERS.items()}
+        """Compute the key only while the file has few different ones."""
+        identifier, given = self.encryption
+        entries = [resolve1(given.get(name)) for name in ("R", "P", "Length", "O", "U", "OE", "UE", "EncryptMetadata")]
+        if entries[0] not in (5, 6):
+            entries.append(identifier[:1])
+        if entries not in self.source.keys:
+            if len(self.source.keys) == MAX_KEYS:
+                raise PDFSourceError("PDF has more than %d encryption keys: this older revision was not read" % MAX_KEYS, self.location)
+            self.source.keys.append(entries)
         super()._initialize_password(password)
-        del self.security_handler_registry      # it refers to this view, which must go when it is closed
+        handler = self.decipher.__self__
+        method = handler.cfm[handler.strf] if hasattr(handler, "cfm") else handler.decrypt_rc4
+        self.security = method.__name__, handler.key, getattr(handler, "encrypt_metadata", True)
 
     def read_xref_from(self, parser, start, xrefs):
         xrefs.extend(_Section(section, self) for section in self.source.chain(self.revision["section"]))
@@ -317,12 +299,13 @@ class PDFRevision(PDFDocument):
                 data = self.source.data[start:end]
                 if self.decipher:
                     signature = value.get("Contents") if _is_signature(value) else None
-                    value = decipher_all(self._once(row, "object", self.decipher), row["object_id"], row["generation"], value)
+                    value = decipher_all(self._once(row, "object"), row["object_id"], row["generation"], value)
                     if signature is not None:
                         value["Contents"] = signature
                 if isinstance(value, PDFStream):
                     value.set_objid(row["object_id"], row["generation"])
                     if self.decipher:
+                        value.decipher = self._once(row, "data")
                         self._decipher_attributes(value, row)
             elif row["type"] == 2:
                 value, data, location = self._compressed(row)
@@ -337,18 +320,19 @@ class PDFRevision(PDFDocument):
         finally:
             self.active.remove(key)
 
-    def _once(self, row, part, decipher):
-        """Decrypt the strings of an object once for all revisions; each read meets them in the same order."""
+    def _once(self, row, part):
+        """Decrypt each part of an object once for all revisions; every read meets the strings in the same order."""
+        decipher = self.decipher
         if len(self.source.revisions) == 1:
             return decipher
-        strings, key, turns = self.source.strings, (row["target"], row["object_id"], row["generation"], part, self.security), count()
+        kept, key, turns = self.source.decrypted, (row["target"], row["object_id"], row["generation"], part, self.security), count()
 
-        def remembered(object_id, generation, data):
-            turn, plain = next(turns), strings.get(key, ())
+        def remembered(object_id, generation, data, attrs=None):
+            turn, plain = next(turns), kept.get(key, ())
             if turn < len(plain):
                 return plain[turn]
-            value = decipher(object_id, generation, data)
-            strings.setdefault(key, []).append(value)
+            value = decipher(object_id, generation, data, attrs)
+            kept.setdefault(key, []).append(value)
             return value
         return remembered
 
@@ -358,7 +342,7 @@ class PDFRevision(PDFDocument):
             stream.decipher = None
             return
         try:
-            decipher_all(self._once(row, "attributes", partial(self.decipher, attrs=stream.attrs)), stream.objid, stream.genno, stream.attrs)
+            decipher_all(partial(self._once(row, "attributes"), attrs=stream.attrs), stream.objid, stream.genno, stream.attrs)
         except (ValueError, RecursionError) as exc:      # the stream itself stays readable
             reason = "it is nested too deeply" if isinstance(exc, RecursionError) else exc
             self.source.problem("PDF stream dictionary was not decrypted: %s" % reason, self.source.row_location(row))
@@ -482,8 +466,7 @@ class PDFSource:
         self.sections, self.rows, self.revisions = [], [], []
         self.claims, self.orphans, self.regions, self.problems = [], [], [], []
         self.by_offset, self.payloads, self.decoded, self.refused = {}, {}, {}, {}
-        # What decryption gave, by source position, object and key. The bytes are those that views and report hold anyway.
-        self.keys, self.strings, self.images, self.unpacked = [], {}, {}, {}
+        self.keys, self.decrypted = [], {}      # the second holds decrypted parts by source position, object and key
         self.row_indexes = {}
         self._offsets, self._offset_index = set(), None
         self._problem_keys, self._claim_keys = set(), set()
@@ -885,48 +868,15 @@ class PDFSource:
         self.retain(("raw-stream", span), "pdf-stream", location, stream.rawdata or b"")
         stream.attrs = original | metadata
         try:
-            source = *identity[:3], stream.objid, stream.genno, getattr(view, "security", None)
-            decoded = self._decoded(stream, location, source)
+            decoded = self.decoder(stream, self.context, location)
         except (BrewdocError, ValueError, zlib.error) as exc:
             self.refused[identity] = InspectionLimit if isinstance(exc, InspectionLimit) else BrewdocError, str(exc)
             raise
         finally:
             stream.attrs = original
-        try:
-            artifact = self.retain(identity, "pdf-decoded-stream", location | {"encoding": "decoded"}, decoded)
-        except InspectionLimit:
-            self.unpacked.pop(source, None)     # only bytes that the report holds stay
-            raise
+        artifact = self.retain(identity, "pdf-decoded-stream", location | {"encoding": "decoded"}, decoded)
         self.decoded[identity] = stream.decoded_artifact = artifact
         return decoded
-
-    def _decoded(self, stream, location, identity):
-        """Decrypt and unpack a stream once for all revisions with the same key, but charge the work for each of them."""
-        if identity[-1] is None:
-            return self.decoder(stream, self.context, location)
-        used = self.context.consumed["decoded_bytes"]
-        if identity in self.unpacked:
-            size, kind, result = self.unpacked[identity]
-            try:
-                self.context.charge("decoded_bytes", size, location)
-                if kind is InspectionLimit:     # what is left only shrinks, so the same limit is reached again
-                    name = "payload_bytes" if " payload_bytes " in result else "decoded_bytes"
-                    self.context.check(name, self.context.limits[name] + 1, location)
-                if kind is not bytes:
-                    raise kind(result)
-            except (BrewdocError, ValueError, zlib.error) as exc:
-                stream._inspection_decode_error = str(exc)
-                raise
-            stream.data = result
-            return result
-        try:
-            result = self.decoder(stream, self.context, location)
-        except (BrewdocError, ValueError, zlib.error) as exc:
-            kind = next(kind for kind in (InspectionLimit, zlib.error, ValueError, BrewdocError) if isinstance(exc, kind))
-            self.unpacked[identity] = self.context.consumed["decoded_bytes"] - used, kind, str(exc)
-            raise
-        self.unpacked[identity] = self.context.consumed["decoded_bytes"] - used, bytes, result
-        return result
 
     def account_regions(self):
         """Retain unknown source spans and discover disconnected sections without stream-body searches."""

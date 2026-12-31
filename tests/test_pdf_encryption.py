@@ -109,14 +109,14 @@ def aes_256_security(key=bytes(range(32, 63)) + b"\1", stored=32, user=b"", owne
 
 def encrypted(path, security, cut=None, size=None, revised=False):
     """Write a page with text, a link and a picture, whose stored bytes return; of the part named by `cut` only `size` bytes stay.
-    A `revised` file has another second identifier, a link of generation 7 and metadata."""
+    A `revised` file has another second identifier, a link of generation 7 and metadata. The cut `second` adds a page without content."""
     (encrypt, dictionary), generation = security, 7 if revised else 0
     parts = {name: encrypt(data, number, its_generation)[:size if name == cut else None] for number, (name, data, its_generation) in enumerate(
         (("content", CONTENT, 0), ("picture", PICTURE, 0), ("link", LINK, generation)), 4)}
     metadata = METADATA if b"/EncryptMetadata false" in dictionary else encrypt(METADATA, 9)
     data = _pdf({
         1: b"<< /Type /Catalog /Pages 2 0 R%s >>" % (b" /Metadata 9 0 R" if revised else b""),
-        2: b"<< /Type /Pages /Count 1 /Kids [3 0 R] /MediaBox [0 0 612 792] >>",
+        2: b"<< /Type /Pages /Count %d /Kids [3 0 R%s] /MediaBox [0 0 612 792] >>" % ((2, b" 9 0 R") if cut == "second" else (1, b"")),
         3: b"<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Annots [6 %d R] /Resources << /Font << /F1 7 0 R >> "
            b"/XObject << /Im1 5 0 R >> >> >>" % generation,
         4: _stream(parts["content"]),
@@ -125,6 +125,7 @@ def encrypted(path, security, cut=None, size=None, revised=False):
         6: b"<< /Type /Annot /Subtype /Link /Rect [80 690 200 712] /A << /S /URI /URI <%s> >> >>" % parts["link"].hex().encode(),
         7: b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>", 8: dictionary,
         **({9: _stream(metadata, b"/Type /Metadata /Subtype /XML")} if revised else {}),
+        **({9: b"<< /Type /Page /Parent 2 0 R /Contents 10 0 R >>", 10: _stream(b"")} if cut == "second" else {}),
     }).replace(b"/Root 1 0 R", b"/Root 1 0 R /Encrypt 8 0 R /ID [<%s><%s>]" % (
         IDENTIFIER.hex().encode(), (LATER if revised else IDENTIFIER).hex().encode()))
     link = data.index(b"\n6 0 obj\n") + 1
@@ -133,14 +134,17 @@ def encrypted(path, security, cut=None, size=None, revised=False):
     return parts["picture"]
 
 
-def updated(path, dictionaries):
-    """Append one revision for each security dictionary."""
+def updated(path, dictionaries, rooted=True):
+    """Append one revision for each security dictionary; a trailer that is not `rooted` holds it itself and names no catalog."""
     data = path.read_bytes()
     trailer = re.search(rb"trailer\s*<< (.*?) >>\s*startxref", data, re.S)[1]
     for dictionary in dictionaries:
-        previous, start = int(re.findall(rb"startxref\s+(\d+)", data)[-1]), len(data)
-        data += b"8 0 obj\n%s\nendobj\n" % dictionary
-        data += b"xref\n8 1\n%010d 00000 n \ntrailer\n<< %s /Prev %d >>\nstartxref\n%d\n%%%%EOF\n" % (start, trailer, previous, len(data))
+        previous, body = int(re.findall(rb"startxref\s+(\d+)", data)[-1]), b"8 0 obj\n%s\nendobj\n" % dictionary
+        row, given = b"8 1\n%010d 00000 n " % len(data), trailer
+        if not rooted:
+            body, row, given = b"", b"0 1\n0000000000 65535 f ", trailer.replace(b"/Root 1 0 R /Encrypt 8 0 R", b"/Encrypt " + dictionary)
+        data += body
+        data += b"xref\n%s\ntrailer\n<< %s /Prev %d >>\nstartxref\n%d\n%%%%EOF\n" % (row, given, previous, len(data))
     path.write_bytes(data)
 
 
@@ -172,13 +176,15 @@ def closing(*lines):
                       "To save the full report, add `--artifact inspection/report=report.json`.", ""))
 
 
-def page_document(path, body, *lines, cid=0, notes=()):
-    """The whole Markdown of a PDF with one page: `notes` are omissions of this file, `lines` its closing summary."""
-    source, rendered = path.read_bytes(), page_heading(1) + "\n" + body
+def page_document(path, body, *lines, cid=0, notes=(), pages=1):
+    """The whole Markdown of a PDF whose first page has text: `notes` are omissions of this file, `lines` its closing summary."""
+    numbers = range(1, pages + 1)
+    source, rendered = path.read_bytes(), "\n".join((page_heading(1), body, *map(page_heading, numbers[1:])))
     markdown = SCHEMA_TWO.format(
-        **NOT_APPLICABLE, name=path.name, suffix=".pdf", route="pdf", unit="page", count=1, keys="page/000001", pages=1, sheets=0,
+        **NOT_APPLICABLE, name=path.name, suffix=".pdf", route="pdf", unit="page", count=pages, pages=pages, sheets=0,
+        keys=", ".join("page/%06d" % number for number in numbers),
         chapters=0, tables=0, text_regions=1, omissions="\n".join((PDF_OMISSIONS, *notes)),
-        contents="- [Page 1](#brewdoc-page-000001)", body=rendered, source_bytes=len(source),
+        contents="\n".join("- [Page %d](#brewdoc-page-%06d)" % (number, number) for number in numbers), body=rendered, source_bytes=len(source),
         source_sha256=hashlib.sha256(source).hexdigest(), body_bytes=len(rendered.encode()),
         body_sha256=hashlib.sha256(rendered.encode()).hexdigest()).replace(
         "| Dropped cid survivors | 0 |", "| Dropped cid survivors | %d |" % cid)
@@ -253,7 +259,7 @@ def test_a_pdf_that_opens_without_a_password_gives_exact_text_and_receipt_for_ev
 
 
 EVERY = ["inventory", "text", "links", "scripts", "actions", "forms", "attachments", "images", "external_references", "hidden_structures"]
-READ = "pdf rendered: 1 pages, 0 tables, 1 text regions, 0 column splits"
+READ = "pdf rendered: %d pages, 0 tables, 1 text regions, 0 column splits"
 SCANNED = "no text layer: 1 of 1 pages carry zero characters in %s - this reader does no OCR"
 CUT_PAGE = "PDF content at 78:80: operands have no following operator"
 AGAIN = "The file is damaged or has the wrong ending. Open it in its own program and save it again."
@@ -289,9 +295,9 @@ def without_page(size):
         | {("unavailable", "%s; PDF text unreadable: %s" % (reason, reason)): ["text"]})
 
 
-def printed(missing, *lines, link=(LINK.decode(),) * 2, picture="picture", places=PLACES, texts=(PAGE,), notes=()):
+def printed(missing, *lines, link=(LINK.decode(),) * 2, picture="picture", places=PLACES, texts=(PAGE,), notes=(), pages=1):
     """The result of a file whose page text is read: its gaps, the lines of its summary and what the inspection found."""
-    return 0, READ, None, lambda path: page_document(path, PAGE, *lines, notes=notes), (
+    return 0, READ % pages, None, lambda path: page_document(path, PAGE, *lines, notes=notes, pages=pages), (
         list(link), [(place, picture) for place in places], list(texts), missing)
 
 
@@ -308,6 +314,7 @@ def encrypted_picture(reason):
 
 NO_LINK = "PDF object unreadable: Invalid IV size (5) for CBC.; PDF revision unreadable: ValueError: Invalid IV size (5) for CBC."
 NO_VALUE = "- Page 1: a form value is damaged or stored as a stream; it is missing."
+NO_TEXT = "- Page 2: no extractable text; no image or vector drawing objects detected."
 CUT_PICTURE = "its encrypted bytes are cut"
 NO_KEY = "Invalid key size (0) for RC4."
 NO_CIPHER = "PDF revision unreadable: ValueError: %s; PDF source object was not semantically inspected" % NO_KEY
@@ -334,6 +341,7 @@ DAMAGED = {
     "rc4-key-of-6-bytes": (md5_security(bits=48), None, None, printed({}, LINKED, PICTURED)),
     "rc4-key-said-to-have-32-bytes": (md5_security(stated=256), None, None, printed({}, LINKED, PICTURED)),
     **{"%s-%s" % (cipher, name): (security, *row) for cipher, security in AES.items() for name, row in {
+        "second-page-empty": ("second", None, printed({}, LINKED, PICTURED, notes=[NO_TEXT], pages=2)),
         "page-empty": ("content", 0, WITHOUT_TEXT), "page-of-5-bytes": ("content", 5, without_page(5)),
         "page-of-15-bytes": ("content", 15, without_page(15)),
         "page-without-a-whole-block": ("content", 20, WITHOUT_TEXT),
@@ -386,6 +394,8 @@ REVISED = {
     "aes-256-four-dictionaries": (changed(4), {}, AES_WORK),
     "aes-256-seven-dictionaries": (changed(7), gaps(UNREAD, "inventory", "scripts", "forms", "attachments", "hidden_structures", partly=(
         "text", "links", "actions", "images", "external_references")), AES_WORK),
+    # Only the key of the trailer with the catalog counts: that of the others would cost a small file minutes.
+    "aes-256-seven-trailers-without-catalog": ([AES_256, *changed(7)], {}, AES_WORK, False),
 }
 
 
@@ -399,13 +409,13 @@ def test_revisions_decrypt_the_source_once_and_only_four_keys_are_computed(tmp_p
 
     for name in "_decrypted", "_rc4":
         monkeypatch.setattr(_pdf_cipher, name, noted(getattr(_pdf_cipher, name)))
-    for name, (securities, _gaps, _sizes) in REVISED.items():
+    for name, (securities, _gaps, _sizes, *rooted) in REVISED.items():
         stored = encrypted(path, securities[0])
-        updated(path, [dictionary for _encrypt, dictionary in securities[1:]])
+        updated(path, [dictionary for _encrypt, dictionary in securities[1:]], *rooted)
         sizes.clear()
         # WHEN the file is converted and inspected
         code, _receipt, markdown, (links, pictures, texts, missing) = reading(path, stored)
         actual[name] = (code, PAGE in markdown, set(links), {given for _place, given in pictures}, set(texts), missing), dict(sizes)
     # THEN the current page is read, a revision with a fifth key is a gap, and more revisions decrypt nothing more
-    assert actual == {name: ((0, True, {LINK.decode()}, {"picture"}, {PAGE}, missing), work) for name, (_, missing, work) in REVISED.items()}, (
+    assert actual == {name: ((0, True, {LINK.decode()}, {"picture"}, {PAGE}, missing), work) for name, (_, missing, work, *_) in REVISED.items()}, (
         "decrypted data must be kept for older revisions, and keys must stay few")

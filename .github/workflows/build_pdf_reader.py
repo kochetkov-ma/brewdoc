@@ -66,6 +66,20 @@ OWN_CIPHER = (
          "from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes\n\n",
          "from brewdoc._pdf_cipher import Arcfour, Cipher, algorithms, default_backend, modes\n"),
     Edit("pdfdocument.py", "from brewdoc._vendor.pdfminer.arcfour import Arcfour\n", ""),
+    # Only the last key counts: a trailer without Root, of which a small file can have hundreds, needs none.
+    Edit("pdfdocument.py", """                self._initialize_password(password)
+            if "Info" in trailer:
+                self.info.append(dict_value(trailer["Info"]))
+            if "Root" in trailer:
+""", """            if "Info" in trailer:
+                information.append(trailer["Info"])
+            if "Root" in trailer:
+                if self.encryption is not None:
+                    self._initialize_password(password)
+                self.info = [dict_value(item) for item in information]
+"""),
+    Edit("pdfdocument.py", "        for xref in self.xrefs:\n            trailer = xref.get_trailer()",
+         "        information: list[Any] = []\n        for xref in self.xrefs:\n            trailer = xref.get_trailer()"),
     Edit("pdfdocument.py", "from hashlib import md5,", "from functools import lru_cache\nfrom hashlib import md5,"),
     Edit("pdfdocument.py", "self._r6_password(password, salt[0:8], vector)", "self._r6_password(password, salt[0:8], vector and vector[:48])"),
     Edit("pdfdocument.py", "    def _r6_password(\n        self,", "    @classmethod\n    @lru_cache(maxsize=16)\n    def _r6_password(\n        cls,"),
@@ -127,7 +141,7 @@ PACKAGES = {
             "_saslprep": 1, "casting": 1, "ccitt": 1, "cmapdb": 5, "converter": 11, "data_structures": 4, "encodingdb": 4, "image": 5,
             "jbig2": 1, "layout": 6, "lzw": 1, "pdfcolor": 1, "pdfdevice": 8, "pdfdocument": 11, "pdfexceptions": 1, "pdffont": 11,
             "pdfinterp": 12, "pdfpage": 7, "pdfparser": 7, "pdftypes": 9, "psparser": 2, "utils": 2}), *MAP_LOADER, *OWN_CIPHER),
-        "b857df4a14525530dcc0c26b4b92120f6e1e93b49cbb330e0a15dde2ea6621bd"),
+        "1be465d8c593f84e6710dc3619806c2d074b280d43ba78b5021c85be3dff737f"),
 }
 
 
