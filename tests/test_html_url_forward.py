@@ -204,6 +204,9 @@ def test_pages_that_led_on_are_measured_once_and_not_all_tried_after_the_deadlin
     fields = "<form><input></form>"
     chains = {"text": ["<p>One page with a few more words</p>", "<p>Two</p>", "<style>p{display:none}</style><p>Three</p>", fields, fields],
               "title": [fields] * 5, "option": [fields, "<select><option>Lisbon</select>", "<p hidden>Three</p>", fields, fields], "nothing": [fields] * 5}
+    labels = {"description": '<meta name=description content="Lisbon">', "drawing": "<svg><text>Lisbon</text></svg>",
+              "frame": "<iframe srcdoc='<p>Lisbon</p>'></iframe>", "named-link": '<a href="/x" aria-label="Lisbon"></a>'}
+    chains |= {name: [fields, label, fields, fields, fields] for name, label in labels.items()}
     log, best = [], htmlurl.printable_states
 
     def spy(module, name):
@@ -232,6 +235,9 @@ def test_pages_that_led_on_are_measured_once_and_not_all_tried_after_the_deadlin
     found = {name: follow(texts, heads if name in ("text", "title") else [""] * 5) for name, texts in chains.items()}
     # THEN the newest page with text or else with a label is printed, and no other is read again for that.
     # The titled page equals its snapshot, which is measured too.
+    assert {name: found.pop(name)[0].strip() for name in labels} == {
+        "description": "Lisbon", "drawing": "Lisbon", "frame": "Lisbon", "named-link": "[Lisbon](https://site.test/x)"}, \
+        "a page that shows anything must be printed after the deadline too"
     assert found == {"text": ("Two\n", [1, 1, 1, 2, 1], [[], ["_snapshot"], [], [], []]),
                      "title": ("Shop\n", [1, 1, 1, 2, 1], [[], [], [], ["_labels_snapshot"], []]),
                      "option": ("Lisbon\n", [1] * 5, [[], ["_labels_snapshot"], [], [], []]),

@@ -217,7 +217,7 @@ class State:
 
 _DATA = re.compile("application|<noscript", re.I)
 # Without a match a page is only markup: text after a tag, or an element or attribute that may be a label.
-_WORDED = re.compile(r"(?:\A|>)\s*+(?:[^\s<]|<(?![a-z!?/]))|<(?:xmp|i?frame)|(?:value|placeholder|alt|title|srcdoc)[\"']?\s*+=|description", re.I)
+_WORDED = re.compile(r"(?:\A|>)\s*+(?:[^\s<]|<(?![a-z!?/]))|<(?:xmp|i?frame)|(?:value|placeholder|alt|label|title|srcdoc)[\"']?\s*+=|description", re.I)
 
 
 def _shows_anything(state: State) -> bool:
