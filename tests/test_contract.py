@@ -269,6 +269,7 @@ print(json.dumps(list(sys.modules)))"""
 @pytest.mark.parametrize("argument,expected", [
     ("--version", ""),
     ("pdf/us-patent-223898-scan.pdf", "pdf _inspection_pdf _vendor.pdfplumber _vendor.pdfminer"),
+    ("txt/noaa-ghcn-daily-readme.txt", "text _inspection_html selectolax"),
     ("docx/libreoffice-negative-cell-margin-twips.docx", "docx _inspection_package"),
     ("xlsx/calamine-date.xlsx", "sheets _inspection_package _inspection_workbook python_calamine"),
     ("eml/tika-testRFC822_dkim.eml", "eml _inspection_mail _inspection_html selectolax"),

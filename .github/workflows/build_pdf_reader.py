@@ -10,6 +10,7 @@ import lzma
 import os
 from pathlib import Path
 import re
+import stat
 import subprocess
 import sys
 import tarfile
@@ -120,15 +121,26 @@ def identity(files: dict[str, bytes]) -> str:
 
 
 def copied(name: str) -> dict[str, bytes]:
-    """Read every file of one copy except bytecode."""
-    folder = VENDOR / name
-    return {path.relative_to(folder).as_posix(): path.read_bytes() for path in folder.rglob("*")
-            if path.is_file() and path.suffix != ".pyc"}
+    """Read every file of one copy except `__pycache__`; refuse links and executable files."""
+    files, waiting = {}, [VENDOR / name]
+    while waiting:
+        path = waiting.pop()
+        mode = path.lstat().st_mode
+        if stat.S_ISDIR(mode):
+            waiting += path.iterdir() if path.name != "__pycache__" else []
+        elif not stat.S_ISREG(mode) or mode & 0o111:
+            raise ValueError(f"The copy holds a link or an executable file: {path.relative_to(VENDOR).as_posix()}")
+        else:
+            files[path.relative_to(VENDOR / name).as_posix()] = path.read_bytes()
+    return files
 
 
-def unpacked(name: str, data: bytes) -> bytes:
-    """Return the content of a packed file, because another liblzma may pack the same maps into other bytes."""
-    return lzma.decompress(data) if name.endswith(".xz") else data
+def unpacked(name: str, data: bytes) -> bytes | None:
+    """Return the content of a file, None for damaged maps; another liblzma may pack the same maps into other bytes."""
+    try:
+        return lzma.decompress(data) if name.endswith(".xz") else data
+    except lzma.LZMAError:
+        return None
 
 
 def character_maps(maps: dict[str, bytes]) -> dict[str, bytes]:
@@ -169,15 +181,20 @@ def expected(name: str, package: Package) -> dict[str, bytes]:
 
 
 def check(name: str, package: Package, write: bool) -> None:
-    """Require the edited source files and nothing else in one copy; `write` first replaces files with other content."""
+    """Require the edited source files and nothing else in one copy; `write` first replaces other content and deletes other files."""
     files = expected(name, package)
     if write:
+        folder = VENDOR / name
+        folder.mkdir(parents=True, exist_ok=True)
         old = copied(name)
-        for file, data in files.items():
-            if file not in old or unpacked(file, old[file]) != data:
-                path = VENDOR / name / file
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_bytes(lzma.compress(data) if file.endswith(".xz") else data)
+        new = {file: lzma.compress(data) if file.endswith(".xz") else data for file, data in files.items()}
+        if identity(new) != package.copy_sha256:        # then maps that hold the right content keep their bytes
+            new |= {file: data for file, data in old.items() if file in files and unpacked(file, data) == files[file]}
+        for file in new.keys() - {file for file, data in old.items() if new.get(file) == data}:
+            (folder / file).parent.mkdir(parents=True, exist_ok=True)
+            (folder / file).write_bytes(new[file])
+        for file in old.keys() - new.keys():
+            (folder / file).unlink()
     copy = copied(name)
     content = {file: unpacked(file, data) for file, data in copy.items()}
     if changed := sorted(file for file, _data in files.items() ^ content.items()):

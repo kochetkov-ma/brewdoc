@@ -755,6 +755,7 @@ def test_vendored_libraries_are_the_files_that_their_recipes_and_notices_name():
     texts = {name: "".join(reader.copied("pdfminer")[name].decode().partition(start)[1:]).partition(end)[0] for name, start, end in (
         ("cmap/README.txt", "%%Copyright: ---", "\n\n"), ("glyphlist.py", "# Copyright (c) 1997", "\n# ###"),
         ("fontmetrics.py", "# Adobe Core 35", "\n#\n\n"), ("_saslprep.py", "# Copyright 2016", "\n\n"))}
+    changes = "The license of the pyHanko project, for the changes to SASLprep named above\n\nMIT License\n\nCopyright (c) 2020 Matthias Valvekens\n"
     # WHEN the vendored files are identified
     library, copies = verification.digest(worker.WORKER), {name: reader.copied(name) for name in reader.PACKAGES}
     # THEN recipe and notice name exactly these files and their upstream archives
@@ -762,34 +763,41 @@ def test_vendored_libraries_are_the_files_that_their_recipes_and_notices_name():
             {name: (reader.identity(files), package.license in files) for (name, files), package in zip(copies.items(), reader.PACKAGES.values())},
             [name for name, package in reader.PACKAGES.items()
              if f"Source: {package.source}\nArchive SHA256: {package.source_sha256}\n" in notice],
-            {name: (len(text) > 300, text in notice) for name, text in texts.items()},
+            {name: (len(text) > 300, text in notice) for name, text in texts.items()}, changes in notice,
             re.findall(r"^The tables in brewdoc/(\S+) are a selection from this data\.\n\nUNICODE LICENSE V3$", notice, re.M)) == (
         worker.WORKER_SHA256, True, True, {name: (package.copy_sha256, True) for name, package in reader.PACKAGES.items()},
-        list(reader.PACKAGES), dict.fromkeys(texts, (True, True)), ["_urljs/glue/formats.js"]), "no unreviewed or edited copy may ship under the old notice"
+        list(reader.PACKAGES), dict.fromkeys(texts, (True, True)), True, ["_urljs/glue/formats.js"]), "no unreviewed or edited copy may ship under the old notice"
 
 
-def test_copied_pdfminer_imports_no_installed_package_and_holds_every_character_map():
-    # GIVEN the copied modules and the packed maps
-    files = pack_script("build_pdf_reader").copied("pdfminer")
-    nodes = [node for name, data in files.items() if name.endswith(".py") for node in ast.walk(ast.parse(data))]
-    index = json.loads(files["cmap/index.json"])
-    families = {script: lzma.decompress(files[f"cmap/{script}.xz"]) for script, _start, _size, _checksum in index.values()}
-    # WHEN their imports and the pieces of the maps are listed
-    packages = {name.partition(".")[0] for node in nodes for name in (
-        [node.module] if isinstance(node, ast.ImportFrom) else [item.name for item in node.names] if isinstance(node, ast.Import) else [])}
+def test_copied_pdf_reader_imports_only_copied_modules_and_holds_every_character_map():
+    # GIVEN the modules of both copies and the packed maps
+    reader, parent = pack_script("build_pdf_reader"), "brewdoc._vendor"
+    copies = {f"{parent}.{name}": reader.copied(name) for name in reader.PACKAGES}
+    nodes = [node for files in copies.values() for name, data in files.items() if name.endswith(".py") for node in ast.walk(ast.parse(data))]
+    maps = copies[f"{parent}.pdfminer"]
+    index = json.loads(maps["cmap/index.json"])
+    families = {script: lzma.decompress(maps[f"cmap/{script}.xz"]) for script in {entry[0] for entry in index.values()}}
+    # WHEN their absolute imports, whole modules of a copy included, and the pieces of the maps are listed
+    imported = {name for node in nodes for name in (
+        [item.name for item in node.names] if isinstance(node, ast.Import) else [] if not isinstance(node, ast.ImportFrom) or node.level
+        else [f"{node.module}.{item.name}" for item in node.names] if node.module in {parent, *copies} else [node.module])}
+    outside = {name for name in imported if name.partition(".")[0] not in sys.stdlib_module_names}
+    outside -= {f"{package}.{name.removesuffix('.py').replace('/', '.')}" for package, files in copies.items() for name in files if name.endswith(".py")}
     pieces, checksums = {script: [] for script in families}, []
     for script, start, size, checksum in index.values():
         pieces[script].append(families[script][start:start + size])
         checksums.append(zlib.crc32(pieces[script][-1]) == checksum)
-    # THEN only the cipher and two packages of unused drawing code lie outside, and the pieces are 148 whole maps without a gap
-    assert (packages - sys.stdlib_module_names, len(index), {script: b"".join(parts) for script, parts in pieces.items()} == families,
+    # THEN only the map reader, the cipher and names of unused drawing code and types lie outside, and the pieces are 148 whole maps without a gap
+    assert (outside, len(index), {script: b"".join(parts) for script, parts in pieces.items()} == families,
             {(part[:1], part[-1:]) for parts in pieces.values() for part in parts}, set(checksums)) == (
-        {"brewdoc", "cryptography", "PIL", "pygame"}, 148, True, {(b"{", b"}")}, {True}), "the copy must work without pdfminer.six and lose no map"
+        {"brewdoc._pdf_maps", f"{parent}.pdfminer", "cryptography.hazmat.backends", "cryptography.hazmat.primitives.ciphers", "PIL", "pygame",
+         "pandas.core.frame"},
+        148, True, {(b"{", b"}")}, {True}), "no copy may import a module that was left out, and no map may be lost"
 
 
-def test_copied_package_is_refused_after_any_change_to_source_edits_or_copy(tmp_path, monkeypatch):
+def test_copied_package_is_refused_after_any_change_and_written_back_from_its_source(tmp_path, monkeypatch):
     # GIVEN a small source archive with a module, a license and a character map, and its accepted copy
-    reader, stream = pack_script("build_pdf_reader"), io.BytesIO()
+    reader, stream, chinese = pack_script("build_pdf_reader"), io.BytesIO(), "cmap/chinese-simplified-regional.xz"
     with tarfile.open(fileobj=stream, mode="w:gz") as packed:
         for name, data in {"LICENSE": b"MIT", "sample/core.py": b"import old\n", "sample/cmap/README.txt": b"Adobe",
                            "sample/cmap/GB-H.json.gz": gzip.compress(b'{"CODE2CID": {"1": 2}}')}.items():
@@ -801,36 +809,58 @@ def test_copied_package_is_refused_after_any_change_to_source_edits_or_copy(tmp_
     monkeypatch.setattr(reader.subprocess, "check_output", lambda _command: archive)
     package = reader.Package("https://example.invalid/sample-1.tar.gz", hashlib.sha256(archive).hexdigest(), ["core"], "LICENSE",
                              (reader.Edit("core.py", "import old", "import new"),), "")
-    assert refusal(reader.check, "sample", package, True).startswith("The copy of sample has SHA-256 "), "the first copy has no pin yet"
+    unpinned = refusal(reader.check, "sample", package, True)
     accepted = reader.copied("sample")
+    assert (unpinned, accepted | {chinese: lzma.decompress(accepted[chinese])}) == (
+        f"The copy of sample has SHA-256 {reader.identity(accepted)}, expected ", {
+            "LICENSE": b"MIT", "core.py": b"import new\n", "cmap/README.txt": b"Adobe", chinese: b'{"CODE2CID": {"1": 2}}',
+            "cmap/index.json": b'{\n  "GB-H": [\n    "chinese-simplified-regional",\n    0,\n    22,\n    670600550\n  ]\n}\n'}), (
+        "the first copy holds the edited source and has no pin yet")
     package = package._replace(copy_sha256=reader.identity(accepted))
-    packing = lzma.compress(lzma.decompress(accepted["cmap/chinese-simplified-regional.xz"]), preset=0)
-    differs = "The copy of sample differs from its source with the edits: "
+    packing = lzma.compress(b'{"CODE2CID": {"1": 2}}', preset=0)
+    differs, special = "The copy of sample differs from its source with the edits: ", "The copy holds a link or an executable file: sample/"
+    packed_otherwise = "The copy of sample has SHA-256 %s, expected " % reader.identity(accepted | {chinese: packing})
+
+    def put(name, data):
+        """Return a change that writes one file."""
+        return lambda: ((folder / name).parent.mkdir(parents=True, exist_ok=True), (folder / name).write_bytes(data))
+
+    def link():
+        """Replace the module by a link to the same bytes outside the copy."""
+        (folder / "core.py").rename(tmp_path / "outside.py")
+        (folder / "core.py").symlink_to(tmp_path / "outside.py")
+
+    # Change, other pins, then what the check and what `--write` answers; the pin proves that a written copy holds the accepted bytes.
     table = {
-        "accepted copy": ({}, {}, "accepted"),
-        "one byte of a module": ({"core.py": b"import neW\n"}, {}, differs + "core.py"),
-        "one byte of a map": ({"cmap/chinese-simplified-regional.xz": lzma.compress(b'{"CODE2CID": {"1": 3}}')}, {}, differs + "cmap/chinese-simplified-regional.xz"),
-        "same maps in other bytes": ({"cmap/chinese-simplified-regional.xz": packing}, {}, "The copy of sample has SHA-256 %s, expected %s" % (
-            reader.identity(accepted | {"cmap/chinese-simplified-regional.xz": packing}), package.copy_sha256)),
-        "file of its own": ({"extra.py": b""}, {}, differs + "extra.py"),
-        "edit that matches nothing": ({}, {"edits": (reader.Edit("core.py", "import gone", ""),)}, "sample/core.py holds 0 times instead of 1: import gone"),
-        "edit that matches too often": ({}, {"edits": (reader.Edit("core.py", "o", "0"),)}, "sample/core.py holds 2 times instead of 1: o"),
-        "other archive": ({}, {"source_sha256": "0" * 64}, "Source hash mismatch: https://example.invalid/sample-1.tar.gz")}
+        "accepted copy": (list, {}, ("accepted", "accepted")),
+        "one byte of a module": (put("core.py", b"import neW\n"), {}, (differs + "core.py", "accepted")),
+        "one byte of a map": (put(chinese, lzma.compress(b'{"CODE2CID": {"1": 3}}')), {}, (differs + chinese, "accepted")),
+        "map that no one can unpack": (put(chinese, accepted[chinese][:-9]), {}, (differs + chinese, "accepted")),
+        "same maps in other bytes": (put(chinese, packing), {}, (packed_otherwise + package.copy_sha256, "accepted")),
+        "same maps in other bytes, no pin": (put(chinese, packing), {"copy_sha256": "none"}, (packed_otherwise + "none",) * 2),
+        "missing file": ((folder / "LICENSE").unlink, {}, (differs + "LICENSE", "accepted")),
+        "file of an older recipe": (put("extra.py", b""), {}, (differs + "extra.py", "accepted")),
+        "bytecode that Python would import": (put("core.pyc", b""), {}, (differs + "core.pyc", "accepted")),
+        "bytecode that Python caches": (put("__pycache__/core.pyc", b""), {}, ("accepted", "accepted")),
+        "link": (link, {}, (special + "core.py",) * 2),
+        "executable file": (lambda: (folder / "core.py").chmod(0o755), {}, (special + "core.py",) * 2),
+        "edit that matches nothing": (list, {"edits": (reader.Edit("core.py", "import gone", ""),)}, (
+            "sample/core.py holds 0 times instead of 1: import gone",) * 2),
+        "edit that matches too often": (list, {"edits": (reader.Edit("core.py", "o", "0"),)}, ("sample/core.py holds 2 times instead of 1: o",) * 2),
+        "other archive": (list, {"source_sha256": "0" * 64}, ("Source hash mismatch: https://example.invalid/sample-1.tar.gz",) * 2)}
 
-    def checked(changed, pins):
-        """Check a fresh accepted copy with these files and pins changed."""
+    def checked(change, pins):
+        """Check, then write a fresh accepted copy after one change."""
         shutil.rmtree(folder)
-        for name, data in (accepted | changed).items():
-            (folder / name).parent.mkdir(parents=True, exist_ok=True)
-            (folder / name).write_bytes(data)
-        return refusal(reader.check, "sample", package._replace(**pins), False)
+        for name, data in accepted.items():
+            put(name, data)()
+        change()
+        return tuple(refusal(reader.check, "sample", package._replace(**pins), write) for write in (False, True))
 
-    # WHEN one byte of the copy, one file, one edit or the archive is another, and a changed module is written again
+    # WHEN the copy, an edit or the archive is another
     actual, wanted = outcomes(table, checked)
-    (folder / "core.py").write_bytes(b"import neW\n")
-    reader.check("sample", package, True)
-    # THEN each change is refused and named, and writing gives back the accepted bytes
-    assert (actual, reader.copied("sample")) == (wanted, accepted), "only the pinned source with its counted edits may ship"
+    # THEN each change is refused and named, writing repairs what the recipe decides, and nothing is written through a link
+    assert (actual, (tmp_path / "outside.py").read_bytes()) == (wanted, b"import new\n"), "only the pinned source with its counted edits may ship"
 
 
 def test_whole_installation_has_a_limit_on_macos_arm64_only(monkeypatch):
