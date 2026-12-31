@@ -26,8 +26,7 @@ _PARAMETER = re.compile(r'(?:^|;)\s*([^\s=;"]*)(?:\s*=\s*(?:"((?:[^"\\]|\\.)*+)"
 _NAME_KEY = re.compile(r"filename(?P<star>\*(?:(?P<part>\d+)\*?)?)?", re.ASCII)
 _OFFICE = "application/vnd.openxmlformats-officedocument."
 _OPEN = "application/vnd.oasis.opendocument."
-_XHTML_TYPE = "application/xhtml+xml"
-_MEDIA = {"text/html": ".html", _XHTML_TYPE: ".html", "application/pdf": ".pdf", "application/x-pdf": ".pdf",
+_MEDIA = {"text/html": ".html", "application/xhtml+xml": ".html", "application/pdf": ".pdf", "application/x-pdf": ".pdf",
           _OFFICE + "wordprocessingml.document": ".docx",
           _OFFICE + "presentationml.presentation": ".pptx", _OFFICE + "spreadsheetml.sheet": ".xlsx",
           "application/vnd.ms-excel.sheet.macroenabled.12": ".xlsm",
@@ -245,9 +244,9 @@ def _html_syntax(source: str) -> str:
     return _XHTML.sub(rewrite, source)
 
 
-def _page_source(body: bytes, headers: tuple[tuple[str, str], ...], label: str | None) -> tuple[str, str, str, bool]:
+def _page_source(body: bytes, headers: tuple[tuple[str, str], ...]) -> tuple[str, str, str, bool]:
     """Decode a page to HTML text, its charset name, the source of that name and whether it is uncertain."""
-    source, *charset = _decode_anyway(body, label)
+    source, *charset = _decode_anyway(body, _charset(headers))
     media = _media_type(headers)
     xml = media.endswith(("/xml", "+xml")) or media != "text/html" and b"<?xml" in body[:9]
     return _html_syntax(source) if xml else source, *charset
@@ -314,7 +313,7 @@ def _validate_media(body: bytes, headers: tuple[tuple[str, str], ...], kind: str
         suffix, label = None, _charset(headers, single=True)
     try:
         if suffix == ".html":
-            return _page_source(body, headers, label)[0]
+            return _page_source(body, headers)[0]
         if suffix in (".txt", ".md"):
             _plain_text(body, label)
         elif suffix is None and label and _codec(label)[0] != "UTF-8":

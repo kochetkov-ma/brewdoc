@@ -17,7 +17,7 @@ from brewdoc._urlcss import stylesheet_hrefs
 from brewdoc._urlfetch import (_REDIRECT_LIMIT, Usage, _arrived, _ask, _broken_off, _check_target, _go_on, _leads_nowhere,
                                _start_trip, _store_cookies, _succeeded, _wrote)
 from brewdoc._urllead import _client_redirect, _onload_target, _reload_cookie
-from brewdoc._urlmedia import _charset, _kept_part, _page_headers, _page_source, _runs_scripts, _validate_media
+from brewdoc._urlmedia import _kept_part, _page_headers, _page_source, _runs_scripts, _validate_media
 from brewdoc._urlnet import _Connections
 from brewdoc._urlpage import _captcha_refusal, _page_base, _sheet_url, _status_refusal
 from brewdoc._urlpolicy import URLPolicyError, _display_url, _error, _request_key
@@ -52,7 +52,7 @@ def _unprintable(response: dict, url: str) -> BrewdocError:
     check = None
     if not _no_parser():
         with contextlib.suppress(BrewdocError):  # An unreadable one keeps the plain reason.
-            source = _bounded(_page_source(response["body"], response["headers"], _charset(response["headers"]))[0])
+            source = _bounded(_page_source(response["body"], response["headers"])[0])
             check = _urlpage._page_check(source, url, response["headers"], blocked=_blocked(response["status"])).captcha
     return _status_refusal(response["status"], check)
 
@@ -86,12 +86,6 @@ class Chain:
     check: str | None = None  # The check that the last page asked for would have answered by leading on.
     notes: set[tuple[str, str]] = field(default_factory=set)  # (category, whole address) of what was wrong with the labels of a page.
     pages: list[PageRecord] = field(default_factory=list)
-
-
-def _add_page(chain: Chain, state: State) -> PageRecord:
-    """Remember a web page that arrived."""
-    chain.pages.append(PageRecord([state]))
-    return chain.pages[-1]
 
 
 def _load_style(url: str, origin: str, *, deadline: float, usage: Usage, connections: _Connections | None, cookies: CookieJar,
@@ -129,7 +123,7 @@ def _open_page(url: str, *, deadline: float | None = None, usage: Usage | None =
                chain: Chain | None = None, earlier: tuple[str, ...] = ()) -> dict:
     """Load a page or document and go where it leads by redirects, by its markup and by a cookie that it sets before it loads again.
     `earlier` are the addresses that led here."""
-    chain = chain if chain is not None else Chain()
+    chain = chain or Chain()
     cookies = chain.cookies
     trip = _start_trip(url, "html", deadline=deadline, usage=usage, connections=connections, earlier=earlier, cookies=cookies,
                        visits=chain.visits)
@@ -178,12 +172,11 @@ def _open_page(url: str, *, deadline: float | None = None, usage: Usage | None =
                     chain.check, location = name, None
                 if location:
                     behind = response, current, [*trip.redirects]
-                    _html, charset, origin_of_name, uncertain = _page_source(
-                        response["body"], response["headers"], _charset(response["headers"]))
+                    _html, charset, origin_of_name, uncertain = _page_source(response["body"], response["headers"])
                     if uncertain:
                         chain.notes.add(("charset_guessed", current))
                     state.facts.update(_facts(response, current, trip.redirects), charset=charset, charset_source=origin_of_name)
-                    _add_page(chain, state)
+                    chain.pages.append(PageRecord([state]))
                     _ = state.holds  # Asked within the time limit, so that no page is read for it after the end.
                     trip.visits.clear()
                     _go_on(trip, location)

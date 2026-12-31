@@ -6,9 +6,9 @@ from __future__ import annotations
 
 import re
 
-from brewdoc import _urlpage, htmltext
-from brewdoc._urlpage import (_LEADS_ON, _WORDS, _fallback_in_body, _inherited, _is_waiting, _page_base, _page_nodes, _says_little,
-                              _sheet_url, _site_key)
+from brewdoc import htmltext
+from brewdoc._urlpage import (_LEADS_ON, _WORDS, _fallback_in_body, _inherited, _is_waiting, _page_base, _page_check, _page_nodes,
+                              _says_little, _sheet_url, _site_key)
 from brewdoc._urlpolicy import _browser_target, _request_key, _script_kind, _validate_url
 from brewdoc.common import BrewdocError, _joined_url
 
@@ -105,7 +105,7 @@ def _chosen_link(html: str, url: str, target: str) -> tuple[bool, frozenset[str]
 
 def _may_lead(html: str, url: str, headers: tuple[tuple[str, str], ...]) -> bool:
     """Tell whether a page may lead on or load again: neither a login nor a page with a captcha or bot check."""
-    check = _urlpage._page_check(html, url, headers)
+    check = _page_check(html, url, headers)
     return check.captcha is None and check.kind in (None, "shell")
 
 

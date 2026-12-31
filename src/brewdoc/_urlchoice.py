@@ -18,9 +18,8 @@ from brewdoc import _urlpage, htmltext
 from brewdoc._htmltree import _BREAKS
 from brewdoc._urlnotice import (_AGREE, _AMOUNT, _CONSENT_NAMES, _COOKIES, _DIALOGS, _NOTICE_WORDS, _WORD, _far_from_cookies,
                                  _read_notice, _text_of, holds_content)
-from brewdoc._urlpage import (_EMBEDDED_TEXT_LIMIT, _OLD_BROWSER, _SPARSE_TEXT_LIMIT,
-                              _fallback_in_body, _inherited, _lacks_text, _main_area, _page_body, _page_check, _page_nodes, _page_parts, _page_units,
-                              _says_little, _UNFILLED, _unscripted, _WORDS)
+from brewdoc._urlpage import (_EMBEDDED_TEXT_LIMIT, _OLD_BROWSER, _SPARSE_TEXT_LIMIT, _UNFILLED, _WORDS, _fallback_in_body, _inherited,
+                              _lacks_text, _main_area, _page_body, _page_check, _page_nodes, _page_parts, _page_units, _says_little, _unscripted)
 from brewdoc.common import BrewdocError, new_tally
 
 _MARK = re.compile(r"<\w+>")
