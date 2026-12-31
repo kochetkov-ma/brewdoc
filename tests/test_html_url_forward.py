@@ -17,7 +17,7 @@ from brewdoc.common import BrewdocError
 from inspection_contract import readable_markdown
 from table_contract import outcomes, refusal
 from test_html_js_content import native_supported
-from test_html_url import JS_SHELL, moved, ok, page_hop, pdf_bytes, played, scripted
+from test_html_url import moved, ok, page_hop, pdf_bytes, played, scripted
 from test_html_url_connections import Server, answer
 
 SITE = "https://site.test"
@@ -517,10 +517,10 @@ def test_too_deep_state_of_a_page_before_its_last_one_is_only_left_out(monkeypat
     for earlier in ({"fullest": deep}, {}):
         played(monkeypatch, deep["html"], **earlier)
         refused.append(htmlurl._run_url(START, render_js="auto", body_only=True))
-    # THEN the good page is converted, the quota leaves only the empty page, and without another state its bare text stays
+    # THEN the good page is converted, and in the other cases the bare text stays
     assert [(code, receipt["reason"], markdown) for code, receipt, markdown in (ended, limited, *refused)] == [
-        (0, CONVERTED, TEXT), (1, JS_SHELL, ""), *[(0, "text passed through without normalization. Partial page capture. Some content may be missing.",
-                                              "The ferry leaves at 9.\n")] * 2], \
+        (0, CONVERTED, TEXT), *[(0, "text passed through without normalization. Partial page capture. Some content may be missing.",
+                                              "The ferry leaves at 9.\n")] * 3], \
         "a state that cannot be parsed must neither refuse the page nor replace it"
 
 

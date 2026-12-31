@@ -2241,8 +2241,12 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                             capture["snapshot_kind"] = "initial_html_content_fallback"
                         capture["first_cause"] = capture["first_cause"] or spent_budget(exc)
                         capture["errors"][-1]["resource_url"] = getattr(exc, "resource_url", None)
-                    if capture.get("fullest") and State(capture["fullest"]["html"], "", "", {}).too_deep:
-                        capture["fullest"] = None  # Only this earlier state is unusable, not the page.
+                    if earlier := capture.get("fullest"):
+                        deep = replace(page["states"][0], html=earlier["html"], route=earlier.get("route_url", final_url), scripted=True)
+                        if deep.too_deep:  # Only bare text may come of this earlier state. The page itself is usable.
+                            page["states"].insert(1, deep)  # Before the last one, which may be known already.
+                            capture["fullest"] = None
+                        del earlier, deep
                 left = capture.get("left") or ""
                 answered = left and _check_target(final_url, left)
                 leads_to_check = leads_to_check or answered

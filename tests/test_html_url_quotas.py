@@ -168,6 +168,30 @@ def test_text_of_scripts_stays_when_all_answers_together_are_too_large(monkeypat
     assert results == dict.fromkeys(pages, (0, 8, "partial", "bytes", 4)), "a limit of all answers must not cost the text"
 
 
+FILLED = "document.getElementById('root').innerHTML='%s'.repeat(600)+'<p>%s</p>';" % ("%s", " ".join([TEXT] * 8))
+DEEP = {  # name: (HTML before the empty element, scripts, first cause, errors)
+    "ends at a limit": ("", FILLED % "<div>" + "setTimeout(()=>{%s},50)" % LIMITS["jobs"], "jobs", [LABELS["jobs"], "content_not_confirmed"]),
+}
+
+
+@pytest.mark.skipif(not AVAILABLE, reason="Optional public native API is unavailable.")
+def test_text_that_scripts_nest_too_deeply_is_printed(monkeypatch):
+    # GIVEN pages whose scripts write their text inside 600 open elements
+    results = {}
+    # WHEN the real engine runs each
+    for name, (before, code, *_expected) in DEEP.items():
+        with monkeypatch.context() as patch:
+            wire(patch, {PAGE: page_hop("%s<div id=root></div><script>%s</script>" % (before, code))})
+            status, receipt, markdown = htmlurl._run_url(PAGE, render_js="implicit", body_only=True)
+        acquisition = receipt["acquisition"]
+        results[name] = (status, readable_markdown(markdown).count(TEXT), acquisition["capture_status"],
+                         (acquisition["first_cause"] or {}).get("name"), [error["category"] for error in acquisition["errors"]],
+                         acquisition["error_count"])
+    # THEN the text is printed, and the receipt names each cause once
+    assert results == {name: (0, 8, "partial", cause, errors, len(errors)) for name, (*_, cause, errors) in DEEP.items()}, \
+        "deep nesting must not cost the text"
+
+
 PICTURES = ("const root=document.getElementById('root');root.innerHTML='<p>%s</p>';for(let i=0;i<9;i++){"
             "const e=document.createElement('img');e.src='data:image/png;base64,'+'A'.repeat(1e6);root.append(e)}" % " ".join([TEXT] * 8))
 
