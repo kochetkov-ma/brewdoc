@@ -497,7 +497,7 @@ def _with_styles(call: Call, record: PageRecord, loaded: Loaded, jar: CookieJar,
         acquisition["first_cause"] = cause("scripts_not_started")
     if check.kind not in (None, "shell"):
         raise _page_refusal(check.kind)
-    return replace(loaded, check=check, styles=styles, led_to=call.chain.check)
+    return replace(loaded, check=check, styles=styles)
 
 
 def _run_scripts(call: Call, arrival: Arrival, loaded: Loaded, record: PageRecord, jar: CookieJar, acquisition: dict) -> Ran:
@@ -935,6 +935,8 @@ def _read_page(call: Call, arrival: Arrival) -> Outcome:
                 if not other[0]:
                     return other
                 unsure = True
+            # Of the page opened last: a second load may have led to a check instead of this one.
+            loaded = replace(loaded, led_to=chain.check)
             loaded = _with_styles(call, record, loaded, jar, acquisition)
             del response
             ran = _run_scripts(call, arrival, loaded, record, jar, acquisition)
