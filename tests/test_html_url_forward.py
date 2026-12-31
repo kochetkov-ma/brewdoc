@@ -666,6 +666,10 @@ def test_script_that_leaves_a_nearly_empty_page_is_followed_inside_its_site(monk
                ("left before it for a login", "go();onload=()=>{%s}", SIGN_IN, [NEXT]),
                ("left before it for another site", "location='https://other.test/a';onload=()=>{%s}", ferry, []),
                ("left after it", "onload=()=>{%s;go()}", ferry, []))},
+        "left before it for a notice, beside the same notice": (
+            {START: leaving("go();onload=()=>{document.body.insertAdjacentHTML('beforeend','<p>The ferry leaves at 9.</p>')}",
+                            "<div id=root></div><noscript>You need to enable JavaScript to run this app.</noscript>"), NEXT: page_hop("<p>You need to enable JavaScript to run this app.</p>")},
+            (0, None, CONVERTED + PARTIAL, 0, [START, APP, NEXT])),
         "twice": ({START: leaving("go()"), NEXT: leaving("location='/docs/third'"), THIRD: story},
                   (0, None, CONVERTED, 2, [START, APP, NEXT, APP, THIRD])),
         "twice, from a few words over an empty page": (

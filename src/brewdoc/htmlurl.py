@@ -2257,7 +2257,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                         target = _next_hop(final_url, left, [*redirects], acquisition["http_status"],
                                            budget["cookies"], "include", budget["visits"])
                         follow, words = _script_redirect(states, final_url, target)
-                        if early and not follow and _site_key(target) == _site_key(final_url):
+                        if early := early and not follow and _site_key(target) == _site_key(final_url):
                             follow, words = _script_redirect([static], final_url, target)
                             # No login, notice or short page may replace what the scripts wrote after that.
                             words = words.union(readable_words(_snapshot(states[-1], final_url, scripting=True)[0]))
@@ -2286,6 +2286,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                             followed = lead(target, words.union(unscripted), unsure or bool(words), least)
                             if not followed[0]:
                                 return followed
+                            if early:  # What the scripts wrote stands before the page that did not replace it.
+                                budget["pages"].sort(key=lambda item: item is page)
                             asked_there = followed[1]["acquisition"]["challenge"]
                             leads_to_check = leads_to_check or budget["check"] or (asked_there if asked_there != "login" else None)
                             withheld = leads_to_check or withheld
