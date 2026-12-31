@@ -1334,19 +1334,7 @@ def _unpack_object(source, pdf, row, value, result, location, context, document,
             context.problem(document, CAPABILITIES, str(exc), location)
 
 
-def _plain_image(value):
-    """Return the decrypted bytes, or the reason why there are none."""
-    try:
-        size, plain = len(value.rawdata), value.decipher(value.objid, value.genno, value.rawdata, value.attrs)
-    except ValueError as exc:
-        return str(exc)
-    # Only AES changes the size: a start block, then whole blocks that end in 1 to 16 bytes of padding.
-    if len(plain) != size and not 1 <= size // 16 * 16 - 16 - len(plain) <= 16:
-        return "its encrypted bytes are cut"
-    return plain
-
-
-def _decrypt_image(source, pdf, value, context, document, location):
+def _decrypt_image(value, context, document, location):
     """Replace encrypted image bytes by those that its filters describe; what stays encrypted is a gap."""
     try:
         filters, parameters = (_resolve(value.attrs.get(key)) for key in ("Filter", "DecodeParms"))
@@ -1359,12 +1347,10 @@ def _decrypt_image(source, pdf, value, context, document, location):
                 raise BrewdocError("it has a crypt filter of its own")
             value.decipher = None       # Identity, also the default, leaves the bytes as they are
             return
-        identity = value._source_span, value.objid, value.genno, pdf.security
-        if identity not in source.images:           # an image of 10 MB in 20 revisions is decrypted once
-            source.images[identity] = _plain_image(value)
-        plain = source.images[identity]
-        if isinstance(plain, str):
-            raise BrewdocError(plain)
+        size, plain = len(value.rawdata), value.decipher(value.objid, value.genno, value.rawdata, value.attrs)
+        # Only AES changes the size: a start block, then whole blocks that end in 1 to 16 bytes of padding.
+        if len(plain) != size and not 1 <= size // 16 * 16 - 16 - len(plain) <= 16:
+            raise BrewdocError("its encrypted bytes are cut")
         value.rawdata, value.decipher = plain, None
     except InspectionLimit:
         raise
@@ -1381,7 +1367,7 @@ def _admit_pdf_object(source, pdf, row, context, document, inventory, waiting):
     image = stream and _name(value.attrs.get("Subtype")) == "Image"
     kind = "image" if image else "pdf-stream" if stream else "pdf-object"
     if image and value.decipher and value.rawdata:
-        _decrypt_image(source, pdf, value, context, document, location)
+        _decrypt_image(value, context, document, location)
     raw = value.rawdata if stream else original
     identity = ("raw-stream", value._source_span) if stream else (
         "object-source", location["byte_basis"], location.get("object_stream_offset"),

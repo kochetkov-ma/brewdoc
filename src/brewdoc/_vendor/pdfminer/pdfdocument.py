@@ -723,6 +723,7 @@ class PDFDocument:
                 newxref.load(parser)
                 self.xrefs.append(newxref)
 
+        information: list[Any] = []
         for xref in self.xrefs:
             trailer = xref.get_trailer()
             if not trailer:
@@ -734,10 +735,12 @@ class PDFDocument:
                 # https://github.com/pdfminer/pdfminer.six/issues/594
                 id_value = list_value(trailer["ID"]) if "ID" in trailer else (b"", b"")
                 self.encryption = (id_value, dict_value(trailer["Encrypt"]))
-                self._initialize_password(password)
             if "Info" in trailer:
-                self.info.append(dict_value(trailer["Info"]))
+                information.append(trailer["Info"])
             if "Root" in trailer:
+                if self.encryption is not None:
+                    self._initialize_password(password)
+                self.info = [dict_value(item) for item in information]
                 # Every PDF file must have exactly one /Root dictionary.
                 self.catalog = dict_value(trailer["Root"])
                 break
