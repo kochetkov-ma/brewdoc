@@ -13,6 +13,7 @@ from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from functools import cached_property
 from itertools import pairwise
+from typing import NamedTuple
 
 from brewdoc import _urlpage, htmltext
 from brewdoc._htmltree import _BREAKS
@@ -181,8 +182,7 @@ def _scripts_lost_text(static: str, scripted: str, final_url: str, route_url: st
     return _lost(before, _page_units(area and section or body, base)[0])
 
 
-@dataclass(frozen=True)
-class Printable:
+class Printable(NamedTuple):
     """One page or document as it goes to conversion."""
     snapshot: bytes
     kind: str

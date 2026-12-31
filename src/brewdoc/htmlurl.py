@@ -17,6 +17,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from html import escape
 from pathlib import Path
+from typing import NamedTuple
 from urllib.parse import urlsplit, urlunsplit
 
 from brewdoc import _urlchain, _urlchoice, _urlfetch, _urlnet, _urlpage, _urlpolicy, _urlreceipt, htmltext, service
@@ -90,8 +91,7 @@ def _stopped(exc: Exception, stage: str) -> Exception:
     return again
 
 
-@dataclass(frozen=True)
-class Options:
+class Options(NamedTuple):
     """What the caller of one call asked for."""
     out: str | os.PathLike | None
     render_js: str | None  # "auto" or "always".
@@ -120,16 +120,14 @@ class Call:
     soft_window: float = 0.0  # For the scripts of a page, from the start of the call.
 
 
-@dataclass(frozen=True)
-class Left:
+class Left(NamedTuple):
     """What scripts left behind to come to a page."""
     words: frozenset[str] = frozenset()
     least: int = 0  # So many readable characters must stand in place of a page with content.
     unsure: bool = False  # Whether these words may have been the content.
 
 
-@dataclass(frozen=True)
-class Arrival:
+class Arrival(NamedTuple):
     """How a call comes to a page. Without `redirects` it is the address of the caller."""
     url: str
     redirects: tuple[str, ...] = ()
@@ -140,8 +138,7 @@ class Arrival:
 Outcome = tuple[int, dict, str]  # Exit code, receipt and Markdown.
 
 
-@dataclass(frozen=True)
-class Loaded:
+class Loaded(NamedTuple):
     """A page as it arrived, before its scripts."""
     source: str
     url: str
@@ -157,8 +154,7 @@ class Loaded:
     led_to: str | None = None  # The check that it would have answered by leading on.
 
 
-@dataclass(frozen=True)
-class Ran:
+class Ran(NamedTuple):
     """What the scripts of a page did. Without a `capture` none ran."""
     check: PageCheck  # Of the page as loaded.
     withheld: str | None  # The check that they would have answered.
@@ -169,8 +165,7 @@ class Ran:
     unanswered: bool = False
 
 
-@dataclass(frozen=True)
-class Followed:
+class Followed(NamedTuple):
     """What became of the address to which the scripts of a page led."""
     led_to: str | None
     withheld: str | None
@@ -474,7 +469,7 @@ def _with_styles(call: Call, record: PageRecord, loaded: Loaded, jar: CookieJar,
         acquisition["first_cause"] = cause("scripts_not_started")
     if check.kind not in (None, "shell"):
         raise _page_refusal(check.kind)
-    return replace(loaded, check=check, styles=styles)
+    return loaded._replace(check=check, styles=styles)
 
 
 def _run_scripts(call: Call, arrival: Arrival, loaded: Loaded, record: PageRecord, jar: CookieJar, acquisition: dict) -> Ran:
@@ -509,7 +504,7 @@ def _run_scripts(call: Call, arrival: Arrival, loaded: Loaded, record: PageRecor
             elif not kept:
                 check = _urlpage._page_check(source, final_url, (), sheets=loaded.styles, require_content=True)
                 record.captcha = check.captcha
-            return replace(idle, check=check, stopped=stopped)
+            return idle._replace(check=check, stopped=stopped)
     call.stage = "javascript"
     acquisition.update(_script_fields(call.soft_window), first_cause=None)
     parser = htmltext.LexborHTMLParser(source)
@@ -916,7 +911,7 @@ def _read_page(call: Call, arrival: Arrival) -> Outcome:
                     return other
                 unsure = True
             # Of the page opened last: a second load may have led to a check instead of this one.
-            loaded = replace(loaded, led_to=chain.check)
+            loaded = loaded._replace(led_to=chain.check)
             loaded = _with_styles(call, record, loaded, jar, acquisition)
             del response
             ran = _run_scripts(call, arrival, loaded, record, jar, acquisition)
@@ -952,7 +947,7 @@ def _read_page(call: Call, arrival: Arrival) -> Outcome:
 def _lead(call: Call, arrival: Arrival, target: str, redirects: tuple[str, ...], left: Left, repeated: bool) -> Outcome:
     """Convert the page to which this one leads, unless it is worse than what is left behind."""
     stage = call.stage
-    followed = _read_page(call, Arrival(target, redirects, replace(left, words=left.words | arrival.left.words), repeated))
+    followed = _read_page(call, Arrival(target, redirects, left._replace(words=left.words | arrival.left.words), repeated))
     call.stage = stage  # This page may go on.
     return followed
 
