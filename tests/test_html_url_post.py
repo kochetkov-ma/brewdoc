@@ -15,7 +15,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from brewdoc import _urlfetch, _urljs, _urlnet, _urlpolicy, htmljs, htmlurl
+from brewdoc import _urlfetch, _urljs, _urlnet, _urlpolicy, _urlreceipt, htmljs, htmlurl
 from brewdoc._urlcookie import CookieJar
 from brewdoc.common import BrewdocError
 from inspection_contract import readable_markdown
@@ -781,8 +781,8 @@ def test_refused_post_costs_little_memory(monkeypatch):
                 *[post("/%d" % index) for index in range(75)], *[post("%s/more/%d" % (surplus, index)) for index in range(5)]]
 
     pages = {"short": attempts(8193, A), "long": attempts(1000000, A), "refused-port": attempts(8193, A + ":87")}
-    entries, found, count = [], {}, htmlurl._post_entry
-    monkeypatch.setattr(htmlurl, "_post_entry", lambda usage: entries.append(len(pickle.dumps(usage.posts))) or count(usage))
+    entries, found, count = [], {}, _urlreceipt._post_entry
+    monkeypatch.setattr(_urlreceipt, "_post_entry", lambda usage: entries.append(len(pickle.dumps(usage.posts))) or count(usage))
     _replace_worker(monkeypatch, STAND_IN)
     # WHEN each page is rendered with POST allowed
     for name, requests in pages.items():

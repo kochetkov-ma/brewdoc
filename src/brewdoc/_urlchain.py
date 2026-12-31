@@ -5,7 +5,6 @@
 from __future__ import annotations
 
 import contextlib
-import hashlib
 import time
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
@@ -20,10 +19,9 @@ from brewdoc._urllead import _client_redirect, _onload_target, _reload_cookie
 from brewdoc._urlmedia import _kept_part, _page_headers, _page_source, _runs_scripts, _validate_media
 from brewdoc._urlnet import _Connections
 from brewdoc._urlpage import _captcha_refusal, _page_base, _sheet_url, _status_refusal
-from brewdoc._urlpolicy import URLPolicyError, _display_url, _error, _request_key, _validate_url
+from brewdoc._urlpolicy import URLPolicyError, _error, _request_key, _validate_url
+from brewdoc._urlreceipt import _facts
 from brewdoc.common import BrewdocError, _joined_url
-
-_FACTS = ("final_url", "http_status", "redirect_count", "response", "charset", "charset_source")  # Of one answer in a receipt
 
 
 def _check_target(current: str, location: str) -> str | None:
@@ -77,15 +75,6 @@ def _unprintable(response: dict, url: str) -> BrewdocError:
             source = _bounded(_page_source(response["body"], response["headers"])[0])
             check = _urlpage._page_check(source, url, response["headers"], blocked=_blocked(response["status"])).captcha
     return _status_refusal(response["status"], check)
-
-
-def _facts(response: dict, url: str, redirects) -> dict:
-    """Return the receipt fields of one answer."""
-    entity, body = response["entity"], response["body"]
-    digest = hashlib.sha256(entity).hexdigest()
-    return {"final_url": _display_url(url), "http_status": response["status"], "redirect_count": len(redirects),
-            "response": {"entity_bytes": len(entity), "entity_sha256": digest, "body_bytes": len(body),
-                         "body_sha256": digest if body is entity else hashlib.sha256(body).hexdigest()}}
 
 
 @dataclass(slots=True)

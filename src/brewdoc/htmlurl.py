@@ -19,11 +19,10 @@ from html import escape
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
-from brewdoc import _urlchain, _urlchoice, _urlfetch, _urlnet, _urlpage, _urlpolicy, htmltext, service
+from brewdoc import _urlchain, _urlchoice, _urlfetch, _urlnet, _urlpage, _urlpolicy, _urlreceipt, htmltext, service
 from brewdoc._htmldepth import _certain_end, _flat_text, _shallow
-from brewdoc._urlchain import (_FACTS, Chain, PageRecord, _blocked, _bounded, _check_target, _facts, _no_parser, _stylesheets,
-                               _unprintable, _wrote)
-from brewdoc._urlchoice import (State, _converts, _scripts_lost_text, _shell_content, _stands_for, enriched, may_replace,
+from brewdoc._urlchain import Chain, PageRecord, _blocked, _bounded, _check_target, _no_parser, _stylesheets, _unprintable, _wrote
+from brewdoc._urlchoice import (Printable, State, _converts, _scripts_lost_text, _shell_content, _stands_for, enriched, may_replace,
                                 only_label, outgrown, readable_words, text_before)
 from brewdoc._urlcookie import CookieJar
 from brewdoc._urlfetch import PageRequests, Usage, _Ahead, _next_hop, _succeeded
@@ -32,12 +31,13 @@ from brewdoc._urllead import _chosen_link, _guarded_reload, _script_redirect
 from brewdoc._urlmedia import _BLANKS, _MEDIA, _TEXT, _media_suffix, _media_type, _page_source, _plain_text, _runs_scripts
 from brewdoc._urlnet import _Connections
 from brewdoc._urlnotice import holds_content, only_notice
-from brewdoc._urlpage import (_EMBEDDED_TEXT_LIMIT, _RECEIPT_ERROR_LIMIT, _TRACKERS, PageCheck, _acquisition, _captcha_refusal,
-                              _failed_startup, _fallback_in_body, _lacks_text, _no_text_refusal, _page_base, _page_parts,
-                              _page_refusal, _primary_collapsed, _quiet, _record_partial, _runnable_scripts, _says_little,
-                              _script_gain, _sheet_url, _shows_loading, _site_key, _snapshot, _status_refusal, _unscripted)
+from brewdoc._urlpage import (_EMBEDDED_TEXT_LIMIT, _TRACKERS, PageCheck, _captcha_refusal, _failed_startup, _fallback_in_body,
+                              _lacks_text, _no_text_refusal, _page_base, _page_parts, _page_refusal, _primary_collapsed, _quiet,
+                              _runnable_scripts, _says_little, _script_gain, _sheet_url, _shows_loading, _site_key, _snapshot,
+                              _status_refusal, _unscripted)
 from brewdoc._urlpolicy import (_DEFAULT_TIMEOUT, _REDIRECTS, QUOTA_LABELS, URLPolicyError, URLResourceError, URLTimeoutError,
                                 _display_url, _error, _failed_again, _own_host, _request_key, _script_kind, _validate_url)
+from brewdoc._urlreceipt import _FACTS, _RECEIPT_ERROR_LIMIT, _acquisition, _facts, _inert_fields, _record_partial, _script_fields
 from brewdoc._urlrefusal import acquisition_refusal, conversion_refusal, kept_category
 from brewdoc.common import BrewdocError
 from brewdoc.output import temporary_folder
@@ -90,13 +90,6 @@ def _stopped(exc: Exception, stage: str) -> Exception:
     return again
 
 
-def _post_entry(usage: Usage) -> dict:
-    """Tell the receipt how many different POSTs left and where to, but never what they held."""
-    places = usage.post_places
-    return {"sent": len(places), "not_sent": len(usage.posts) - len(places),
-            "destinations": [{"host": host, "path": path} for host, path in dict.fromkeys(places)]}
-
-
 @dataclass(frozen=True)
 class Options:
     """What the caller of one call asked for."""
@@ -144,15 +137,6 @@ class Arrival:
     repeated: bool = False  # Whether a page on the way asked for an answered POST again.
 
 
-@dataclass(frozen=True)
-class Printable:
-    """One page or document as it goes to conversion."""
-    snapshot: bytes
-    kind: str
-    suffix: str
-    address: str
-
-
 Outcome = tuple[int, dict, str]  # Exit code, receipt and Markdown.
 
 
@@ -193,17 +177,6 @@ class Followed:
     outcome: Outcome | None = None
     opened: BrewdocError | None = None  # Why it was not asked.
     stepped: bool = False  # Whether the words of the page itself stay as well.
-
-
-def _script_fields(soft_window: float) -> dict:
-    """Return the receipt fields of a page whose scripts run."""
-    return {key: value for key, value in _acquisition(True).items() if key in ("mode", "engine", "unsupported_resources")} | {
-        "soft_window_seconds": soft_window, "soft_window_origin": "request"}
-
-
-def _inert_fields() -> dict:
-    """Return the same fields of a page whose scripts must not run."""
-    return {key: value for key, value in _acquisition(False).items() if key in _script_fields(0.0)}
 
 
 def _check_call(call: Call, *, known: bool, timeout: int | float, insecure: bool, user_agent: str | None, local_only: bool) -> None:
@@ -412,7 +385,7 @@ def _completed(call: Call, acquisition: dict, jar: CookieJar, outcome: Outcome) 
     if call.usage.unused_requests:
         acquisition["unused_requests"] = call.usage.unused_requests
     if call.usage.posts:
-        acquisition["post"] = _post_entry(call.usage)
+        acquisition["post"] = _urlreceipt._post_entry(call.usage)
     outcome[1].update({"source": _display_url(call.requested), "receipt_schema": "brewdoc.receipt/2",
                        "acquisition": acquisition})
     return outcome
@@ -683,8 +656,9 @@ def _note_run(call: Call, loaded: Loaded, ran: Ran, record: PageRecord, acquisit
     acquisition["pending"] = capture["pending"]
     acquisition["counts"].update(capture["counts"])
     # A policy that the engine cannot apply marks the page, but alone it says nothing about how its scripts ended.
-    settled = acquisition["capture_status"] == "settled" or acquisition["first_cause"] is None and _quiet(acquisition) and (
-        {error["category"] for error in acquisition["errors"]} == {"csp_policy_unsupported"})
+    settled = acquisition["capture_status"] == "settled" or (
+        acquisition["first_cause"] is None and _quiet(None, acquisition["pending"], acquisition["errors"])
+        and {error["category"] for error in acquisition["errors"]} == {"csp_policy_unsupported"})
     if any(key.lower() == "content-security-policy" for key, _ in loaded.headers):
         _record_partial(acquisition, "csp_policy_unsupported")
     return settled
@@ -756,7 +730,8 @@ def _after_scripts(call: Call, loaded: Loaded, ran: Ran, followed: Followed, set
             if check.kind is None:
                 gain, loading = _script_gain(static, source, final_url, route_url, styles, rendered_styles)
             acquisition["challenge"] = check.captcha or (check.kind if check.kind != "shell" else None)
-            doubt = gain is False or bool(check.captcha) or loading or unanswered or repeated or gain is None and not _quiet(acquisition)
+            doubt = gain is False or bool(check.captcha) or loading or unanswered or repeated or gain is None and not _quiet(
+                acquisition["first_cause"], acquisition["pending"], acquisition["errors"])
             if not gain and not (gain is False and check.kind is None and not check.asks and outgrown(
                     static, source, final_url, route_url, styles, rendered_styles)):
                 source, check, snapshot_kind = static, before, "static_html"
@@ -785,7 +760,8 @@ def _after_scripts(call: Call, loaded: Loaded, ran: Ran, followed: Followed, set
                 route_url == final_url and rendered_styles == styles
                 and (before.kind is None and check.old_browser and not before.old_browser
                      or _primary_collapsed(before, check, static, source)
-                     or check.kind is None and _failed_startup(acquisition, before, check))
+                     or check.kind is None and _failed_startup(
+                         acquisition["capture_status"] == "partial", acquisition["errors"], before, check))
                 or before.kind is None and not (before.sparse or before.thin)
                 and (revealed and not enriched(static, source, final_url, route_url, styles, rendered_styles)
                      or _scripts_lost_text(static, source, final_url, route_url, styles, rendered_styles))):

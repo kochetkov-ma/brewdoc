@@ -181,6 +181,15 @@ def _scripts_lost_text(static: str, scripted: str, final_url: str, route_url: st
 
 
 @dataclass(frozen=True)
+class Printable:
+    """One page or document as it goes to conversion."""
+    snapshot: bytes
+    kind: str
+    suffix: str
+    address: str
+
+
+@dataclass(frozen=True)
 class State:
     """One loaded state of a page. `facts` are the receipt fields of its answer, `step` tells that its markup led on."""
     html: str

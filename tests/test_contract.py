@@ -227,7 +227,7 @@ def test_public_names_and_call_signatures_change_only_on_purpose():
 
 # The modules of `--url` from the lowest to the highest. Each imports only those before it, also inside its functions.
 URL_MODULES = ("_urlpolicy", "_urlcheck", "_urlcookie", "_urlcss", "_urlrefusal", "_urlmedia", "_urlnet", "_urlfetch", "_urlpage", "_urlnotice",
-               "_urlchoice", "_urllead", "_urlchain", "htmlurl")
+               "_urlchoice", "_urllead", "_urlreceipt", "_urlchain", "htmlurl")
 
 
 def imported_modules(path):

@@ -24,7 +24,6 @@ from brewdoc._urlpolicy import (_BODY_LIMIT, _CONTENT_TAGS, _REDIRECTS, _WRITES,
                                 _error, _own_host, _request_key, _script_kind, _stored_writes, _validate_url)
 from brewdoc.common import BrewdocError, _joined_url, new_tally
 
-_RECEIPT_ERROR_LIMIT = 16
 # Weak challenge markers and shell evidence count only below this visible text length.
 _PAGE_TEXT_LIMIT = 1000
 # The box that a visitor must answer. Its script may come from another script, so any address on the page counts.
@@ -511,40 +510,6 @@ def _no_text_refusal(html: str, *, rendered: bool) -> BrewdocError:
                   else "URL page has no readable text", "no_readable_text")
 
 
-def _acquisition(render_js: bool) -> dict:
-    """Create the fixed URL receipt envelope before any acquisition can fail."""
-    return {"mode": "javascript" if render_js else "static", "requested_url": None,
-            "final_url": None, "effective_base_url": None, "url_sha256": None,
-            "response": {"entity_bytes": None, "entity_sha256": None,
-                         "body_bytes": None, "body_sha256": None},
-            "snapshot": {"kind": None, "bytes": None, "sha256": None},
-            "engine": ({"name": "quickjs-ng", "version": None,
-                        "dom_name": "linkedom", "dom_version": None} if render_js else None),
-            "capture_status": "refused", "first_cause": None, "errors": [], "error_count": 0,
-            "pending": {"requests": None, "timers": None, "modules": None, "promises": None, "jobs": None},
-            "counts": {"requests": 0, "promise_jobs": 0, "timer_callbacks": 0},
-            "unsupported_resources": (["stylesheets", "images", "subframes", "media",
-                                       "service_workers", "websockets", "web_rtc", "navigation",
-                                       "layout", "canvas", "closed_shadow_roots", "browser_state",
-                                       "parser_blocking_order", "async_script_order"] if render_js else
-                                      ["scripts", "stylesheets", "images", "subframes", "media", "browser_state"]),
-            "refusal_stage": None, "soft_window_seconds": None,
-            "soft_window_origin": None, "timeout_seconds": None, "http_status": None, "redirect_count": 0,
-            "challenge": None, "charset": None, "charset_source": None, "render_js": None}
-
-
-def _record_partial(acquisition: dict, category: str, resource_url: str | None = None) -> None:
-    """Count one diagnostic about the whole page once. In a full list it replaces one about a single script."""
-    acquisition["capture_status"] = "partial"
-    entry = {"category": category, "resource_url": resource_url}
-    if entry in acquisition["errors"]:
-        return
-    acquisition["error_count"] += 1
-    if len(acquisition["errors"]) == _RECEIPT_ERROR_LIMIT:
-        del acquisition["errors"][_RECEIPT_ERROR_LIMIT // 2]  # The few about the whole page stand at the end.
-    acquisition["errors"].append(entry)
-
-
 def _runnable_scripts(html: str) -> bool:
     """Tell whether a page has at least one script that the engine would run."""
     return any(_script_kind(node.attributes.get("type"), "nomodule" in node.attributes)
@@ -577,12 +542,12 @@ def _shows_loading(snapshot: bytes, *, short: bool = False) -> bool:
                             if node.tag == "-text") < _PAGE_TEXT_LIMIT
 
 
-def _quiet(acquisition: dict) -> bool:
+def _quiet(first_cause: dict | None, pending: dict, errors: list[dict]) -> bool:
     """Tell whether scripts ended by themselves; notes about style, storage or policy leave nothing open."""
     notes = {"csp_policy_unsupported", "ephemeral_storage_only", "inline_style_only"}
-    return ((acquisition["first_cause"] or {}).get("kind") != "limit"
-            and all(type(count) in (int, bool) and not count for count in acquisition["pending"].values())
-            and all(error["category"] in notes for error in acquisition["errors"]))
+    return ((first_cause or {}).get("kind") != "limit"
+            and all(type(count) in (int, bool) and not count for count in pending.values())
+            and all(error["category"] in notes for error in errors))
 
 
 def _loading_only(text: str) -> bool:
@@ -843,12 +808,11 @@ def _linked_alternative(parser) -> tuple | None:
     return href, head, hashlib.sha256(body.html.encode("utf-8")).digest()
 
 
-def _failed_startup(acquisition: dict, before: PageCheck, after: PageCheck) -> bool:
+def _failed_startup(partial: bool, errors: list[dict], before: PageCheck, after: PageCheck) -> bool:
     """Restore a linked alternative only when a failed script left the original page unchanged."""
     failures = {"script_resource_failed", "script_execution_failed", "unhandled_promise_rejection"}
     return (before.linked_view is not None and before.linked_view == after.linked_view
-            and acquisition["capture_status"] == "partial"
-            and any(error["category"] in failures for error in acquisition["errors"]))
+            and partial and any(error["category"] in failures for error in errors))
 
 
 def _primary_context(html: str, *, rendered: bool) -> bytes | None:
