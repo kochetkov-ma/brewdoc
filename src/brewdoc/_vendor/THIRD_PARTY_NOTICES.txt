@@ -82,7 +82,9 @@ Its MIT license is in brewdoc/_vendor/pdfplumber/LICENSE.txt.
 pdfminer.six 20260107, copy of the modules that read a PDF, in brewdoc/_vendor/pdfminer,
 modified: its imports lead to this copy, its version is a fixed text, it no longer guesses the charset
 of bytes with charset-normalizer, it reads the character maps from the packed files in its cmap folder,
-and it decrypts with the ciphers in brewdoc/_pdf_cipher.py
+it decrypts with the ciphers in brewdoc/_pdf_cipher.py, it computes the key only for trailers with a Root,
+it keeps the last results of the slow key function of revision 6, and it gives that function
+only the first 48 bytes of U
 Source: https://files.pythonhosted.org/packages/34/a4/5cec1112009f0439a5ca6afa8ace321f0ab2f48da3255b7a1c8953014670/pdfminer_six-20260107.tar.gz
 Archive SHA256: 96bfd431e3577a55a0efd25676968ca4ce8fd5b53f14565f85716ff363889602
 Its MIT license is in brewdoc/_vendor/pdfminer/LICENSE. Four parts have terms of their own:
