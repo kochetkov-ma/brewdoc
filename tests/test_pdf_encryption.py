@@ -6,7 +6,7 @@ import hashlib
 
 from brewdoc import selfcheck, service
 from brewdoc.inspection import _inspect_document
-from table_contract import outcomes
+from table_contract import outcomes, refusal
 from test_contract import zero_tally
 from test_inspect_pdf import _aes, _pdf, _stream
 
@@ -46,8 +46,8 @@ def _padded(key, data):
     return START + _aes(key, START, data + bytes([size]) * size)
 
 
-def md5_security(aes=False, bits=128, stated=None):
-    """Revision 3 with RC4 or 4 with AES-128: the cipher and its dictionary, whose `Length` may be `stated`."""
+def md5_security(method=None, bits=128, stated=None):
+    """Revision 3 with RC4 or 4 with the method of a crypt filter: the cipher and its dictionary, whose `Length` may be `stated`."""
     size, owner = bits // 8, hashlib.md5(PADDING).digest()
     for _ in range(50):
         owner = hashlib.md5(owner).digest()
@@ -60,10 +60,10 @@ def md5_security(aes=False, bits=128, stated=None):
 
     def encrypt(data, number):
         """Use the key of one object."""
-        own = hashlib.md5(key + number.to_bytes(3, "little") + bytes(2) + (b"sAlT" if aes else b"")).digest()[:size + 5]
-        return _padded(own, data) if aes else _rc4(own, data)
+        own = hashlib.md5(key + number.to_bytes(3, "little") + bytes(2) + (b"sAlT" if method == b"AESV2" else b"")).digest()[:size + 5]
+        return _padded(own, data) if method == b"AESV2" else _rc4(own, data)
 
-    kind = (b"/V 4 /R 4 /StmF /C /StrF /C /CF << /C << /CFM /AESV2 >> >>" if aes else b"/V 2 /R 3")
+    kind = b"/V 4 /R 4 /StmF /C /StrF /C /CF << /C << /CFM /%s >> >>" % method if method else b"/V 2 /R 3"
     return encrypt, b"<< /Filter /Standard /P -4 /Length %d /O <%s> /U <%s> %s >>" % (
         bits if stated is None else stated, owner.hex().encode(), user.hex().encode(), kind)
 
@@ -127,7 +127,9 @@ def reading(path):
 SECURED = {
     "rc4-128": (md5_security(), 49735, "db0b7b9e95a86685c25e2ee5f9fbc025e86ed453dfc3024dc89b1b86398ccca6",
                 "2df2807675ad6abbe2db2f6f578592d08dfd327e21b70ba623c3d429ef225a7f"),
-    "aes-128": (md5_security(aes=True), 49787, "0f8abef572e23ca01c27b55dd5fe37eeb1113012b746dd0ad3042acbffb1e2ea",
+    "rc4-128-by-a-crypt-filter": (md5_security(b"V2"), 49781, "f1db95725f59ddf8d517e41addc0b9ab1344a0856d5650ae846e9e8896bf846d",
+                                 "316c27e8f79db9f3b572c7af882f18342298124ce2fa5201f466ec073d6a63d6"),
+    "aes-128": (md5_security(b"AESV2"), 49787, "0f8abef572e23ca01c27b55dd5fe37eeb1113012b746dd0ad3042acbffb1e2ea",
                 "bf6d10865ed7416c48073e9a951966954d08e6fe6fbb5b3aa1cda73fa5df04ce"),
     "aes-256-revision-6": (aes_256_security(), 50280, "333d50d73c24b5dfc936e5b76a74f7d5384bb5578c05d719f7598f9fe699f9b9",
                            "3c625798db368bbd7670e30786b1faf1d40c356105056b8c5559066488af6a2e"),
@@ -208,15 +210,17 @@ def printed(missing, link=(LINK.decode(),) * 2, picture=True):
 
 
 NO_LINK = "PDF object unreadable: Invalid IV size (5) for CBC.; PDF revision unreadable: ValueError: Invalid IV size (5) for CBC."
-NO_CIPHER = "PDF revision unreadable: ZeroDivisionError: integer modulo by zero; PDF source object was not semantically inspected"
-AES = {"aes-128": md5_security(aes=True), "aes-256": aes_256_security()}
+# Python words this error itself, and its versions differ.
+NO_KEY = refusal(lambda key: 0 % len(key), b"", error=ZeroDivisionError)
+NO_CIPHER = "PDF revision unreadable: ZeroDivisionError: %s; PDF source object was not semantically inspected" % NO_KEY
+AES = {"aes-128": md5_security(b"AESV2"), "aes-256": aes_256_security()}
 DAMAGED = {
     "aes-256-without-key": (aes_256_security(stored=0), None, None, without_key("Invalid key size (0) for AES.")),
     "aes-256-key-of-half-a-block": (aes_256_security(stored=8), None, None, without_key("Invalid key size (0) for AES.")),
     "aes-256-key-of-one-block-and-a-half": (aes_256_security(bytes(range(32, 48)), stored=24), None, None, printed({})),
     "aes-256-key-of-two-blocks-and-a-half": (aes_256_security(stored=40), None, None, printed({})),
     "aes-256-key-of-three-blocks": (aes_256_security(stored=48), None, None, without_key("Invalid key size (384) for AES.")),
-    "rc4-without-key": (md5_security(stated=0), None, None, (1, "pdf unreadable: %s: integer modulo by zero", (
+    "rc4-without-key": (md5_security(stated=0), None, None, (1, "pdf unreadable: %s: " + NO_KEY, (
         [], [], [], {("unavailable", NO_CIPHER): EVERY}))),
     "rc4-key-of-6-bytes": (md5_security(bits=48), None, None, printed({})),
     "rc4-key-said-to-have-32-bytes": (md5_security(stated=256), None, None, printed({})),
