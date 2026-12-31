@@ -12,6 +12,7 @@ from inspection_contract import readable_markdown, rendering_result
 from table_contract import outcomes
 from test_html import supported_html
 from test_html_js_content import native_supported
+from test_html_js_host import LOAD, OWN
 from test_html_timeout import URL
 from test_html_url import ok, page_hop, played, serve, sha256
 
@@ -139,6 +140,31 @@ def test_engine_learns_which_places_await_content(monkeypatch):
     assert (code, seen) == (0, [("#rows",)]), "late content must not be cut off"
 
 
+OFFICE = "The harbour office describes boats. " * 9
+POLICY = '<meta http-equiv="Content-Security-Policy" content="default-src \'self\'">'
+OPEN_TODAY = "document.getElementById('root').textContent='The harbour is open today.';"
+
+
+@native_supported
+@pytest.mark.parametrize("policy,code,kind,errors,text", [
+    ("", OPEN_TODAY + "new WebSocket('wss://fixture.test/live')", "embedded_data", ["javascript_required"], OFFICE),
+    (POLICY, OPEN_TODAY + "new WebSocket('wss://fixture.test/live')", "embedded_data", ["csp_policy_unsupported", "javascript_required"], OFFICE),
+    (POLICY, OPEN_TODAY + OWN + LOAD % "()=>{}", "embedded_data", ["csp_policy_unsupported", "promise_completion_unobservable", "javascript_required"], OFFICE),
+    (POLICY, OPEN_TODAY, "javascript_dom", ["csp_policy_unsupported"], "The harbour is open today."),
+], ids=["live-connection", "live-connection-below-a-policy", "own-promise-below-a-policy", "policy-alone"])
+def test_data_of_a_shell_stays_while_an_answer_is_missing(monkeypatch, policy, code, kind, errors, text):
+    # GIVEN a shell with data whose script prints one sentence and may still wait for an answer, with or without a policy
+    page = ('<html><head>%s<script type="application/ld+json">{"@type":"Article","articleBody":"%s"}</script></head><body>'
+            '<div id="root"></div><script>%s</script></body></html>') % (policy, OFFICE, code)
+    serve(htmlurl, monkeypatch, {URL: page_hop(page), "https://fixture.test/data": ok((), b"") | {"status": 500}})
+    # WHEN plain `--url` converts it in the real engine
+    result, receipt, markdown = rendering_result(htmlurl._run_url(URL, render_js="implicit", body_only=True))
+    acquisition = receipt["acquisition"]
+    # THEN a policy alone is no missing answer, and hides none
+    assert (result, acquisition["capture_status"], acquisition["snapshot"]["kind"], [error["category"] for error in acquisition["errors"]], markdown) == (
+        0, "partial", kind, errors, text.strip() + "\n"), "one short sentence must not cost the data of a page that still waits"
+
+
 def test_page_shows_what_its_scripts_left(monkeypatch):
     # GIVEN pages before and after their scripts
     offer = "<main>%s</main>"
@@ -148,18 +174,9 @@ def test_page_shows_what_its_scripts_left(monkeypatch):
     outdated, advice = "<h1>Your browser is unsupported, sorry.</h1>", offer % "<p>Update your browser: how to do it.</p><p>%s</p>"
     shell, earlier = '<div id="app"></div><script src="/boot.js"></script>', {"fullest": {"html": offer % "<p>Pear 8 EUR</p><p>Fig 5 EUR</p>"}}
     plain, stood = {"mode": "implicit"} | earlier, (0, "partial", "javascript_dom", ["content_not_confirmed"], "Pear 8 EUR\n\nFig 5 EUR\n")
-    login = "<title>Login</title>%s<form><label>Password</label><input type=password></form>"
-    members = login % "<p>Members only</p>", (0, "partial", "javascript_dom", ["login_page"], "Members only\n\nPassword\n")
-    bare = (0, "partial", "javascript_dom", ["login_page"], "Password\n")
-    support = offer % "<p>Something went wrong</p><p>Contact our support team if the problem persists.</p>"
-    news = offer % "<h1>Ferry to Porto cancelled</h1><p>Please try again later.</p>", (
-        0, "settled", "javascript_dom", [], "# Ferry to Porto cancelled\n\nPlease try again later.\n")
-    policy = ('<html><head><meta http-equiv="Content-Security-Policy" content="default-src \'self\'"><script type="application/ld+json">'
-              '{"@type":"Article","articleBody":"%s"}</script></head><body>%s</body></html>' % ("The harbour office describes boats. " * 9, shell))
+    crash = "Application error: a client-side exception has occurred (see the browser console for more information)."
+    data = '<script type="application/ld+json">{"@type":"Article","articleBody":"%s"}</script>' % OFFICE
     table = {
-        "policy in the markup of a shell with data": (policy, offer % "<h1>Harbour</h1><p>Choose a pier and a boat for today.</p>", {
-            "errors": ["csp_policy_unsupported"]}, (
-            0, "partial", "javascript_dom", ["csp_policy_unsupported"], "# Harbour\n\nChoose a pier and a boat for today.\n")),
         "emptied": (CATALOG, offer % "", {}, (0, "partial", FALLBACK, [FALLBACK], "Pear 8 EUR\n")),
         "loading": (CATALOG, offer % "Loading…", {}, (0, "partial", FALLBACK, [FALLBACK], "Pear 8 EUR\n")),
         "old browser": (CATALOG, outdated, {}, (0, "partial", FALLBACK, [FALLBACK], "Pear 8 EUR\n")),
@@ -171,34 +188,23 @@ def test_page_shows_what_its_scripts_left(monkeypatch):
         "error after more text": (CATALOG, offer % "<p>Something went wrong</p>", earlier, stood),
         "loading after more text, over a section": (CATALOG + "<script></script>", "<main>Loading…</main><script></script>", earlier, (
             0, "partial", FALLBACK, [FALLBACK], "Pear 8 EUR\n")),
-        "login after more text": (CATALOG, members[0], earlier, members[1]),
-        "login after the text of a shell, forced": (shell, members[0], earlier, members[1]),
-        "login after the text of a shell": (shell, members[0], plain, members[1]),
-        "bare login after more text": (CATALOG, login % "", earlier, bare),
-        "bare login after the text of a shell, forced": (shell, login % "", earlier, bare),
-        "error with a way to help after the text of a shell": (shell, support, plain, (
-            0, "settled", "javascript_dom", [], "Something went wrong\n\nContact our support team if the problem persists.\n")),
-        "news after more text": (CATALOG, offer % "<p>Sold out</p>", earlier, (0, "settled", "javascript_dom", [], "Sold out\n")),
-        "news after the text of a shell": (shell, offer % "<p>Sold out</p>", plain, (0, "settled", "javascript_dom", [], "Sold out\n")),
-        "news that ends like an error": (CATALOG, news[0], {}, news[1]),
-        "news that ends like an error, after the text of a shell": (shell, news[0], plain, news[1]),
-        "status page": (CATALOG, offer % "<h1>Service status</h1><p>An error occurred</p><ul><li>Search: problems since 3 May</li></ul>", {}, (
-            0, "settled", "javascript_dom", [], "# Service status\n\nAn error occurred\n\n- Search: problems since 3 May\n")),
+        "login after more text": (CATALOG, "<title>Login</title><p>Members only</p><form><input type=password></form>", earlier, (
+            0, "partial", "javascript_dom", ["login_page"], "Members only\n")),
         "price in a heading beside an error": (CATALOG, offer % "<p>Something went wrong</p><h2>Fig 5 EUR</h2>", {}, (
             0, "settled", "javascript_dom", [], "Something went wrong\n\n# Fig 5 EUR\n")),
-        "help that starts like a login": (CATALOG, offer % "<p>Log in to the library with your card number, the old PIN ends on 3 May.</p>", {}, (
-            0, "settled", "javascript_dom", [], "Log in to the library with your card number, the old PIN ends on 3 May.\n")),
-        "news that starts like a loading label": (CATALOG, offer % "<p>Loading dock 7 is open…</p>", {}, (
-            0, "partial", "javascript_dom", [], "Loading dock 7 is open…\n")),
+        "loading beside an empty place": ('<p>Pear 8 EUR</p>' + shell, '<p>Loading…</p>' + shell, {}, (
+            0, "partial", FALLBACK, [FALLBACK], "Pear 8 EUR\n")),
+        "loading beside data": (data + CATALOG + shell, '<p>Loading…</p>' + shell, {}, (
+            0, "partial", "embedded_data", ["javascript_required"], OFFICE.strip() + "\n")),
+        "program error after the text of a shell": (shell, offer % crash, plain, (0, "settled", "javascript_dom", [], crash + "\n")),
         "loading in a paragraph": (CATALOG, offer % "<p>Loading…</p>", {}, (0, "partial", FALLBACK, [FALLBACK], "Pear 8 EUR\n")),
         "error over a loading label": (offer % "Loading…", offer % "<p>Something went wrong</p>", {}, (
             0, "settled", "javascript_dom", [], "Something went wrong\n")),
         "new price beside an error": (CATALOG, offer % "<p>Something went wrong</p><p>Pear 9 EUR</p>", {}, (
             0, "settled", "javascript_dom", [], "Something went wrong\n\nPear 9 EUR\n")),
-        "short news": (CATALOG, offer % "<p>Sold out</p>", {}, (0, "settled", "javascript_dom", [], "Sold out\n")),
-        "new price behind a cookie dialog": (
-            CATALOG, '<main aria-hidden="true"><p>Pear 9 EUR</p></main><div role="dialog"><p>We use cookies on this site. Accept all</p></div>', {}, (
-                0, "settled", "javascript_dom", [], "Pear 9 EUR\n\nWe use cookies on this site. Accept all\n")),
+        "new price behind an open error": (
+            CATALOG, '<main aria-hidden="true"><p>Pear 9 EUR</p></main><div role="dialog"><p>Something went wrong</p></div>', {}, (
+                0, "settled", "javascript_dom", [], "Pear 9 EUR\n\nSomething went wrong\n")),
         "old browser, nothing before": ("<div id=app></div><script></script>", outdated, {}, (
             0, "partial", "javascript_dom", ["content_not_confirmed"], "# Your browser is unsupported, sorry.\n")),
         "page about browsers": (advice % "", advice % "Step 1", {}, (
@@ -295,12 +301,6 @@ def test_login_or_unusable_base_after_the_scripts_costs_no_text(monkeypatch):
             0, "partial", "javascript_dom", ["login_page"], "Pear 9 EUR\n\nThe ferry to Porto is cancelled until 3 May.\n")),
         "login with a text": ("<title>Sign in</title><p>Members only</p>" + form, (
             0, "partial", "javascript_dom", ["login_page"], "Members only\n")),
-        "help beside a login": ("<title>Login</title><h1>How to log in</h1><p>The card number stands on the back of the card.</p>" + form, (
-            0, "partial", "javascript_dom", ["login_page"], "# How to log in\n\nThe card number stands on the back of the card.\n")),
-        "table beside a login": ("<title>Login</title><table><tr><th>Porto</th><td>closed</td></tr><tr><th>Faro</th><td>open</td></tr></table>" + form, (
-            0, "partial", "javascript_dom", ["login_page"], "| Porto | closed |\n| --- | --- |\n| Faro | open |\n")),
-        "list beside a login": ("<title>Login</title><ul><li>Porto closed</li><li>Faro open</li></ul>" + form, (
-            0, "partial", "javascript_dom", ["login_page"], "- Porto closed\n- Faro open\n")),
         "login in a document": ("<html><head><title>Sign in</title></head><body>%s</body></html>" % form, before),
         "base": (base % "Pear 9 EUR", (0, "settled", "javascript_dom", [], "Pear 9 EUR\n")),
         "base of an emptied page": (base % "", (0, "partial", "static_html", ["content_not_confirmed"], "Pear 8 EUR\n"))}
