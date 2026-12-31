@@ -39,7 +39,7 @@ A captcha page is read like any other: `partial`, named in `challenge`. The capt
 
 - Under 1,000 characters a box such as `.g-recaptcha` or a frame of a captcha service counts. Its script alone counts only if after its scripts the page has under 200 or asks if you are a robot.
 - Scripts of a mere bot check do not run: they would answer it.
-- Pages and scripts may load only script files of known checks. A redirect of your address is followed.
+- Of known checks, pages and scripts may load only script files. A redirect of your address is followed.
 
 Articles or footers about enabling JavaScript make no page empty.
 
