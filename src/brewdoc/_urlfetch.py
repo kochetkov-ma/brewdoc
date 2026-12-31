@@ -404,7 +404,7 @@ def _store_cookies(jar: CookieJar, hops: tuple[_Hop, ...]) -> None:
 
 
 class _Load:
-    """One request of a page that may run before a script asks for it, with a usage and a jar of its own.
+    """One request of a page that may run before a script asks for it, with counts and a jar of its own.
     `_request` uses it as its connections, so that it can be cut."""
 
     def __init__(self, ahead: _Ahead, url: str, cookies: CookieJar, options: dict):
@@ -489,7 +489,7 @@ class _Load:
 
 class _Ahead:
     """Loads files and data of one page in parallel before its scripts ask for them.
-    Threads only load. The usage of the page changes only in `fetch` and `close`, so in the order of the scripts."""
+    Threads only load. What the page has used changes only in `fetch` and `close`, so in the order of the scripts."""
 
     def __init__(self, usage: Usage, connections: _Connections, deadline: float):
         self.usage, self.connections, self.deadline = usage, connections, deadline
