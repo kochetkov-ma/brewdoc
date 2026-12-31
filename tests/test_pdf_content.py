@@ -5,10 +5,12 @@
 import base64
 import io
 import re
+import sys
 import zlib
 
 import pytest
-from brewdoc._vendor.pdfminer import psparser
+from brewdoc._vendor.pdfminer import pdfinterp, psparser
+from brewdoc._vendor.pdfminer.pdftypes import PDFStream
 from brewdoc._vendor.pdfminer.psparser import LIT
 
 from brewdoc import _pdf_content
@@ -387,6 +389,29 @@ def test_long_tokens_of_the_copied_parser_grow_without_being_copied():
     # THEN no part of a token is copied again for the bytes after it
     assert actual == {name: (type(token), token, copied) for name, (_source, token, copied) in LONG_TOKENS.items()}, (
         "the work for a token may only grow with its length")
+
+
+def test_an_inline_image_of_the_copied_parser_grows_without_being_copied():
+    # GIVEN an image of two buffers whose bytes all look like the start of its end
+    parser, copied, held = pdfinterp.PDFContentParser([PDFStream({}, b"E" * 6000 + b"\nEI Q")]), 0, None
+
+    def count(frame, _event, _value):
+        """Add the bytes of every new object that holds the image; one that grows in place costs nothing."""
+        nonlocal copied, held
+        data = frame.f_locals.get("data", held)
+        copied += len(data) if data is not held else 0
+        held = data
+        return count
+
+    previous = sys.gettrace()
+    sys.settrace(lambda frame, _event, _value: count if frame.f_code is parser.get_inline_data.__code__ else None)
+    # WHEN the copied parser reads it
+    try:
+        position, data = parser.get_inline_data(0)
+    finally:
+        sys.settrace(previous)
+    # THEN only taking off its end and the line end before that copies it
+    assert (position, type(data), data, copied) == (0, bytes, b"E" * 6000, 6001 + 6000), "the work may only grow with the image"
 
 
 REFUSED = {

@@ -143,7 +143,7 @@ PLAIN_TOKEN = re.compile(
                 return self.bufpos + m.end(1), plain
         while not self._tokens:
 '''))
-# A token grows in place: adding to bytes copied the whole token for each parenthesis, escape and buffer.
+# Tokens and inline images grow in place: adding to bytes copied the whole for each parenthesis, escape, letter E and buffer.
 GROWING_TOKENS = (
     *(Edit("psparser.py", f'self._curtoken = b""\n{after}\n', f"self._curtoken = bytearray()\n{after}\n") for after in (
         "        self._curtokenpos = 0", "            self._parse1 = self._parse_literal", "            self.paren = 1",
@@ -153,7 +153,8 @@ GROWING_TOKENS = (
            f"self._curtoken = bytearray(c)\n            self._parse1 = self._parse_{kind}\n") for kind in ("number", "float", "keyword")),
     Edit("psparser.py", "name = self._curtoken\n", "name = bytes(self._curtoken)\n"),
     Edit("psparser.py", "KWD(self._curtoken)\n", "KWD(bytes(self._curtoken))\n"),
-    Edit("psparser.py", "self._add_token(self._curtoken)\n", "self._add_token(bytes(self._curtoken))\n"))
+    Edit("psparser.py", "self._add_token(self._curtoken)\n", "self._add_token(bytes(self._curtoken))\n"),
+    Edit("pdfinterp.py", 'data = b""\n        while i <= len(target):\n', "data = bytearray()\n        while i <= len(target):\n"))
 # Nobody reads debug records for each token, object, operator and character code; the calls alone cost time.
 NO_DEBUG_RECORDS = (
     Edit("psparser.py", '''        token = self._tokens.pop(0)
@@ -253,7 +254,7 @@ PACKAGES = {
         jbig2 latin_enc layout lzw pdfcolor pdfdevice pdfdocument pdfexceptions pdffont pdfinterp pdfpage pdfparser pdftypes
         psexceptions psparser runlength settings utils""".split(), "LICENSE",
         (FIXED_VERSION, CHANGE_NOTE, *NO_CHARSET_GUESS, *MAP_LOADER, *OWN_CIPHER, *PLAIN_TOKENS, *GROWING_TOKENS, *NO_DEBUG_RECORDS),
-        "fff1be5532954ae23714385071d77f74d59eab7693d7d9de1166bd0a19e993ca"),
+        "408820f6091de2481420f1a928ddef02d29d12affb2006900caa04c4047a787e"),
 }
 
 

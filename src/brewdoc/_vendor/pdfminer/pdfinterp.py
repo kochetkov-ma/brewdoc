@@ -294,7 +294,7 @@ class PDFContentParser(PSStackParser[Union[PSKeyword, PDFStream]]):
     def get_inline_data(self, pos: int, target: bytes = b"EI") -> tuple[int, bytes]:
         self.seek(pos)
         i = 0
-        data = b""
+        data = bytearray()
         while i <= len(target):
             self.fillbuf()
             if i:
