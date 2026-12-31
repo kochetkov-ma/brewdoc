@@ -4,11 +4,14 @@
 
 from __future__ import annotations
 
+import math
 import re
+import time
 from bisect import bisect_left
 from collections import Counter
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
+from functools import cached_property
 from itertools import pairwise
 
 from brewdoc import htmltext
@@ -188,6 +191,15 @@ class State:
         """Return a copy of the styles, because a page with another sheet empties what it gets."""
         return self.styles and self.styles.copy()
 
+    @cached_property
+    def too_deep(self) -> bool:
+        """Tell whether no parser may read this state. The check of a large page takes seconds, so it runs once."""
+        try:
+            htmltext._check_depth(self.html)
+            return False
+        except BrewdocError:
+            return True
+
 
 def _shows_anything(state: State) -> bool:
     """Tell whether the body of a page shows any text or label. Its title and description do not count."""
@@ -199,9 +211,9 @@ def _shows_anything(state: State) -> bool:
         return False
 
 
-def printable_states(states: list[State]) -> Iterator[tuple[State, str | bytes, str, str, bool]]:
+def printable_states(states: list[State], deadline: float = math.inf) -> Iterator[tuple[State, str | bytes, str, str, bool]]:
     """Yield what can be printed, best first: state, page or else embedded data, base, snapshot kind, and whether only labels are left.
-    More words win, but no notice, login, check or demand for scripts over other text, and a page that led on comes last."""
+    More words win, but no barrier over other text. A page that led on comes last. After the deadline the newest text wins."""
     # Where scripts ended with a page that shows anything, an older one stands for it only if nothing of it can be printed.
     groups = []
     for step in (False, True):
@@ -209,7 +221,9 @@ def printable_states(states: list[State]) -> Iterator[tuple[State, str | bytes, 
         groups += [same[-1:], same[:-1]] if same and same[-1].scripted and _shows_anything(same[-1]) else [same]
     for same in groups:
         found = []
-        for place, state in enumerate(same):
+        for place, state in reversed([*enumerate(same)]):
+            if found and time.monotonic() >= deadline:
+                break
             try:
                 page, base = _snapshot(state.html, state.url, sheets=state.sheets(), scripting=state.scripted,
                                        route_url=state.route, uncover=True)

@@ -981,15 +981,6 @@ def _nosniff(headers: tuple[tuple[str, str], ...]) -> bool:
     return options.partition(",")[0].strip().lower() == "nosniff"
 
 
-def _too_deep(html: str) -> bool:
-    """Tell whether no parser may read a page."""
-    try:
-        _bounded(html)
-        return False
-    except BrewdocError:
-        return True
-
-
 def _blocked_script(body: bytes, headers: tuple[tuple[str, str], ...]) -> bool:
     """Tell whether a browser blocks a classic script without a JavaScript type, or the answer is a page and no script."""
     return (_nosniff(headers)
@@ -1408,7 +1399,8 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
                     raise _unprintable(response, current) from None
                 if not succeeded and not response["body"].strip():
                     raise _unprintable(response, current)
-                if page and (_no_parser() or _too_deep(page)):
+                state = page and State(page, current, current, {}, step=True)
+                if page and (_no_parser() or state.too_deep):
                     page = None  # It is printed as plain text or refused, and no parser may look for where it leads.
                 runs = page and succeeded and _runs_scripts(response["headers"])
                 location = page and (_client_redirect(page, current, response["headers"]) or (
@@ -1424,8 +1416,8 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
                         response["body"], response["headers"], _charset(response["headers"]))
                     if uncertain:
                         budget["notes"].add(("charset_guessed", _display_url(current)))
-                    _add_page(budget, State(page, current, current, _facts(response, current, redirects) | {
-                        "charset": charset, "charset_source": origin_of_name}, step=True))
+                    state.facts.update(_facts(response, current, redirects), charset=charset, charset_source=origin_of_name)
+                    _add_page(budget, state)
                     visits.clear()
                     target = _next_hop(current, location, redirects, response["status"], cookies, mode, visits)
                     redirects.append(current)
@@ -1877,10 +1869,10 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                     html = html[:html.rfind(">") + 1]
                     shorter = replace(state, html=html[:_certain_end(html)])
                     less[id(shorter)] = state
-                elif "depth limit" in reason or not over and _too_deep(state.html):
+                elif "depth limit" in reason or not over and state.too_deep:
                     shorter = replace(state, html=_shallow(state.html))
                 owners[id(state)] = owners[id(shorter)] = owner
-                (flat if _too_deep(shorter.html) else sound).append(shorter)
+                (flat if shorter.too_deep else sound).append(shorter)
         tried, limited = set(), False  # `limited`: whether conversion of the last state was above a limit.
 
         def texts() -> Iterator[tuple[State, bytes, str, str, str]]:
@@ -1895,7 +1887,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
         def printable() -> Iterator[tuple[State, str | bytes, str, str, str | None]]:
             """Yield all that can be printed with the category of what it lacks. Bare text comes before mere labels."""
             whole = True
-            for state, snapshot, base, kind, labels in printable_states(sound):
+            for state, snapshot, base, kind, labels in printable_states(sound, deadline):
                 if labels and whole:
                     whole = False
                     yield from texts()
@@ -1981,11 +1973,11 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
         final_url = response["final_url"]
         jar = jar.copy(final_url)  # Of this document with its files and scripts. A page that follows does not get it.
         acquisition.update(_facts(response, final_url, response["redirects"]))
-        states = [state for before in budget["pages"] for state in before["states"] if not _too_deep(state.html)]
-        if not _succeeded(response["status"]) and (  # An error page takes the place of no text, but of a title or label.
-                words_before or any(not labels for *_, labels in printable_states(states))
-                or _sent and any(text_before(state.html, state.url) for state in states)):
-            raise _status_refusal(response["status"])
+        if not _succeeded(response["status"]):  # An error page takes the place of no text, but of a title or label.
+            states = [state for before in budget["pages"] for state in before["states"] if not state.too_deep]
+            if (words_before or any(not labels for *_, labels in printable_states(states, deadline))
+                    or _sent and any(text_before(state.html, state.url) for state in states)):
+                raise _unprintable(response, final_url)
         suffix, label = _media_suffix(response["body"], response["headers"], final_url)
         if _MEDIA.get(_media_type(response["headers"])) not in (None, *_TEXT, suffix):
             budget["notes"].add(("headers_contradict", _display_url(final_url)))
@@ -2221,7 +2213,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                             capture["snapshot_kind"] = "initial_html_content_fallback"
                         capture["first_cause"] = capture["first_cause"] or spent_budget(exc)
                         capture["errors"][-1]["resource_url"] = getattr(exc, "resource_url", None)
-                    if capture.get("fullest") and _too_deep(capture["fullest"]["html"]):
+                    if capture.get("fullest") and State(capture["fullest"]["html"], "", "", {}).too_deep:
                         capture["fullest"] = None  # Only this earlier state is unusable, not the page.
                 left = capture.get("left") or ""
                 answered = left and _check_target(final_url, left)
