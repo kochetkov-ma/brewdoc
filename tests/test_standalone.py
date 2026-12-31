@@ -172,7 +172,7 @@ def test_each_child_loads_only_the_modules_of_its_own_task():
                                              "_urlpolicy", "common", "htmljs")}
     assert (answer, actual) == ("result", {
         "dns": (0, set()), "signal": (int(signal.SIGUSR1), guard),
-        "js": (0, guard | worker | slow)}), "each module here costs time on every page"
+        "js": (0, guard | worker | {"xml.etree.ElementTree", "zipfile"})}), "each module here costs time on every page"
 
 
 def test_isolated_source_dns_script_works_without_the_package_or_python_environment(tmp_path):

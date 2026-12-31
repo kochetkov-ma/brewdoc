@@ -5,7 +5,6 @@
 import base64
 import contextlib
 import ctypes
-import importlib.metadata
 import importlib.util
 import platform
 import re
@@ -15,7 +14,7 @@ import time
 from urllib.parse import unquote_to_bytes, urlsplit
 
 from .._urlpolicy import _SCRIPT_TYPES, URLPolicyError, URLResourceError, URLTimeoutError
-from . import (HEAP_LIMIT, PROCESS_LIMIT, QUICKJS_ENGINE, QUICKJS_PACKAGE, SCRIPT_LIMIT, SCRIPT_STACK, STEP_SECONDS,
+from . import (HEAP_LIMIT, PROCESS_LIMIT, QUICKJS_ENGINE, SCRIPT_LIMIT, SCRIPT_STACK, STEP_SECONDS,
                WINDOWS_DLL_SHA256)
 from .importmap import resolve
 
@@ -121,7 +120,7 @@ def _attribute(name, value):
 
 
 def _library() -> ctypes.CDLL:
-    """Load the pinned library without searching for an arbitrary system QuickJS."""
+    """Load the pinned library, not any system QuickJS. `htmljs._check_runtime` has compared the package version before."""
     machine = platform.machine().lower()
     if sys.platform == 'win32':
         import hashlib
@@ -140,8 +139,6 @@ def _library() -> ctypes.CDLL:
     if not (sys.platform == 'darwin' and machine == 'arm64'
             or sys.platform == 'linux' and machine in ('arm64', 'aarch64', 'x86_64', 'amd64')):
         raise NativeUnavailableError('JavaScript native ABI is unavailable on this platform')
-    if importlib.metadata.version('quickjs-ng') != QUICKJS_PACKAGE:
-        raise NativeError(f'JavaScript requires quickjs-ng=={QUICKJS_PACKAGE}')
     spec = importlib.util.find_spec('_quickjs')
     if spec is None or spec.origin is None:
         raise NativeUnavailableError('JavaScript requires the quickjs-ng extension')
@@ -222,7 +219,7 @@ def preflight() -> ctypes.CDLL:
         if library.JS_GetVersion() != QUICKJS_ENGINE.encode('ascii'):
             raise NativeError('JavaScript embedded engine ABI version differs')
         return library
-    except (importlib.metadata.PackageNotFoundError, OSError, AttributeError) as error:
+    except (OSError, AttributeError) as error:
         raise NativeError('JavaScript native ABI unavailable') from error
 
 
