@@ -8,7 +8,7 @@ import time
 
 import pytest
 
-from brewdoc import _urlreceipt, htmltext, htmlurl
+from brewdoc import htmltext, htmlurl
 from brewdoc._urllead import _client_redirect, _script_redirect
 from brewdoc._urlpage import (_embedded_snapshot, _lacks_text, _no_text_refusal, _page_check, _page_parts, _script_gain,
                               _snapshot)
@@ -860,20 +860,6 @@ def test_script_gain_counts_every_part_a_reader_had():
     found = {name: gain(static, scripted) for name, (static, scripted, _result) in pages.items()}
     # THEN a script may add text, but every lost sign, link, picture or cell counts
     assert found == {name: result for name, (_static, _scripted, result) in pages.items()}, "a page must keep what it had"
-
-
-def test_full_receipt_keeps_every_entry_about_the_whole_page():
-    # GIVEN a full list of script errors that ends with the reason why the capture stopped
-    script, stopped = ({"category": name, "resource_url": None} for name in ("script_resource_failed", "capture_timeout"))
-    acquisition = {"capture_status": "partial", "error_count": 30, "errors": [script] * 15 + [stopped]}
-    assert len(acquisition["errors"]) == _urlreceipt._RECEIPT_ERROR_LIMIT, "the list must be full"
-    # WHEN two entries about the whole page follow
-    for category in ("csp_policy_unsupported", "content_not_confirmed"):
-        _urlreceipt._record_partial(acquisition, category)
-    # THEN they replace entries about single scripts, never the reason
-    assert ([error["category"] for error in acquisition["errors"]], acquisition["error_count"]) == (
-        ["script_resource_failed"] * 13 + ["capture_timeout", "csp_policy_unsupported", "content_not_confirmed"], 32), \
-        "a reader must see why the page is in doubt"
 
 
 SETTINGS = "<main><h1>Explore projects</h1><p>42 projects match.</p></main><script>window.gon={address:'%s'}</script>"

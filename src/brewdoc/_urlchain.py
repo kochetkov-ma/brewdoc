@@ -20,7 +20,7 @@ from brewdoc._urlmedia import _kept_part, _page_headers, _page_source, _runs_scr
 from brewdoc._urlnet import _Connections
 from brewdoc._urlpage import _captcha_refusal, _page_base, _sheet_url, _status_refusal
 from brewdoc._urlpolicy import URLPolicyError, _error, _request_key, _validate_url
-from brewdoc._urlreceipt import _facts
+from brewdoc._urlreceipt import Evidence, _facts
 from brewdoc.common import BrewdocError, _joined_url
 
 
@@ -81,6 +81,7 @@ def _unprintable(response: dict, url: str) -> BrewdocError:
 class PageRecord:
     """What is left of a web page that arrived, for the case that no page of the call can be printed as usual."""
     states: list[State]
+    known: Evidence = field(default_factory=Evidence)  # For its own receipt.
     causes: list[tuple[str, str | None]] = field(default_factory=list)  # Why it was not enough: category and address.
     challenge: str | None = None  # Its login or check, once it failed.
     captcha: str | None = None  # The check on the state that would be printed now.

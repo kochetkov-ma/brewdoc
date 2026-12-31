@@ -26,11 +26,13 @@ class Run(NamedTuple):
     unanswered: bool
     repeated: bool
     fallback: str | None  # The engine gave the loaded page back, and why.
+    cause: dict | None = None  # What stopped it first.
+    count: int = 0  # Of all errors, also of those that the list has no room for.
 
 
 class Choice(NamedTuple):
     """The state to print."""
-    view: View
+    view: View | None  # None in the evidence for the receipt: it holds all snapshots.
     check: PageCheck
     kind: str  # Of the snapshot, for the receipt.
     ending: str  # Why this state: "loaded", "scripts", "withdrawn", "restored", "timers" or "offer".
