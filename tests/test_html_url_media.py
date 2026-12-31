@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from brewdoc import htmlurl, service
+from brewdoc import _urlmedia, htmlurl, service
 from brewdoc.common import BrewdocError
 from inspection_contract import readable_markdown
 from table_contract import outcomes
@@ -210,7 +210,7 @@ LABELS = {
 def test_document_with_an_ordinary_wrong_label_takes_the_route_its_bytes_prove(tmp_path):
     # GIVEN documents sent under a generic, old, wrong or missing label
     # WHEN each gets its route
-    found, expected = outcomes(LABELS, lambda target, headers, build: htmlurl._media_suffix(
+    found, expected = outcomes(LABELS, lambda target, headers, build: _urlmedia._media_suffix(
         build(tmp_path / "source"), headers, HOST + target)[0])
     # THEN the bytes decide, and a name only where they leave the format open
     assert found == expected, "bytes that prove a format must outrank a wrong label"
@@ -613,7 +613,7 @@ def test_file_name_follows_one_rule_on_every_python():
     def named_by(header):
         """Return the file name of one value."""
         try:
-            return htmlurl._disposition_name(header)
+            return _urlmedia._disposition_name(header)
         except ValueError:
             return None
 
@@ -628,12 +628,12 @@ def test_file_name_settles_only_what_the_bytes_leave_open():
     package = b"PK\x03\x04[Content_Types].xml"
     names = {"r.docx": ".docx", "R.XLSM": ".xlsm", "folder/r.pptx": ".pptx", "..docx": None, "...xlsm": None, ".docx": None,
              "r.docx.": None, "r.pdf": None, "r": None}
-    assert htmlurl._package_suffix(package) is None, "the bytes alone must leave the format open"
+    assert _urlmedia._package_suffix(package) is None, "the bytes alone must leave the format open"
 
     def chosen(name):
         """Return the suffix that one name gives the package."""
         try:
-            return htmlurl._media_suffix(package, (OCTET, named(name)), HOST + "/a")[0]
+            return _urlmedia._media_suffix(package, (OCTET, named(name)), HOST + "/a")[0]
         except BrewdocError:
             return None
 

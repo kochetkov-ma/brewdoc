@@ -19,6 +19,7 @@ from brewdoc import htmltext
 from brewdoc._htmltree import _declared_state, _is_slide
 from brewdoc._urlcheck import _ASKING, _CAPTCHA_SERVICES, _CHALLENGE_CODE, _CHECK_CODE, _CHECKING
 from brewdoc._urlcss import apply_display, not_hidden_by_style
+from brewdoc._urlmedia import _ATTRIBUTES
 from brewdoc._urlpolicy import (_BODY_LIMIT, _CONTENT_TAGS, _WRITES, URLPolicyError, URLResourceError,
                                 _browser_target, _error, _request_key, _script_kind, _stored_writes, _validate_url)
 from brewdoc.common import BrewdocError, _joined_url, new_tally
@@ -138,8 +139,6 @@ _ONLOAD_FUNCTION = re.compile(
 _ONLOAD_CALL = re.compile(r"\s*+MM_goToURL\('parent',\s*'([^'\\\r\n]+)'\)\s*;\s*return document\.MM_returnValue\s*+;?\s*", re.ASCII)
 # A `<noscript>` counts only without content: it may hold the only text of the page, which a failed reload would lose.
 _BLANK_PAGE = frozenset(("html", "head", "body", "meta", "title", "script", "noscript", "-comment"))
-_VOID_ELEMENTS = frozenset("area base br col embed hr img input link meta param source track wbr".split())
-_ATTRIBUTES = r"""(?:[^<>"'/]|"[^"]*"|'[^']*'|/(?!>))*+"""
 # What may stand in a head. The first anything else starts the body, and so many parts are read at most.
 # A comment without an end is no tag, else every one is searched to the end of the page.
 _HEAD_PARTS = 5000
@@ -148,10 +147,6 @@ _HEAD_PART = re.compile(r"\s+|<!--.*?-->|<(?:!(?!--)|\?)[^>]*>|<(?:/?html|head|m
 # Such a `<noscript>` stays in the head. Any other content breaks out of it and passes for text of the page.
 _HEAD_NOSCRIPT = re.compile(r"(?:\s+|<!--.*?-->|<(?:link|meta)(?=[\s/>])" + _ATTRIBUTES + "/?>"
                             r"|<style(?=[\s/>])" + _ATTRIBUTES + r">.*?</style\s*>)*+", re.DOTALL | re.I)
-# Comments, scripts and styles are matched to skip them; only CDATA and empty elements change.
-_XHTML = re.compile(r"<!--.*?(?:-->|\Z)|<(script|style)(?=[\s/>])" + _ATTRIBUTES + r">.*?(?:</\1\s*>|\Z)"
-                    r"|<!\[CDATA\[(?P<data>.*?)(?:\]\]>|\Z)"
-                    r"|<(?P<tag>[A-Za-z][\w:.-]*+)(?P<attributes>" + _ATTRIBUTES + ")/>", re.DOTALL)
 
 
 @dataclass(frozen=True)
@@ -392,19 +387,6 @@ def _sheet_url(base: str, href: str) -> tuple[str, str] | None:
         return _request_key(_validate_url(_joined_url(base, href)))
     except (ValueError, URLPolicyError):
         return None
-
-
-def _html_syntax(source: str) -> str:
-    """Rewrite XHTML empty elements and CDATA; an HTML parser would swallow the text after or inside them."""
-    def rewrite(match: re.Match) -> str:
-        """Close one empty element, or escape one CDATA section."""
-        if match["data"] is not None:
-            return escape(match["data"], quote=False)
-        if match["tag"] is None or match["tag"].lower() in _VOID_ELEMENTS:
-            return match[0]
-        return "<%s%s></%s>" % (match["tag"], match["attributes"], match["tag"])
-
-    return _XHTML.sub(rewrite, source)
 
 
 def _only_forwards(parser) -> bool:
