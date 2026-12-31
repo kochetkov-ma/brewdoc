@@ -1261,7 +1261,7 @@ def _charge(budget: dict, size: int, post: bool = False) -> None:
     kind = "post_bytes" if post else "decoded_bytes"
     budget[kind] += size
     if budget[kind] > _AGGREGATE_LIMIT:
-        raise _error("URL aggregate byte limit exceeded: %d", "resource", URLResourceError, _AGGREGATE_LIMIT)
+        raise _error("URL aggregate byte limit exceeded: %d", "resource", functools.partial(URLQuotaError, quota="bytes"), _AGGREGATE_LIMIT)
 
 
 def _post_key(request: dict) -> bytes:

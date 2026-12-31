@@ -786,7 +786,7 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
                     _validate_page(fullest, final_url)
                 stop = next((name for wire, name in _FALLBACKS.items() if message == {'kind': 'error', 'cause': wire}), None)
                 asked = message.get('cause') == getattr(quota, 'quota', None)
-                if stop is None or message['cause'] == 'script_size' and not asked:
+                if stop is None or message['cause'] in ('script_size', 'bytes') and not asked:
                     raise BrewdocError('JS resource execution refused')
                 reported = fallback = True
                 if asked:
