@@ -191,6 +191,8 @@ With `--render-js always` and a main section of 300 characters or more the scrip
 
 Else the page as loaded wins, `partial`, also if a tab, filter or page number brought text. Shorter sections are not compared word by word. Default: [other rules](#when-scripts-run).
 
+With `always` earlier text also stays if the scripts leave only a known error or loading sentence, or a login of up to six words without heading, number or full stop.
+
 ### Pages that start empty
 
 Such a page may hold a **summary for search engines**: title, description, and at least 200 characters of JSON-LD and `<noscript>` text. Hidden page text sent by React replaces the summary.

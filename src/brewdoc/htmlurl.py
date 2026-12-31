@@ -50,7 +50,7 @@ from brewdoc._urlpage import (_EMBEDDED_TEXT_LIMIT, _RECEIPT_ERROR_LIMIT, _TRACK
                               _script_gain, _script_redirect, _sheet_url, _shows_loading, _site_key, _snapshot, _unscripted,
                               _status_refusal)
 from brewdoc._urlchoice import (State, _converts, _scripts_lost_text, _shell_content, _stands_for, enriched, may_replace,
-                                only_barrier, outgrown, printable_states, readable_words, text_before)
+                                only_label, outgrown, printable_states, readable_words, text_before)
 from brewdoc._urlnotice import holds_content, only_notice
 from brewdoc._urljs import HINT_LIMIT, SCRIPT_LIMIT
 from brewdoc._urljs.causes import cause, spent_budget
@@ -2344,9 +2344,10 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                                                    route_url=route)[0], route)
 
                 plain, login = before.kind is None and not (before.sparse or before.thin), check.kind not in (None, "shell")
+                always = render_js == "always"  # Only there a mere label gives way.
                 if fullest and (before.kind == "shell" and (
                         check.kind == "shell" or check.captcha or check.kind is None and not shows_content(source, route_url))
-                        or (plain or before.kind == "shell") and only_barrier(
+                        or always and (plain or before.kind == "shell") and only_label(
                             fullest["html"], source, final_url, route_url, styles, rendered_styles, login=login)):
                     # An earlier state with content stands for a last one without.
                     earlier_route = fullest.get("route_url", final_url)
@@ -2393,7 +2394,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                 if unseen and check.kind not in (None, "shell"):
                     acquisition["challenge"], check = check.kind, before
                 if check.kind not in (None, "shell"):
-                    if plain and only_barrier(static, source, final_url, route_url, styles, rendered_styles, login=True):
+                    if always and plain and only_label(static, source, final_url, route_url, styles, rendered_styles, login=True):
                         del page["states"][1:]  # Else the login is printed as the newest state.
                     raise _page_refusal(check.kind, rendered=True)
                 elif snapshot_kind == "javascript_dom" and (
@@ -2404,7 +2405,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                         or plain
                         and (revealed and not enriched(static, source, final_url, route_url, styles, rendered_styles)
                              or _scripts_lost_text(static, source, final_url, route_url, styles, rendered_styles)
-                             or only_barrier(static, source, final_url, route_url, styles, rendered_styles))):
+                             or always and only_label(static, source, final_url, route_url, styles, rendered_styles))):
                     acquisition["challenge"] = check.captcha
                     source, check, snapshot_kind = static, replace(before, kind=None), "initial_html_content_fallback"
                     _record_partial(acquisition, snapshot_kind)
