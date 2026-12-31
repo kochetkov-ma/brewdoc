@@ -108,46 +108,47 @@ def _encrypted(key: bytes, start: bytes, data: bytes) -> bytes:
 
 def _rc4(key: bytes, data: bytes) -> bytes:
     """Encrypt or decrypt one text with a key of any length."""
-    state, stream, at, start = list(range(256)), bytearray(), 0, 1
+    state, stream, at, place, output = list(range(256)), bytearray(), 0, 1, []
     for index in range(256):
         value = state[index]
         at = (at + value + key[index % len(key)]) & 255
         state[index], state[at] = state[at], value
     at, add = 0, stream.append
-    while left := len(data) - len(stream):
-        # The list changes under its iterator, which reads each value only when its turn comes.
-        for index, value in islice(enumerate(state), start, start + left):
-            at = (at + value) & 255
-            other = state[at]
-            state[index], state[at] = other, value
-            add(state[(value + other) & 255])
-        start = 0
-    return (int.from_bytes(stream, "little") ^ int.from_bytes(data, "little")).to_bytes(len(data), "little")
+    for done in range(0, len(data), PIECE):     # one number of the whole size would need its memory four times
+        piece = data[done:done + PIECE]
+        while left := len(piece) - len(stream):
+            # The list changes under its iterator, which reads each value only when its turn comes.
+            for index, value in islice(enumerate(state), place, place + left):
+                at = (at + value) & 255
+                other = state[at]
+                state[index], state[at] = other, value
+                add(state[(value + other) & 255])
+            place = index + 1 & 255
+        output.append((int.from_bytes(stream, "little") ^ int.from_bytes(piece, "little")).to_bytes(len(piece), "little"))
+        stream.clear()
+    return b"".join(output)
 
 
 class Cipher:
     """AES in CBC mode under the names of the `cryptography` package that pdfminer calls."""
 
     def __init__(self, key: bytes, start: bytes, backend: None = None) -> None:
+        if len(key) == 64:
+            raise ValueError("Only 128, 192, and 256 bit keys are allowed for this AES mode")
+        if len(start) != 16:
+            raise ValueError("Invalid IV size (%d) for CBC." % len(start))
         self.decryptor = lambda: SimpleNamespace(update=partial(_decrypted, key, start))
         self.encryptor = lambda: SimpleNamespace(update=partial(_encrypted, key, start), finalize=bytes)
 
 
 def _aes_key(key: bytes) -> bytes:
-    """Accept the three key sizes of AES."""
-    if len(key) not in (16, 24, 32):
+    """Accept the three key sizes of AES, and the double one of XTS, which only CBC refuses."""
+    if len(key) not in (16, 24, 32, 64):
         raise ValueError("Invalid key size (%d) for AES." % (len(key) * 8))
     return key
 
 
-def _cbc_start(start: bytes) -> bytes:
-    """Accept a start vector of one block."""
-    if len(start) != 16:
-        raise ValueError("Invalid IV size (%d) for CBC." % len(start))
-    return start
-
-
-algorithms, modes = SimpleNamespace(AES=_aes_key), SimpleNamespace(CBC=_cbc_start)
+algorithms, modes = SimpleNamespace(AES=_aes_key), SimpleNamespace(CBC=bytes)
 
 
 def default_backend() -> None:
