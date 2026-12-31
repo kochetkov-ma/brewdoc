@@ -250,6 +250,11 @@ def _convert(call: Call, acquisition: dict, known: Evidence, printable: Printabl
     return code, receipt, markdown
 
 
+def _styled(styles: dict | None) -> bool | None:
+    """Tell whether the style sheets of a printed state were read, or None if there is nothing to read."""
+    return None if styles is None else bool(styles)
+
+
 def rescue(call: Call, acquisition: dict, known: Evidence, stage: str, reason: str) -> Outcome | None:
     """Print the best state of the pages that arrived, with the cause in the receipt, or return None. `known` is of the failed page."""
     before = acquisition.copy()
@@ -306,9 +311,10 @@ def rescue(call: Call, acquisition: dict, known: Evidence, stage: str, reason: s
             lacks.append((lack, address))
         if lack == "plain_text_only" and len(state.html) > _urlpolicy._BODY_LIMIT:
             lacks.append(("page_cut", address))
+        styled = None if lack == "plain_text_only" else _styled(state.sheets)
         try:
             result = _convert(call, acquisition, known, Printable(snapshot, kind, suffix, state.url),
-                              Rescued(tuple(lacks), owner.challenge or pages[-1].challenge))
+                              Rescued(tuple(lacks), owner.challenge or pages[-1].challenge, styled))
         except (BrewdocError, OSError):
             continue
         if not result[0] or acquisition["refusal_stage"] == "output":
@@ -709,7 +715,7 @@ def _page_printable(call: Call, left: Left, loaded: Loaded, ran: Ran, followed: 
             or len("".join(readable_words(covered))) < _EMBEDDED_TEXT_LIMIT):
         _compare(left, covered, view.route)
     known.waits = (scripted or picked.ending == "withdrawn" and check.thin or known.idle) and _shows_loading(snapshot, short=not scripted)
-    known.styled = None if view.styles is None else bool(view.styles)
+    known.styled = _styled(view.styles)
     acquisition["effective_base_url"] = _display_url(base)
     if loaded.uncertain:
         call.chain.notes.add(("charset_guessed", loaded.url))

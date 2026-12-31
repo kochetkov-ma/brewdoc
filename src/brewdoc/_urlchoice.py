@@ -202,17 +202,18 @@ class State:
     scripted: bool = False
     step: bool = False
 
+    @cached_property
     def sheets(self) -> dict | None:
-        """Return a copy of the styles, because a page with another sheet empties what it gets."""
+        """Return its own copy of the styles. A page with another sheet empties it."""
         return self.styles and self.styles.copy()
 
     def printed(self) -> tuple[bytes, str]:
         """Return the snapshot that is printed, with what an open dialog covers, and its base."""
-        return _urlpage._snapshot(self.html, self.url, sheets=self.sheets(), scripting=self.scripted, route_url=self.route, uncover=True)
+        return _urlpage._snapshot(self.html, self.url, sheets=self.sheets, scripting=self.scripted, route_url=self.route, uncover=True)
 
     def labels(self, bare: bool = False) -> str | None:
         """Return what `_labels_snapshot` finds."""
-        return _urlpage._labels_snapshot(self.html, self.url, self.sheets(), self.scripted, bare)
+        return _urlpage._labels_snapshot(self.html, self.url, self.sheets, self.scripted, bare)
 
     @cached_property
     def too_deep(self) -> bool:
@@ -354,7 +355,7 @@ def printable_states(states: list[State], deadline: float = math.inf) -> Iterato
                         (page, base), kind = _urlpage._snapshot(data, state.url), "embedded_data"
                     elif _lacks_text(page):
                         continue
-                check = _page_check(state.html, state.url, (), sheets=state.sheets(), scripting=state.scripted)
+                check = _page_check(state.html, state.url, (), sheets=state.sheets, scripting=state.scripted)
                 clear = not (check.kind and kind != "embedded_data" or check.asks or shows_barrier(page, state.route))
             except BrewdocError:
                 continue

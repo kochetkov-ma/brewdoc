@@ -92,6 +92,7 @@ class Rescued(NamedTuple):
     """An earlier state that is printed after a failure."""
     lacks: tuple[tuple[str, str | None], ...]
     challenge: str | None
+    styled: bool | None  # As in `Evidence`, but of this state.
 
 
 class Failed(NamedTuple):
@@ -130,7 +131,8 @@ def verdict(known: Evidence, ending: Rescued | Failed | None = None, after: Iter
         if picked.ending in ("restored", "timers", "offer") and picked.kind != "javascript_dom":
             lack = {"embedded_data": "javascript_required", "static_html": "content_not_confirmed"}.get(picked.kind)
             lacks.append((lack or picked.kind, address if lack else None))
-    if known.styled is False:
+    styled = ending.styled if isinstance(ending, Rescued) else known.styled
+    if styled is False:
         lacks.append(("stylesheet_unavailable", None))
     if known.unsure:
         lacks.append(("content_not_confirmed", address))
@@ -165,7 +167,7 @@ def verdict(known: Evidence, ending: Rescued | Failed | None = None, after: Iter
         status = "settled" if run else known.status
     errors, count = _listed(errors, count, lacks)
     return Verdict(status, next(filter(None, causes), None), shown or dropped or asked or None, errors, count,
-                   [name for name in _UNSUPPORTED[known.scripted] if not (known.styled and name == "stylesheets")])
+                   [name for name in _UNSUPPORTED[known.scripted] if not (styled and name == "stylesheets")])
 
 
 def _captcha(name: str | None) -> dict | None:
