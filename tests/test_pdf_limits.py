@@ -354,6 +354,8 @@ PLACES = {
                                   (1, {"payload_bytes": 1}, "partial", OVER % ("payload_bytes", 50_000), [200])),
     "oversized-unlisted-object-behind-33-oversized-pictures": ("drawing.pdf", PICTURES + UNLISTED, ROOMY,
         (34, {"payload_bytes": 32}, "partial", OVER % ("payload_bytes", 50_000), [200])),
+    "oversized-object-stream-behind-a-file-with-33-oversized-pictures": ("files.eml", mail(PICTURES, object_stream(60_000)), ROOMY,
+        (0, {"payload_bytes": 32}, "unavailable", OVER % ("payload_bytes", 50_000), [7])),
     "small-file-behind-a-small-file": ("files.eml", mail(SMALL, SMALL), ROOMY, (1, {}, "complete", READ, [])),
     "small-file-behind-a-file-with-an-oversized-picture": ("files.eml", mail(PICTURE, SMALL), ROOMY,
         (1, {"payload_bytes": 1}, "complete", READ, [])),

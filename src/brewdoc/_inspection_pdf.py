@@ -1282,7 +1282,7 @@ def _page_text(document, pages, objects, components, streams, context, document_
             if text.strip("\x0c\n\r\t "):
                 context.finding(document_id, "text", kind, location, text=text)
         except Exception as exc:
-            if isinstance(exc, InspectionLimit) and not _one_stream(context, exc):
+            if isinstance(exc, InspectionLimit) and not _one_stream(exc):
                 raise
             context.problem(document_id, ("text",), "PDF text unreadable: %s" % exc, location)
     return manager.named_glyphs
@@ -1309,15 +1309,9 @@ def _pdf_member_paths(roots, context):
     return paths
 
 
-def _reached(context, refusal):
-    """Find the exhausted limit that a refusal names."""
-    return next((item for item in reversed(context.exhausted) if " %s " % item["limit"] in str(refusal)),
-                context.exhausted[-1])
-
-
-def _one_stream(context, refusal):
+def _one_stream(refusal):
     """Tell a stream that does not fit from a counter that leaves nothing for the rest of the file."""
-    return _reached(context, refusal)["limit"] in ("payload_bytes", "decoded_bytes", "retained_bytes")
+    return refusal.reached["limit"] in ("payload_bytes", "decoded_bytes", "retained_bytes")
 
 
 def _half_used(context, *limits):
@@ -1338,7 +1332,7 @@ def _unpack_object(source, pdf, row, value, result, location, context, document,
                 document, "decoded-stream", location | {"encoding": "decoded"}, data=decoded,
                 artifact=result["decoded_artifact"], encoded_artifact=result["encoded_artifact"])
     except InspectionLimit as exc:
-        if not _one_stream(context, exc):
+        if not _one_stream(exc):
             raise
         context.problem(document, ("images", "inventory") if image else CAPABILITIES,
                         "PDF %s was not unpacked: %s" % ("image" if image else "stream", exc), location)
@@ -1486,9 +1480,9 @@ def _pdf_view(source, pdf, context, document, inventory, image_cache, scan_embed
         try:
             return source.decode(stream, pdf, location) if hasattr(stream, "_source_span") else _decode_stream(stream, context, location)
         except InspectionLimit as exc:
-            if not _one_stream(context, exc):
+            if not _one_stream(exc):
                 raise
-            raise _StreamTooLarge(str(exc)) from exc
+            raise _StreamTooLarge(str(exc), exc.reached) from exc
 
     def text():
         return _page_text(pdf, page_rows, objects, components, streams, context, document, sources, replays)
@@ -1504,13 +1498,13 @@ def _pdf_view(source, pdf, context, document, inventory, image_cache, scan_embed
         _image_occurrences(pdf, page_rows, objects, sources, context, document,
                            version=version, decode_stream=decode, cache=image_cache, roots=alternate, replays=replays)
     except InspectionLimit as exc:
-        if _reached(context, exc)["limit"] in ("records", "report_bytes"):
+        if exc.reached["limit"] in ("records", "report_bytes"):
             raise                                  # nothing is left for page text
         stopped = exc                              # already a gap of the images
     named = text() if named is None else named
     for work in waiting:
         _unpack_object(*work)
-    if stopped is not None and _reached(context, stopped)["limit"] != "nesting":
+    if stopped is not None and stopped.reached["limit"] != "nesting":
         raise stopped
     return named
 
@@ -1592,7 +1586,7 @@ def inspect_pdf(data: bytes, name: str, context, document: str, *, scan_embedded
     context.component(document, "pdf-source", location, data=data, artifact=artifact,
                       disposition="opaque", reason="Original admitted PDF container")
     source = read_pdf_source(data, context, document, _decode_stream)
-    if context.exhausted:
+    if source.accounting_stopped:
         return
     inventory, image_cache, embedded_seen = {}, {}, set()
     named_glyphs, replays, unopened = 0, {}, []
@@ -1608,7 +1602,7 @@ def inspect_pdf(data: bytes, name: str, context, document: str, *, scan_embedded
             if not unopened:
                 scan_embedded(payload, filename, context, **metadata)
         except InspectionLimit as exc:
-            if context.exhausted[-1]["limit"] != "documents":
+            if exc.reached["limit"] != "documents":
                 raise
             unopened.append(str(exc))
         # Attachments past the documents limit are gaps; findings and text of this file go on.
@@ -1627,10 +1621,9 @@ def inspect_pdf(data: bytes, name: str, context, document: str, *, scan_embedded
         try:
             named_glyphs += next(steps, 0)
         except InspectionLimit as exc:
-            last = _reached(context, exc)
-            context.problem(document, CAPABILITIES, str(exc), last["location"])
+            context.problem(document, CAPABILITIES, str(exc), exc.reached["location"])
             # One oversized payload ends one pass; a full counter leaves nothing for the next ones.
-            if last["limit"] != "payload_bytes":
+            if exc.reached["limit"] != "payload_bytes":
                 return
         except Exception as exc:
             context.problem(document, CAPABILITIES, "PDF revision unreadable: %s: %s" % (type(exc).__name__, exc),
