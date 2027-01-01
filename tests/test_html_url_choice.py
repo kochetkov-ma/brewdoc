@@ -329,11 +329,11 @@ ROWS = {
 def decided(loaded, last, fullest, run, more):
     """Return what the table says of the states of one page, in plain values."""
     more = {"stepped": False, "withheld": None, "always": False, "late": False, "sheets": None, "route": URL} | more
-    sheets, late, route = more.pop("sheets"), more.pop("late"), more.pop("route")
+    sheets, late, route, always = (more.pop(name) for name in ("sheets", "late", "route", "always"))
     html = {name: body and "<html><head>%s" % (body if "</head>" in body else "</head>" + body)
             for name, body in (("loaded", loaded), ("last", last), ("fullest", fullest))}
-    check = _urlpage._page_check(html["loaded"], URL, (), render_js="always" if more["always"] else "auto", sheets=sheets and dict(sheets),
-                                 own=frozenset({"fixture.test"}), scripting=more["always"])
+    check = _urlpage._page_check(html["loaded"], URL, (), render_js="always" if always else "auto", sheets=sheets and dict(sheets),
+                                 own=frozenset({"fixture.test"}), scripting=always)
     page = View(html["loaded"], URL, URL, sheets, check=check)
     states = [body and View(body, URL, route, sheets, before=check) for body in (html["last"], html["fullest"])]
     picked = choose(page, *states, run, late=lambda: late, **more)
