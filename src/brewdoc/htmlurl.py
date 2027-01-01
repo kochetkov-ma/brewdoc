@@ -252,7 +252,9 @@ def _styled(styles: dict | None) -> bool | None:
 def rescue(call: Call, acquisition: dict, stage: str, reason: str) -> Outcome | None:
     """Print the best state of the pages that arrived, with the cause in the receipt of that page, or return None."""
     before, last = acquisition.copy(), call.chain.pages[-1]
-    runs = {id(page): copy.deepcopy({name: page.receipt[name] for name in _RUN}) for page in call.chain.pages}
+    # Without a version no scripts of the page ran, also with `always`.
+    runs = {id(page): copy.deepcopy({name: page.receipt[name] for name in _RUN}) | (
+        {} if (page.receipt["engine"] or {}).get("version") else {"mode": "static", "engine": None}) for page in call.chain.pages}
     pages, owners, sound, flat, less = call.chain.pages, {}, [], [], {}
     over = re.match("HTML .* limit exceeded|URL snapshot byte limit", reason) is not None
     for owner in pages:
@@ -498,6 +500,8 @@ def _run_scripts(call: Call, loaded: Loaded, record: PageRecord, jar: CookieJar,
             return idle._replace(check=check, stopped=stopped)
     call.stage = "javascript"
     acquisition.update(_script_fields(call.soft_window))
+    version = htmljs.QUICKJS_ENGINE if os.name == "nt" else htmljs.QUICKJS_PACKAGE
+    acquisition["engine"].update({"version": version, "dom_version": htmljs.LINKEDOM_VERSION})
     known.scripted, known.idle = True, False
     parser = htmltext.LexborHTMLParser(source)
     base = _page_base(parser, final_url)
@@ -605,8 +609,6 @@ def _note_run(call: Call, loaded: Loaded, ran: Ran, record: PageRecord, acquisit
     capture, left, known = ran.capture, (ran.capture.get("left") or "").strip(), record.known
     record.states += [replace(record.states[0], html=state["html"], route=state.get("route_url", loaded.url), scripted=True)
                       for state in (capture.get("fullest"), capture) if state and state["html"] != loaded.source]
-    version = htmljs.QUICKJS_ENGINE if os.name == "nt" else htmljs.QUICKJS_PACKAGE
-    acquisition["engine"].update({"version": version, "dom_version": htmljs.LINKEDOM_VERSION})
     first, known.refused = capture.get("first_cause"), call.usage.requests_refused
     stopped = first or (cause("limit", "requests") if known.refused or known.repeated else None)  # Such a run is not quiet.
     errors = capture.get("errors", [])

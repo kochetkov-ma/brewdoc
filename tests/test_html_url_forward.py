@@ -238,6 +238,8 @@ def test_receipt_describes_the_page_that_is_printed_and_not_the_one_that_failed(
             shell, shell, ended | leads, failed | button, None, (0, "Menu\n", labels(NEXT, thrown_there, run=failed, cause=thrown))),
         "login after a page whose scripts failed": (shell, members, failed | leads, None, None, (
             0, "Members\n", told(NEXT, members, members, ("login_page", NEXT), challenge="login"))),
+        "login after a page whose scripts failed, with always": (shell, members, failed | leads, None, None, "always", (0, "Members\n", told(
+            NEXT, members, members, ("login_page", NEXT), challenge="login", **JS_ENVELOPE | {"mode": "static", "engine": None}))),
         "scripts failed, before a login": (note, silent, failed | leads, None, None, (0, "Please enable JavaScript\n", told(
             START, note, note, thrown_there, ("content_not_confirmed", START), run=failed, cause=thrown, challenge="login"))),
         "markup, before a page whose scripts failed": (opens, shell, None, failed, None, (0, TEXT_SOON, opening)),
@@ -253,19 +255,18 @@ def test_receipt_describes_the_page_that_is_printed_and_not_the_one_that_failed(
             shell, shell, ended | leads, failed | button, folder, (*unprinted, labels(NEXT, thrown_there, run=failed, cause=thrown) | unwritten)),
         "output failed, markup before a page whose scripts failed": (opens, shell, None, failed, folder, (*unprinted, opening | unwritten))}
 
-    def follow(first, second, *more):
+    def follow(first, second, ran, then, out, mode="implicit"):
         """Return the code, the text or reason and the whole acquisition of two pages with the runs of their scripts."""
-        (*runs, out), sources = more, {START: first, NEXT: second}
-        engine = dict(zip(sources, runs))
+        sources, engine = {START: first, NEXT: second}, {START: ran, NEXT: then}
         with monkeypatch.context() as patch:
             seen = wire(patch, {url: page_hop(html) for url, html in sources.items()})
             patch.setattr(htmljs, "_check_runtime", lambda **options: None)
             patch.setattr(htmljs, "render", lambda source, url, *args, **options: {"html": source} | copy.deepcopy(engine[url]))
-            code, receipt, markdown = htmlurl._run_url(START, out, render_js="implicit", body_only=True)
+            code, receipt, markdown = htmlurl._run_url(START, out, render_js=mode, body_only=True)
         assert seen == [START, NEXT], "both pages must arrive once"
         return code, readable_markdown(markdown) or receipt["reason"], receipt["acquisition"]
 
-    # WHEN Auto converts the pages
+    # WHEN the call converts the pages
     found, expected = outcomes(table, follow)
     # THEN mode, engine, counters, causes and errors are those of the printed page, and only a check or login behind it is named too
     assert found == expected, "a receipt must not tell of a page that the reader does not see"
