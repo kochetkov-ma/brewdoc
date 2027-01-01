@@ -12,8 +12,8 @@
   "delay_seconds": 3600
  },
  "known_hosts": {
-  "count": 34309,
-  "sha256": "d56e18d89813ef98c3098abe64244c7ba695dc5335c1f36d4b8c5b0410e1117c"
+  "count": 47555,
+  "sha256": "9de07f17e0d8444b07bf0146b551df234179bb0271e1044746631e8c23bc2fd5"
  },
  "unknown_program": {
   "shared_scripts": 5,
