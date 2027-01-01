@@ -182,6 +182,7 @@ WHOLE = "<main>%s</main>" % FARES + BOOT
 FIG = "<p>Fig 5 EUR</p>"
 WAITING = "<main><p>Loading\u2026</p></main>" + BOOT
 FAULT = "<main><p>An error occurred</p></main>" + BOOT
+CRASH = "<main><p>Application error: a client-side exception has occurred (see the browser console for more information).</p></main>" + BOOT
 ROBOT = "<noscript><p>Ferry line 7 costs 12 EUR. %s</p></noscript></head>" % PROSE + HCAPTCHA + "<p>Are you a robot</p>"
 LINKED = '<p>Fares</p><noscript>JavaScript must be enabled. <a href="/plain">Plain version</a></noscript><div id="x"></div>' + BOOT
 TRIP = "<main><h1>Trip</h1><p>%s</p></main>" % ("Fig 5 EUR and plum 7 EUR today. " * 20)
@@ -267,6 +268,7 @@ ROWS = {
     "10a label only": (FAULT, WAITING, None, ENDED, {"always": True}, ("last", "javascript_dom", "scripts", False, False, None, None)),
     "10a label in Auto": (LINKED, WAITING, None, ENDED, {}, ("last", "javascript_dom", "scripts", False, False, None, None)),
     "10a login after a label, timers ignored": (FAULT + HCAPTCHA, SIGN_IN, EARLY, IGNORED, {"always": True}, ("fullest", "javascript_dom", "timers", True, False, "hcaptcha", None)),
+    "10a captcha after a label, timers ignored": (CRASH, CHECKING, None, IGNORED, {"always": True}, ("loaded", FALLBACK, "timers", False, False, None, "hcaptcha")),
     "11 still a shell, content sent hidden": (STREAMED, SHELL, None, ENDED, WITHHELD, ("offer", FALLBACK, "offer", False, False, None, None)),
     "11 demand for another browser": (SHELL, OLD, None, ENDED, {}, ("refused", "shell", None, None)),
     "11 still a shell with a captcha": (FERRY, SHELL + HCAPTCHA, None, ENDED, {}, ("offer", "embedded_data", "offer", False, False, "hcaptcha", None)),
