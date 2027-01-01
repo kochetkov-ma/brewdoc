@@ -53,18 +53,27 @@ def test_capture_names_the_method_of_every_request():
                      "post": "POST", "post-without-body": "POST"}, "a POST must not pass as a GET in the evidence"
 
 
-def test_capture_runs_one_frozen_page(tmp_path):
-    # GIVEN a page with a fixed answer
+@pytest.mark.parametrize("mode, literals, decisions", [
+    pytest.param("static", [1], ["shell", "shell"], id="static-with-the-check-before-printing"),
+    pytest.param("always", [0, 1], ["shell", None], id="with-the-check-after-the-scripts", marks=native_supported),
+])
+def test_capture_runs_one_frozen_page(tmp_path, mode, literals, decisions):
+    # GIVEN a page with a fixed answer, whose script adds the first fact
+    body = """<title>Shop</title><p>Pear 8</p><div id="root"></div>
+              <script>document.querySelector("#root").innerHTML = "<main><h1>Shop</h1><p>Mint 7</p></main>"</script>"""
     page = {"id": "shop", "url": SITE + "/", "anchors": ["Mint 7", "Pear 8"],
-            "frozen": {SITE + "/": {"status": 200, "content_type": "text/html", "body": "<main><h1>Shop</h1><p>Mint 7</p></main>"}}}
+            "frozen": {SITE + "/": {"status": 200, "content_type": "text/html", "body": body}}}
     (tmp_path / "pages.json").write_text(json.dumps([page]), encoding="utf-8")
     # WHEN the tool captures it in a process of its own
     ran = subprocess.run([sys.executable, "-I", str(SCRIPT.with_name("capture.py")), str(tmp_path / "pages.json"), str(tmp_path / "out"),
-                          "--modes", "static", "--passes", "1"], capture_output=True, text=True, check=False)
-    # THEN the page is converted, and its text holds the first fact only
+                          "--modes", mode, "--passes", "1"], capture_output=True, text=True, check=False)
+    # THEN the page is converted, and the evidence holds its facts and every check in order
     assert ran.returncode == 0, ran.stderr
-    result = json.loads((tmp_path / "out/pass-1/shop/static/result.json").read_text(encoding="utf-8"))
-    assert (result["exit"], result["errors"], result.get("readable_literals")) == (0, [], [0]), "the page or its facts are wrong"
+    evidence = tmp_path / "out/pass-1/shop" / mode
+    result = json.loads((evidence / "result.json").read_text(encoding="utf-8"))
+    checks = json.loads((evidence / "trace.json").read_text(encoding="utf-8"))["checks"]
+    assert (result["exit"], result["errors"], result.get("readable_literals"), [check["decision"] for check in checks]) == (
+        0, [], literals, decisions), "the page, its facts or its checks are wrong"
 
 
 def gap(method, url, body=b"", sent=PLAIN):
