@@ -103,19 +103,9 @@ class Failed(NamedTuple):
     spent: dict | None  # The limit that the scripts of the page used up.
 
 
-class Verdict(NamedTuple):
-    """How complete a page is. The names are those of the receipt."""
-    capture_status: str
-    first_cause: dict | None
-    challenge: str | None
-    errors: list[dict]
-    error_count: int
-    unsupported_resources: list[str]
-
-
-def verdict(known: Evidence, ending: Rescued | Failed | None = None, after: Iterable[tuple[str, str | None]] = ()) -> Verdict:
-    """Say how complete a page is, and why. It alone fills these fields of a receipt. Without `ending` the chosen state is printed,
-    `after` is what its conversion found."""
+def verdict(known: Evidence, ending: Rescued | Failed | None = None, after: Iterable[tuple[str, str | None]] = ()) -> dict:
+    """Return the fields of a receipt that say how complete a page is, and why. Nothing else fills them. Without `ending` the chosen
+    state is printed, `after` is what its conversion found."""
     run, picked, address, lacks = known.run, known.picked, known.address, [*known.lacks]
     # Whether scripts brought nothing better to a page with little text. Of a short page they leave no trace then.
     kept = picked and picked.ending == "withdrawn" and not (picked.doubt or known.waits)
@@ -166,8 +156,9 @@ def verdict(known: Evidence, ending: Rescued | Failed | None = None, after: Iter
     else:
         status = "settled" if run else known.status
     errors, count = _listed(errors, count, lacks)
-    return Verdict(status, next(filter(None, causes), None), shown or dropped or asked or None, errors, count,
-                   [name for name in _UNSUPPORTED[known.scripted] if not (styled and name == "stylesheets")])
+    return {"capture_status": status, "first_cause": next(filter(None, causes), None), "challenge": shown or dropped or asked or None,
+            "errors": errors, "error_count": count,
+            "unsupported_resources": [name for name in _UNSUPPORTED[known.scripted] if not (styled and name == "stylesheets")]}
 
 
 def _captcha(name: str | None) -> dict | None:

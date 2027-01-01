@@ -235,7 +235,7 @@ def _convert(call: Call, acquisition: dict, known: Evidence, printable: Printabl
                                 "final_url": acquisition["final_url"]})
     if code != 0:
         refusal = conversion_refusal(receipt["reason"])
-        acquisition.update(verdict(known, rescued)._asdict(), capture_status="refused",
+        acquisition.update(verdict(known, rescued), capture_status="refused",
                            refusal_stage="output" if receipt["reason"].startswith("output ") else "conversion")
         receipt.update(reason=str(refusal), hint=refusal.hint)
         return code, receipt, markdown
@@ -243,7 +243,7 @@ def _convert(call: Call, acquisition: dict, known: Evidence, printable: Printabl
     if not _succeeded(acquisition["http_status"]):
         found.append("redirect_stopped" if acquisition["http_status"] in _REDIRECTS else "http_status_error")
         receipt["reason"] += ". HTTP status %d" % acquisition["http_status"]
-    acquisition.update(verdict(known, rescued, [(category, acquisition["final_url"]) for category in found])._asdict())
+    acquisition.update(verdict(known, rescued, [(category, acquisition["final_url"]) for category in found]))
     if acquisition["capture_status"] == "partial":
         receipt["reason"] += ". Partial page capture. Some content may be missing."
     return code, receipt, markdown
@@ -341,7 +341,7 @@ def _refuse(call: Call, acquisition: dict, known: Evidence, exc: Exception, fina
     # Scripts that led to this page may have spent what the call has.
     spent = spent_budget(exc) if scripts or led and stage == "resource" else None
     scripts = scripts or spent is not None
-    acquisition.update(verdict(known, Failed(stage, resource_url and _display_url(resource_url), getattr(exc, "challenge", None), spent))._asdict())
+    acquisition.update(verdict(known, Failed(stage, resource_url and _display_url(resource_url), getattr(exc, "challenge", None), spent)))
     refusal = acquisition_refusal(exc, stage, scripts=scripts, private=options.allow_private is True)
     suffix = getattr(exc, "document_suffix", suffix)
     route = _html_receipt_route(options.article, options.links) if suffix == ".html" else ROUTES[suffix]

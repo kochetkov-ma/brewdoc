@@ -5,7 +5,7 @@
 from brewdoc._urldecision import Choice, Run
 from brewdoc._urljs.causes import cause
 from brewdoc._urlpage import PageCheck
-from brewdoc._urlreceipt import _UNSUPPORTED, Evidence, Failed, Rescued, Verdict, verdict
+from brewdoc._urlreceipt import _UNSUPPORTED, Evidence, Failed, Rescued, verdict
 from table_contract import outcomes
 
 PAGE = "https://fixture.test/article"
@@ -33,9 +33,10 @@ def state(ending="scripts", kind="javascript_dom", *, captcha=None, thin=False, 
 
 
 def said(status, first=None, challenge=None, *errors, scripts=True, styled=False, count=None):
-    """Return a whole verdict."""
-    return Verdict(status, first, challenge, list(listed(errors)), len(errors) if count is None else count,
-                   [name for name in _UNSUPPORTED[scripts] if not (styled and name == "stylesheets")])
+    """Return all fields that the verdict fills."""
+    return {"capture_status": status, "first_cause": first, "challenge": challenge, "errors": list(listed(errors)),
+            "error_count": len(errors) if count is None else count,
+            "unsupported_resources": [name for name in _UNSUPPORTED[scripts] if not (styled and name == "stylesheets")]}
 
 
 ENDED, FAILED = run(partial=False), run(BROKEN, SCRIPT)
