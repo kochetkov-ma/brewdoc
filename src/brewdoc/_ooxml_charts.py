@@ -9,7 +9,7 @@ from collections.abc import Callable
 from xml.etree.ElementTree import Element
 
 from brewdoc._number_format import format_number, parse_format
-from brewdoc.common import BrewdocError, _AddedCells, _local_name, _optional_xml_part, _ZipBudget
+from brewdoc.common import _COMPATIBILITY, BrewdocError, _AddedCells, _local_name, _optional_xml_part, _ZipBudget
 
 FILE_CHART_CELLS = 200_000    # all printed charts of a file: the last index of each times its series
 # Every series of these has one value for each category.
@@ -32,8 +32,8 @@ def _points(source: Element | None, date1904: bool = False, *, dates: bool = Tru
         raise ValueError("no stored points of one level")
     shared, found = data.findtext("{*}formatCode") or "", {}
     for point in data.iterfind("{*}pt"):
-        index, text = int(point.get("idx", "")), point.findtext("{*}v") or ""
-        if index < 0 or index in found:
+        digits, text = point.get("idx", ""), point.findtext("{*}v") or ""
+        if not (digits.isascii() and digits.isdigit()) or (index := int(digits)) in found:
             raise ValueError("damaged index of a point")
         if kind.startswith("num"):
             code = parse_format(point.get("formatCode") or shared)
@@ -62,6 +62,8 @@ def chart_rows(root: Element | None, added: _AddedCells, room: int) -> list[list
         raise ValueError("a chart without plain categories")
     system = root.find("{*}date1904")
     date1904 = system is not None and system.get("val", "1") in ("1", "true")
+    if any(plot.find(_COMPATIBILITY + "AlternateContent//{*}ser") is not None for plot in plots):
+        raise ValueError("a series that only some programs read")
     series = [item for plot in plots for item in plot.iterfind("{*}ser")]
     values = [_points(item.find("{*}val"), date1904) for item in series]
     categories = [points for item in series if (points := _points(item.find("{*}cat"), date1904, dates=False))]
