@@ -670,7 +670,7 @@ def iter_content(segments, context, location, *, resolve_color, version, decode)
                 raise ContentError(exc.reason, start, end, segments=cursor.spans(start, end)) from exc
             cursor.location = location
         else:
-            if value.name in (b"ID", b"EI", b"]", b">>", b"{", b"}"):
+            if value.name in (b"ID", b"EI", b"]", b">>", b"{", b"}") or not value.name.isascii():
                 cursor.fail("unexpected content operator", start)
             span = [start if first is None else first, end]
             record = {"operator": value.name.decode("ascii"), "operands": _plain(operands),
