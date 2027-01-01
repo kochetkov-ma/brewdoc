@@ -126,32 +126,32 @@ def _two_pages(first, second=None):
 GOOD, LATER = _picture(b"\x01\x02"), _picture(b"\x03\x04")
 START = len(GOOD)
 LZW = _literal_lzw(b"\x05\x06").hex().encode() + b">"
-# codec, samples, reason, known part of the span: a parameter may be refused before or behind the samples
+# codec, samples, reason, known part of the span (a parameter may be refused before the samples), pages that keep the picture before
 BROKEN = {
-    "hex-digit": (b"/F /AHx ", b"0g02>", "PDF ASCIIHex stream has an invalid digit", [START, START + 43]),
-    "ascii85-group-above-its-range": (b"/F /A85 ", b"uuuuu~>", "PDF ASCII85 stream has an invalid group", [START, START + 45]),
-    "ascii85-last-group-above-its-range": (b"/F /A85 ", b"uuuu~>", "PDF ASCII85 stream has an invalid group", [START, START + 44]),
-    "ascii85-letter": (b"/F /A85 ", b"ab\x7fcd~>", "PDF ASCII85 stream has an invalid group", [START, START + 45]),
-    "lzw-parameter-is-a-name": (b"/F [/AHx /LZW] /DP [null << /EarlyChange /bad >>] ", LZW, "invalid LZW EarlyChange", [START]),
-    "lzw-parameter-is-a-list": (b"/F [/AHx /LZW] /DP [null << /EarlyChange [] >>] ", LZW, "invalid LZW EarlyChange", [START]),
-    "fax-parameters-are-a-number": (b"/F [/AHx /CCF] /DP [null 1] ", b"00>", "invalid inline DecodeParms", [START]),
-    "flate-behind-hex": (b"/F [/AHx /Fl] ", b"00112233>", "PDF Flate stream has invalid data", [START, START + 53]),
-    "outer-flate": (b"/F /Fl ", b"\x78\x9cBROKEN", "invalid inline Flate framing", [START, START + 42]),
+    "hex-digit": (b"/F /AHx ", b"0g02>", "PDF ASCIIHex stream has an invalid digit", [START, START + 43], ()),
+    "ascii85-group-above-its-range": (b"/F /A85 ", b"uuuuu~>", "PDF ASCII85 stream has an invalid group", [START, START + 45], ()),
+    "ascii85-last-group-above-its-range": (b"/F /A85 ", b"uuuu~>", "PDF ASCII85 stream has an invalid group", [START, START + 44], ()),
+    "ascii85-letter": (b"/F /A85 ", b"ab\x7fcd~>", "PDF ASCII85 stream has an invalid group", [START, START + 45], ()),
+    "lzw-parameter-is-a-name": (b"/F [/AHx /LZW] /DP [null << /EarlyChange /bad >>] ", LZW, "invalid LZW EarlyChange", [START], ()),
+    "lzw-parameter-is-a-list": (b"/F [/AHx /LZW] /DP [null << /EarlyChange [] >>] ", LZW, "invalid LZW EarlyChange", [START], ()),
+    "fax-parameters-are-a-number": (b"/F [/AHx /CCF] /DP [null 1] ", b"00>", "invalid inline DecodeParms", [START], ()),
+    "flate-behind-hex": (b"/F [/AHx /Fl] ", b"00112233>", "PDF Flate stream has invalid data", [START, START + 53], ()),
+    "outer-flate": (b"/F /Fl ", b"\x78\x9cBROKEN", "invalid inline Flate framing", [START, START + 42], (1, 2)),
 }
 OFFSETS = re.compile(r"PDF content at \d+:\d+: ")
 TOO_LARGE = _picture(zlib.compress(bytes(1_500)).hex().encode() + b">", b"/F [/AHx /Fl] ")
 # objects, limits, known part of the span, (pictures, reason, pages of the gap with their stream, places in the summary, limits)
 PARTLY_READ = {
     name: (_two_pages(GOOD + _picture(samples, codec) + LATER), None, span, (
-        [(page, 4, 1, b"\x01\x02") for page in (1, 2)], reason, [(page, 4) for page in (1, 2)], "`page 1`, `page 2`", []))
-    for name, (codec, samples, reason, span) in BROKEN.items()} | {
+        [(page, 4, 1, b"\x01\x02") for page in kept], reason, [(page, 4) for page in (1, 2)], "`page 1`, `page 2`", []))
+    for name, (codec, samples, reason, span, kept) in BROKEN.items()} | {
     "picture-above-the-limit": (_two_pages(GOOD + TOO_LARGE, LATER), {"payload_bytes": 1_200}, [], (
-        [(1, 4, 1, b"\x01\x02"), (2, 6, 1, b"\x03\x04")], "inspection payload_bytes limit exceeded: 1200",
+        [(2, 6, 1, b"\x03\x04")], "inspection payload_bytes limit exceeded: 1200",
         [(1, 4)], "`page 1`", ["payload_bytes"])),
 }
 
 
-def test_a_broken_inline_picture_keeps_those_before_it_and_names_every_page(tmp_path):
+def test_a_broken_inline_picture_names_every_page_and_costs_no_other_stream(tmp_path):
     # GIVEN pages whose content holds a good inline picture before one that is broken or above a limit
     path = tmp_path / "pictures.pdf"
 
@@ -169,13 +169,13 @@ def test_a_broken_inline_picture_keeps_those_before_it_and_names_every_page(tmp_
 
     # WHEN each file is inspected
     actual, known = outcomes(PARTLY_READ, read)
-    # THEN the earlier picture keeps its bytes on each page, and the gap names page, stream and reason in our words
+    # THEN only a picture without a provable end keeps those before it, and the gap names page, stream and reason in our words
     expected = {}
     for name, (pictures, reason, pages, places, limits) in known.items():
         gap = reason, [(*page, "Page/Contents", PARTLY_READ[name][2]) for page in pages]
-        expected[name] = (pictures, {"inventory": ("unavailable", *gap), "images": ("partial", *gap)},
+        expected[name] = (pictures, {"inventory": ("unavailable", *gap), "images": (("unavailable", "partial")[bool(pictures)], *gap)},
                           ["- Source check incomplete in %s: `%s`" % (places, reason)], limits)
-    assert actual == expected, "one broken picture must cost neither the pictures before it nor the place of the gap"
+    assert actual == expected, "one broken picture must cost neither another stream nor the place of the gap"
 
 
 def _book(contents, shared, last, form=GOOD):
@@ -200,9 +200,9 @@ CROWDED = {
     "pictures-above-the-report-limit": (
         _book([4, 5, 5], WORDS % b"First" + GOOD * 200 + _picture(b"0g02>", b"/F /AHx "), WORDS % b"Later"),
         {"report_bytes": 300_000}, ([(1, "First\n"), (2, "Later\n"), (3, "Later\n")], {4: 1})),
-    "one-image-drawn-above-the-report-limit": (
-        _book([4, 5, 5], WORDS % b"First" + b"/A Do " * 200, WORDS % b"Later") | {6: _stream(b"\x01", PIXEL)},
-        {"report_bytes": 300_000}, ([(1, "First\n"), (2, "Later\n"), (3, "Later\n")], {4: 1})),
+    "operators-above-the-record-limit": (
+        _book([4, 5, 5], WORDS % b"First" + b"q Q " * 2_125 + _picture(b"0g02>", b"/F /AHx "), WORDS % b"Later"),
+        {"records": 25_000}, ([(1, "First\n"), (2, "Later\n"), (3, "Later\n")], {4: 1})),
     "pictures-above-the-record-limit": (
         _book([4, 5, 5], WORDS % b"First" + GOOD * 200 + b"q Q " * 1_500 + _picture(b"0g02>", b"/F /AHx "), WORDS % b"Later"),
         {"records": 25_000}, ([(1, "First\n"), (2, "Later\n"), (3, "Later\n")], {4: 1})),

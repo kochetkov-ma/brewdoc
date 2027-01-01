@@ -455,11 +455,10 @@ class _StreamTooLarge(InspectionLimit):
 class _ImageOccurrences:
     """Replay admitted source content while keeping payload inventory physically distinct."""
 
-    def __init__(self, pdf, pages, objects, sources, context, document, version, decode_stream, cache,
-                 roots, replays, text):
+    def __init__(self, pdf, pages, objects, sources, context, document, version, decode_stream, cache, roots, replays):
         self.pdf, self.pages, self.objects, self.sources = pdf, pages, objects, sources
         self.context, self.document, self.version = context, document, version
-        self.decode_stream, self.cache, self.replays, self.text = decode_stream, cache, replays, text
+        self.decode_stream, self.cache, self.replays = decode_stream, cache, replays
         self.parsed, self.interpretations, self.content_seen, self.annotations_seen = {}, set(), set(), set()
         self.active_fonts, self.active_declarations = set(), set()
         location = {"kind": "pdf", "dictionary_path": "Images/AlternateRoots"}
@@ -682,7 +681,10 @@ class _ImageOccurrences:
                 # Kept without the traceback, whose frames hold the content.
                 failure, program = exc.with_traceback(None), None
                 failure.__cause__ = failure.__context__ = None
-            self.context.charge("records", 1, location)
+                if type(exc) is not ContentError:
+                    records = None                 # a replay could use up what page text needs
+            if records is not None:
+                self.context.charge("records", 1, location)
             self.parsed[key] = records, None, failure
             # Past half the record limit another whole revision rarely fits, so storing would mostly hold memory.
             if (self.replays is not None and program and self.context.consumed["records"] * 2 < self.context.limits["records"]
@@ -721,14 +723,8 @@ class _ImageOccurrences:
                                  resource_owner=bundle["owner"], resource_path=bundle["path"])
         return inventory
 
-    def text_first(self):
-        """Have page text read before pictures take the second half of a limit they share with it."""
-        if _half_used(self.context, *TEXT_LIMITS):
-            self.text()
-
     def occurrence(self, stream, scope, path, kind, bundle, invocation, *, record=None, resource_name=None):
         """Link declarations and invocations to existing encoded source inventory."""
-        self.text_first()
         source = self.source(stream)
         base = record["segments"][0]["source"] if record is not None else source["location"]
         location = self.location(base, **scope, occurrence_kind=kind, dictionary_path=path,
@@ -855,11 +851,12 @@ class _ImageOccurrences:
 
     def unreadable(self, reason, location, scope, path):
         """Name the page, the path and, if known, the span of content that could not be read."""
-        span = {}
+        fields = scope | {"dictionary_path": path}
+        place = self.location(location, **fields)
         if isinstance(reason, ContentError):
-            location = reason.segments[0]["source"] if reason.segments else location
-            span = {"decoded_span": reason.span, "source_segments": reason.segments}
-        self.problem(reason, self.location(location, **scope, dictionary_path=path, **span))
+            origin = reason.segments[0]["source"] if reason.segments else location
+            place = origin | fields | {"decoded_span": reason.span, "source_segments": reason.segments}
+        self.problem(reason, place)
 
     def visit(self, streams, scope, path, fallback, invocation, ancestry, *, replay):
         """Parse source once, then replay every invocation with active-ancestry cycles."""
@@ -891,6 +888,8 @@ class _ImageOccurrences:
             (records, sources, failure), interpretation = self.parse(streams, bundle, location)
             if failure is not None:
                 self.unreadable(failure, location, scope, path)
+            if records is None:
+                return
             xobjects = self.value(bundle["values"].get("XObject", {}))
             if not isinstance(xobjects, dict):
                 raise BrewdocError("PDF XObject resources is not a dictionary")
@@ -899,7 +898,6 @@ class _ImageOccurrences:
                                          operator_ordinal=record["operator_ordinal"], operator_span=record["span"],
                                          source_segments=record["segments"])
                 if record["operator"] == "BI":
-                    self.text_first()
                     inventory = self.inline(record, interpretation, bundle)
                     if replay:
                         here = self.location(record["segments"][0]["source"], **scope, occurrence_kind="inline",
@@ -1032,10 +1030,9 @@ class _ImageOccurrences:
             raise
 
 
-def _image_occurrences(pdf, pages, objects, sources, context, document, *, version, decode_stream, cache,
-                       roots=(), replays=None, text=lambda: None):
+def _image_occurrences(pdf, pages, objects, sources, context, document, *, version, decode_stream, cache, roots=(), replays=None):
     """Inspect one admitted revision view; only inline identity and plain programs survive it."""
-    _ImageOccurrences(pdf, pages, objects, sources, context, document, version, decode_stream, cache, roots, replays, text).run()
+    _ImageOccurrences(pdf, pages, objects, sources, context, document, version, decode_stream, cache, roots, replays).run()
 
 
 def _spent(context, used):
@@ -1323,9 +1320,6 @@ def _one_stream(refusal):
     return refusal.reached["limit"] in ("payload_bytes", "decoded_bytes", "retained_bytes")
 
 
-TEXT_LIMITS = ("decoded_bytes", "retained_bytes", "records", "report_bytes")      # shared by images and page text
-
-
 def _half_used(context, *limits):
     """Tell whether images could take what findings and page text still need from one of these limits."""
     return any(context.consumed[name] * 2 > context.limits[name] for name in limits)
@@ -1496,35 +1490,29 @@ def _pdf_view(source, pdf, context, document, inventory, image_cache, scan_embed
                 raise
             raise _StreamTooLarge(str(exc), exc.reached) from exc
 
-    named = []
-
     def text():
-        """Read page text once, whichever step asks for it first."""
-        if not named:
-            named.append(None)                     # stays so if a limit ends it
-            named[0] = _page_text(pdf, page_rows, objects, components, streams, context, document, sources, replays)
+        return _page_text(pdf, page_rows, objects, components, streams, context, document, sources, replays)
 
     # Page content has no type of its own: it is every stream that names none, and every form.
     content = sum(len(value.data or b"") for value in objects.values() if isinstance(value, PDFStream) and (
         _name(value.attrs.get("Subtype")) == "Form" or not value.attrs.keys() & {"Type", "Subtype", "Length1", "N"}))
     # Images read the content again, and on real pages 0.9 to 2 bytes of it cost them one record.
-    if content > context.remaining("records") * 1.3 or _half_used(context, *TEXT_LIMITS):
-        text()
-    stopped = None
+    first = content > context.remaining("records") * 1.3 or _half_used(
+        context, "decoded_bytes", "retained_bytes", "records", "report_bytes")
+    named, stopped = text() if first else None, None
     try:
         _image_occurrences(pdf, page_rows, objects, sources, context, document,
-                           version=version, decode_stream=decode, cache=image_cache, roots=alternate,
-                           replays=replays, text=text)
+                           version=version, decode_stream=decode, cache=image_cache, roots=alternate, replays=replays)
     except InspectionLimit as exc:
-        if exc.reached["limit"] in ("records", "report_bytes") or named == [None]:
-            raise                                  # nothing is left for page text, or it stopped itself
+        if exc.reached["limit"] in ("records", "report_bytes"):
+            raise                                  # nothing is left for page text
         stopped = exc                              # already a gap of the images
-    text()
+    named = text() if named is None else named
     for work in waiting:
         _unpack_object(*work)
     if stopped is not None and stopped.reached["limit"] != "nesting":
         raise stopped
-    return named[0]
+    return named
 
 
 def _passes(source, view):
