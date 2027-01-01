@@ -574,7 +574,7 @@ def _follow(call: Call, arrival: Arrival, loaded: Loaded, ran: Ran, record: Page
                               (capture.get("fullest") or capture)["html"], target, early=early, auto=loaded.render_js == "auto")
             visits, here, there = chain.visits, _request_key(final_url), _request_key(target)
             # Scripts open only new addresses or reload their own page once, as cookies may change with every answer.
-            if leaves.follow and (
+            if leaves and (
                     there not in visits or there == here and here not in chain.reloaded
                     and chain.may_reload and not ran.asked and not jar.told_by_scripts()):
                 if there == here:

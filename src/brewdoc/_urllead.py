@@ -58,15 +58,14 @@ _BLANK_PAGE = frozenset(("html", "head", "body", "meta", "title", "script", "nos
 
 
 class Leaves(NamedTuple):
-    """Whether to follow the scripts of a page to an address, and which words that leaves behind."""
-    follow: bool
+    """What a page leaves behind when its scripts lead on."""
     words: frozenset[str]  # Of the page as browsers show it. A page that takes their place is in doubt.
-    unscripted: frozenset[str] = frozenset()  # What it holds for readers without scripts. An empty word stands for data.
-    early: bool = False  # Whether its scripts wrote more after they left.
+    unscripted: frozenset[str]  # What it holds for readers without scripts. An empty word stands for data.
+    early: bool  # Whether its scripts wrote more after they left.
 
 
-def leads_on(page: View, last: View, fullest: str, target: str, *, early: bool, auto: bool) -> Leaves:
-    """Decide whether the scripts of a page lead to a checked address. Every rule about that stands here.
+def leads_on(page: View, last: View, fullest: str, target: str, *, early: bool, auto: bool) -> Leaves | None:
+    """Return what a page leaves behind if its scripts lead to a checked address, or None if it stays. Every rule about that stands here.
     `last` and `fullest` are its states after them, `early` tells that they left before it showed text, `auto` the mode of the call."""
     url, check, own_site = page.url, page.check, _site_key(target) == _site_key(page.url)
     follow, words = _script_redirect([page.html, last.html, fullest], url, target)
@@ -80,15 +79,12 @@ def leads_on(page: View, last: View, fullest: str, target: str, *, early: bool, 
     if check.thin and not check.few or not follow:
         # A page with little text is what the reader asked for, unless it only offers what the script takes.
         follow, words = _chosen_link(page.html, url, target)
-        if follow and enriched(page, last):
-            follow = False  # Its scripts wrote content beside the links.
-    if not follow:
-        return Leaves(False, words)
-    # Auto would print words for readers without scripts, so no login or few words replace them.
-    unscripted = filter(str.isalnum, _unscripted(_fallback_in_body(page.html), url, target)) if auto else ()
-    if _shell_content(page.html):  # Data counts more than such words beside it.
-        unscripted = ("",)
-    return Leaves(True, words, frozenset(unscripted), early)
+        if not follow or enriched(page, last):  # Its scripts wrote content beside the links.
+            return None
+    # Auto would print words for readers without scripts, so no login or few words replace them. Data beside them counts more.
+    unscripted = ("",) if _shell_content(page.html) else (
+        filter(str.isalnum, _unscripted(_fallback_in_body(page.html), url, target)) if auto else ())
+    return Leaves(words, frozenset(unscripted), early)
 
 
 def words_stay(page: View, target: str, words: frozenset[str]) -> bool:

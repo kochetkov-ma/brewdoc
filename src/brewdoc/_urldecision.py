@@ -117,7 +117,6 @@ def choose(page: View, last: View | None, fullest: View | None, run: Run | None,
             if notice and only_notice(new.snapshot(uncover=True)[0], new.route):  # Row 10. What a dialog covers will be printed too.
                 return Refusal(check, check.captcha, notice)
 
-    @cache
     def offered() -> tuple[str, str] | None:
         """Return what the page holds without its scripts. Beside a check its text counts too, however short."""
         offer = data()
