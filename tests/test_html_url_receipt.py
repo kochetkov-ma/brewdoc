@@ -74,6 +74,8 @@ ROWS = {
     "captcha instead of the page, another check": ({"run": ENDED, "picked": state("restored", FALLBACK, dropped="hcaptcha")} | CHECK, None, (),
                                                    said("partial", HCAPTCHA, "hcaptcha", (FALLBACK, None))),
     "login instead of the page": ({"run": ENDED, "picked": state("offer", "static_html", dropped="login")}, None, (), said("partial", None, "login", UNSURE)),
+    "login instead of the page, check asked by a script": (
+        {"run": ENDED, "picked": state("offer", "static_html", dropped="login"), "withheld": "cloudflare"}, None, (), said("partial", CLOUDFLARE, "login", UNSURE)),
     "data of a shell": ({"run": ENDED, "picked": state("offer", "embedded_data")}, None, (), said("partial", None, None, ("javascript_required", PAGE))),
     "short page kept": ({"run": run(None, ("ephemeral_storage_only", None)), "picked": KEPT}, None, (), said("static")),
     "short page kept in doubt": ({"run": FAILED, "picked": KEPT._replace(doubt=True)}, None, (), said("partial", BROKEN, None, SCRIPT, UNSURE)),
@@ -82,7 +84,16 @@ ROWS = {
     "little text kept, check": ({"run": FAILED, "picked": THIN} | CHECK, None, (), said("partial", CLOUDFLARE, "cloudflare", SCRIPT)),
     "little text kept, captcha": ({"run": ENDED, "picked": THIN._replace(dropped="hcaptcha", doubt=True)}, None, (), said("partial", HCAPTCHA, "hcaptcha", UNSURE)),
     "little text kept, login": ({"run": ENDED, "picked": THIN._replace(dropped="login", doubt=True)}, None, (), said("partial", None, "login", UNSURE)),
+    "little text kept, login, check asked by a script": (
+        {"run": ENDED, "picked": THIN._replace(dropped="login", doubt=True), "withheld": "cloudflare"}, None, (), said("partial", None, "login", UNSURE)),
+    "little text kept, login, check": ({"run": ENDED, "picked": THIN._replace(dropped="login", doubt=True)} | CHECK, None, (),
+                                       said("partial", CLOUDFLARE, "login", UNSURE)),
+    "little text kept, login, loading, check asked by a script": (
+        {"run": ENDED, "picked": THIN._replace(dropped="login", doubt=True), "waits": True, "withheld": "cloudflare"}, None, (),
+        said("partial", CLOUDFLARE, "login", UNSURE)),
     "little text kept, loading": ({"run": ENDED, "picked": THIN, "waits": True}, None, (), said("partial", LOADING)),
+    "little text kept, loading, check asked by a script": ({"run": ENDED, "picked": THIN, "waits": True, "withheld": "cloudflare"}, None, (),
+                                                           said("partial", CLOUDFLARE, "cloudflare")),
     "earlier state": ({"run": run(None, SCRIPT, (CUT, None), fallback=CUT), "picked": state(earlier=True)}, None, (), said("partial", None, None, SCRIPT, UNSURE)),
     "styles read": ({"run": ENDED, "styled": True}, None, (), said("settled", styled=True)),
     "styles missing": ({"run": ENDED, "styled": False}, None, (), said("partial", None, None, ("stylesheet_unavailable", None))),
@@ -94,6 +105,13 @@ ROWS = {
     "rescued, captcha": ({"run": FAILED, "picked": None}, Rescued((("captcha", PAGE),), "hcaptcha", None), (), said("partial", HCAPTCHA, "hcaptcha", SCRIPT, ("captcha", PAGE))),
     "rescued, login": ({"idle": True, "picked": None}, Rescued((("login_page", PAGE),), "login", None), (),
                        said("partial", NOT_STARTED, "login", ("login_page", PAGE))),
+    "rescued from a login, check": ({"run": ENDED, "picked": None} | CHECK, Rescued((("login_page", PAGE),), "login", None), (),
+                                    said("partial", None, "login", ("login_page", PAGE))),
+    "rescued from a notice, check": ({"run": ENDED, "picked": None} | CHECK, Rescued((("notice_only", PAGE),), None, None), (),
+                                     said("partial", CLOUDFLARE, "cloudflare", ("notice_only", PAGE))),
+    "rescued after its conversion, login behind it, check asked by a script": (
+        {"run": ENDED, "withheld": "cloudflare"}, Rescued((("engine_stopped", PAGE),), "login", None), (),
+        said("partial", CLOUDFLARE, "login", ("engine_stopped", PAGE))),
     "rescued with its styles": ({"picked": None}, Rescued((("login_page", PAGE),), "login", True), (), said("partial", None, "login", ("login_page", PAGE), styled=True)),
     "rescued without its styles": ({"picked": None}, Rescued((("login_page", PAGE),), "login", False), (),
                                    said("partial", None, "login", ("stylesheet_unavailable", None), ("login_page", PAGE))),
@@ -101,6 +119,10 @@ ROWS = {
                                               said("partial", None, None, ("plain_text_only", PAGE))),
     "refused": ({"run": FAILED, "picked": None}, Failed("no_readable_text", PAGE, None, None), (), said("refused", BROKEN, None, ("no_readable_text", PAGE))),
     "refused, captcha": ({"run": FAILED, "picked": None}, Failed("challenge", PAGE, "hcaptcha", None), (), said("refused", HCAPTCHA, "hcaptcha", ("challenge", PAGE))),
+    "refused, check": ({"run": FAILED, "picked": None} | CHECK, Failed("no_readable_text", PAGE, None, None), (),
+                       said("refused", BROKEN, None, ("no_readable_text", PAGE))),
+    "refused, login, check": ({"run": FAILED, "picked": None} | CHECK, Failed("login", PAGE, "login", None), (),
+                              said("refused", BROKEN, "login", ("login", PAGE))),
     "refused at a limit": ({"idle": True, "picked": None}, Failed("resource", PAGE, None, REQUESTS), (), said("refused", REQUESTS, None, ("resource", PAGE))),
 }
 

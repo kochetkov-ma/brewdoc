@@ -207,6 +207,9 @@ def test_mark_of_a_check_costs_no_page_its_scripts_or_text(monkeypatch):
             0, "partial", "recaptcha", ("Kettles",))),
         "words that lead to a page with a box": ((PLAIN + "<p>Kettles from Lisbon</p>", leads), {
             "shop": SHORT + "<p>We send from Porto.</p>" + BOX["recaptcha"]}, (0, "partial", "recaptcha", (*both, "Porto"))),
+        "words that lead to an error beside an unseen check": ((PLAIN + "<p>Kettles from Lisbon</p>", leads), {
+            "shop": '<div id="root"></div><script>%s%s</script>' % (write("<p>Something went wrong</p>").replace("'x'", "'root'", 1), ask % "verify")}, (
+            0, "partial", None, ("Kettles",))),
         "few words outgrown by a question": (("<main><p>Kettles</p><div id=x></div></main><script src=/app.js></script>",
             "document.querySelector('main').innerHTML=%s;" % json.dumps(QUESTION)), {}, (
             0, "partial", "recaptcha", ("Kettles",))),

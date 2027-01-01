@@ -108,7 +108,8 @@ def verdict(known: Evidence, ending: Rescued | Failed | None = None, after: Iter
     state is printed, `after` is what its conversion found."""
     run, picked, address, lacks = known.run, known.picked, known.address, [*known.lacks]
     # Whether scripts brought nothing better to a page with little text. Of a short page they leave no trace then.
-    kept = picked and picked.ending == "withdrawn" and not (picked.doubt or known.waits)
+    withdrawn = picked and picked.ending == "withdrawn" and not known.waits
+    kept = withdrawn and not picked.doubt
     if kept and not picked.check.thin:
         run = None
     first, errors, count = (run.cause, [*run.errors], run.count) if run else (None, [], 0)
@@ -132,8 +133,12 @@ def verdict(known: Evidence, ending: Rescued | Failed | None = None, after: Iter
 
     shown = ending.challenge if ending else picked and picked.check.captcha
     dropped = picked and picked.dropped
-    asked = known.led_to or (None if kept else known.withheld)  # Many pages with little text ask a check in the background.
-    met = _captcha(dropped) or _captcha(asked)
+    # Many pages with little text ask a check in the background.
+    asked = known.led_to or (None if kept or withdrawn and picked.check.thin else known.withheld)
+    if isinstance(ending, Failed):  # It names only what refused it: the page that led here takes that for its own barrier.
+        dropped = asked = None
+    # Where a login left nothing to choose, no check stood in the way.
+    met = _captcha(dropped) or (None if shown == "login" and not picked else _captcha(asked))
     # The first cause is the first of these: what the reader sees or can act on stands before what may follow from it.
     causes = (_captcha(shown),
               cause("limit", "timers") if picked and picked.ending == "timers" else None,
