@@ -28,8 +28,8 @@ _FAR_DATE = r"expires=[A-Z][a-z]{2}, \d\d[ -][A-Z][a-z]{2}[ -](?:20[3-9]|2[1-9]\
 _COOKIE_TEXT = (
     r"\s*document\.cookie\s*=\s*" + _COOKIE + r"""(?=;(?:[^"']*;)?\s*path=/)"""
     r"""(?:;\s*(?:path=/|max-age=[1-9]\d*+|expires=[\d*]++|""" + _FAR_DATE + r"""))+(?P=quote)\s*;\s*""" + _RELOAD)
-# Exceptions for two known sites: three spellings of "set this cookie for the whole site, load again", each a whole script.
-# The list is closed, because unknown bot checks look the same.
+# Exceptions for two known sites, whose pages end in an error without them: three spellings of "set this cookie for the whole
+# site, load again", each a whole script. The list is closed, because unknown bot checks look the same.
 _COOKIE_RELOADS = tuple(re.compile(script, re.ASCII) for script in (
     r"\s*document\.cookie\s*=\s*" + _COOKIE + r"""(?P=quote)\s*\+\s*(?P<rest>["']);\s*""" + _FAR_DATE +
     r";\s*path=/(?P=rest)\s*;\s*" + _RELOAD,
@@ -65,8 +65,8 @@ class Leaves(NamedTuple):
 
 
 def leads_on(page: View, last: View, fullest: str, target: str, *, early: bool, auto: bool) -> Leaves | None:
-    """Return what a page leaves behind if its scripts lead to a checked address, or None if it stays. Every rule about that stands here.
-    `last` and `fullest` are its states after them, `early` tells that they left before it showed text, `auto` the mode of the call."""
+    """Return what a page leaves behind if its scripts lead to a checked address (`early`: before it showed text), or None if it stays.
+    `last` and `fullest` are its states after them. `_urlchain` follows HTML and the fixed scripts, `htmlurl` decides on reloads."""
     url, check, own_site = page.url, page.check, _site_key(target) == _site_key(page.url)
     follow, words = _script_redirect([page.html, last.html, fullest], url, target)
     if early := early and not follow and own_site:

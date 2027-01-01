@@ -444,6 +444,7 @@ def _url_visibility(parser, html: str, *, checking: bool = False, sheets=None, b
     if (uncover and parser.body is not None
             and re.search("aria-hidden", html, re.I) and re.search("dialog|aria-modal", html, re.I)):
         _uncover(parser)
+    # Marks of libraries on very many sites, not of single ones: without them their ads and consent dialogs are printed as text.
     if not any(marker in html for marker in ("adsbygoogle", "WPAdBlock", "onetrust-banner-sdk")):
         return False
     slots = parser.css('ins.adsbygoogle[data-ad-client][data-ad-slot],'

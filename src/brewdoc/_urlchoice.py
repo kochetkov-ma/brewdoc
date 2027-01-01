@@ -416,6 +416,7 @@ def may_replace(page: bytes, url: str, old: Iterable[str], least: int = 0) -> bo
             and not shows_barrier(page, url))
 
 
+# Counted as words, the `{{price}}` that any template engine leaves until its scripts ran would keep the filled page out.
 def _unfilled(text: str) -> bool:
     """Tell whether a text is mostly templates that no script filled: no number and no more words than templates beside them."""
     rest, count = _UNFILLED.subn(" ", text) if "{{" in text else (text, 0)
