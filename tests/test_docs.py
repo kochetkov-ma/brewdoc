@@ -12,7 +12,7 @@ import pytest
 
 import brewdoc
 from brewdoc import _inspection_common, _inspection_mail, _inspection_workbook, _urlfetch
-from brewdoc import _pdf_columns, _pdf_filters, _pdf_forms, _pdf_tables, _pdf_xref
+from brewdoc import _ooxml_charts, _pdf_columns, _pdf_filters, _pdf_forms, _pdf_tables, _pdf_xref
 from brewdoc import _urlcookie, _urlcss, _urljs, _urlnet, _urlpolicy, common, eml, epub, htmltext
 from brewdoc import htmlurl, odf, pdf, sheets
 from brewdoc._urljs import native
@@ -117,7 +117,8 @@ LIMITS = {
         number(ZIP["members"]), size(ZIP["member_bytes"]), size(ZIP["consumed_bytes"]),
         number(ZIP["document_elements"]), number(ZIP["total_elements"]), number(ZIP["document_characters"]),
         number(ZIP["total_characters"]), number(ZIP["depth"]),
-        number(common.ADDED_CELLS), *TABLE_LIMITS, number(odf.EXPANDED_MAX_CHARACTERS)],
+        number(common.ADDED_CELLS), number(_ooxml_charts.FILE_CHART_CELLS), number(_ooxml_charts.FILE_CHART_TEXT),
+        *TABLE_LIMITS, number(odf.EXPANDED_MAX_CHARACTERS)],
     "Workbooks": [number(_inspection_workbook.MAX_GRID_CELLS), number(sheets.MAX_DENSE_CELLS),
                   size(sheets.MAX_VBA_PROJECT_BYTES)],
     "HTML": [size(htmltext._INPUT_BYTE_LIMIT), number(htmltext._ELEMENT_LIMIT), number(htmltext._DEPTH_LIMIT),

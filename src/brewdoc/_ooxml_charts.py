@@ -5,13 +5,14 @@
 from __future__ import annotations
 
 import zipfile
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from xml.etree.ElementTree import Element
 
 from brewdoc._number_format import format_number, parse_format
 from brewdoc.common import _COMPATIBILITY, BrewdocError, _AddedCells, _local_name, _optional_xml_part, _ZipBudget
 
 FILE_CHART_CELLS = 200_000    # all printed charts of a file: the last index of each times its series
+FILE_CHART_TEXT = 5_000_000   # characters in their names, categories and formatted values, before escaping
 # Every series of these has one value for each category.
 CATEGORY_PLOTS = {name + "Chart" for name in """
     bar bar3D line line3D area area3D pie pie3D ofPie doughnut radar stock surface surface3D""".split()}
@@ -19,9 +20,9 @@ CATEGORY_PLOTS = {name + "Chart" for name in """
 BESIDE_PLOTS = {"layout", "catAx", "valAx", "serAx", "dTable", "spPr", "extLst"}
 
 
-def _points(source: Element | None, date1904: bool = False, *, dates: bool = True) -> dict[int, str]:
+def _points(source: Element | None, room: int, date1904: bool = False, *, dates: bool = True) -> dict[int, str]:
     """Return the stored texts or formatted numbers of a `c:cat`, `c:val` or `c:tx` by index.
-    Without `dates` a number with a date format raises ValueError."""
+    More than `room` characters, or without `dates` a number with a date format, raise ValueError."""
     data = next(iter(() if source is None else source), None)
     if data is None:
         return {}
@@ -40,19 +41,27 @@ def _points(source: Element | None, date1904: bool = False, *, dates: bool = Tru
             if not dates and code.kind in ("date", "datetime"):
                 raise ValueError("dates as categories")
             text = format_number(text, code, date1904)
+        room -= len(text)
+        if room < 0:
+            raise ValueError("too many characters")
         found[index] = text
     return found
 
 
-def _series_name(series: Element) -> str:
+def _size(texts: Iterable[str]) -> int:
+    """Count the characters of cells."""
+    return sum(map(len, texts))
+
+
+def _series_name(series: Element, room: int) -> str:
     """Return the stored name of a series, or "" without one."""
     if series.find("{*}tx/{*}strRef/{*}strCache") is None:
         return series.findtext("{*}tx/{*}v") or ""
-    return " ".join(text for _index, text in sorted(_points(series.find("{*}tx")).items()))
+    return " ".join(text for _index, text in sorted(_points(series.find("{*}tx"), room).items()))
 
 
-def chart_rows(root: Element | None, added: _AddedCells, room: int) -> list[list[str]]:
-    """Return a header with the series and a row for each category; count at most `room` cells before building them.
+def chart_rows(root: Element | None, added: _AddedCells, room: int, letters: int) -> list[list[str]]:
+    """Return a header with the series and a row for each category, of at most `room` values and `letters` characters.
     Raise ValueError for a missing chart and for one whose stored values do not fit one such table."""
     if root is None:
         raise ValueError("no readable chart part")
@@ -65,16 +74,25 @@ def chart_rows(root: Element | None, added: _AddedCells, room: int) -> list[list
     if any(plot.find(_COMPATIBILITY + "AlternateContent//{*}ser") is not None for plot in plots):
         raise ValueError("a series that only some programs read")
     series = [item for plot in plots for item in plot.iterfind("{*}ser")]
-    values = [_points(item.find("{*}val"), date1904) for item in series]
-    categories = [points for item in series if (points := _points(item.find("{*}cat"), date1904, dates=False))]
-    if not any(any(points.values()) for points in values) or any(points != categories[0] for points in categories):
-        raise ValueError("no values, or series with different categories")
-    labels = categories[0] if categories else {}
+    names, labels, values = [], {}, []
+    for item in series:                           # each text is counted before the next one is kept
+        names.append(_series_name(item, letters))
+        letters -= len(names[-1])
+        values.append(_points(item.find("{*}val"), letters, date1904))
+        letters -= _size(values[-1].values())
+        points = _points(item.find("{*}cat"), _size(labels.values()) if labels else letters, date1904, dates=False)
+        if points and labels and points != labels:
+            raise ValueError("series with different categories")
+        if points and not labels:
+            labels = points
+            letters -= _size(labels.values())
+    if letters < 0 or not any(any(points.values()) for points in values):
+        raise ValueError("too many characters, or no values")
     count = max(map(max, filter(None, (labels, *values)))) + 1
     if count * len(series) > room:
         raise ValueError("too many cells")
     added.charge(count * len(series))
-    return [["", *map(_series_name, series)],
+    return [["", *names],
             *([labels.get(index, ""), *(points.get(index, "") for points in values)] for index in range(count))]
 
 
@@ -82,17 +100,21 @@ def fill_charts(units: list[tuple[int, str, list[tuple]]], package: zipfile.ZipF
                 added: _AddedCells, tally: dict, write: Callable[[str], str]) -> None:
     """Replace each `("chart", part)` block by a table, or remove it if the chart gives none.
     Call it after every other part is read and every other table is charged; `write` cleans and escapes a cell."""
-    room = FILE_CHART_CELLS
+    room, letters, refused = FILE_CHART_CELLS, FILE_CHART_TEXT, set()
     for _ordinal, _label, blocks in units:
         pending, blocks[:] = blocks[:], []
         for block in pending:
             if block[0] == "chart":
-                root = _optional_xml_part(package, block[1], budget)
+                part = block[1]
+                if part in refused:               # the room only shrinks, so do not read it again
+                    continue
                 try:
-                    rows = chart_rows(root, added, room)
+                    rows = chart_rows(_optional_xml_part(package, part, budget), added, room, letters)
                 except (BrewdocError, ValueError):    # the line of the chart stands before this block
+                    refused.add(part)
                     continue
                 room -= (len(rows) - 1) * (len(rows[0]) - 1)
+                letters -= sum(map(_size, rows))
                 tally["tables"] += 1
                 tally["chart_tables"] = tally.get("chart_tables", 0) + 1
                 block = ("table", [[write(text) for text in row] for row in rows], *block[2:])
