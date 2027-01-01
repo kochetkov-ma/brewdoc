@@ -10,7 +10,6 @@ import unicodedata
 from bisect import bisect_right
 from collections import Counter
 from itertools import pairwise, zip_longest
-from typing import NamedTuple
 
 from brewdoc._vendor.pdfplumber.utils import extract_text, get_bbox_overlap
 
@@ -30,12 +29,6 @@ GRID_ROW_SHARE = 3       # and one row in this many must, or the band is prose b
 LABEL_GAP = 0.35         # in sizes of the smaller sign: a narrower gap over the edge of an empty column is inside a text
 TABLE_CAPTION_RE = re.compile(r"^\s*table\s+\d+", re.I)
 TEXT_TABLE = {"vertical_strategy": "text", "horizontal_strategy": "text"}
-TABLE_NUMBER_RE = re.compile(r"\s*(?i:table)\s+((?:[A-Z][-.]?)?\d+(?:[.-]\d+)*[A-Za-z]?|[IVXLC]+)\b")
-CONTINUED_RE = re.compile(r"^\W*cont(?:inued|['\u2019]?d|\.)\W*(?:$|(?:on|from)\b)"
-                          r"|(?:[-\u2010-\u2015(\[]|^\s*table\s+\S+)\s*cont(?:inued|['\u2019]?d|\.)(?!\w)", re.I)
-SAME_EDGE = 1.0          # in points: the parts of one table are drawn from the same measures
-MARGIN_LINES = 3         # a running head has fewer lines, a paragraph that starts in the margin this many
-PAGE_END = 0.2           # share of a page at its foot and its head where a table can run over the break
 
 
 def _cell_texts(table) -> list[list[str | None]]:
@@ -77,67 +70,6 @@ class Grid(list):
     headed = False
     edges = ()              # the places of its column edges, none in a table read from its text alone
     box = None              # its place on the page, with its caption
-
-
-class Part(NamedTuple):
-    """A table at the end or the start of a page, with what stands around it as (text, in the margin)."""
-    edges: list[float]
-    header: list[str] | None
-    headed: bool
-    top: float              # in heights of the page, as `bottom`
-    bottom: float
-    above: list[tuple[str, bool]]
-    below: list[tuple[str, bool]]
-    number: str | None
-
-
-def page_parts(page, blocks) -> tuple[Part | None, Part | None]:
-    """The first and the last table of a page, None for one without column edges."""
-    at = [index for index, (kind, _) in enumerate(blocks) if kind == "table"]
-    if not at:
-        return None, None
-    _, head, _, foot = page.bbox
-
-    def around(some):
-        # A block that is no text stands between two tables like text, and so does a paragraph set into the margin.
-        lines = [line for kind, lines in some for line in (lines if kind == "text" else [None])]
-        edge = [line for line in lines if getattr(line, "margin", False)]
-        running = len({round(line.bottom) for line in edge if not (
-            CONTINUED_RE.search(line.text) or TABLE_NUMBER_RE.match(line.text))}) < MARGIN_LINES
-        return [(getattr(line, "text", line) or "", running and getattr(line, "margin", False)) for line in lines]
-
-    def part(index, before, after):
-        rows = blocks[index][1]
-        if not getattr(rows, "edges", None):
-            return None
-        above = around(blocks[before:index])
-        numbers = [match[1] for text, _ in above if (match := TABLE_NUMBER_RE.match(text))]
-        return Part(rows.edges, rows[0] if any(rows[0]) else None, rows.headed, (rows.box[1] - head) / (foot - head),
-                    (rows.box[3] - head) / (foot - head), above, around(blocks[index + 1:after]), numbers[-1] if numbers else None)
-
-    first = part(at[0], 0, at[1] if at[1:] else None)
-    return first, part(at[-1], at[-2] + 1, None) if at[1:] else first
-
-
-def continued(first: Part, second: Part) -> Part | None:
-    """The second part with the header and number of the first if one table goes on over the page break, else None."""
-    if len(first.edges) < 3 or len(first.edges) != len(second.edges) or any(
-            abs(a - first.edges[0] - b + second.edges[0]) > SAME_EDGE for a, b in zip(first.edges, second.edges)):
-        return None
-    between = first.below + second.above
-    says = any(CONTINUED_RE.search(text) for text, _ in between)
-    if second.number != first.number and second.number and (first.number or not says):
-        return None
-    if second.above and TABLE_NUMBER_RE.match(second.above[-1][0]):
-        between.pop()       # the title of the second part
-    if any(not CONTINUED_RE.search(text) and (not margin or TABLE_NUMBER_RE.match(text)) for text, margin in between):
-        return None
-    # Only the first part may mark its header; the second then starts with a record.
-    same = second.header in (None, first.header) or first.headed and not second.headed
-    if not says and not (same and first.bottom >= 1 - PAGE_END and second.top <= PAGE_END):
-        return None
-    return second._replace(header=first.header or second.header, headed=first.headed or second.headed,
-                           number=first.number or second.number)
 
 
 def _inside(char, box):

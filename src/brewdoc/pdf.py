@@ -55,9 +55,8 @@ def _render_pdf(path: Path, _sheets=None, *, preserve_unicode: bool = True) -> R
         from brewdoc._vendor import pdfplumber
         from brewdoc._vendor.pdfminer.pdftypes import resolve1
         from brewdoc._pdf_filters import page_limit
-        from brewdoc._pdf_layout import PAGE_NUMBER_RE, furniture, kept_lines, render_page
+        from brewdoc._pdf_layout import PAGE_NUMBER_RE, continued, furniture, kept_lines, page_parts, render_page
         from brewdoc._pdf_lines import _clean
-        from brewdoc._pdf_open_tables import continued, page_parts
         from brewdoc._pdf_page import _inline_layout, _late_trailers, _named_codes, _turned
         from brewdoc._pdf_structure import structure
     except ImportError as exc:
