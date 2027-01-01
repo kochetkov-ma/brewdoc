@@ -262,10 +262,12 @@ TEXTS = {
     '\ufeffé\r\nhttps://one.invalid/x\rhttps://two.invalid/y?x=1#z\nhttps://two.invalid/y?x=1#z': [
         ("text_url", "https://one.invalid/x", 2, 1, 7, 28), ("text_url", "https://two.invalid/y?x=1#z", 2, 23, 29, 56),
         ("text_url", "https://two.invalid/y?x=1#z", 3, 1, 57, 84)],
+    "y <b title='>'> <c@d.ee>": [("email_autolink", "mailto:c@d.ee", 1, 18, 17, 23)],
     'é\r\n<contact@example.invalid>': [("email_autolink", "mailto:contact@example.invalid", 2, 2, 5, 28)],
     **dict.fromkeys(('`<contact@example.invalid>`', '```\n<contact@example.invalid>\n```', '    <contact@example.invalid>',
                      r'\<contact@example.invalid>', '<span title="<contact@example.invalid>">text</span>',
-                     '<div>\n<contact@example.invalid>\n</div>', '<a@-bad.invalid>'), []),
+                     '<div>\n<contact@example.invalid>\n</div>', '<a@-bad.invalid>', "<a title='>' x='<c@d.ee>'>y",
+                     '<a title=">" x="<c@d.ee>">y', '<pre> <c@d.ee> </pre>'), []),
 }
 
 
@@ -282,11 +284,11 @@ def test_text_targets_have_exact_kinds_lines_columns_and_byte_spans():
 
 
 def test_plain_mail_text_keeps_its_charset_and_never_becomes_a_script():
-    # GIVEN mail text in a legacy charset with an address and literal script markup
-    source = '<https://example.invalid/цель>\r\n<script>literal()</script>'.encode("cp1251")
+    # GIVEN mail text in a legacy charset with an address, literal script markup and an address in a comment that never ends
+    source = '<https://example.invalid/цель>\r\n<script>literal()</script>\r\na <!-- <c@d.ee>'.encode("cp1251")
     # WHEN only its targets are inspected
     context, _document = inspected(source, inspect_plain_targets, location={"mime_path": "1.2"}, charset="windows-1251")
-    # THEN the address is the only finding, with its original bytes and part
+    # THEN the first address is the only finding, with its original bytes and part
     assert ([(item["target"], item["location"]["mime_path"], cut(source, item)) for item in context.findings],
             context.payloads) == (
         [("https://example.invalid/цель", "1.2", "https://example.invalid/цель".encode("cp1251"))], {}), (

@@ -168,22 +168,27 @@ BOOT = '<script src="/boot.js"></script>'
 HCAPTCHA = '<div class="h-captcha"></div><script src="https://js.hcaptcha.com/1/api.js"></script>'
 CHECKING = HCAPTCHA + "<p>Verify you are human</p>"
 SIGN_IN = "<title>Login</title></head><form><input type=password></form>"
+MEMBERS = SIGN_IN + "<p>Members only</p>"
 SHELL = '<div id="root"></div>' + BOOT
 FERRY = '<div id="root"></div><noscript><p>Ferry line 7 costs 12 EUR</p></noscript>' + BOOT
 STORY = ('<script type="application/ld+json">{"@type":"Article","headline":"Ferry","articleBody":"%s"}</script>' % ("The ferry runs 9 times a day. " * 12)) + SHELL
+STREAMED = '<main><template id="B:1"></template></main><div hidden id="S:1"><p>%s</p></div>' % HISTORY + BOOT
 OUT_OF_SIGHT = '<div id="app"><div style="position:absolute;width:1px;height:1px;overflow:hidden"><h1>Station</h1></div></div>' + BOOT
 SPARSE = '<main><p>Pear 8 EUR</p><div id="x"></div></main>' + BOOT
 CRUMB = '<main><p>Home page</p><div id="x"></div></main>' + BOOT
 UNFILLED = '<img src="/a.png" alt="{{%s}}">' % " ".join("a" * 240)  # Its text counts as words only after the scripts.
 THIN = "<main><p>Pear 8 EUR each</p></main>" + BOOT
 WHOLE = "<main>%s</main>" % FARES + BOOT
+FIG = "<p>Fig 5 EUR</p>"
 WAITING = "<main><p>Loading\u2026</p></main>" + BOOT
 FAULT = "<main><p>An error occurred</p></main>" + BOOT
 ROBOT = "<noscript><p>Ferry line 7 costs 12 EUR. %s</p></noscript></head>" % PROSE + HCAPTCHA + "<p>Are you a robot</p>"
 LINKED = '<p>Fares</p><noscript>JavaScript must be enabled. <a href="/plain">Plain version</a></noscript><div id="x"></div>' + BOOT
 TRIP = "<main><h1>Trip</h1><p>%s</p></main>" % ("Fig 5 EUR and plum 7 EUR today. " * 20)
+STATION = "<main><p>Station nine</p></main>"
 EARLY = "<main><p>Early bird 4</p></main>"
 WRONG = "<main><h1>Something went wrong</h1><p>Please try again later.</p></main>"
+OLD = "<h1>Your browser is unsupported</h1>"
 COOKIES = '<div role="dialog" aria-modal="true"><p>We use cookies on this site. Accept all</p><button>Accept all</button></div>'
 CROWDED = "<table><tr>%s</tr>%s</table>" % ("<td>7</td>" * 101, "<tr><td>8</td></tr>" * 1000)  # Read, but too large to convert.
 SHEET, OTHER = '<link rel="stylesheet" href="/s.css"></head>', '<link rel="stylesheet" href="/other.css"></head>'
@@ -193,71 +198,79 @@ ENDED = Run(settled=True, partial=False, quiet=True, errors=(), timers_ignored=F
 BROKEN = ENDED._replace(settled=False, partial=True, quiet=False, errors=FAILED)
 CUT = BROKEN._replace(errors=(), fallback="initial_html_timeout_fallback")
 IGNORED = ENDED._replace(timers_ignored=True)
+WITHHELD = {"withheld": "cloudflare"}
 
 # Name -> page as loaded, last and fullest state, run, further arguments -> state, kind, ending, earlier, doubt, captcha of the page, dropped.
 # Of a refusal: kind of the page, captcha or check, notice.
 ROWS = {
     "no scripts ran": (WHOLE, None, None, None, {}, ("loaded", "static_html", "loaded", False, False, None, None)),
     "no engine, data": (STORY, None, None, None, {}, ("offer", "embedded_data", "offer", False, False, None, None)),
-    "no engine, words without scripts": (FERRY, None, None, None, {}, ("refused", "shell", None, None)),
+    "no engine, check that it would have answered": (FERRY, None, None, None, WITHHELD, ("refused", "shell", "cloudflare", None)),
     "1 last state does not convert": (OUT_OF_SIGHT, CROWDED, None, ENDED, {}, ("loaded", "static_html", "offer", False, False, None, None)),
     "1 fullest state does not convert": (OUT_OF_SIGHT, SHELL, CROWDED, ENDED, {}, ("loaded", "static_html", "offer", False, False, None, None)),
-    "1 the page it led to failed": (SHELL, CROWDED, None, ENDED, {"stepped": True}, ("loaded", "static_html", "offer", False, False, None, None)),
-    "2 last state is a shell": (SHELL, SHELL, EARLY, ENDED, {}, ("fullest", "javascript_dom", "scripts", True, False, None, None)),
+    "1 the page it led to failed": (LINKED, CROWDED, None, BROKEN, {"stepped": True}, ("loaded", "static_html", "offer", False, False, None, None)),
+    "1 both later states convert": (OUT_OF_SIGHT, SHELL, STATION, ENDED, {}, ("fullest", "javascript_dom", "scripts", True, False, None, None)),
+    "2 last state is a shell, page given back": (SHELL, SHELL, EARLY, CUT, {}, ("fullest", "javascript_dom", "scripts", True, False, None, None)),
     "2 last state shows a captcha": (SHELL, CHECKING, EARLY, ENDED, {}, ("fullest", "javascript_dom", "scripts", True, False, "hcaptcha", None)),
-    "2 last state without content": (SHELL, COOKIES, EARLY, ENDED, {}, ("fullest", "javascript_dom", "scripts", True, False, None, None)),
-    "2 fullest state is a login": (SHELL, SHELL, SIGN_IN, ENDED, {}, ("refused", "shell", None, None)),
-    "2 no shell": (WHOLE, WHOLE, EARLY, ENDED, {}, ("loaded", "javascript_dom", "scripts", False, False, None, None)),
-    "2 few words of the fullest state": (STORY, SHELL, "<main><p>Station nine</p></main>", ENDED, {}, ("offer", "embedded_data", "offer", True, False, None, None)),
-    "3 text added": (SPARSE, SPARSE + "<p>Fig 5 EUR</p>", None, ENDED, {}, ("last", "javascript_dom", "scripts", False, False, None, None)),
+    "2 last state without content, fullest with a captcha": (SHELL, COOKIES, EARLY + HCAPTCHA, ENDED, {}, ("fullest", "javascript_dom", "scripts", True, False, "hcaptcha", None)),
+    "2 fullest state is a login": (SHELL, SHELL, MEMBERS, ENDED, {}, ("refused", "shell", None, None)),
+    "2 no shell": (THIN + HCAPTCHA, THIN + HCAPTCHA, EARLY, ENDED, {"always": True}, ("loaded", "javascript_dom", "scripts", False, False, "hcaptcha", None)),
+    "2 few words of the fullest state": (STORY, SHELL, STATION, ENDED, {}, ("offer", "embedded_data", "offer", True, False, None, None)),
+    "3 text added after an error": (SPARSE, SPARSE + FIG, None, BROKEN, {}, ("last", "javascript_dom", "scripts", False, False, None, None)),
     "3 text added, an answer is missing": (
-        SPARSE, SPARSE + "<p>Fig 5 EUR</p>", None, ENDED._replace(unanswered=True), {}, ("last", "javascript_dom", "scripts", False, True, None, None)),
-    "3 nothing changed": (SPARSE, SPARSE, None, ENDED, {}, ("loaded", "static_html", "withdrawn", False, False, None, None)),
+        SPARSE, SPARSE + FIG, None, ENDED._replace(unanswered=True), {}, ("last", "javascript_dom", "scripts", False, True, None, None)),
+    "3 text added beside a captcha": (SPARSE, SPARSE + FIG + HCAPTCHA, None, ENDED, {}, ("last", "javascript_dom", "scripts", False, True, "hcaptcha", None)),
+    "3 text added beside a loading label": (SPARSE, SPARSE + FIG + "<p>Loading\u2026</p>", None, ENDED, {}, ("last", "javascript_dom", "scripts", False, True, None, None)),
+    "3 nothing changed beside templates": (UNFILLED + CRUMB, UNFILLED + CRUMB, None, ENDED, {}, ("loaded", "static_html", "withdrawn", False, False, None, None)),
     "3 nothing changed after an error": (SPARSE, SPARSE, None, BROKEN, {}, ("loaded", "static_html", "withdrawn", False, True, None, None)),
     "3 text lost": (SPARSE, EARLY, None, ENDED, {}, ("loaded", "static_html", "withdrawn", False, True, None, None)),
-    "3 login": (SPARSE, SIGN_IN, None, ENDED, {}, ("loaded", "static_html", "withdrawn", False, True, None, "login")),
-    "3 few words outgrown": (CRUMB, TRIP, None, ENDED, {}, ("last", "javascript_dom", "scripts", False, True, None, None)),
+    "3 long login with the text": (CRUMB, SIGN_IN + CRUMB + TRIP * 4, None, ENDED, {}, ("loaded", "static_html", "withdrawn", False, True, None, "login")),
+    "3 few words outgrown beside a captcha": (CRUMB, TRIP + HCAPTCHA, None, ENDED, {}, ("last", "javascript_dom", "scripts", False, True, "hcaptcha", None)),
     "3 few words outgrown by a check": (CRUMB, CHECKING + TRIP, None, ENDED, {}, ("loaded", "static_html", "withdrawn", False, True, None, "hcaptcha")),
-    "4 text added": (THIN, THIN + "<p>Fig 5 EUR</p>", None, ENDED, {}, ("last", "javascript_dom", "scripts", False, False, None, None)),
-    "4 text added too late": (THIN, THIN + "<p>Fig 5 EUR</p>", None, ENDED, {"late": True}, ("loaded", "static_html", "withdrawn", False, False, None, None)),
-    "4 error added": (THIN, WRONG, None, ENDED, {}, ("loaded", "static_html", "withdrawn", False, False, None, None)),
-    "4 login": (THIN, SIGN_IN, None, ENDED, {}, ("loaded", "static_html", "withdrawn", False, True, None, "login")),
+    "4 text added": (THIN, THIN + FIG, None, ENDED, {}, ("last", "javascript_dom", "scripts", False, False, None, None)),
+    "4 text added too late": (THIN, THIN + FIG, None, ENDED, {"late": True}, ("loaded", "static_html", "withdrawn", False, False, None, None)),
+    "4 long login with the text": (THIN, SIGN_IN + THIN + TRIP * 4, None, ENDED, {}, ("loaded", "static_html", "withdrawn", False, True, None, "login")),
     "4 captcha": (THIN, CHECKING, None, ENDED, {}, ("loaded", "static_html", "withdrawn", False, True, None, "hcaptcha")),
     "5 text gone, timers ignored": (WHOLE, "<main></main>", None, IGNORED, {}, ("loaded", FALLBACK, "timers", False, False, None, None)),
-    "5 login, timers ignored": (WHOLE, SIGN_IN, None, IGNORED, {}, ("loaded", FALLBACK, "timers", False, False, None, None)),
+    "5 login with the text, timers ignored": (WHOLE, SIGN_IN + WHOLE, None, IGNORED, {}, ("loaded", FALLBACK, "timers", False, False, None, None)),
     "5 captcha, timers ignored": (WHOLE, CHECKING, None, IGNORED, {}, ("loaded", FALLBACK, "timers", False, False, None, "hcaptcha")),
     "6 login": (WHOLE, SIGN_IN, None, ENDED, {}, ("refused", "login", None, None)),
-    "6 login instead of a shell": (SHELL, SIGN_IN, None, ENDED, {}, ("refused", "login", None, None)),
-    "6 login instead of text out of sight": (OUT_OF_SIGHT, SIGN_IN + "<p>Members only</p>", None, ENDED, {}, ("loaded", "static_html", "offer", False, False, None, "login")),
-    "7 old browser": (THIN, "<h1>Your browser is unsupported</h1>", None, ENDED, {"always": True}, ("loaded", FALLBACK, "restored", False, False, None, None)),
-    "7 main section emptied": (WHOLE, "<main></main>" + BOOT, None, ENDED, {}, ("loaded", FALLBACK, "restored", False, False, None, None)),
+    "6 login instead of a shell, timers ignored": (SHELL, SIGN_IN, EARLY, IGNORED, {}, ("refused", "login", None, None)),
+    "6 login instead of text out of sight": (OUT_OF_SIGHT, MEMBERS, None, ENDED, {}, ("loaded", "static_html", "offer", False, False, None, "login")),
+    "7 old browser": (THIN, OLD, None, ENDED, {"always": True}, ("loaded", FALLBACK, "restored", False, False, None, None)),
+    "7 old browser as before": (OLD, OLD, None, ENDED, {"always": True}, ("loaded", "javascript_dom", "scripts", False, False, None, None)),
     "7 main section of few words emptied": (UNFILLED + CRUMB, UNFILLED + "<main></main>" + BOOT, None, ENDED, {}, ("loaded", FALLBACK, "restored", False, True, None, None)),
     "7 failed start beside a link": (LINKED, LINKED, None, BROKEN, {"always": True}, ("loaded", FALLBACK, "restored", False, False, None, None)),
     "7 the same at another address": (LINKED, LINKED, None, BROKEN, {"always": True, "route": URL + "/deep"}, ("loaded", "javascript_dom", "scripts", False, False, None, None)),
     "7 page given back": (LINKED, LINKED, None, BROKEN._replace(fallback=CUT.fallback), {"always": True}, ("loaded", CUT.fallback, "scripts", False, False, None, None)),
     "8 text gone": (WHOLE, TRIP, None, ENDED, {}, ("loaded", FALLBACK, "restored", False, False, None, None)),
-    "8 captcha in its place": (WHOLE, CHECKING, None, ENDED, {}, ("loaded", FALLBACK, "restored", False, False, None, "hcaptcha")),
-    "8 page given back": (WHOLE, WHOLE, None, CUT, {}, ("loaded", CUT.fallback, "scripts", False, False, None, None)),
+    "8 captcha beside the text": (THIN, THIN + HCAPTCHA, None, ENDED, {"always": True}, ("loaded", FALLBACK, "restored", False, False, None, "hcaptcha")),
+    "8 captcha beside more text": (THIN, THIN + FIG + HCAPTCHA, None, ENDED, {"always": True}, ("last", "javascript_dom", "scripts", False, False, "hcaptcha", None)),
     "8 page given back with a captcha": (ROBOT, ROBOT, None, CUT, {}, ("loaded", CUT.fallback, "scripts", False, False, "hcaptcha", None)),
-    "9 only a notice": (STORY, WRONG, None, ENDED, {}, ("offer", "embedded_data", "offer", False, False, None, None)),
-    "9 few words of an unsettled page": (STORY, "<main><p>Station nine</p></main>", None, BROKEN, {}, ("offer", "embedded_data", "offer", False, False, None, None)),
-    "9 few words of a settled page": (STORY, "<main><p>Station nine</p></main>", None, ENDED, {}, ("last", "javascript_dom", "scripts", False, False, None, None)),
+    "9 only a notice, content sent hidden": (STREAMED, WRONG, None, ENDED, WITHHELD, ("offer", FALLBACK, "offer", False, False, None, None)),
+    "9 notice longer than the words": (LINKED, WRONG, None, ENDED, WITHHELD, ("loaded", "static_html", "offer", False, False, None, None)),
+    "9 few words of a settled page": (STORY, STATION, EARLY, ENDED, {}, ("last", "javascript_dom", "scripts", False, False, None, None)),
     "9 text out of sight stays": (OUT_OF_SIGHT, "<main><p>Hall 31</p></main>", None, ENDED, {}, ("loaded", "static_html", "offer", False, False, None, None)),
     "9 captcha lacks the words": (FERRY, CHECKING, None, ENDED, {}, ("offer", "embedded_data", "offer", False, False, None, "hcaptcha")),
-    "9 captcha with the words": (FERRY, HCAPTCHA + "<p>Verify you are human. Ferry line 7 costs 12 EUR</p>", None, ENDED, {}, ("last", "javascript_dom", "scripts", False, False, "hcaptcha", None)),
-    "9 check that it would have answered": (FERRY, "<main><p>Station nine</p></main>", None, BROKEN, {"withheld": "cloudflare"}, ("offer", "embedded_data", "offer", False, False, None, None)),
-    "10 only an error": (SHELL, WRONG, None, ENDED, {}, ("refused", None, None, "an error message")),
+    "9 captcha and a login form with the words": (
+        FERRY, HCAPTCHA + "<p>Verify you are human. Ferry line 7 costs 12 EUR</p><form><input type=password></form>", None, ENDED, {}, (
+            "last", "javascript_dom", "scripts", False, False, "hcaptcha", None)),
+    "9 check that it would have answered": (FERRY, STATION, None, BROKEN, WITHHELD, ("offer", "embedded_data", "offer", False, False, None, None)),
+    "10 only an error": (FERRY, WRONG, None, ENDED, {}, ("refused", None, None, "an error message")),
     "10 only cookies": (SHELL, COOKIES, None, ENDED, {}, ("refused", None, None, "a cookie notice")),
     "10 cookies over text": (SHELL, COOKIES + '<main aria-hidden="true"><p>Covered 5 boats</p></main>', None, ENDED, {}, ("last", "javascript_dom", "scripts", False, False, None, None)),
     "10 error with a captcha": (SHELL, WRONG + HCAPTCHA, None, ENDED, {}, ("refused", None, "hcaptcha", "an error message")),
-    "10a label instead of a label": (FAULT, FAULT, EARLY, ENDED, {"always": True}, ("fullest", "javascript_dom", "scripts", True, False, None, None)),
-    "10a label instead of a price": (THIN, WAITING, None, ENDED, {"always": True}, ("loaded", FALLBACK, "restored", False, False, None, None)),
-    "10a login after a label, timers ignored": (FAULT, SIGN_IN, EARLY, IGNORED, {"always": True}, ("fullest", "javascript_dom", "timers", True, False, None, None)),
-    "10a login after a label": (FAULT, SIGN_IN, EARLY, ENDED, {"always": True}, ("refused", "login", None, None)),
-    "11 still a shell, data": (STORY, SHELL, None, ENDED, {}, ("offer", "embedded_data", "offer", False, False, None, None)),
-    "11 still a shell": (SHELL, SHELL, None, ENDED, {}, ("refused", "shell", None, None)),
-    "11 still a shell, check that it would have answered": (FERRY, SHELL, None, ENDED, {"withheld": "cloudflare"}, ("offer", "embedded_data", "offer", False, False, None, None)),
-    "11 nothing but that check": (SHELL, SHELL, None, ENDED, {"withheld": "cloudflare"}, ("refused", "shell", "cloudflare", None)),
+    "10a label instead of a label": (FAULT, FAULT, EARLY + HCAPTCHA, ENDED, {"always": True}, ("fullest", "javascript_dom", "scripts", True, False, "hcaptcha", None)),
+    "10a label instead of a price": (THIN + HCAPTCHA, FAULT + HCAPTCHA, None, ENDED, {"always": True}, ("loaded", FALLBACK, "restored", False, False, "hcaptcha", "hcaptcha")),
+    "10a label of a shell, fullest state an error": (THIN, SHELL + "<p>An error occurred</p>", FAULT, IGNORED, {"always": True}, ("loaded", FALLBACK, "restored", False, False, None, None)),
+    "10a label of a shell beside words": (THIN, SHELL + "<p>An error occurred</p>", None, ENDED, {"always": True} | WITHHELD, ("loaded", "static_html", "offer", False, False, None, None)),
+    "10a label only": (FAULT, WAITING, None, ENDED, {"always": True}, ("last", "javascript_dom", "scripts", False, False, None, None)),
+    "10a label in Auto": (LINKED, WAITING, None, ENDED, {}, ("last", "javascript_dom", "scripts", False, False, None, None)),
+    "10a login after a label, timers ignored": (FAULT + HCAPTCHA, SIGN_IN, EARLY, IGNORED, {"always": True}, ("fullest", "javascript_dom", "timers", True, False, "hcaptcha", None)),
+    "11 still a shell, content sent hidden": (STREAMED, SHELL, None, ENDED, WITHHELD, ("offer", FALLBACK, "offer", False, False, None, None)),
+    "11 demand for another browser": (SHELL, OLD, None, ENDED, {}, ("refused", "shell", None, None)),
+    "11 still a shell with a captcha": (FERRY, SHELL + HCAPTCHA, None, ENDED, {}, ("offer", "embedded_data", "offer", False, False, "hcaptcha", None)),
+    "11 demand for another browser, check that it would have answered": (SHELL, OLD, None, ENDED, WITHHELD, ("last", "javascript_dom", "offer", False, False, None, None)),
     "11 captcha without a word": (SHELL, SHELL + HCAPTCHA, None, ENDED, {}, ("refused", "shell", "hcaptcha", None)),
     "7 the same with another sheet": (SHEET + LINKED, OTHER + LINKED, None, BROKEN, {"always": True, "sheets": SHEETS}, ("last", "javascript_dom", "scripts", False, False, None, None)),
     "7 the same with its sheet": (SHEET + LINKED, SHEET + LINKED, None, BROKEN, {"always": True, "sheets": SHEETS}, ("loaded", FALLBACK, "restored", False, False, None, None)),
