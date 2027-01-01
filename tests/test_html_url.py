@@ -20,6 +20,7 @@ import truststore
 
 from brewdoc import _urlchain, _urlfetch, _urlnet, _urlpolicy, run, selfcheck, service
 from inspection_contract import readable_markdown, rendering_result
+from brewdoc._urlcookie import CookieJar
 from brewdoc._urlrefusal import _STATUSES, REASONS
 from brewdoc.common import BrewdocError
 from brewdoc.service import ROUTES
@@ -182,7 +183,7 @@ def test_duplicate_cors_headers_reach_the_js_policy_owner_unchanged(htmlurl, mon
     monkeypatch.setattr(_urlnet, "_request", lambda *args, **options: dict(response))
     assert len(headers) == 2, "The ambiguity must contain two original header fields."
     # WHEN guarded acquisition completes its transport and byte policy.
-    captured = _urlfetch._fetch("https://example.com/data", kind="api", origin="https://other.test")
+    captured = _urlfetch._fetch("https://example.com/data", kind="api", origin="https://other.test", **request_state())
     # THEN the JS policy can decide same/cross-origin CORS without transport erasure.
     assert (captured["headers"], captured["body"]) == (
         headers + (("Content-Length", "4"),), b"data",
@@ -269,7 +270,7 @@ def test_non_success_and_unapproved_redirect_statuses_refuse_without_retry(htmlu
         hop = {"status": status, "headers": (HTML_TYPE, ("Location", "/other")), "entity": b"", "body": b""}
         monkeypatch.setattr(_urlnet, "_request", lambda url, *args, **options: (calls.append((status, url)), hop)[1])
         with pytest.raises(BrewdocError) as refused_status:
-            _urlchain._open_page(PAGE)
+            _urlchain._open_page(PAGE, **page_state())
         return str(refused_status.value)
 
     # WHEN acquisition receives each
@@ -620,6 +621,16 @@ def text_bytes(path):
     return "Quarterly report\n".encode()
 
 
+def request_state(**changes):
+    """Return what a new call hands to each of its requests."""
+    return {"deadline": time.monotonic() + 30, "usage": _urlfetch.Usage(), "connections": None, "cookies": CookieJar()} | changes
+
+
+def page_state(**changes):
+    """Return what a new call hands to its first page."""
+    return {"deadline": time.monotonic() + 30, "usage": _urlfetch.Usage(), "connections": None, "chain": _urlchain.Chain(), "earlier": ()} | changes
+
+
 def ok(headers, body):
     """Return one successful guarded response."""
     return {"status": 200, "headers": headers, "entity": body, "body": body}
@@ -867,7 +878,7 @@ def test_main_document_fetch_accepts_a_document_body_over_the_page_cap(htmlurl, 
     monkeypatch.setattr(_urlpolicy, "_BODY_LIMIT", 64)
     assert len(body) == 100, "the body must exceed the page cap"
     # WHEN the main document fetch validates the response size
-    captured = _urlchain._open_page("https://example.com/report")
+    captured = _urlchain._open_page("https://example.com/report", **page_state())
     # THEN the post-read check uses the document cap for the main document
     assert captured == dict(hop, headers=(("Content-Type", "application/pdf"), ("Content-Length", "100")),
                             final_url="https://example.com/report", redirects=(), notes=set(),
@@ -903,7 +914,7 @@ def test_redirect_location_whitespace_is_percent_encoded_before_validation(htmlu
     # WHEN acquisition follows each
     for location, target in targets.items():
         calls = serve(htmlurl, monkeypatch, {start: moved(location), site + target: ok((HTML_TYPE,), b"<p>x</p>")})
-        found[location] = (_urlchain._open_page(start)["final_url"], calls)
+        found[location] = (_urlchain._open_page(start, **page_state())["final_url"], calls)
     # THEN each target is written as a browser writes it
     assert found == {location: (site + target, [start, site + target]) for location, target in targets.items()}, \
         "whitespace, `%` or `\\\\` in a Location must not refuse the redirect"
@@ -1198,9 +1209,9 @@ SCRIPT_ACCEPT = "text/javascript, application/javascript, */*;q=0.1"
 
 
 @pytest.mark.parametrize("load,media,body,accept,more", [
-    (_urlchain._open_page, HTML_TYPE, b"<p>public</p>", "text/html,application/xhtml+xml,*/*;q=0.8", {"notes": set()}),
-    (lambda url: _urlfetch._fetch(url, kind="script"), ("Content-Type", "text/javascript"), b"say('public')", SCRIPT_ACCEPT, {}),
-    (lambda url: _urlfetch._fetch(url, kind="module"), ("Content-Type", "text/javascript"), b"say('public')", SCRIPT_ACCEPT, {})], ids=["html", "script", "module"])
+    (lambda url: _urlchain._open_page(url, **page_state()), HTML_TYPE, b"<p>public</p>", "text/html,application/xhtml+xml,*/*;q=0.8", {"notes": set()}),
+    (lambda url: _urlfetch._fetch(url, kind="script", **request_state()), ("Content-Type", "text/javascript"), b"say('public')", SCRIPT_ACCEPT, {}),
+    (lambda url: _urlfetch._fetch(url, kind="module", **request_state()), ("Content-Type", "text/javascript"), b"say('public')", SCRIPT_ACCEPT, {})], ids=["html", "script", "module"])
 def test_request_offers_browser_accept_and_gzip_then_decodes_the_body(monkeypatch, load, media, body, accept, more):
     # GIVEN a gzip-compressed response behind one public address
     entity = gzip.compress(body, mtime=0)
