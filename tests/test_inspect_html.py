@@ -262,6 +262,7 @@ TEXTS = {
     '\ufeffé\r\nhttps://one.invalid/x\rhttps://two.invalid/y?x=1#z\nhttps://two.invalid/y?x=1#z': [
         ("text_url", "https://one.invalid/x", 2, 1, 7, 28), ("text_url", "https://two.invalid/y?x=1#z", 2, 23, 29, 56),
         ("text_url", "https://two.invalid/y?x=1#z", 3, 1, 57, 84)],
+    'a <b c [x](/t)': [("markdown_link", "/t", 1, 12, 11, 13)],
     "y <b title='>'> <c@d.ee>": [("email_autolink", "mailto:c@d.ee", 1, 18, 17, 23)],
     'é\r\n<contact@example.invalid>': [("email_autolink", "mailto:contact@example.invalid", 2, 2, 5, 28)],
     **dict.fromkeys(('`<contact@example.invalid>`', '```\n<contact@example.invalid>\n```', '    <contact@example.invalid>',
@@ -336,13 +337,14 @@ def test_unclosed_markup_in_text_is_read_in_linear_time():
 
     for first, rest in LOOPED.values():                    # compiling the patterns costs steps once: not in the count
         read(first + rest)()
-    # WHEN it is inspected in two lengths with counted loop steps, and at 48 KB, because no counter sees the steps of a pattern
+    # WHEN it is inspected in two lengths with counted loop steps, and at 48 or 400 KB, because no counter sees the steps of a pattern
     growth = {name: loop_steps(read(first * 200 + rest * 200)) / loop_steps(read(first * 100 + rest * 100))
               for name, (first, rest) in LOOPED.items()}
     seconds = {}
-    for unit, reader in itertools.product(SCANNED, (inspect_text, inspect_plain_targets)):
+    for unit, reader, size in (*itertools.product(SCANNED, (inspect_text, inspect_plain_targets), (48_000,)),
+                               ("<pre ", inspect_plain_targets, 400_000)):
         begun = time.thread_time()
-        read(unit * (48_000 // len(unit)), reader)()
+        read(unit * (size // len(unit)), reader)()
         seconds[unit, reader.__name__] = time.thread_time() - begun
     # THEN twice the text takes twice the steps, and no shape takes the seconds of a new scan per tag
     assert (growth, {row: used for row, used in seconds.items() if used >= 2}) == (
