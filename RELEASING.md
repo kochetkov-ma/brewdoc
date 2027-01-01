@@ -107,8 +107,7 @@ pinned one, after the tests if it fits. It changes nothing in the repository. To
     uv run --no-project --python 3.12.16 python .github/workflows/build_pdf_reader.py --upgrade pdfminer.six
 
 and then the same with `pdfplumber`. A version may follow the name. The command writes the copy, its pins in the script and its
-address, hash and version in `THIRD_PARTY_NOTICES.txt`. Then it loads every character map: if that fails, all is written already
-and `git diff` shows it. Then run the tests and compare converted PDFs with the released version.
+address, hash and version in `THIRD_PARTY_NOTICES.txt`. Then run the tests and compare converted PDFs with the released version.
 
 If something needs a person, the command writes nothing, ends with 1 and names it:
 
