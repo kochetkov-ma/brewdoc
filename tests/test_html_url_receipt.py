@@ -63,6 +63,8 @@ ROWS = {
     "engine at a limit, check": ({"run": run(HEAP)} | CHECK, None, (), said("partial", HEAP, "cloudflare")),
     "loading": ({"run": ENDED, "waits": True}, None, (), said("partial", LOADING)),
     "timers ignored": ({"run": FAILED, "picked": state("timers", FALLBACK)}, None, (), said("partial", TIMERS, None, SCRIPT, (FALLBACK, None))),
+    "timers ignored, check": ({"run": ENDED, "picked": state("timers", FALLBACK, dropped="hcaptcha")} | CHECK, None, (),
+                              said("partial", TIMERS, "hcaptcha", (FALLBACK, None))),
     "timers ignored, captcha": ({"run": ENDED, "picked": state("timers", FALLBACK, captcha="hcaptcha")}, None, (), said("partial", HCAPTCHA, "hcaptcha", (FALLBACK, None))),
     "captcha instead of the page": ({"run": ENDED, "picked": state("restored", FALLBACK, dropped="hcaptcha")}, None, (), said("partial", HCAPTCHA, "hcaptcha", (FALLBACK, None))),
     "captcha instead of the page, another check": ({"run": ENDED, "picked": state("restored", FALLBACK, dropped="hcaptcha")} | CHECK, None, (),
