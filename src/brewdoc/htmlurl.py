@@ -747,8 +747,8 @@ def _read_page(call: Call, arrival: Arrival) -> Outcome:
             ran = _run_scripts(call, loaded, record, jar, acquisition)
             followed = _follow(call, arrival, loaded, ran, record, jar, unsure)
             other = followed.outcome or other
-            if followed.outcome and not followed.outcome[0]:
-                return followed.outcome
+            if followed.outcome and (not followed.outcome[0] or followed.outcome[1]["acquisition"]["refusal_stage"] == "output"):
+                return followed.outcome  # Also where only the file could not be written: that page is the one to print.
             known.led_to, known.withheld = followed.led_to, followed.led_to or ran.withheld
             run = _note_run(call, loaded, ran, record, acquisition) if ran.capture else None
             picked = _choose_state(call, loaded, ran, followed, run, record)
