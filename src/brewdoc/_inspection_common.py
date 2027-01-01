@@ -278,6 +278,8 @@ class InspectionContext:
             self._failed.add(key)
             original = self.coverage.get(key)
             locations = original["locations"][:] if original else []
+            if len(locations) == 16:
+                _make_place(locations, location.get("object_id"))
             if location not in locations and len(locations) < 16:
                 locations.append(json.loads(json_bytes(location)))
             text = reason[:1024]
@@ -334,6 +336,17 @@ class InspectionContext:
                                "total_elements": self.zip_budget.total_elements,
                                "total_characters": self.zip_budget.total_characters}},
                            "exhausted": self.exhausted}}
+
+
+def _make_place(locations: list[dict], new: int | None) -> None:
+    """Drop the last place of an object that an earlier place names, if the new object has none."""
+    named = [place.get("object_id") for place in locations]
+    if new is None or new in named:
+        return
+    for index in range(len(named) - 1, 0, -1):
+        if named[index] is not None and named[index] in named[:index]:
+            del locations[index]
+            return
 
 
 def _suffix(name: str) -> str:
