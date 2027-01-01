@@ -67,17 +67,11 @@ def _bounded_runlength(data: bytes, limit: int) -> bytes:
     raise BrewdocError("PDF RunLength stream has no end marker")
 
 
-class WrongParameter(BrewdocError):
-    """A decoder parameter whose type cannot be read at all."""
-
-
 def _early_change(parameter: dict) -> int:
     """Read EarlyChange of LZW parameters, also from `1.5` or `(1)`; the value is checked by the decoder."""
     try:
         return int(parameter.get("EarlyChange", 1))
-    except (TypeError, OverflowError):
-        raise WrongParameter("PDF LZW EarlyChange must be zero or one") from None
-    except ValueError:
+    except (TypeError, ValueError, OverflowError):
         raise BrewdocError("PDF LZW EarlyChange must be zero or one") from None
 
 

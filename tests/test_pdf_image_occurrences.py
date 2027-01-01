@@ -125,7 +125,7 @@ def _two_pages(first, second=None):
 GOOD, LATER = _picture(b"\x01\x02"), _picture(b"\x03\x04")
 START = len(GOOD)
 LZW = _literal_lzw(b"\x05\x06").hex().encode() + b">"
-# codec, samples, reason; the filters refuse these behind a proven end, which costs the pictures of this stream only
+# codec, samples, reason; a fault behind the proven end costs the pictures of this stream only
 REFUSED = {
     "hex-digit": (b"/F /AHx ", b"0g02>", "PDF ASCIIHex stream has an invalid digit"),
     "ascii85-group-above-its-range": (b"/F /A85 ", b"uuuuu~>", "PDF ASCII85 stream has an invalid group"),
@@ -134,12 +134,12 @@ REFUSED = {
     "flate-behind-hex": (b"/F [/AHx /Fl] ", b"00112233>", "PDF Flate stream has invalid data"),
     "lzw-parameter-is-a-word": (b"/F [/AHx /LZW] /DP [null << /EarlyChange (x) >>] ", LZW, "PDF LZW EarlyChange must be zero or one"),
     "lzw-parameter-is-seven": (b"/F [/AHx /LZW] /DP [null << /EarlyChange 7 >>] ", LZW, "PDF LZW EarlyChange must be zero or one"),
+    "lzw-parameter-is-a-name": (b"/F [/AHx /LZW] /DP [null << /EarlyChange /bad >>] ", LZW, "PDF LZW EarlyChange must be zero or one"),
+    "lzw-parameter-is-a-list": (b"/F [/AHx /LZW] /DP [null << /EarlyChange [] >>] ", LZW, "PDF LZW EarlyChange must be zero or one"),
+    "fax-parameters-are-a-number": (b"/F [/AHx /CCF] /DP [null 1] ", b"00>", "invalid inline DecodeParms"),
 }
 # codec, samples, reason, end of the span; a fault of the framing keeps the pictures before it
 FRAMING = {
-    "lzw-parameter-is-a-name": (b"/F [/AHx /LZW] /DP [null << /EarlyChange /bad >>] ", LZW, "PDF LZW EarlyChange must be zero or one", 91),
-    "lzw-parameter-is-a-list": (b"/F [/AHx /LZW] /DP [null << /EarlyChange [] >>] ", LZW, "PDF LZW EarlyChange must be zero or one", 89),
-    "fax-parameters-are-a-number": (b"/F [/AHx /CCF] /DP [null 1] ", b"00>", "invalid inline DecodeParms", 61),
     "outer-flate": (b"/F /Fl ", b"\x78\x9cBROKEN", "invalid inline Flate framing", 42),
 } | {"parameters-are-" + value.decode(): (b"/F [/AHx /LZW] /DP %s " % value, LZW, "invalid inline DecodeParms", 50 + len(value))
      for value in (b"0", b"false", b"()", b"[0 null]")}
@@ -210,6 +210,9 @@ CROWDED = {
     "pictures-above-the-record-limit": (
         _book([4, 5, 5], WORDS % b"First" + GOOD * 200 + b"q Q " * 1_500 + _picture(b"0g02>", b"/F /AHx "), WORDS % b"Later"),
         {"records": 25_000}, ([(1, "First\n"), (2, "Later\n"), (3, "Later\n")], {4})),
+    "pictures-before-a-wrong-parameter": (
+        _book([4, 5, 5], WORDS % b"First" + GOOD * 200 + b"q Q " * 1_500 + _picture(LZW, REFUSED["lzw-parameter-is-a-name"][0]),
+              WORDS % b"Later"), {"records": 25_000}, ([(1, "First\n"), (2, "Later\n"), (3, "Later\n")], {4})),
 }
 
 

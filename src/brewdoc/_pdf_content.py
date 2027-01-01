@@ -13,7 +13,6 @@ from binascii import unhexlify
 from brewdoc._vendor.pdfminer.ccitt import CCITTG4Parser
 from brewdoc._vendor.pdfminer.psparser import KWD, LIT, PSBaseParser, PSEOF, PSException, PSKeyword, PSLiteral, literal_name
 
-from brewdoc._pdf_filters import WrongParameter
 from brewdoc.common import BrewdocError
 
 
@@ -611,10 +610,7 @@ def _inline(cursor, start, resolve_color, version, decode):
     if filters and _name(filters[0]) not in ("DCTDecode", "DCT", "CCITTFaxDecode", "CCF"):
         if decode is None:
             cursor.fail("filtered inline data requires bounded decoder validation", start)
-        try:
-            decoded = decode(attrs, payload, cursor.context, cursor.location)
-        except WrongParameter as exc:
-            cursor.fail(str(exc), start)
+        decoded = decode(attrs, payload, cursor.context, cursor.location)
         if not isinstance(decoded, bytes):
             cursor.fail("bounded decoder must return validated bytes", start)
         terminal = _name(filters[-1])
@@ -626,7 +622,7 @@ def _inline(cursor, start, resolve_color, version, decode):
                 parameters = attrs.get("DecodeParms", {})
                 parameter = (parameters[-1] if isinstance(parameters, list) else parameters) or {}
                 if not isinstance(parameter, dict):
-                    cursor.fail("invalid inline DecodeParms", start)
+                    raise BrewdocError("invalid inline DecodeParms")
                 _fax(inner, parameter)
             if inner.pos != inner.length:
                 cursor.fail("bytes follow terminal image codec", start)
