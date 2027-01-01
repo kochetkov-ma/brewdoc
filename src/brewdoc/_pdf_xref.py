@@ -8,7 +8,7 @@ import re
 import zlib
 from bisect import bisect_right
 from functools import partial
-from itertools import count
+from itertools import count, repeat
 
 from brewdoc._vendor.pdfminer.pdfdocument import PDFBaseXRef, PDFDocument
 from brewdoc._vendor.pdfminer.pdfparser import PDFParser
@@ -22,7 +22,7 @@ from brewdoc._inspection_common import InspectionLimit
 CAPABILITIES = ("inventory", "text", "links", "scripts", "actions", "forms",
                 "attachments", "images", "external_references", "hidden_structures")
 WHITE_SPACE = b"\x00\t\n\x0c\r "
-MAX_KEYS = 4        # a file has one; each different key can cost four slow hashes and a new decryption of every stream
+MAX_KEYS = 4        # a file has one; each different key can cost four slow hashes and a new decryption of the whole file
 
 
 class PDFSourceError(BrewdocError):
@@ -334,19 +334,24 @@ class PDFRevision(PDFDocument):
             self.active.remove(key)
 
     def _once(self, row, size=None):
-        """Decrypt the strings of an object, or its stream data of this `size`, once for all revisions.
+        """Decrypt the strings of an object, or its stream data of this `size`, once for all revisions and readers.
         Every read meets the strings in the same order, but another revision can give the stream another `Length`."""
         decipher = self.decipher
         if len(self.source.revisions) == 1:
             return decipher
-        kept, turns = self.source.decrypted, count()
+        kept, turns = self.source.decrypted, count() if size is None else repeat(0)
         key = row["target"], row["object_id"], row["generation"], size, self.security
 
         def remembered(object_id, generation, data, attrs=None):
             turn, plain = next(turns), kept.get(key, ())
             if turn < len(plain):
                 return plain[turn]
+            # Objects do not overlap, so each key adds at most the file. More comes only from a stream with many values of `Length`.
+            if self.source.decrypted_bytes + len(data) > MAX_KEYS * len(self.source.data):
+                raise PDFSourceError("PDF has more than %d times its size to decrypt: this part of an older revision was not read"
+                                     % MAX_KEYS, self.source.row_location(row))
             value = decipher(object_id, generation, data, attrs)
+            self.source.decrypted_bytes += len(data)
             kept.setdefault(key, []).append(value)
             return value
         return remembered
@@ -482,6 +487,7 @@ class PDFSource:
         self.claims, self.orphans, self.regions, self.problems = [], [], [], []
         self.by_offset, self.payloads, self.decoded, self.refused = {}, {}, {}, {}
         self.keys, self.decrypted = [], {}      # the second holds decrypted parts by source position, object, size of a stream and key
+        self.decrypted_bytes = 0
         self.row_indexes = {}
         self._offsets, self._offset_index = set(), None
         self._problem_keys, self._claim_keys = set(), set()

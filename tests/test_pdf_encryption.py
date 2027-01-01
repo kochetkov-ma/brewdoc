@@ -418,8 +418,19 @@ def equal_sizes(encrypt):
              6: b"<< /Type /Annot /Subtype /Link /Rect [80 690 200 712] /A << /S /URI /URI <%s> /Next << /S /URI /URI <%s> >> >> >>" % (*links,)}]
 
 
+ENDS = [200_000 + 99 * turn for turn in range(10)]
+
+
+def moved_end():
+    """Revisions that only change the `Length` of one long stream, whose data holds an end at each of these places."""
+    end = b"\nendstream\nendobj\n"
+    data = (b"x" * ENDS[0] + b"".join(end + b"x" * (99 - len(end)) for _ in ENDS[1:])) + b"\nendstream"
+    return [{11: b"<< /Length 10 0 R >>\nstream\n" + data, 10: b"%d" % ENDS[0]}, *({10: b"%d" % size} for size in ENDS[1:])]
+
+
 FOUND = {"harvests"}, {"picture"}, {PAGE}
 OTHER_KEY = "PDF content at 0:9: multiple native tokens in one lexical extent"
+UNDECRYPTED = "PDF has more than 4 times its size to decrypt: this part of an older revision was not read"
 # The security of the first revision with the objects of the later ones, the gaps, the work and what all revisions give.
 REVISED = {
     "rc4": (same(RC4, 0), {}, RC4_WORK, FOUND), "rc4-seven-revisions": (same(RC4), {}, RC4_WORK, FOUND),
@@ -436,6 +447,12 @@ REVISED = {
         len(CONTENT): 5, len(PICTURE): 4}, ({"harvests", "other text"}, {"picture", "other bytes"}, {PAGE})),
     "rc4-one-object-of-two-lengths": ((RC4, shortened(RC4[0])), {}, {
         len(CONTENT): 2, len(CONTENT) + 2: 3, len(CONTENT) + 63: 2, len(PICTURE): 2}, ({"harvests"}, {"picture"}, {PAGE, PAGE + "Sown in May\n"})),
+    # Two readers ask for a picture that a wrong key leaves cut; both get what was decrypted once.
+    "aes-128-one-object-under-two-keys": ((AES_128, [{8: md5_security(b"AESV2", rest=bytes(3))[1]}, {8: AES_128[1]}]), gaps(
+        "PDF image was not decrypted: %s; PDF content at 0:26: multiple native tokens in one lexical extent" % CUT_PICTURE, "inventory"), {
+        len(CONTENT) + 9: 5, len(LINK) + 16: 5, len(PICTURE) + 12: 4}, ({"harvests", "other text"}, {"picture", "stored"}, {PAGE})),
+    # Four times the file is room for the picture and the six newest of ten lengths, each decrypted once per inspection.
+    "rc4-one-object-of-ten-lengths": ((RC4, moved_end()), half_read(UNDECRYPTED), RC4_WORK | dict.fromkeys(ENDS[4:], 2), FOUND),
     "rc4-objects-of-equal-sizes": ((RC4, equal_sizes(RC4[0])), {}, {len(CONTENT): 7, len(PICTURE): 2}, ({"harvests", "orchards", "vineyard"}, {"picture"}, {PAGE})),
 }
 
@@ -458,7 +475,7 @@ def test_revisions_decrypt_the_source_once_and_only_four_keys_are_computed(tmp_p
         code, _receipt, markdown, (links, pictures, texts, missing) = reading(path, stored)
         actual[name] = code, PAGE in markdown, missing, dict(sizes), (
             {target.rpartition("invalid/")[2] if target.startswith("https:") else "other text" for target in links}, {given for _place, given in pictures}, set(texts))
-    # THEN the current page is read, a revision with a fifth key is a gap, more revisions decrypt nothing more, and a revision
-    # with another key or length gets its own data
+    # THEN the current page is read, a fifth key and what passes four times the file are gaps, more revisions decrypt nothing
+    # more, and a revision with another key or length gets its own data
     assert actual == {name: (0, True, *expected) for name, (_file, *expected) in REVISED.items()}, (
         "decrypted data must be kept for older revisions that read the same, and keys must stay few")
