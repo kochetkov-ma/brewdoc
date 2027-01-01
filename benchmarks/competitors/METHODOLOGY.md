@@ -156,7 +156,9 @@ The class follows the raw HTML:
 
 At most four pages of one site type per class. Each page has four to eight facts from the text that a
 headless browser showed, read from top to bottom. A fact is one or more strings that must follow each
-other within 200 characters. Case, spaces and quote styles do not count. `in_raw_html` is false for
+other within 200 characters. Case, spaces and quote styles do not count. A plain digit or sign (`+`, `-`, `=`, brackets) in a
+fact also matches its raised or lowered form, so `O2` is found in `O₂`, but not the other way round. Results up to 0.19.0 were
+counted without this: BrewDoc 0.19.0 then has 6 instead of 4 facts on `script-045-uniprot.org`. `in_raw_html` is false for
 facts that only scripts show. Every tool gets two attempts and the better one counts. All tools visit
 a page one after another with three seconds between them, or more if robots.txt asks for it. Each page
 starts with another tool, and the second attempt runs in the opposite order.
