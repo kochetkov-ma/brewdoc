@@ -10,7 +10,6 @@ import ssl
 import subprocess
 import sys
 import time
-from pathlib import Path
 
 import pytest
 
@@ -1078,12 +1077,12 @@ def test_receipt_says_that_a_complete_page_kept_its_scripts_unstarted(monkeypatc
 
 
 def test_loading_words_are_the_same_in_the_page_runtime():
-    # GIVEN the script of the page runtime that knows the words of a loading text
-    source = (Path(htmljs.__file__).parent / '_urljs/glue/host.js').read_text(encoding='utf-8')
-    # WHEN its pattern is read
-    pattern = re.search(r'const WAITING = /\^\(\?:(.*)\)\$/i;', source)[1]
-    # THEN it equals the pattern of the page checks
-    assert pattern == _WAITING.pattern, 'a label that starts the scripts must also make them wait'
+    # GIVEN the page runtime as the worker starts it
+    source = _urljs.glue_source()
+    # WHEN each pattern with the words of a loading text is read
+    patterns = re.findall(r'WAITING = /\^\(\?:(.*)\)\$/i;', source)
+    # THEN there is one, and it equals the pattern of the page checks
+    assert patterns == [_WAITING.pattern], 'a label that starts the scripts must also make them wait'
 
 
 @pytest.mark.parametrize('body,expected', [

@@ -19,6 +19,7 @@ from brewdoc import htmltext
 from brewdoc._htmltree import _declared_state, _is_slide
 from brewdoc._urlcheck import _ASKING, _CAPTCHA_SERVICES, _CHALLENGE_CODE, _CHECK_CODE, _CHECKING
 from brewdoc._urlcss import apply_display, not_hidden_by_style
+from brewdoc._urljs import WAITING
 from brewdoc._urlmedia import _ATTRIBUTES
 from brewdoc._urlpolicy import (_BODY_LIMIT, _CONTENT_TAGS, _REDIRECTS, _WRITES, URLPolicyError, URLResourceError,
                                 _error, _own_host, _request_key, _script_kind, _stored_writes, _validate_url)
@@ -46,13 +47,7 @@ _THIN_TEXT_LIMIT, _GAPPED_TEXT_LIMIT, _GAPS = 400, 1500, 10
 _THIN_PAGE_LIMIT = 20_000
 # So many tags too, however little they show: the engine reads each one, and pages that gain hold under 2,000.
 _THIN_TAG_LIMIT = 10_000
-# The same words as WAITING in `_urljs/glue/host.js`. A button or heading may be named so.
-# Words that also mean something else, such as "Laden" for a shop, count only before an ellipsis.
-_WAITING = re.compile(
-    r"(?:loading|please wait|cargando|carregando|a carregar|wird geladen|bitte warten|chargement en cours|veuillez patienter"
-    r"|por favor,? (?:espere|aguarde)|(?:espere|aguarde),? por favor|aguarde|загружается|(?:пожалуйста,? )?подождите)"
-    r"(?:[^.\u2026]{0,40}(?:\u2026|\.{3}))?"
-    r"|(?:laden|(?:lade|lädt|chargement|загрузка)(?: [^.\u2026]{0,40})?|[^.\u2026]{1,40} (?:wird|werden) geladen) ?(?:\u2026|\.{3})", re.I)
+_WAITING = re.compile(WAITING, re.I)  # A button or heading may be named so.
 # One of these stands in every such text, so other pages need no search.
 _WAITING_PARTS = ("loading", "wait", "cargando", "carrega", "lade", "lädt", "warten", "chargement", "patienter", "espere",
                   "aguarde", "загр", "подождите")
