@@ -3,7 +3,21 @@
 
 What BrewDoc costs against its earlier versions and other tools, also where it got slower.
 
-## Web pages
+## 0.18.0 to 0.19.0
+
+Processor instructions of whole conversions, on a Mac with Apple Silicon. Web pages are recorded and ran without a network:
+
+| Files or pages | Number | Median change | From, to |
+|---|---:|---:|---:|
+| Web pages that run scripts | TODO:script-pages-number | TODO:script-pages-median | TODO:script-pages-range |
+| Web pages without scripts | TODO:static-pages-number | TODO:static-pages-median | TODO:static-pages-range |
+| PDF files | TODO:pdf-number | TODO:pdf-median | TODO:pdf-range |
+
+- **Encrypted PDFs got slower**, because BrewDoc now decrypts them in Python. A file of 10 MB took 0.14 seconds of processor time, now 0.7 to 0.8.
+- These numbers say nothing about the seconds that a live page takes.
+- Installed with Python packages on that Mac: 37.0 MB, now TODO:installed-size MB.
+
+## Web pages, 0.12.1 to 0.13.0
 
 **In 0.13.0 pages that need scripts cost much more than in 0.12.1**, because more scripts start and run further (0.14.0 was not measured):
 
