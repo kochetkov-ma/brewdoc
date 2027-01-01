@@ -148,6 +148,9 @@ def test_chain_prints_the_page_that_says_most_about_its_end(monkeypatch, tmp_pat
         "captcha behind": ({START: first, NEXT: box}, None, (soon, [("captcha", NEXT)], "hcaptcha")),
         "login without words behind": ({START: first, NEXT: page_hop("<title>Login</title><form><input type=password></form>")}, None,
                                        (soon, [("login_page", NEXT)], "login")),
+        "broken PDF behind a page of labels": (
+            {START: first, NEXT: stub("0; url=third", "<button>Two</button>"), THIRD: ok((("Content-Type", "application/pdf"),), b"%PDF-1.4 broken")}, None,
+            (soon, [("redirect_stopped", THIRD)], None)),
         "broken PDF behind": ({START: first, NEXT: ok((("Content-Type", "application/pdf"),), b"%PDF-1.4 broken")}, None,
                               (soon, [("redirect_stopped", NEXT)], None)),
         "blank text behind": ({START: first, NEXT: ok((("Content-Type", "text/plain"),), b" ")}, None, (soon, [("redirect_stopped", NEXT)], None)),
