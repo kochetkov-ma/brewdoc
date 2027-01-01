@@ -121,15 +121,14 @@ def test_entry_starts_only_exact_private_requests_and_forwards_the_rest(monkeypa
     # GIVEN observable workers and CLI
     calls = []
     monkeypatch.setattr(_standalone, "_dns_worker", lambda *operands: calls.append(("dns", *operands)))
-    monkeypatch.setattr(htmljs.guard, "_signal_preflight", lambda: calls.append(("signal",)))
-    monkeypatch.setattr(htmljs.guard, "_CHILD_ONLY", False)
+    monkeypatch.setattr("brewdoc._urljs.guard._signal_preflight", lambda: calls.append(("signal",)))
     monkeypatch.setattr(htmljs, "Connection", lambda descriptor: ("channel", descriptor))
-    monkeypatch.setattr(htmljs, "_worker", lambda channel, parent: calls.append(("js", channel, parent, htmljs.guard._CHILD_ONLY)))
+    monkeypatch.setattr(htmljs, "_worker", lambda channel, parent: calls.append(("js", channel, parent)))
     monkeypatch.setattr(cli, "main", lambda arguments: calls.append(("cli", *arguments)) or 1)
     private = "--brewdoc-internal"
     expected = {
         (private, "dns", "localhost", "443", "43210"): (0, [("dns", "localhost", 443, 43210)]),
-        (private, "signal"): (0, [("signal",)]), (private, "js", "17", "43210"): (0, [("js", ("channel", 17), 43210, True)]),
+        (private, "signal"): (0, [("signal",)]), (private, "js", "17", "43210"): (0, [("js", ("channel", 17), 43210)]),
         ("--", "-c"): (1, [("cli", "--", "-c")]), ("--", private + "-note.html"): (1, [("cli", "--", private + "-note.html")]),
         **dict.fromkeys([
             (private,), (private, "python", "-c", "print('untrusted')"), (private, "signal", "extra"), ("-c", "print()"), ("-m", "brewdoc"),

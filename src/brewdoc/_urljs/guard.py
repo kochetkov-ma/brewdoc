@@ -10,7 +10,6 @@ import threading
 
 from brewdoc._urljs import THREAD_STACK
 
-_CHILD_ONLY = False
 _MUSL = sys.platform == 'linux' and getattr(sys.implementation, '_multiarch', '') in (
     'aarch64-linux-musl', 'x86_64-linux-musl')
 
@@ -68,8 +67,6 @@ def _verify_stack():
 
 def _fault_setup(probe=False):
     """Install child-only native exit handlers on the dedicated alternate stack."""
-    if not _CHILD_ONLY:
-        raise _refusal('JS fault handlers require the isolated child')
     library = ctypes.CDLL(None)
     if sys.platform == 'darwin':
         action_fields = [('handler', ctypes.c_void_p), ('mask', ctypes.c_uint32), ('flags', ctypes.c_int)]
@@ -142,8 +139,6 @@ def _fault_cleanup(state):
 
 def _signal_preflight():
     """Prove native handler setup with a harmless signal in a fresh child only."""
-    global _CHILD_ONLY
-    _CHILD_ONLY = True
     def harmless_signal():
         """Deliver only SIGUSR1 to the verified native execution thread."""
         library = ctypes.CDLL(None)
@@ -160,7 +155,8 @@ def _signal_preflight():
 
 
 def _guarded_call(function, *, protect=False, probe=False):
-    """Run native work entirely on one verified bounded operating-system stack."""
+    """Run native work entirely on one verified bounded operating-system stack. Only a child may ask to `protect` it: a fault then
+    ends the whole process."""
     if sys.platform == 'win32':
         from brewdoc._urljs.windows import guarded_call
         return guarded_call(function, THREAD_STACK)
