@@ -132,9 +132,10 @@ If something needs a person, the command writes nothing, ends with 1 and names i
   that check.
 - License, copyright or character maps are other ones: read them and change the notices.
 - The new version states any Python range but one `>=X.Y`, or a higher one than BrewDoc: read the range yourself. If it excludes
-  a Python that BrewDoc supports, keep the old version. Dropping a Python version is a decision of its own.
+  a Python that BrewDoc supports, keep the old version: dropping one is a decision of its own. Otherwise change that check and
+  run the command again.
 
-If other modules, terms, maps or ranges are right, put the address and hash shown into the script and the notices, the version into the
+If other modules, terms or maps are right, put the address and hash shown into the script and the notices, the version into the
 notices too, and run the script with `--write`. It writes the copy and ends with 1 and the hash of the new copy, which belongs into the script too.
 
 ## Upgrading LinkeDOM and QuickJS-ng by hand
@@ -358,7 +359,7 @@ bootstrap commit installs 0.19.0:
 ```sh
 gh workflow run homebrew.yml -R kochetkov-ma/brewdoc --ref vX.Y.Z -f tag=vX.Y.Z \
   -f source_sha=<commit of the tag> -f tap_sha=<formula commit> \
-  -f bootstrap_tap_sha=04a1a1138ab13b384a85f0004f801f75f595e9d0
+  -f bootstrap_tap_sha=ff83b3f68e964122c15e964a0051e373217577ea
 ```
 
 Run the reviewed consumer tools from the dispatch commit. Check out the immutable release
