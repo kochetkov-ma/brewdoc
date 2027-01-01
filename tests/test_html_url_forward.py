@@ -202,7 +202,7 @@ def test_chain_prints_the_page_that_says_most_about_its_end(monkeypatch, tmp_pat
 
 
 def test_receipt_describes_the_page_that_is_printed_and_not_the_one_that_failed(monkeypatch, tmp_path):
-    # GIVEN two pages of which one is printed: the scripts of one fail, and the other has scripts that end, none at all, or a login
+    # GIVEN two pages of which one is printed: the scripts of one fail or lead on, and the other has scripts that end, none at all, or a login
     whole, thrown = "<html><head></head><body>%s</body></html>", {"kind": "script_error", "name": "other", "script_host": None, "script_line": None}
     shell, soon = whole % '<div id="root"></div><script>1</script>', "<p>The map opens soon.</p>"
     menu, note = whole % "<p>Menu</p>", whole % '<p>Please enable JavaScript</p><div id="root"></div><script>1</script>'
@@ -230,7 +230,7 @@ def test_receipt_describes_the_page_that_is_printed_and_not_the_one_that_failed(
     opens, members, silent = forward % soon, login % "<p>Members</p>", login % ""
     box = '<div class="h-captcha"></div><script src="https://js.hcaptcha.com/1/api.js"></script>'
     opening = told(START, opens, opens, ("content_not_confirmed", START))
-    folder, unprinted = tmp_path, (1, "output target is not a regular file")
+    folder, unprinted, story = tmp_path, (1, "output target is not a regular file"), whole % STORY
     table = {
         "scripts end, after a page whose scripts failed": (shell, shell, failed | leads, ended | button, None, (0, "Menu\n", labels(NEXT, run=ended))),
         "scripts end, before a page whose scripts failed": (shell, shell, ended | button | leads, failed, None, (0, "Menu\n", labels(START, run=ended))),
@@ -239,7 +239,7 @@ def test_receipt_describes_the_page_that_is_printed_and_not_the_one_that_failed(
         "login after a page whose scripts failed": (shell, members, failed | leads, None, None, (
             0, "Members\n", told(NEXT, members, members, ("login_page", NEXT), challenge="login"))),
         "login after a page whose scripts failed, with always": (shell, members, failed | leads, None, None, "always", (0, "Members\n", told(
-            NEXT, members, members, ("login_page", NEXT), challenge="login", **JS_ENVELOPE | {"mode": "static", "engine": None}))),
+            NEXT, members, members, ("login_page", NEXT), challenge="login", render_js="always"))),
         "scripts failed, before a login": (note, silent, failed | leads, None, None, (0, "Please enable JavaScript\n", told(
             START, note, note, thrown_there, ("content_not_confirmed", START), run=failed, cause=thrown, challenge="login"))),
         "markup, before a page whose scripts failed": (opens, shell, None, failed, None, (0, TEXT_SOON, opening)),
@@ -253,7 +253,10 @@ def test_receipt_describes_the_page_that_is_printed_and_not_the_one_that_failed(
             shell, shell, failed | leads, ended | button, folder, (*unprinted, labels(NEXT, run=ended) | unwritten)),
         "output failed, scripts failed too": (
             shell, shell, ended | leads, failed | button, folder, (*unprinted, labels(NEXT, thrown_there, run=failed, cause=thrown) | unwritten)),
-        "output failed, markup before a page whose scripts failed": (opens, shell, None, failed, folder, (*unprinted, opening | unwritten))}
+        "output failed, markup before a page whose scripts failed": (opens, shell, None, failed, folder, (*unprinted, opening | unwritten)),
+        "output failed, complete page behind a script": (shell, story, ended | leads, None, folder, (*unprinted, told(NEXT, story, story) | unwritten)),
+        "output failed, complete page behind a script, with always": (shell, story, ended | leads, ended, folder, "always", (*unprinted, told(
+            NEXT, story, story, run=ended, kind="javascript_dom", render_js="always") | unwritten))}
 
     def follow(first, second, ran, then, out, mode="implicit"):
         """Return the code, the text or reason and the whole acquisition of two pages with the runs of their scripts."""
