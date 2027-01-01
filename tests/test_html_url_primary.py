@@ -189,8 +189,7 @@ def test_page_shows_what_its_scripts_left(monkeypatch):
         "error": (CATALOG, offer % "<p>Something went wrong</p>", {}, (0, "partial", FALLBACK, [FALLBACK], "Pear 8 EUR\n")),
         "error of many more words": (
             CATALOG, offer % "<p>Something went wrong. Please try again later. Unable to load the prices. Please refresh the page.</p>", {}, (
-                0, "settled", "javascript_dom", [],
-                "Something went wrong. Please try again later. Unable to load the prices. Please refresh the page.\n")),
+                0, "partial", FALLBACK, [FALLBACK], "Pear 8 EUR\n")),
         "error after more text": (CATALOG, offer % "<p>Something went wrong</p>", earlier, stood),
         "loading after more text, over a section": (CATALOG + "<script></script>", "<main>Loading…</main><script></script>", earlier, (
             0, "partial", FALLBACK, [FALLBACK], "Pear 8 EUR\n")),
@@ -202,7 +201,7 @@ def test_page_shows_what_its_scripts_left(monkeypatch):
             0, "partial", FALLBACK, [FALLBACK], "Pear 8 EUR\n")),
         "loading beside data": (data + CATALOG + shell, '<p>Loading…</p>' + shell, {}, (
             0, "partial", "embedded_data", ["javascript_required"], OFFICE.strip() + "\n")),
-        "program error after the text of a shell": (shell, offer % crash, plain, (0, "settled", "javascript_dom", [], crash + "\n")),
+        "program error after the text of a shell": (shell, offer % crash, plain, stood),
         "program error": (CATALOG, offer % crash, {}, (0, "partial", FALLBACK, [FALLBACK], "Pear 8 EUR\n")),
         "program error of a host": (CATALOG, offer % crash.replace(" (see", " while loading shop-9.example.com (see"), {}, (
             0, "partial", FALLBACK, [FALLBACK], "Pear 8 EUR\n")),
@@ -324,7 +323,7 @@ def test_login_or_unusable_base_after_the_scripts_costs_no_text(monkeypatch):
     table = {
         "login": ("<title>Sign in</title>" + form, before),
         "login with a label": ("<title>Sign in</title>" + form.replace("<input", "<label>Password</label><input"), (
-            0, "partial", "javascript_dom", ["login_page"], "Password\n")),
+            0, "partial", FALLBACK, [FALLBACK], "Pear 8 EUR\n")),
         "login with content in its labels": ("<title>Login</title>" + form.replace("<input", (
             "<label><input type=radio>Pear 9 EUR</label><p><label>The ferry to Porto is cancelled until 3 May.</label></p><input")), (
             0, "partial", "javascript_dom", ["login_page"], "Pear 9 EUR\n\nThe ferry to Porto is cancelled until 3 May.\n")),
@@ -336,8 +335,133 @@ def test_login_or_unusable_base_after_the_scripts_costs_no_text(monkeypatch):
 
     # WHEN each is converted
     found, expected = outcomes(table, lambda after: shown(monkeypatch, CATALOG, after))
-    # THEN the catalog stands only for a login without a word, and the receipt names it
+    # THEN the catalog stands only for a login that says nothing but the labels of its fields
     assert found == expected, "a page behind a login must not hide the catalog"
+
+
+def page_result(status, kind, errors, text, challenge=None, first=None):
+    """Return exit code, mode, status, snapshot, first cause, challenge, errors and text of a page whose scripts ran."""
+    return 0, "javascript", status, kind, first, challenge, errors, text
+
+
+PEAR = "Pear 8 EUR\n"
+BACK, BACK_LOGIN = (page_result("partial", FALLBACK, [FALLBACK], PEAR, challenge) for challenge in (None, "login"))
+DOUBT, DOUBT_LOGIN = (page_result("partial", "static_html", ["content_not_confirmed"], PEAR, challenge) for challenge in (None, "login"))
+AS_LOADED = page_result("static", "static_html", [], PEAR)
+SIGN_IN = "<title>Login</title></head><form>%s<input type=password></form>"
+CAPTCHA = '<div class="h-captcha"></div><script src="https://js.hcaptcha.com/1/api.js"></script>'
+WRONG = "<main><p>Something went wrong</p>%s</main>"
+TYPE_ERROR = "TypeError: undefined is not a function in line 5 of app.js"
+COOKIE_DIALOG = '<div role="dialog" aria-modal="true"><p>We use cookies on this site. Accept all</p><button>Accept all</button></div>'
+ROOT = '<div id="root"></div><script src="/boot.js"></script>'
+
+
+def new_text(text):
+    """Return the result of a page that shows what its scripts left."""
+    return page_result("settled", "javascript_dom", [], text)
+
+
+def waiting_text(text):
+    """Return the result of a page that still says that it loads."""
+    return page_result("partial", "javascript_dom", [], text, first=cause("loading_text"))
+
+
+def beside_error(text):
+    """Return the results of a page and of a shell that show an error and something that may be a label."""
+    text = "Something went wrong\n\n%s\n" % text
+    return new_text(text), page_result("partial", "javascript_dom", ["notice_only"], text)
+
+
+def login_text(text):
+    """Return the result of a login page whose text is printed."""
+    return page_result("partial", "javascript_dom", ["login_page"], text, "login")
+
+
+def test_a_bare_notice_label_or_login_takes_no_place_of_a_loaded_text(monkeypatch):
+    # GIVEN a price on a plain page, a shell, a page of few words and one with an empty place, and what the scripts leave:
+    # name -> last state, result of the plain page, result of the shell
+    price, no_word = new_text("Something went wrong\n\nPear 9 EUR\n"), page_result("partial", "static_html", ["login_page"], PEAR, "login")
+    sold, heading = new_text("Something went wrong\n\nSold out\n"), new_text("Something went wrong\n\n# Sold out\n")
+    later, blocks = waiting_text("Wird geladen: Pear 9 EUR…\n"), waiting_text("Loading\n\nPear 9 EUR…\n")
+    crash = new_text(TYPE_ERROR + "\n\nPear 9 EUR\n")
+    notices = {
+        "error": (WRONG % "<p>Please try again later.</p>", BACK, BACK), "cookie notice": (COOKIE_DIALOG, BACK, BACK),
+        "error with a button to retry": (WRONG % "<button>Try again</button>", BACK, BACK),
+        "error beside a price": (WRONG % "<p>Pear 9 EUR</p>", price, price),
+        "error beside a picture of a price": (WRONG % '<img alt="Pear 9 EUR">', price, price),
+        "error beside a picture": (WRONG % '<img alt="Sold out">', sold, sold),
+        "error beside a heading": (WRONG % "<h1>Sold out</h1>", heading, heading),
+        "error beside a button": (WRONG % "<button>Sold out</button>", *beside_error("Sold out")),
+        "error beside a link home": (WRONG % '<a href="/">Sold out</a>', *beside_error("[Sold out](https://fixture.test/)")),
+        "error beside a named link home": (WRONG % '<a href="/">Back to home</a>', *beside_error("[Back to home](https://fixture.test/)")),
+        "sold out": ("<main><p>Sold out</p></main>", new_text("Sold out\n"), new_text("Sold out\n")),
+        "new price": (WRONG.replace("Something went wrong", "Pear 9 EUR") % "", new_text("Pear 9 EUR\n"), new_text("Pear 9 EUR\n")),
+        "program error": ("<main><p>%s</p></main>" % TYPE_ERROR, BACK, BACK),
+        "program error beside a price": ("<main><p>%s</p><p>Pear 9 EUR</p></main>" % TYPE_ERROR, crash, crash),
+        "price inside a label": ("<main><p>Wird geladen: Pear 9 EUR…</p></main>", later, later),
+        "price below a label": ("<main><p>Loading</p><p>Pear 9 EUR…</p></main>", blocks, blocks),
+        **{"label " + label: ("<main><p>%s</p></main>" % label, BACK, BACK) for label in (
+            "Loading…", "Wird geladen…", "Wird geladen", "Bitte warten", "Cargando…", "Carregando...", "Chargement en cours…",
+            "Загружается…", "Подождите")}}
+    members, ferry, password = (login_text(text + "\n") for text in ("Members only", "Ferry cancelled", "Password"))
+    logins = {
+        "login without a word": (SIGN_IN % "", no_word, no_word),
+        "login with a label": (SIGN_IN % "<label>Password</label>", BACK_LOGIN, BACK_LOGIN),
+        "login with a text": (SIGN_IN % "" + "<p>Members only</p>", members, members),
+        "login with a choice": (SIGN_IN % "<label><input type=radio>Ferry cancelled</label>", ferry, ferry),
+        "login with a label and a captcha": (SIGN_IN % "<label>Password</label>" + CAPTCHA, password, password)}
+    boot, shell = '<script src="/boot.js"></script>', "<p>Pear 8 EUR</p>" + ROOT
+    table = {"%s, %s" % (name, kind): (body, after, mode, {}, expected)
+             for states, few, empty in ((notices, AS_LOADED, DOUBT), (logins, DOUBT_LOGIN, DOUBT_LOGIN))
+             for name, (after, plain, hollow) in states.items()
+             for kind, body, mode, expected in (
+                 ("plain", CATALOG, "always", plain), ("shell in Auto", shell, "auto", hollow), ("shell", shell, "always", hollow),
+                 ("few words", CATALOG + boot, "auto", few),
+                 ("empty place", CATALOG.replace("</main>", '<div id="x"></div></main>') + boot, "auto", empty))}
+    # AND the same after ten earlier prices or a program error, beside data, for a template, and where scripts add to the text or must not run
+    figs = " ".join("Fig %d EUR" % number for number in range(10))
+    earlier, broken = ({"fullest": {"html": "<main><p>%s</p></main>" % text}} for text in (figs, TYPE_ERROR))
+    fuller, fuller_login = (page_result("partial", "javascript_dom", ["content_not_confirmed"], figs + "\n", challenge)
+                            for challenge in (None, "login"))
+    error, login, label = notices["error"][0], logins["login with a label"][0], notices["label Loading…"][0]
+    choice, waits = logins["login with a choice"][0], waiting_text("Loading…\n")
+    data = '<script type="application/ld+json">{"@type":"Article","articleBody":"%s"}</script>' % OFFICE + shell
+    held, held_login = (page_result("partial", "embedded_data", ["javascript_required"], OFFICE.strip() + "\n", challenge)
+                        for challenge in (None, "login"))
+    asked = cause("captcha", "hcaptcha")
+    table |= {
+        "error after prices": (CATALOG, error, "always", earlier, fuller), "login after prices": (CATALOG, login, "always", earlier, fuller_login),
+        "login of a shell after prices": (shell, login, "auto", earlier, fuller_login), "choice after prices": (shell, choice, "auto", earlier, ferry),
+        "price beside an error after prices": (CATALOG, notices["error beside a price"][0], "always", earlier, price),
+        "login without a word after prices and a label": (label, SIGN_IN % "", "always", {"ignored_timers": 1} | earlier, page_result(
+            "partial", "javascript_dom", ["login_page"], figs + "\n", "login")),
+        "label after a program error": (CATALOG, label, "always", broken, BACK),
+        "label of an empty shell after a program error": (ROOT, label, "auto", broken, waits),
+        "cookie notice of an empty shell after a program error": (ROOT, COOKIE_DIALOG, "auto", broken, page_result(
+            "partial", "javascript_dom", ["notice_only"], "We use cookies on this site. Accept all\n")),
+        "error beside data": (data, error, "auto", {}, held), "login beside data": (data, login, "auto", {}, held_login),
+        "label instead of a template": ("<p>{{ title }}</p>", label, "always", {}, waits),
+        "label in the section of a template": ("<main>{{ title }}</main>" + boot, "<main>Loading…</main>" + boot, "always", {}, waits),
+        "label added to a shell": (shell, shell.replace('"root">', '"root">Loading…'), "auto", {}, waiting_text("Pear 8 EUR\n\nLoading…\n")),
+        "error and captcha on a page": (CATALOG, error + CAPTCHA, "always", {}, page_result("partial", FALLBACK, [FALLBACK], PEAR, "hcaptcha", asked)),
+        "error and captcha in a shell": (shell, error + CAPTCHA, "auto", {}, page_result(
+            "partial", "javascript_dom", ["captcha"], "Something went wrong\n\nPlease try again later.\n", "hcaptcha", asked)),
+        "scripts must not run": (shell, label, False, {}, (0, "static", "partial", "static_html", None, None, ["content_not_confirmed"], PEAR))}
+
+    def convert(body, after, mode, capture):
+        """Return what the receipt says of one page, and its whole text."""
+        calls = serve(htmlurl, monkeypatch, {URL: page_hop(body)})
+        played(monkeypatch, after, **capture)
+        code, receipt, markdown = rendering_result(htmlurl._run_url(URL, render_js=mode, body_only=True))
+        acquisition = receipt["acquisition"]
+        assert calls == [URL], "a second request must not decide which text stands"
+        return (code, acquisition["mode"], acquisition["capture_status"], acquisition["snapshot"]["kind"], acquisition["first_cause"],
+                acquisition["challenge"], [error["category"] for error in acquisition["errors"]], markdown or receipt["reason"])
+
+    # WHEN each is converted
+    found, expected = outcomes(table, convert)
+    # THEN the text stands for a mere notice, label or login, and every new word or number beside one still counts
+    assert found == expected, "a page that says nothing must not hide the text that was there, and no new text may be lost for it"
 
 
 @native_supported
