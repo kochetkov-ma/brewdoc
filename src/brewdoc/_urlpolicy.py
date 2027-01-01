@@ -11,7 +11,7 @@ import time
 from urllib.parse import quote, unquote, urlsplit, urlunsplit
 
 from brewdoc import __version__
-from brewdoc.common import BrewdocError
+from brewdoc.common import BrewdocError, LatePattern
 
 # Every request names this client, and page scripts read it from `navigator.userAgent`.
 _USER_AGENT = "Mozilla/5.0 (compatible; BrewDoc/%s)" % __version__.rpartition(".")[0]
@@ -23,7 +23,7 @@ _BLOCKED_PORTS = frozenset(map(int, (
     "139 143 161 179 389 427 465 512 513 514 515 526 530 531 532 540 548 554 556 563 587 601 636 989 990 993 995 1719 1720 "
     "1723 2049 3659 4045 4190 5060 5061 6000 6566 6665 6666 6667 6668 6669 6679 6697 10080").split()))
 _DOTS = re.compile("[.\u3002\uff0e\uff61]")
-_KEPT_LETTERS = re.compile("([\u00df\u03c2\u200c\u200d])")  # The `idna` codec replaces or drops them. Browsers keep them, joiners only in some scripts.
+_KEPT_LETTERS = LatePattern("([\u00df\u03c2\u200c\u200d])")  # The `idna` codec replaces or drops them. Browsers keep them, joiners only in some scripts.
 _HEADER_LIMIT = 16 * 1024
 _REDIRECTS = frozenset({301, 302, 303, 307, 308})
 # The only script stops that keep the acquired HTML, with the snapshot kind and error category of each.
@@ -32,11 +32,11 @@ QUOTA_LABELS = {"storage": "initial_html_storage_fallback", "jobs": "initial_htm
 # Headers whose identical copies mean one value; repeated framing or encoding headers stay ambiguous.
 _REPEATABLE = frozenset({"content-type", "content-length", "content-disposition", "location"})
 # Headers that browsers leave out of a request of a page: the forbidden names of the Fetch Standard, and `User-Agent`.
-_DROPPED = re.compile(
+_DROPPED = LatePattern(
     r"cookie2?|set-cookie|host|origin|referer|user-agent|proxy-.*|sec-.*|access-control-request-.*|via|date|dnt|te|trailer|"
     r"expect|upgrade|connection|keep-alive|content-length|transfer-encoding|accept-(?:charset|encoding)")
 # Those, and all that name the sender or another method: a page never sets them.
-_NEVER = re.compile(
+_NEVER = LatePattern(
     _DROPPED.pattern + r"|set-cookie2|forwarded|x-forwarded-.*|x-real-ip|"
     r"x-http-method(?:-override)?|x-method-override")
 _NO_CREDENTIAL = re.compile(r"(?:(?:basic|bearer|jwt|token)\s*)?(?:null|undefined)?", re.I)
@@ -69,8 +69,8 @@ _BINDING = re.compile(
 _ASSIGNMENT = (
     r"""(?P<name>[A-Za-z_$][\w$]{0,63})\s*\.(?P<prop>innerHTML|innerText|textContent)\s*\+?=\s*"""
     r"""(?P<literal>"[^"\\\r\n]+"|'[^'\\\r\n]+'|\x60[^\x60\\$]+\x60)""")
-_IMMEDIATE = re.compile(_ASSIGNMENT + r"\s*(?:;\s*|$)", re.ASCII)
-_SCHEDULED = re.compile(
+_IMMEDIATE = LatePattern(_ASSIGNMENT + r"\s*(?:;\s*|$)", re.ASCII)
+_SCHEDULED = LatePattern(
     r"(?P<call>setTimeout|queueMicrotask)\s*\(\s*(?P<callback>(?:function\s*\(\s*\)\s*(?=\{)|\(\s*\)\s*=>\s*)"
     r"(?P<block>\{\s*)?" + _ASSIGNMENT + r"(?(block)\s*(?:;\s*)?\}))\s*"
     r"(?P<delay>,\s*\d{1,10}\s*)?\)\s*(?:;\s*|$)", re.ASCII)
@@ -325,7 +325,7 @@ def _stored_writes(source: str) -> list[tuple[str, str]]:
             if not tag or tag[1].lower() not in _CONTENT_TAGS:
                 return []
         callback = ''
-        if match.re is _SCHEDULED:
+        if 'call' in match.re.groupindex:
             if match['call'] == 'setTimeout':
                 callback = match['callback']
             elif match['delay']:

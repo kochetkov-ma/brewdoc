@@ -23,14 +23,14 @@ from brewdoc._urljs import WAITING
 from brewdoc._urlmedia import _ATTRIBUTES
 from brewdoc._urlpolicy import (_BODY_LIMIT, _CONTENT_TAGS, _REDIRECTS, _WRITES, URLPolicyError, URLResourceError,
                                 _error, _inside, _own_host, _request_key, _script_kind, _stored_writes, _validate_url)
-from brewdoc.common import BrewdocError, _joined_url, new_tally
+from brewdoc.common import BrewdocError, LatePattern, _joined_url, new_tally
 
 # Weak challenge markers and shell evidence count only below this visible text length.
 _PAGE_TEXT_LIMIT = 1000
 # The box that a visitor must answer. Its script may come from another script, so any address on the page counts.
 _CAPTCHA_BOX = ".g-recaptcha, .h-captcha, .cf-turnstile, [data-sitekey]"
-_ROBOT_QUESTION = re.compile(r"not a robot|\bare (?:a )?human\b|\bverify (?:that )?you(?:r visit| are)\b|kein roboter|"
-                             r"pas un robot|n[ãa]o (?:é|sou) um rob[ôo]|no (?:eres|soy) un robot|не робот", re.I)
+_ROBOT_QUESTION = LatePattern(r"not a robot|\bare (?:a )?human\b|\bverify (?:that )?you(?:r visit| are)\b|kein roboter|"
+                              r"pas un robot|n[ãa]o (?:é|sou) um rob[ôo]|no (?:eres|soy) un robot|не робот", re.I)
 # The frame of a reCAPTCHA that only rates a visit says that it stays invisible.
 _SCORE_FRAME = re.compile(r"[^?#]*/recaptcha/(?:api2|enterprise)/anchor\?(?:[^#]*&)?size=invisible(?:&|$)")
 # An empty app root is shell evidence only below this visible text length.
@@ -64,8 +64,8 @@ _BESIDE_ROLES = frozenset(("banner", "button", "complementary", "contentinfo", "
 _CONTAINERS = frozenset(("div", "ul", "ol", "section", "table", "tbody"))
 # A text that only stands for content on its way.
 # Only one part may match each run of white space, so the blanks before "werden geladen…" need a part of their own.
-_LOADING = re.compile(r"\s*+(?:loading(?:\b.{0,100}(?:…|\.\.\.))?|%s|(?<=\s )werden geladen ?(?:…|\.{3}))\s*"
-                      % _WAITING.pattern, re.I)
+_LOADING = LatePattern(r"\s*+(?:loading(?:\b.{0,100}(?:…|\.\.\.))?|%s|(?<=\s )werden geladen ?(?:…|\.{3}))\s*"
+                       % _WAITING.pattern, re.I)
 # The usual box for screen readers: at most one pixel, out of the text flow and cut off.
 _PIXEL = frozenset(("0", "0px", "1px"))
 _CUT = re.compile(r"rect\((?: ?[01](?:px)? ?,?){4}\)|inset\((?:50|100)%\)")
@@ -78,9 +78,9 @@ _TRACKERS = re.compile(r"google-analytics|googletagmanager|googlesyndication|dou
                        r"connect\.facebook|hotjar|mc\.yandex|matomo|plausible\.io", re.I)
 _SOURCE_HOST = re.compile(r"(?:https?:)?//([^/?#:]+)", re.I)
 # What a page shows instead of its content when it finds the engine too old.
-_OLD_BROWSER = re.compile(r"browser (?:is |version is )?(?:unsupported|not supported|no longer supported|out of date|"
-                          r"outdated)|(?:unsupported|outdated) browser|(?:update|upgrade) your browser|"
-                          r"(?:not|n't) support your browser|браузер (?:не поддерживается|устарел)|обновите браузер", re.I)
+_OLD_BROWSER = LatePattern(r"browser (?:is |version is )?(?:unsupported|not supported|no longer supported|out of date|"
+                           r"outdated)|(?:unsupported|outdated) browser|(?:update|upgrade) your browser|"
+                           r"(?:not|n't) support your browser|браузер (?:не поддерживается|устарел)|обновите браузер", re.I)
 # A shell converts its JSON-LD and noscript text only from this many characters.
 _EMBEDDED_TEXT_LIMIT = 200
 _OFF_SCREEN = re.compile(r"\b(?:left|top)\s*:\s*-\d{3}", re.I)
@@ -91,16 +91,16 @@ _NOSCRIPT_BLOCKS = ":is({0}):not(:has({0}))".format("h1, h2, h3, h4, p, li, dt, 
 _NOSCRIPT_NOTES = (*_NO_JAVASCRIPT, "javascript is disabled")  # Noscript blocks holding these drop.
 # How a page says that it leads on: a word in one of its texts, or its whole text, the note of a copied template. Any other word is content.
 _LEADS_ON = re.compile(r"\b(?:redirect|weiterleit|weitergeleitet|redirig|redirecion|redireccion|перенаправ)", re.I)
-_ONLY_LEADS_ON = re.compile(r"if you are not redirected(?: automatically)?,? (?:please )?(?:click|follow|use)(?: on)? "
-                            r"(?:the|this) link(?: to example| below)? ?[.:!]?", re.I)
+_ONLY_LEADS_ON = LatePattern(r"if you are not redirected(?: automatically)?,? (?:please )?(?:click|follow|use)(?: on)? "
+                             r"(?:the|this) link(?: to example| below)? ?[.:!]?", re.I)
 # What may stand in a head. The first anything else starts the body, and so many parts are read at most.
 # A comment without an end is no tag, else every one is searched to the end of the page.
 _HEAD_PARTS = 5000
 _HEAD_PART = re.compile(r"\s+|<!--.*?-->|<(?:!(?!--)|\?)[^>]*>|<(?:/?html|head|meta|link|base)(?=[\s/>])" + _ATTRIBUTES + "/?>"
                         r"|<(script|style|title|noscript)(?=[\s/>])" + _ATTRIBUTES + r">(?P<text>.*?)</\1\s*>", re.DOTALL | re.I)
 # Such a `<noscript>` stays in the head. Any other content breaks out of it and passes for text of the page.
-_HEAD_NOSCRIPT = re.compile(r"(?:\s+|<!--.*?-->|<(?:link|meta)(?=[\s/>])" + _ATTRIBUTES + "/?>"
-                            r"|<style(?=[\s/>])" + _ATTRIBUTES + r">.*?</style\s*>)*+", re.DOTALL | re.I)
+_HEAD_NOSCRIPT = LatePattern(r"(?:\s+|<!--.*?-->|<(?:link|meta)(?=[\s/>])" + _ATTRIBUTES + "/?>"
+                             r"|<style(?=[\s/>])" + _ATTRIBUTES + r">.*?</style\s*>)*+", re.DOTALL | re.I)
 
 
 @dataclass(frozen=True)
@@ -229,17 +229,17 @@ def _has_page_text(body) -> bool:
 _WORDS = re.compile(r"(?<!\w)[-+\u2212](?=[\s$\xa2-\xa5\u20a0-\u20cf]*\d)|[$\xa2-\xa5\u20a0-\u20cf]|\w+")
 # `_PARTS` splits these for a comparison, with digits and marks apart. Chinese and Japanese write without spaces, so each
 # sign is a word: `.` takes what the class leaves. `\d\d*` and a class that starts with their ranges match faster.
-_PARTS = re.compile(r"<\w+>|\d\d*|[^\u3040-\u30ff\u3400-\u9fff\W\d]+|.")
+_PARTS = LatePattern(r"<\w+>|\d\d*|[^\u3040-\u30ff\u3400-\u9fff\W\d]+|.")
 # `_count_words` measures a length, so only words of letters count. Large ranges cost much to compile, and only the
 # first text with a sign that `_WESTERN` lacks pays for them.
 _LETTERS = re.compile(r"[^\W\d_]+")
 _WESTERN = re.compile(r"[\x00-\u04ff\u2000-\u20ff]*+")
-_WORD = r"[\u3040-\u30ff\u3400-\u9fff]|[^\W\d_\u3040-\u30ff\u3400-\u9fff]+"
+_WORD = LatePattern(r"[\u3040-\u30ff\u3400-\u9fff]|[^\W\d_\u3040-\u30ff\u3400-\u9fff]+")
 
 
 def _count_words(text: str) -> int:
     """Count the words of a text."""
-    return len(_LETTERS.findall(text) if text.isascii() or _WESTERN.fullmatch(text) else re.findall(_WORD, text))
+    return len(_LETTERS.findall(text) if text.isascii() or _WESTERN.fullmatch(text) else _WORD.findall(text))
 
 
 def _page_body(page: str | bytes):

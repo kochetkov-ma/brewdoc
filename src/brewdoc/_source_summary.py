@@ -8,7 +8,7 @@ import re
 from collections import Counter
 from collections.abc import Iterable
 
-from brewdoc.common import _code_span, _joined_url, _url_target, new_tally, sanitise
+from brewdoc.common import LatePattern, _code_span, _joined_url, _url_target, new_tally, sanitise
 
 SUMMARY_HEADING = "## Source summary"
 SUMMARY_BYTES = 1_850                             # 2 KB for the file together with the marker line before it
@@ -51,14 +51,14 @@ _ACTIONS = {"Launch": "start a program or open a file", "GoToR": "open another f
 # The cells at the corners of a drawing and the signs of a number format are stored as text too.
 _NO_TEXT = re.compile(r"\}(col|row)(Off)?\[[0-9]+\]\Z|datastyle:1\.0\}text\[")
 # Text that the readers leave out, by the element that holds it, then by kind, package part or PDF path.
-_SIDE_ELEMENTS = tuple((re.compile(pattern), label) for pattern, label in (
+_SIDE_ELEMENTS = tuple((LatePattern(pattern), label) for pattern, label in (
     (r"\}annotation\[[0-9]+\]/", "comments"),
     (r"text:1\.0\}deletion\[[0-9]+\]/|\}change-track-table-cell\[|wordprocessingml[^}]*\}del\[[0-9]+\]/",
      "deleted text"),
     (r"style:1\.0\}(header|footer)(-left|-first)?\[|\}(odd|even|first)(Header|Footer)\[", "headers and footers"),
     (r"\}spreadsheet\[[0-9]+\]/.*drawing:1\.0\}", "drawings"),
 ))
-_SIDE_TEXT = tuple((re.compile(pattern), label) for pattern, label in (
+_SIDE_TEXT = tuple((LatePattern(pattern), label) for pattern, label in (
     (r"(?i)comment|annotations|/Annots\[[0-9]+\]/(Contents|RC)\Z", "comments"),
     ("/Outlines/", "bookmarks"),
     (r"/(ActualText|Alt)\Z", "alternative texts"),

@@ -8,7 +8,7 @@ import codecs
 import functools
 import re
 
-from brewdoc.common import BrewdocError
+from brewdoc.common import BrewdocError, LatePattern
 
 _TAG_NAME = re.compile(r"</?([A-Za-z][^\t\n\f\r />]*)")
 _ATTRIBUTE = re.compile(r"([^\s/=<>]+)(?:\s*=\s*(?:\"([^\"]*)\"|'([^']*)'|([^\s>]+)))?")
@@ -180,7 +180,7 @@ _WHATWG_GB18030 = dict(zip(
     "\ue81e\ue826\ue82b\ue82c\ue832\ue843\ue854\ue864\u1e3f",
     "\u3000\ufe10\ufe12\ufe11\ufe13\ufe14\ufe15\ufe16\ufe17\ufe18\ufe19\u1e3f"
     "\u9fb4\u9fb5\u9fb6\u9fb7\u9fb8\u9fb9\u9fba\u9fbb\ue7c7"))
-_GB18030_PRIVATE_USE = re.compile("[%s]" % "".join(_WHATWG_GB18030))
+_GB18030_PRIVATE_USE = LatePattern("[%s]" % "".join(_WHATWG_GB18030))
 
 
 def _label(declared: str) -> str:

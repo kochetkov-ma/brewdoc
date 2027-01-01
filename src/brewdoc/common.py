@@ -73,6 +73,19 @@ class BrewdocError(Exception):
         self.hint = hint
 
 
+class LatePattern:
+    """A regular expression that compiles at its first use: few files need it, and compiling slows every start."""
+
+    def __init__(self, pattern: str | bytes, flags: int = 0) -> None:
+        self.pattern, self._flags = pattern, flags
+
+    def __getattr__(self, name: str):
+        """Keep each method of the compiled pattern, so that only its first use passes here."""
+        found = getattr(re.compile(self.pattern, self._flags), name)
+        setattr(self, name, found)
+        return found
+
+
 ADDED_CELLS = 4_194_304                     # empty cells that spans, margins and short rows add to all tables of a file
 
 
@@ -543,7 +556,7 @@ _ENTITY = r"(?=#?[0-9A-Za-z_]+;)"
 # One leading character class lets the search skip all other text; the conditions look back at what it matched.
 _INLINE = (r'[\\`*\[\]<"&_~\x00-\x1f\x7f%s](?:(?<![&_~])|(?<=&)' + _ENTITY
            + r"|(?<=_)(?:(?<![^\W_]_)|(?![^\W_]))|(?<=~)(?:(?=~)|(?<=[^ %s/]~)|(?<=/~)(?![^\W_])))")
-_ASCII_INLINE = re.compile(_INLINE % ("", ""), re.ASCII)
+_ASCII_INLINE = LatePattern(_INLINE % ("", ""), re.ASCII)
 _UNICODE_INLINE = re.compile(_INLINE % (r"\x80-\x9f", r"\xa0"))
 _ENTITY_RE = re.compile("&" + _ENTITY)
 _ENTITY_TAIL = re.compile(r"#?[0-9A-Za-z_]*")
@@ -658,11 +671,11 @@ def _script_text(text: str, position: str, before: str = "") -> str:
 
 
 # Raised or lowered characters that a document holds as such, or that `_script_text` wrote.
-_TYPED_SCRIPT = re.compile("([⁰-ⁿ²³¹ʰ-ʸˠ-ˤᴬ-ᵡᶛ-ᶿⱽ]+)|[₀-ₜᵢ-ᵪⱼ]+")
-_TYPED_FRACTION = re.compile("[¼-¾⅐-⅞↉]")
+_TYPED_SCRIPT = LatePattern("([⁰-ⁿ²³¹ʰ-ʸˠ-ˤᴬ-ᵡᶛ-ᶿⱽ]+)|[₀-ₜᵢ-ᵪⱼ]+")
+_TYPED_FRACTION = LatePattern("[¼-¾⅐-⅞↉]")
 # With `1,250½` whole and `2¹⁄₂`, but not the square of `mv²⁄₂` or `(a+b)²⁄₂`.
-_MIXED_NUMBER = re.compile(r"(?<![0-9])(?<![0-9][.,](?=[0-9]))((?:[0-9]+[.,])*[0-9]+|)"
-                           r"(%s|(?<![^\W\d_])(?<![])}|])[⁰¹²³⁴-⁹]+⁄[₀-₉]+)" % _TYPED_FRACTION.pattern)
+_MIXED_NUMBER = LatePattern(r"(?<![0-9])(?<![0-9][.,](?=[0-9]))((?:[0-9]+[.,])*[0-9]+|)"
+                            r"(%s|(?<![^\W\d_])(?<![])}|])[⁰¹²³⁴-⁹]+⁄[₀-₉]+)" % _TYPED_FRACTION.pattern)
 # Characters that would take only the numerator of a fraction behind them, or multiply it.
 _BEFORE_FRACTION = tuple("^_/÷⁄)")
 

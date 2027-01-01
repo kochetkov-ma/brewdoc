@@ -11,12 +11,13 @@ from urllib.parse import urlsplit
 
 from brewdoc import htmltext
 from brewdoc._urlpage import _APP_ROOTS, _DIALOGS, _WAITING, _count_words, _from_root, _inherited, _lacks_text, _page_body, _page_nodes
+from brewdoc.common import LatePattern
 
 _ERROR, _CONSENT, _SHARE, _NAVIGATION = "an error message", "a cookie notice", "share links", "navigation"
 _KINDS = (_ERROR, _CONSENT, _SHARE, _NAVIGATION)
 _OBJECT = r"(?: (?:the|this|your|our|any|some))?(?: [^\W\d]+){0,3}"
 # One whole sentence each. A sentence that says more, such as what went wrong in a reactor, is content.
-_FAILURE = re.compile(r"""(?:
+_FAILURE = LatePattern(r"""(?:
     (?:oops|ooops|whoops|uh[ -]?oh|sorry|error)
     |(?:(?:oops|sorry|error),?\ )?(?:something(?:\ has|'s)?\ (?:went|gone)\ wrong(?:\ and\ this\ page\ crashed)?|something\ is\ broken
         |an?\ (?:(?:unexpected|unknown|internal|application|client-side|server)\ )*(?:error|exception)\ (?:has\ )?occurred
@@ -36,17 +37,17 @@ _FAILURE = re.compile(r"""(?:
     |(?:пожалуйста,?\ )?(?:попробуйте|повторите)\ (?:ещ[её]\ раз|снова|попытку|позже)(?:\ позже)?
     )""".replace("OBJECT", _OBJECT.replace(" ", r"\ ")), re.I | re.X)
 _COOKIES = re.compile(r"\bcookies?\b|\bкуки\b|\bgdpr\b", re.I)
-_AGREE = re.compile(r"\b(?:accept|agree|consent|declin|reject|akzept|zustimm|einwillig|ablehn|refus|acept|rechaz|aceit"
-                    r"|rejeit|соглас|прин[яи])", re.I)
+_AGREE = LatePattern(r"\b(?:accept|agree|consent|declin|reject|akzept|zustimm|einwillig|ablehn|refus|acept|rechaz|aceit"
+                     r"|rejeit|соглас|прин[яи])", re.I)
 # A notice says that the site uses cookies. A recipe or a study does not.
-_USES = re.compile(r"\b(?:us(?:e[sd]?|ing|age|o|a|amos)\b|requir|stor(?:e|ing)|nutz|verwend|setz|einsatz|utili[sz]|использ)", re.I)
-_SHARING = re.compile(r"(?:share|follow|find) ?(?:this|us|on|via|with|page|article|:| )*|teilen|partager|compartir|"
-                      r"compartilhar|partilhar|поделиться", re.I)
+_USES = LatePattern(r"\b(?:us(?:e[sd]?|ing|age|o|a|amos)\b|requir|stor(?:e|ing)|nutz|verwend|setz|einsatz|utili[sz]|использ)", re.I)
+_SHARING = LatePattern(r"(?:share|follow|find) ?(?:this|us|on|via|with|page|article|:| )*|teilen|partager|compartir|"
+                       r"compartilhar|partilhar|поделиться", re.I)
 # Only a footer without a tag of its own needs this: it holds a link to such a page.
-_LEGAL = re.compile(r"\b(?:privacy|terms (?:of|and)|legal notice|imprint|impressum|datenschutz|mentions légales"
-                    r"|confidentialité|aviso legal|privacidad\w*|конфиденциальност\w*)", re.I)
+_LEGAL = LatePattern(r"\b(?:privacy|terms (?:of|and)|legal notice|imprint|impressum|datenschutz|mentions légales"
+                     r"|confidentialité|aviso legal|privacidad\w*|конфиденциальност\w*)", re.I)
 # A price, a weight or a time of day. No notice names one.
-_AMOUNT = re.compile(r"[$\xa3-\xa5\u20a0-\u20cf]|\d\s*(?:eur|usd|gbp|chf|brl|rub|k?g|ml)\b|\b\d{1,2}:\d\d\b", re.I)
+_AMOUNT = LatePattern(r"[$\xa3-\xa5\u20a0-\u20cf]|\d\s*(?:eur|usd|gbp|chf|brl|rub|k?g|ml)\b|\b\d{1,2}:\d\d\b", re.I)
 # A button or a link home says this much at most, and so many of them may stand beside a notice.
 _LABEL_WORDS, _LABELS = 6, 3
 _CONSENT_WORDS = 60

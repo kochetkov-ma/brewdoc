@@ -6,6 +6,7 @@ import re
 from collections import Counter
 
 from brewdoc._urljs import WINDOW_WIDTH
+from brewdoc.common import LatePattern
 
 _COMPOUND = re.compile(r"(?:[a-zA-Z][\w-]*)?(?:[.#][a-zA-Z_][\w-]*)*", re.ASCII)
 _LITERAL = re.compile(r"""/\*.*?(?:\*/|\Z)|"[^"\r\n]*"|'[^'\r\n]*'|['"]""", re.S)
@@ -198,8 +199,8 @@ def apply_display(parser, external=None, *, scripting=False) -> bool:
 
 _PRINT = re.compile(r"@media\s+print\s*+\{(?:[^{}]*+\{[^{}]*+\})*+[^{}]*+\}|/\*(?:[^*]|\*(?!/))*+(?:\*/|\Z)", re.I)
 _BLOCK = re.compile(r"(?<![^{};])([^{};]*+)\{([^{}]*+)\}")
-_HIDES = re.compile(r"(?:^|;)\s*+(?:display\s*:\s*none|visibility\s*:\s*(?:hidden|collapse)|opacity\s*:\s*(?=[.0])0*+(?:\.0*+)?%?\s*+(?:[;!]|$))", re.I)
-_LAST = re.compile(r"(?:^|[\s>+~])((?:\*|[a-z][\w-]*+)?(?:[.#][\w-]++|\[aria-hidden[^\[\]\s]*+\])*+)$", re.I)
+_HIDES = LatePattern(r"(?:^|;)\s*+(?:display\s*:\s*none|visibility\s*:\s*(?:hidden|collapse)|opacity\s*:\s*(?=[.0])0*+(?:\.0*+)?%?\s*+(?:[;!]|$))", re.I)
+_LAST = LatePattern(r"(?:^|[\s>+~])((?:\*|[a-z][\w-]*+)?(?:[.#][\w-]++|\[aria-hidden[^\[\]\s]*+\])*+)$", re.I)
 
 
 def not_hidden_by_style(parser, nodes) -> list:

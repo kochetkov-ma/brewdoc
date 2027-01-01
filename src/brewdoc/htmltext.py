@@ -17,7 +17,7 @@ from brewdoc._htmltree import (_BLOCK_DISPLAYS, _BLOCKS, _BREAKS, _CONTROLS, _EX
                                _LEVELS, _PREFORMATTED, _SPACE, _Neighbours, _ancestors, _aria_hidden, _children,
                                _code_language, _code_script, _declared_state, _display_state, _dropped, _hidden, _holds,
                                _page_break, _page_landmark, _role, _roomless, _visibility)
-from brewdoc.common import (BrewdocError, Rendered, Route, _ascii_integer, _assemble, _close_list_item,
+from brewdoc.common import (BrewdocError, LatePattern, Rendered, Route, _ascii_integer, _assemble, _close_list_item,
                             _emphasis, _escape_markdown_text, _joined_url, _last_character, _link_target as _target,
                             _link_tokens, _merge_list, _ordered_marker, _script_text, _source_lines, _url_target,
                             new_tally, reading)
@@ -67,8 +67,8 @@ _FORUM_NAMES = frozenset({"answers", "discussion", "discussionforumposting", "fo
 _FORUM_TYPE = re.compile(r"schema\.org/(?:Question|QAPage|DiscussionForumPosting)")
 _NO_FIELDS = frozenset({"button", "checkbox", "hidden", "image", "radio", "reset", "submit"})
 # A bare anchor, a place in a page, a picture or an address of another kind is no page to go on to.
-_NO_PAGE = re.compile(r"$|(?!https?:)[a-z][a-z0-9+.-]*:|[^#]*#|[^?#]*\.(?:avif|gif|jpe?g|png|svg|webp)(?:\?|$)", re.I)
-_PRICE = re.compile("[$\xa2-\xa5\u20a0-\u20cf]|\\b(?:CHF|CZK|DKK|EUR|GBP|NOK|PLN|SEK|USD)\\b")
+_NO_PAGE = LatePattern(r"$|(?!https?:)[a-z][a-z0-9+.-]*:|[^#]*#|[^?#]*\.(?:avif|gif|jpe?g|png|svg|webp)(?:\?|$)", re.I)
+_PRICE = LatePattern("[$\xa2-\xa5\u20a0-\u20cf]|\\b(?:CHF|CZK|DKK|EUR|GBP|NOK|PLN|SEK|USD)\\b")
 _CUT_SHORT = re.compile(r"(?:\.\.\.|\u2026)\]?[ \t]*$", re.M)
 _HEADLINE = 20                                         # fewer characters name a person or a product
 _PARAGRAPH = 80                                        # fewer characters are a label or a note
