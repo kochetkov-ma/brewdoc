@@ -25,7 +25,7 @@ The values themselves are allowed. MiB means 1,048,576 bytes, KiB 1,024.
 | Separate pieces of text | 3,000 |
 
 - A page above the first limit refuses the file: `PDF unpacked bytes limit exceeded on page 7: 67108864`. Split the file and leave that page out.
-- Data packed as row differences (a predictor) needs twice the room: its limit is about 32 MiB, in one row about 5 MB.
+- Data packed as row differences (a predictor) needs twice the room: limit about 32 MiB, in one row about 5 MB.
 - A page with much text reaches the limit of form fields earlier, in our test at 500.
 - A page above the last limit is read across, not by column: `too many pieces of text to look for columns`.
 - Above the other limits the page keeps its text.
