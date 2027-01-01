@@ -701,6 +701,11 @@ def _page_printable(call: Call, left: Left, loaded: Loaded, ran: Ran, followed: 
     return Printable(snapshot, picked.kind, ".html", loaded.notes, view.known(snapshot) if call.options.links and not article else None)
 
 
+def _prints(outcome: Outcome) -> bool:
+    """Tell whether the page to which another one led is the one to print, also where only its file could not be written."""
+    return not outcome[0] or outcome[1]["acquisition"]["refusal_stage"] == "output"
+
+
 def _read_page(call: Call, arrival: Arrival) -> Outcome:
     """Load one address and print its page or document, or the page to which it leads."""
     chain, acquisition, jar = call.chain, copy.deepcopy(call.receipt), call.chain.cookies
@@ -738,7 +743,7 @@ def _read_page(call: Call, arrival: Arrival) -> Outcome:
             loaded = _judge(call, record, response, source, acquisition)
             other = _load_again(call, arrival, loaded, jar)
             if other:
-                if not other[0]:
+                if _prints(other):
                     return other
                 unsure = True
             # Of the page opened last: a second load may have led to a check instead of this one.
@@ -748,8 +753,8 @@ def _read_page(call: Call, arrival: Arrival) -> Outcome:
             ran = _run_scripts(call, loaded, record, jar, acquisition)
             followed = _follow(call, arrival, loaded, ran, record, jar, unsure)
             other = followed.outcome or other
-            if followed.outcome and (not followed.outcome[0] or followed.outcome[1]["acquisition"]["refusal_stage"] == "output"):
-                return followed.outcome  # Also where only the file could not be written: that page is the one to print.
+            if followed.outcome and _prints(followed.outcome):
+                return followed.outcome
             known.led_to, known.withheld = followed.led_to, followed.led_to or ran.withheld
             run = _note_run(call, loaded, ran, record, acquisition) if ran.capture else None
             picked = _choose_state(call, loaded, ran, followed, run, record)

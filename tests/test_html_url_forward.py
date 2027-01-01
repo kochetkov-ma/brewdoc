@@ -1386,7 +1386,7 @@ def test_page_is_not_fetched_again_without_one_literal_cookie_and_a_reload(monke
     assert found == expected, "only the exact check page may cause a second request"
 
 
-def test_page_with_content_loads_again_once_after_its_guard_cookie_and_one_of_the_server(monkeypatch, capsys):
+def test_page_with_content_loads_again_once_after_its_guard_cookie_and_one_of_the_server(monkeypatch, capsys, tmp_path):
     # GIVEN a readable page that sets a fixed cookie and loads itself again, while its server chose a language by a cookie
     long, short = "The ferry leaves at 9. " * 20, "A barca parte de manhã. " * 20
     old, new = ("<main><p>%s</p></main>" % text for text in (long, short))
@@ -1427,6 +1427,7 @@ def test_page_with_content_loads_again_once_after_its_guard_cookie_and_one_of_th
         "second answer that is a bot check": row(source, markup("<title>Just a moment...</title><script src=/cdn-cgi/challenge-platform/x.js></script>"), keeps),
         "second answer that leads to itself": row(source, sent_on("?lang=pt"), keeps),
         "second answer that never comes": row(source, None, keeps),
+        "output failed": row(source, markup(new), unread(first, again, stored=2, reason="output target is not a regular file"), "--out", str(tmp_path)),
         "no scripts": row(source, markup(new), stays, "--no-render-js"),
         "error status": ({page: refused(markup(source, choice)), (page, both): markup(new)}, (), read(
             first, cookie=ABSENT, stored=1, text=long.strip() + "\n", reason=CONVERTED + ". HTTP status 403" + PARTIAL)),
