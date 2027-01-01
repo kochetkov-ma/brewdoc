@@ -9,6 +9,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator
+from contextlib import suppress
 from dataclasses import replace
 from functools import partial
 from itertools import groupby
@@ -33,6 +34,7 @@ OFFICE_DOCUMENT_TYPES = {TRANSITIONAL_REL + "/officeDocument",
 SLIDE_TYPES = {TRANSITIONAL_REL + "/slide", STRICT_REL + "/slide"}
 NOTES_TYPES = {TRANSITIONAL_REL + "/notesSlide", STRICT_REL + "/notesSlide"}
 IMAGE_TYPES = {TRANSITIONAL_REL + "/image", STRICT_REL + "/image"}
+CHART_TYPES = {TRANSITIONAL_REL + "/chart", STRICT_REL + "/chart"}
 RELATIONSHIP_NAMESPACES = {TRANSITIONAL_REL, STRICT_REL}
 
 TRUE_VALUES = {"1", "on", "true"}
@@ -164,6 +166,19 @@ def _link_targets(relationships: Iterable[ET.Element]) -> Targets:
                     and item.get("TargetMode") == "External" and not target.startswith("#"))
         targets[key] = _link_target(target)[1] if external else None
     return targets
+
+
+def _chart_parts(relationships: Iterable[ET.Element], slide_part: str) -> Targets:
+    """Map relationship ids to chart parts; an ambiguous, external or escaping one keeps only the line of its chart."""
+    parts = {}
+    for item in relationships:
+        key = item.get("Id")
+        usable = key not in parts and item.get("Type") in CHART_TYPES and item.get("TargetMode") != "External"
+        parts[key] = None
+        if usable:
+            with suppress(BrewdocError):
+                parts[key] = _resolve_ooxml_part(slide_part, item.get("Target", ""))
+    return parts
 
 
 def _linked(runs: Iterable[TextRun], targets: Targets) -> list[TextRun]:
@@ -377,8 +392,8 @@ def _notes_text(package: zipfile.ZipFile, slide_part: str, relationships: tuple[
 
 
 def _slide_blocks(shapes: Iterable[tuple[ET.Element, bool]], read: Reader, picture: Callable[..., str],
-                  tally: dict, found: Counter[str], clean: Callable[[str], str], write: Writer,
-                  added: _AddedCells) -> Iterator[Pending]:
+                  charts: Targets, tally: dict, found: Counter[str],
+                  clean: Callable[[str], str], write: Writer, added: _AddedCells) -> Iterator[Pending]:
     """Yield text, tables, pictures and other drawings in XML order. What needs optional parts waits."""
     for shape, offered in shapes:
         name, key = _local_name(shape.tag), placeholder(shape)
@@ -395,6 +410,7 @@ def _slide_blocks(shapes: Iterable[tuple[ET.Element, bool]], read: Reader, pictu
                 tally["text_regions"] += 1
                 yield text
                 continue
+        part = None
         if name == "pic":
             line = "" if offered else picture(shape)
         elif name == "graphicFrame":
@@ -406,6 +422,7 @@ def _slide_blocks(shapes: Iterable[tuple[ET.Element, bool]], read: Reader, pictu
                 continue
             uri = content.get("graphicData", {}).get("uri", "")
             line = _object_line(OBJECT_KINDS.get(uri.rpartition("/")[2], "Object"), **_attributes(shape, clean))
+            part = charts.get(_relationship_attribute(content["chart"], "id")) if "chart" in content else None
         elif _described(shape):
             line = _object_line("Shape", **_attributes(shape, clean))
         else:                                     # a group shows only its shapes, an empty placeholder nothing
@@ -413,6 +430,8 @@ def _slide_blocks(shapes: Iterable[tuple[ET.Element, bool]], read: Reader, pictu
             continue
         tally["text_regions"] += 1
         yield ("text", [line], "") if line else partial(picture, shape, offered=True)
+        if part:
+            yield "chart", part, ""
 
 
 def _finished_blocks(pending: list[Pending], layout: str | None, layouts: Layouts,
@@ -495,13 +514,18 @@ def _render_presentation(path: Path, _sheets=None, *, preserve_unicode: bool = T
             found["picture backgrounds"] += child(background, "blipFill") is not None
             shapes = (item for item in _shape_nodes(tree, branches) if item[0] is not title_shape)
             picture = partial(_picture_line, package, slide_part, slide_relationships, budget, clean)
-            blocks = [*_slide_blocks(shapes, read, picture, tally, found, clean, partial(write, targets), added),
+            charts = _chart_parts(slide_relationships, slide_part)
+            blocks = [*_slide_blocks(shapes, read, picture, charts, tally, found, clean, partial(write, targets), added),
                       *_notes_text(package, slide_part, slide_relationships, budget, ascii_tally)]
             slides.append((ordinal, label + hidden, heading, blocks, targets,
                            related_part(slide_relationships, slide_part, "slideLayout")))
         layouts = Layouts(package, budget)
         units = [(ordinal, label, heading + _finished_blocks(blocks, layout, layouts, write, targets, tally))
                  for ordinal, label, heading, blocks, targets, layout in slides]
+        if any(block[0] == "chart" for _ordinal, _label, blocks in units for block in blocks):
+            from brewdoc._ooxml_charts import fill_charts     # last, so that no chart costs a slide or a cell
+
+            fill_charts(units, package, budget, added, tally, lambda text: write({}, [TextRun(text)]))
     return _assemble(path, ROUTE.name, ROUTE.unit_kind, len(declarations), units, tally,
                      not_carried=ROUTE.not_carried, preserve_unicode=preserve_unicode, escaped=True,
                      found=["unreadable part: " + part for part in layouts.unreadable]
