@@ -677,7 +677,7 @@ class _ImageOccurrences:
                     records.append(record)
             except (BrewdocError, ValueError, UnicodeError, zlib.error) as exc:
                 if (isinstance(exc, InspectionLimit) and not isinstance(exc, _StreamTooLarge)
-                        and " payload_bytes " not in str(exc)):
+                        and exc.reached["limit"] != "payload_bytes"):
                     raise
                 # Kept without the traceback, whose frames hold the content.
                 failure, program = exc.with_traceback(None), None
