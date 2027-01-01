@@ -126,14 +126,14 @@ def choose(page: View, last: View | None, fullest: View | None, run: Run | None,
             offer = text()
         return offer
 
-    if run and always and not check.wordy and new.is_label and not (check.kind and offered()):  # Row 10a
-        if fullest and stands(fullest):
-            return Choice(fullest, replace(fullest.check, captcha=fullest.check.captcha or check.captcha), "javascript_dom",
-                          "timers" if waited else "scripts", True, dropped=dropped)
-        if page.holds:
-            return as_loaded("timers" if waited else "restored", check.captcha or dropped)
     if waited:
         return as_loaded("timers", dropped)
+    if run and not check.wordy and new.is_label and not (check.kind and offered()):  # Row 10a
+        if fullest and stands(fullest) and fullest.sound:
+            return Choice(fullest, replace(fullest.check, captcha=fullest.check.captcha or check.captcha), "javascript_dom",
+                          "scripts", True, dropped=dropped)
+        if page.sound:
+            return as_loaded("restored", check.captcha or dropped)
     if check.kind is None:
         return Choice(new, check, kind, "scripts", earlier, doubt, dropped)
     if offer := offered():  # Row 11
