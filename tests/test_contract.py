@@ -217,8 +217,7 @@ def test_public_names_and_call_signatures_change_only_on_purpose():
         "render_book": "(path, *, sheets=None)", "render_doc": "(path)", "render_epub": "(path)",
         "render_html": "(path, *, article=False, links=True)", "render_pdf": "(path)",
         "render_presentation": "(path)",
-        "run": "(path, out=None, *, sheets=None, artifact_outputs=None, article=False, body_only=False, links=True, "
-               "_inspection_source=None)",
+        "run": "(path, out=None, *, sheets=None, artifact_outputs=None, article=False, body_only=False, links=True)",
         "self_check": "()"}
     # WHEN names, positions, kinds and defaults are read without their annotations
     actual = {name: inspect.isfunction(getattr(brewdoc, name)) and str(inspect.Signature([
