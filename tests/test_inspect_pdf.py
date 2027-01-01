@@ -162,6 +162,9 @@ def test_pdf_inspection_reports_cycles_unsupported_actions_and_bounded_decoder_f
             ("action-cycle", b"<< /S /URI /URI (https://cycle.example.invalid/) /Next 7 0 R >>", {}, "actions"),
             ("unknown-action", b"<< /S /FutureAction /F (opaque-target) >>", {}, "actions"),
             ("bad-flate", _stream(b"not-deflate", b"/Filter /FlateDecode"), {}, "text"),
+            ("bad-hex", _stream(b"0g02>", b"/Filter /ASCIIHexDecode"), {}, "text"),
+            ("bad-ascii85", _stream(b"uuuuu~>", b"/Filter /ASCII85Decode"), {}, "text"),
+            ("bad-early-change", _stream(_literal_lzw(b"x"), b"/Filter /LZWDecode /DecodeParms << /EarlyChange /bad >>"), {}, "text"),
             ("wrong-length", b"<< /Length 9999 >>\nstream\nabc\nendstream", {}, "inventory"),
             ("exhausted-flate", _stream(zlib.compress(b"x" * 512), b"/Filter /FlateDecode"), {"decoded_bytes": 256}, "inventory")):
         path.write_bytes(_pdf(_objects(_image_button_pdf(text="")[0]) | {7: body}))
@@ -173,7 +176,10 @@ def test_pdf_inspection_reports_cycles_unsupported_actions_and_bounded_decoder_f
     assert found == {
         "action-cycle": ("partial", "PDF graph reference cycle", {7}),
         "unknown-action": ("partial", "PDF action type is unsupported: FutureAction", {7}),
-        "bad-flate": ("unavailable", "Error -3 while decompressing data: incorrect header check", {7}),
+        "bad-flate": ("unavailable", "PDF Flate stream has invalid data", {7}),
+        "bad-hex": ("unavailable", "PDF ASCIIHex stream has an invalid digit", {7}),
+        "bad-ascii85": ("unavailable", "PDF ASCII85 stream has an invalid group", {7}),
+        "bad-early-change": ("unavailable", "PDF LZW EarlyChange must be zero or one", {7}),
         "wrong-length": ("unavailable", "PDF object unreadable: PDF stream Length exceeds admitted object interval; "
                          "PDF source region remains opaque and unparsed", {7, None}),
         "exhausted-flate": ("unavailable", "PDF stream was not unpacked: inspection decoded_bytes limit exceeded: 256", {7}),
