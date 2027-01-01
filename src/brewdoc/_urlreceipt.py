@@ -8,7 +8,7 @@ import hashlib
 from collections.abc import Iterable
 from typing import NamedTuple
 
-from brewdoc._urldecision import Choice, Refusal, Run
+from brewdoc._urldecision import Choice, Run
 from brewdoc._urlfetch import Usage
 from brewdoc._urljs.causes import cause
 from brewdoc._urlpolicy import _display_url
@@ -79,7 +79,7 @@ class Evidence:
     repeated = False  # Whether an answered POST was asked again.
     led_to: str | None = None  # The check that the page would have answered by leading on.
     withheld: str | None = None  # The same of a request of its scripts, or of `led_to`.
-    picked: Choice | Refusal | None = None
+    picked: Choice | None = None  # Without its view, which holds all snapshots.
     waits = False  # Whether the chosen state still says that it loads.
     styled: bool | None = None  # Whether its style sheets were read. None: nobody asked, or it has none.
     unsure = False  # Whether the page took the place of words that may have been the content.

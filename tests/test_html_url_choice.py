@@ -192,17 +192,18 @@ CUT = BROKEN._replace(errors=(), fallback="initial_html_timeout_fallback")
 IGNORED = ENDED._replace(timers_ignored=True)
 
 # Name -> page as loaded, last and fullest state, run, further arguments -> state, kind, ending, earlier, doubt, captcha of the page, dropped.
+# Of a refusal: kind of the page, captcha or check, notice.
 ROWS = {
     "no scripts ran": (WHOLE, None, None, None, {}, ("loaded", "static_html", "loaded", False, False, None, None)),
     "no engine, data": (STORY, None, None, None, {}, ("offer", "embedded_data", "offer", False, False, None, None)),
-    "no engine, words without scripts": (FERRY, None, None, None, {}, ("refused", "shell", None, None, False, None)),
+    "no engine, words without scripts": (FERRY, None, None, None, {}, ("refused", "shell", None, None)),
     "1 last state does not convert": (OUT_OF_SIGHT, CROWDED, None, ENDED, {}, ("loaded", "static_html", "offer", False, False, None, None)),
     "1 fullest state does not convert": (OUT_OF_SIGHT, SHELL, CROWDED, ENDED, {}, ("loaded", "static_html", "offer", False, False, None, None)),
     "1 the page it led to failed": (SHELL, CROWDED, None, ENDED, {"stepped": True}, ("loaded", "static_html", "offer", False, False, None, None)),
     "2 last state is a shell": (SHELL, SHELL, EARLY, ENDED, {}, ("fullest", "javascript_dom", "scripts", True, False, None, None)),
     "2 last state shows a captcha": (SHELL, CHECKING, EARLY, ENDED, {}, ("fullest", "javascript_dom", "scripts", True, False, "hcaptcha", None)),
     "2 last state without content": (SHELL, COOKIES, EARLY, ENDED, {}, ("fullest", "javascript_dom", "scripts", True, False, None, None)),
-    "2 fullest state is a login": (SHELL, SHELL, SIGN_IN, ENDED, {}, ("refused", "shell", None, None, False, None)),
+    "2 fullest state is a login": (SHELL, SHELL, SIGN_IN, ENDED, {}, ("refused", "shell", None, None)),
     "2 no shell": (WHOLE, WHOLE, EARLY, ENDED, {}, ("loaded", "javascript_dom", "scripts", False, False, None, None)),
     "2 few words of the fullest state": (STORY, SHELL, "<main><p>Station nine</p></main>", ENDED, {}, ("offer", "embedded_data", "offer", True, False, None, None)),
     "3 text added": (SPARSE, SPARSE + "<p>Fig 5 EUR</p>", None, ENDED, {}, ("last", "javascript_dom", "scripts", False, False, None, None)),
@@ -222,8 +223,8 @@ ROWS = {
     "5 text gone, timers ignored": (WHOLE, "<main></main>", None, IGNORED, {}, ("loaded", FALLBACK, "timers", False, False, None, None)),
     "5 login, timers ignored": (WHOLE, SIGN_IN, None, IGNORED, {}, ("loaded", FALLBACK, "timers", False, False, None, None)),
     "5 captcha, timers ignored": (WHOLE, CHECKING, None, IGNORED, {}, ("loaded", FALLBACK, "timers", False, False, None, "hcaptcha")),
-    "6 login": (WHOLE, SIGN_IN, None, ENDED, {}, ("refused", "login", None, None, False, None)),
-    "6 login instead of a shell": (SHELL, SIGN_IN, None, ENDED, {}, ("refused", "login", None, None, False, None)),
+    "6 login": (WHOLE, SIGN_IN, None, ENDED, {}, ("refused", "login", None, None)),
+    "6 login instead of a shell": (SHELL, SIGN_IN, None, ENDED, {}, ("refused", "login", None, None)),
     "6 login instead of text out of sight": (OUT_OF_SIGHT, SIGN_IN + "<p>Members only</p>", None, ENDED, {}, ("loaded", "static_html", "offer", False, False, None, "login")),
     "7 old browser": (THIN, "<h1>Your browser is unsupported</h1>", None, ENDED, {"always": True}, ("loaded", FALLBACK, "restored", False, False, None, None)),
     "7 main section emptied": (WHOLE, "<main></main>" + BOOT, None, ENDED, {}, ("loaded", FALLBACK, "restored", False, False, None, None)),
@@ -241,19 +242,19 @@ ROWS = {
     "9 captcha lacks the words": (FERRY, CHECKING, None, ENDED, {}, ("offer", "embedded_data", "offer", False, False, None, "hcaptcha")),
     "9 captcha with the words": (FERRY, HCAPTCHA + "<p>Verify you are human. Ferry line 7 costs 12 EUR</p>", None, ENDED, {}, ("last", "javascript_dom", "scripts", False, False, "hcaptcha", None)),
     "9 check that it would have answered": (FERRY, "<main><p>Station nine</p></main>", None, BROKEN, {"withheld": "cloudflare"}, ("offer", "embedded_data", "offer", False, False, None, None)),
-    "10 only an error": (SHELL, WRONG, None, ENDED, {}, ("refused", "notice", None, "an error message", False, None)),
-    "10 only cookies": (SHELL, COOKIES, None, ENDED, {}, ("refused", "notice", None, "a cookie notice", False, None)),
+    "10 only an error": (SHELL, WRONG, None, ENDED, {}, ("refused", None, None, "an error message")),
+    "10 only cookies": (SHELL, COOKIES, None, ENDED, {}, ("refused", None, None, "a cookie notice")),
     "10 cookies over text": (SHELL, COOKIES + '<main aria-hidden="true"><p>Covered 5 boats</p></main>', None, ENDED, {}, ("last", "javascript_dom", "scripts", False, False, None, None)),
-    "10 error with a captcha": (SHELL, WRONG + HCAPTCHA, None, ENDED, {}, ("refused", "notice", "hcaptcha", "an error message", False, None)),
+    "10 error with a captcha": (SHELL, WRONG + HCAPTCHA, None, ENDED, {}, ("refused", None, "hcaptcha", "an error message")),
     "10a label instead of a label": (FAULT, FAULT, EARLY, ENDED, {"always": True}, ("fullest", "javascript_dom", "scripts", True, False, None, None)),
     "10a label instead of a price": (THIN, WAITING, None, ENDED, {"always": True}, ("loaded", FALLBACK, "restored", False, False, None, None)),
     "10a login after a label, timers ignored": (FAULT, SIGN_IN, EARLY, IGNORED, {"always": True}, ("fullest", "javascript_dom", "timers", True, False, None, None)),
-    "10a login after a label": (FAULT, SIGN_IN, EARLY, ENDED, {"always": True}, ("refused", "login", None, None, False, None)),
+    "10a login after a label": (FAULT, SIGN_IN, EARLY, ENDED, {"always": True}, ("refused", "login", None, None)),
     "11 still a shell, data": (STORY, SHELL, None, ENDED, {}, ("offer", "embedded_data", "offer", False, False, None, None)),
-    "11 still a shell": (SHELL, SHELL, None, ENDED, {}, ("refused", "shell", None, None, False, None)),
+    "11 still a shell": (SHELL, SHELL, None, ENDED, {}, ("refused", "shell", None, None)),
     "11 still a shell, check that it would have answered": (FERRY, SHELL, None, ENDED, {"withheld": "cloudflare"}, ("offer", "embedded_data", "offer", False, False, None, None)),
-    "11 nothing but that check": (SHELL, SHELL, None, ENDED, {"withheld": "cloudflare"}, ("refused", "shell", "cloudflare", None, False, None)),
-    "11 captcha without a word": (SHELL, SHELL + HCAPTCHA, None, ENDED, {}, ("refused", "shell", "hcaptcha", None, False, None)),
+    "11 nothing but that check": (SHELL, SHELL, None, ENDED, {"withheld": "cloudflare"}, ("refused", "shell", "cloudflare", None)),
+    "11 captcha without a word": (SHELL, SHELL + HCAPTCHA, None, ENDED, {}, ("refused", "shell", "hcaptcha", None)),
     "7 the same with another sheet": (SHEET + LINKED, OTHER + LINKED, None, BROKEN, {"always": True, "sheets": SHEETS}, ("last", "javascript_dom", "scripts", False, False, None, None)),
     "7 the same with its sheet": (SHEET + LINKED, SHEET + LINKED, None, BROKEN, {"always": True, "sheets": SHEETS}, ("loaded", FALLBACK, "restored", False, False, None, None)),
 }
@@ -271,7 +272,7 @@ def decided(loaded, last, fullest, run, more):
     states = [body and View(body, URL, route, sheets, before=check) for body in (html["last"], html["fullest"])]
     picked = choose(page, *states, run, late=lambda: late, **more)
     if isinstance(picked, Refusal):
-        return "refused", picked.kind, picked.challenge, picked.notice, picked.earlier, picked.dropped
+        return "refused", picked.check.kind, picked.challenge, picked.notice
     name = next((name for name, body in html.items() if body == picked.view.html), "offer")
     return name, picked.kind, picked.ending, picked.earlier, picked.doubt, picked.check.captcha, picked.dropped
 

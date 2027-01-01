@@ -32,7 +32,7 @@ class Run(NamedTuple):
 
 class Choice(NamedTuple):
     """The state to print."""
-    view: View | None  # None in the evidence for the receipt: it holds all snapshots.
+    view: View | None
     check: PageCheck
     kind: str  # Of the snapshot, for the receipt.
     ending: str  # Why this state: "loaded", "scripts", "withdrawn", "restored", "timers" or "offer".
@@ -43,11 +43,9 @@ class Choice(NamedTuple):
 
 class Refusal(NamedTuple):
     """Why no state is printed."""
-    kind: str  # "login", "notice" or "shell".
-    check: PageCheck
+    check: PageCheck  # Its kind is "login", None for a mere notice, or "shell".
     challenge: str | None = None
     notice: str | None = None
-    ending, earlier, doubt, dropped = "refused", False, False, None  # The receipt asks them of a `Choice` too.
 
 
 def choose(page: View, last: View | None, fullest: View | None, run: Run | None, *, stepped: bool, withheld: str | None,
@@ -98,7 +96,7 @@ def choose(page: View, last: View | None, fullest: View | None, run: Run | None,
             login = rendered = None
         if login:  # Row 6
             if not unseen:
-                return Refusal("login", check)
+                return Refusal(check)
             check, dropped = before, login
         if rendered and (
                 new.route == page.url and new.styles == page.styles and (
@@ -118,7 +116,7 @@ def choose(page: View, last: View | None, fullest: View | None, run: Run | None,
                           or not _stands_for(new.shown, new.route, offer[0], settled)):  # Row 9
                 return Choice(_offered(offer[0], new), before, offer[1], "offer", earlier, dropped=check.captcha)
             if notice and only_notice(new.snapshot(uncover=True)[0], new.route):  # Row 10. What a dialog covers will be printed too.
-                return Refusal("notice", check, check.captcha, notice)
+                return Refusal(check, check.captcha, notice)
 
     @cache
     def offered() -> tuple[str, str] | None:
@@ -143,7 +141,7 @@ def choose(page: View, last: View | None, fullest: View | None, run: Run | None,
     challenge = check.captcha or withheld
     if challenge and new.holds:
         return Choice(new, check, kind, "offer")
-    return Refusal("shell", check, challenge)
+    return Refusal(check, challenge)
 
 
 def _offered(html: str, new: View) -> View:

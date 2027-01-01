@@ -637,7 +637,7 @@ _GIVEN_BACK = ("initial_html_timeout_fallback", "initial_html_content_fallback",
 
 
 def _choose_state(call: Call, loaded: Loaded, ran: Ran, followed: Followed, run: Run | None, record: PageRecord) -> Choice | Refusal:
-    """Let the table choose between the states of a page, and keep what the receipt and an earlier state need of the choice."""
+    """Let the table choose between the states of a page, and keep the captcha of the choice for an earlier state."""
     page, last, fullest = View(loaded.source, loaded.url, loaded.url, loaded.styles, check=ran.check), None, None
     if run:
         last, fullest = (state and View(
@@ -650,14 +650,13 @@ def _choose_state(call: Call, loaded: Loaded, ran: Ran, followed: Followed, run:
         record.captcha = last.check.captcha if last else record.captcha
         raise
     record.captcha = picked.check.captcha
-    record.known.picked = picked._replace(view=None) if isinstance(picked, Choice) else picked
     return picked
 
 
 def _refused(picked: Refusal, loaded: Loaded, ran: Ran, followed: Followed, engine: dict | None) -> Exception:
     """Return the error of a page of which nothing is printed."""
-    if picked.kind == "login":
-        return _page_refusal(picked.check.kind, rendered=True)
+    if picked.check.kind == "login":
+        return _page_refusal("login")
     if picked.challenge:
         return _captcha_refusal(picked.challenge)
     if picked.notice:
@@ -754,6 +753,7 @@ def _read_page(call: Call, arrival: Arrival) -> Outcome:
             picked = _choose_state(call, loaded, ran, followed, run, record)
             if isinstance(picked, Refusal):
                 raise _refused(picked, loaded, ran, followed, acquisition["engine"])
+            known.picked = picked._replace(view=None)
             printable = _page_printable(call, arrival.left, loaded, ran, followed, picked, acquisition, known)
             del picked  # With all snapshots of the page.
         known.unsure = unsure
