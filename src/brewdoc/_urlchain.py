@@ -15,12 +15,12 @@ from brewdoc._urlcheck import _answers_check
 from brewdoc._urlcookie import CookieJar
 from brewdoc._urlcss import stylesheet_hrefs
 from brewdoc._urlfetch import _REDIRECT_LIMIT, Usage, _arrived, _ask, _broken_off, _go_on, _start_trip, _store_cookies, _succeeded
-from brewdoc._urllead import _client_redirect, _onload_target, _reload_cookie
+from brewdoc._urllead import _client_redirect, _dreamweaver_target, _reload_cookie
 from brewdoc._urlmedia import _kept_part, _page_headers, _page_source, _runs_scripts, _validate_media
 from brewdoc._urlnet import _Connections
 from brewdoc._urlpage import _captcha_refusal, _page_base, _sheet_url, _status_refusal
 from brewdoc._urlpolicy import URLPolicyError, _error, _request_key, _validate_url
-from brewdoc._urlreceipt import _facts
+from brewdoc._urlreceipt import Evidence, _facts
 from brewdoc.common import BrewdocError, _joined_url
 
 
@@ -81,6 +81,7 @@ def _unprintable(response: dict, url: str) -> BrewdocError:
 class PageRecord:
     """What is left of a web page that arrived, for the case that no page of the call can be printed as usual."""
     states: list[State]
+    known: Evidence = field(default_factory=Evidence)  # For its own receipt.
     causes: list[tuple[str, str | None]] = field(default_factory=list)  # Why it was not enough: category and address.
     challenge: str | None = None  # Its login or check, once it failed.
     captcha: str | None = None  # The check on the state that would be printed now.
@@ -97,7 +98,6 @@ class Chain:
     cookies: CookieJar = field(default_factory=CookieJar)
     visits: dict[tuple, set[str]] = field(default_factory=dict)  # The values of `Cookie` sent to each address.
     check: str | None = None  # The check that the last page asked for would have answered by leading on.
-    notes: set[tuple[str, str]] = field(default_factory=set)  # (category, whole address) of what was wrong with the labels of a page.
     pages: list[PageRecord] = field(default_factory=list)
 
 
@@ -161,8 +161,8 @@ def _open_page(url: str, *, deadline: float | None = None, usage: Usage | None =
             flaws = response.pop("flaws", {})
             if "page_cut" in flaws:
                 response["body"] = _kept_part(response["body"], response["headers"], current, flaws["page_cut"])
-            chain.notes.update((flaw, current) for flaw in (
-                *flaws, *(["headers_contradict"] if contradiction else [])))
+            notes = response.setdefault("notes", set())  # They stay with this answer: the next one of its address may be another.
+            notes.update(flaws, ["headers_contradict"] if contradiction else [])
             if not chain.check:
                 try:
                     page = _validate_media(response["body"], response["headers"], "html", current)
@@ -172,22 +172,19 @@ def _open_page(url: str, *, deadline: float | None = None, usage: Usage | None =
                     raise _unprintable(response, current) from None
                 if not succeeded and not response["body"].strip():
                     raise _unprintable(response, current)
-                state = page and State(page, current, current, {}, step=True)
+                state = page and State(page, current, current, {}, step=True, notes=notes)
                 if page and (_no_parser() or state.too_deep):
                     page = None  # It is printed as plain text or refused, and no parser may look for where it leads.
                 runs = page and succeeded and _runs_scripts(response["headers"])
-                location = page and (_client_redirect(page, current, response["headers"]) or (
-                    _onload_target(page, current, response["headers"]) if chain.scripts and runs else None))
-                if location and _blocked(response["status"]) and _urlpage._page_check(
-                        page, current, response["headers"], blocked=response["status"]).captcha:
-                    location = None  # It may be the way to answer the check.
+                location = page and (_client_redirect(page, current, response["headers"], _blocked(response["status"])) or (
+                    _dreamweaver_target(page, current, response["headers"]) if chain.scripts and runs else None))
                 if location and (name := _check_target(current, location)):
                     chain.check, location = name, None
                 if location:
                     behind = response, current, [*trip.redirects]
                     _html, charset, origin_of_name, uncertain = _page_source(response["body"], response["headers"])
                     if uncertain:
-                        chain.notes.add(("charset_guessed", current))
+                        notes.add("charset_guessed")
                     state.facts.update(_facts(response, current, trip.redirects), charset=charset, charset_source=origin_of_name)
                     chain.pages.append(PageRecord([state]))
                     _ = state.holds  # Asked within the time limit, so that no page is read for it after the end.

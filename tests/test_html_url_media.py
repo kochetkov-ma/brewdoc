@@ -306,6 +306,10 @@ PRINTED = {
     "korean that browsers refuse by meta": ((HTML_TYPE,), plain(b"<meta charset=iso-2022-kr><p>" + "요금 25</p>".encode("iso2022_kr")),
         "html", GUESSED, "\ufffd 25"),
     "two charsets": ((typed("text/html; charset=utf-8; charset=koi8-r"),), markup(FARE), "html", [], FARE),
+    "another charset in a template": ((typed("text/html; charset=utf-8"),), markup("<template><meta charset=iso-8859-7></template>Crème 25"),
+        "html", [], "Crème 25"),
+    "another charset in a type with blanks": ((typed("text/html; charset=utf-8"),), markup(
+        '<meta http-equiv=" content-type " content="text/html; charset=iso-8859-7">Crème 25'), "html", [], "Crème 25"),
     "a list of types": ((typed("text/html, text/html"),), plain(HTML), "html", [], TEXT),
     "two types": ((typed("text/plain"), HTML_TYPE), plain(HTML), "html", CONTRADICTED, TEXT),
     "docx as pdf": ((typed("application/pdf"),), docx_bytes, "doc", CONTRADICTED, "Quarterly report"),
@@ -524,7 +528,7 @@ REFUSED = {
 
 def test_binary_or_damaged_content_refuses_before_conversion(monkeypatch, tmp_path):
     # GIVEN responses whose framing conflicts or whose bytes are neither text nor a supported document, and a converter that must not start
-    monkeypatch.setattr(service, "run", lambda *args, **options: pytest.fail("the converter must not start"))
+    monkeypatch.setattr(service, "_run", lambda *args, **options: pytest.fail("the converter must not start"))
 
     def refuse(target, headers, build):
         """Return the refusal of one response and its requests."""

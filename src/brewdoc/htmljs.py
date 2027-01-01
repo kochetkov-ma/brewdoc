@@ -30,7 +30,7 @@ from ._urljs import (COOKIE_WRITE_BYTES, COOKIE_WRITES, GLUE_FILES, HEAP_LIMIT, 
 from ._urljs import guard, importmap
 from ._urljs.causes import cause, member_at, refused_header, script_cause, valid_cause
 from ._urljs.guard import _guarded_call
-from ._urlpolicy import (_USER_AGENT, _WRITES, QUOTA_LABELS, URLPermissionError, URLPolicyError, URLQuotaError, URLResourceError,
+from ._urlpolicy import (_BODY_LIMIT, _USER_AGENT, _WRITES, QUOTA_LABELS, URLPermissionError, URLPolicyError, URLQuotaError, URLResourceError,
                          URLSyntaxError, URLTimeoutError, _browser_headers, _header, _refused_header, _remaining, _script_kind,
                          _stored_writes, _validate_url)
 
@@ -38,7 +38,6 @@ _ENGINE = f'QuickJS-ng {QUICKJS_ENGINE}'
 _DOM_BUNDLE = f'LinkeDOM {LINKEDOM_VERSION}'
 # LinkeDOM ends each element that has `ownerSVGElement` as ` />`. HTML reads that as open and hides what follows.
 _SHORT_END = re.compile(r"""if\s*\(["']ownerSVGElement["']\s*in start\)\s*out\.push\(["'] />["']\);\s*else if""")
-BYTE_LIMIT = 8 * 1048576
 _PROCESSOR_SECONDS, _PROCESSOR_SPENT = 45, 24  # Limit of the worker, and its exit code when that ends it.
 IPC_LIMIT = 18 * 1048576
 ANSWER_LIMIT = 3 * IPC_LIMIT  # The answer to a request may hold a script, which is three times as large as a page.
@@ -381,7 +380,7 @@ def _host_response(request, fetch, document_url, base_url, allow_post=True):
                 body = _decode_bytes(body, named[1] if named else None)
             except BrewdocError:
                 return {'error': 'resource_encoding_unsupported'}
-    if not isinstance(body, str) or len(body.encode('utf-8')) > (BYTE_LIMIT if kind == 'api' else SCRIPT_LIMIT):
+    if not isinstance(body, str) or len(body.encode('utf-8')) > (_BODY_LIMIT if kind == 'api' else SCRIPT_LIMIT):
         if kind == 'api':
             return {'error': 'ancillary_transport_failed'}
         raise _large_script(final_url)
@@ -425,7 +424,7 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
     """Acquire child-requested resources and return a bounded frozen DOM. `post_seconds` tells how long POSTs waited so far.
     `cookies` is the jar of the page. `ahead` gets each request that the worker announces, checked like that request."""
     _check_runtime(deadline=deadline)
-    if len(source.encode('utf-8')) > BYTE_LIMIT:
+    if len(source.encode('utf-8')) > _BODY_LIMIT:
         raise BrewdocError('JS resource main source byte limit exceeded')
     try:
         process, parent, job = _start_worker()
@@ -678,7 +677,7 @@ def _validate_page(page, document_url):
     """Refuse a serialized page with an invalid size, address or document base; drop the base after the check."""
     if not isinstance(page, dict) or not isinstance(page.get('html'), str):
         raise BrewdocError('JS resource capture invalid')
-    if not page['html'].strip() or len(page['html'].encode('utf-8')) > BYTE_LIMIT:
+    if not page['html'].strip() or len(page['html'].encode('utf-8')) > _BODY_LIMIT:
         raise BrewdocError('JS resource snapshot invalid or byte limit exceeded')
     if 'route_url' not in page:
         return
@@ -1063,7 +1062,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
                 emptied = final is not fullest and 3 * shown() < most
             except NativeError:
                 emptied = most > 0  # Too late or too large to measure, so the reader of the capture decides.
-            if emptied and len(final['html']) + len(fullest['html']) < BYTE_LIMIT:
+            if emptied and len(final['html']) + len(fullest['html']) < _BODY_LIMIT:
                 final['fullest'] = fullest  # The page was nearly emptied after it had shown its content.
             if policy:  # Only now, because it says nothing about work that is missing.
                 recorded.insert(0, {'category': 'csp_policy_unsupported', 'resource_url': None})

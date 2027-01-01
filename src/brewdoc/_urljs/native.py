@@ -13,7 +13,7 @@ import threading
 import time
 from urllib.parse import unquote_to_bytes, urlsplit
 
-from .._urlpolicy import _SCRIPT_TYPES, URLPolicyError, URLResourceError, URLTimeoutError
+from .._urlpolicy import _BODY_LIMIT, _SCRIPT_TYPES, URLPolicyError, URLResourceError, URLTimeoutError
 from . import (HEAP_LIMIT, PROCESS_LIMIT, QUICKJS_ENGINE, SCRIPT_LIMIT, SCRIPT_STACK, STEP_SECONDS,
                WINDOWS_DLL_SHA256)
 from .importmap import resolve
@@ -87,7 +87,6 @@ _OPENS_CODE = re.compile('<(?=script)', re.IGNORECASE)
 _ENDS_COMMENT = re.compile('((?:^-?|--!?))>')
 _NO_ATTRIBUTE = re.compile(r'[\s/>]')
 _LONG_TEXT = 16384  # Characters after which a copy looks at its deadline again: 64 shorter ones take a few milliseconds.
-_PAGE_LIMIT = 8 * 1024 * 1024  # Bytes of a rendered page, and of one text that the engine hands over.
 # These hold words of the page, so not even a value that begins like an embedded file is cut there.
 _WORDED = frozenset('alt aria-description aria-label content label placeholder srcdoc summary title value'.split())
 # Without a stack: a constructed error would become the first cause without a line, before one that names its line.
@@ -534,7 +533,7 @@ class Context:
             self._check_limits()
             raise NativeError('native string conversion failed', timing=self.interrupted)
         try:
-            if size.value > _PAGE_LIMIT:
+            if size.value > _BODY_LIMIT:
                 error = NativeError('native string bytes exceeded', resource=True, fallback=fallback)
                 error.start = ctypes.string_at(pointer, 2048).decode('utf-8', 'ignore')
                 raise error
@@ -779,9 +778,9 @@ class Context:
             nonlocal written
             written += len(piece.encode('utf-8'))
             out.append(piece)
-            if written > _PAGE_LIMIT:
+            if written > _BODY_LIMIT:
                 cut()
-                if written > _PAGE_LIMIT:
+                if written > _BODY_LIMIT:
                     raise NativeError('native string bytes exceeded', resource=True, fallback='size')
 
         def cut():

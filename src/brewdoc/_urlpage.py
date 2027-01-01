@@ -19,9 +19,10 @@ from brewdoc import htmltext
 from brewdoc._htmltree import _declared_state, _is_slide
 from brewdoc._urlcheck import _ASKING, _CAPTCHA_SERVICES, _CHALLENGE_CODE, _CHECK_CODE, _CHECKING
 from brewdoc._urlcss import apply_display, not_hidden_by_style
+from brewdoc._urljs import WAITING
 from brewdoc._urlmedia import _ATTRIBUTES
 from brewdoc._urlpolicy import (_BODY_LIMIT, _CONTENT_TAGS, _REDIRECTS, _WRITES, URLPolicyError, URLResourceError,
-                                _error, _own_host, _request_key, _script_kind, _stored_writes, _validate_url)
+                                _error, _inside, _own_host, _request_key, _script_kind, _stored_writes, _validate_url)
 from brewdoc.common import BrewdocError, _joined_url, new_tally
 
 # Weak challenge markers and shell evidence count only below this visible text length.
@@ -46,13 +47,7 @@ _THIN_TEXT_LIMIT, _GAPPED_TEXT_LIMIT, _GAPS = 400, 1500, 10
 _THIN_PAGE_LIMIT = 20_000
 # So many tags too, however little they show: the engine reads each one, and pages that gain hold under 2,000.
 _THIN_TAG_LIMIT = 10_000
-# The same words as WAITING in `_urljs/glue/host.js`. A button or heading may be named so.
-# Words that also mean something else, such as "Laden" for a shop, count only before an ellipsis.
-_WAITING = re.compile(
-    r"(?:loading|please wait|cargando|carregando|a carregar|wird geladen|bitte warten|chargement en cours|veuillez patienter"
-    r"|por favor,? (?:espere|aguarde)|(?:espere|aguarde),? por favor|aguarde|загружается|(?:пожалуйста,? )?подождите)"
-    r"(?:[^.\u2026]{0,40}(?:\u2026|\.{3}))?"
-    r"|(?:laden|(?:lade|lädt|chargement|загрузка)(?: [^.\u2026]{0,40})?|[^.\u2026]{1,40} (?:wird|werden) geladen) ?(?:\u2026|\.{3})", re.I)
+_WAITING = re.compile(WAITING, re.I)  # A button or heading may be named so.
 # One of these stands in every such text, so other pages need no search.
 _WAITING_PARTS = ("loading", "wait", "cargando", "carrega", "lade", "lädt", "warten", "chargement", "patienter", "espere",
                   "aguarde", "загр", "подождите")
@@ -94,8 +89,8 @@ _TEXT_FIELDS = ("headline", "name", "description", "articleBody", "text", "revie
 # Innermost text blocks only, so nested blocks never repeat their text.
 _NOSCRIPT_BLOCKS = ":is({0}):not(:has({0}))".format("h1, h2, h3, h4, p, li, dt, dd, blockquote")
 _NOSCRIPT_NOTES = (*_NO_JAVASCRIPT, "javascript is disabled")  # Noscript blocks holding these drop.
+# How a page says that it leads on: a word in one of its texts, or its whole text, the note of a copied template. Any other word is content.
 _LEADS_ON = re.compile(r"\b(?:redirect|weiterleit|weitergeleitet|redirig|redirecion|redireccion|перенаправ)", re.I)
-# The whole text of a page that only leads on. Any other word is content.
 _ONLY_LEADS_ON = re.compile(r"if you are not redirected(?: automatically)?,? (?:please )?(?:click|follow|use)(?: on)? "
                             r"(?:the|this) link(?: to example| below)? ?[.:!]?", re.I)
 # What may stand in a head. The first anything else starts the body, and so many parts are read at most.
@@ -229,8 +224,22 @@ def _has_page_text(body) -> bool:
     return any(node.tag == "-text" and node.text().strip() for node in _page_nodes(body))
 
 
+# Three readings of words, which differ on purpose. `_WORDS` is what a reader gets, with digits inside a word.
 # A sign in front of a number and a currency sign change its meaning; other punctuation does not count.
 _WORDS = re.compile(r"(?<!\w)[-+\u2212](?=[\s$\xa2-\xa5\u20a0-\u20cf]*\d)|[$\xa2-\xa5\u20a0-\u20cf]|\w+")
+# `_PARTS` splits these for a comparison, with digits and marks apart. Chinese and Japanese write without spaces, so each
+# sign is a word: `.` takes what the class leaves. `\d\d*` and a class that starts with their ranges match faster.
+_PARTS = re.compile(r"<\w+>|\d\d*|[^\u3040-\u30ff\u3400-\u9fff\W\d]+|.")
+# `_count_words` measures a length, so only words of letters count. Large ranges cost much to compile, and only the
+# first text with a sign that `_WESTERN` lacks pays for them.
+_LETTERS = re.compile(r"[^\W\d_]+")
+_WESTERN = re.compile(r"[\x00-\u04ff\u2000-\u20ff]*+")
+_WORD = r"[\u3040-\u30ff\u3400-\u9fff]|[^\W\d_\u3040-\u30ff\u3400-\u9fff]+"
+
+
+def _count_words(text: str) -> int:
+    """Count the words of a text."""
+    return len(_LETTERS.findall(text) if text.isascii() or _WESTERN.fullmatch(text) else re.findall(_WORD, text))
 
 
 def _page_body(page: str | bytes):
@@ -359,9 +368,13 @@ _UNFILLED = re.compile(r"0?\{\{[^{}]{0,500}\}\}")
 _NO_PLACE = frozenset({"-text", "-comment", "noscript", "link", "meta", "br", "hr", "input"})
 
 
+# The roles of a dialog. Cookie notices and new text ask for less than `_is_dialog`, so each keeps its own test.
+_DIALOGS = frozenset({"dialog", "alertdialog"})
+
+
 def _is_dialog(node) -> bool:
     """Tell whether an element is a dialog; a closed `<dialog>` counts as hidden elsewhere."""
-    return node.tag == "dialog" or htmltext._role(node) in ("dialog", "alertdialog") or node.attributes.get("aria-modal") == "true"
+    return node.tag == "dialog" or htmltext._role(node) in _DIALOGS or node.attributes.get("aria-modal") == "true"
 
 
 def _dialog_words(area) -> tuple[list[str], list[str]]:
@@ -431,6 +444,7 @@ def _url_visibility(parser, html: str, *, checking: bool = False, sheets=None, b
     if (uncover and parser.body is not None
             and re.search("aria-hidden", html, re.I) and re.search("dialog|aria-modal", html, re.I)):
         _uncover(parser)
+    # Marks of libraries on very many sites, not of single ones: without them their ads and consent dialogs are printed as text.
     if not any(marker in html for marker in ("adsbygoogle", "WPAdBlock", "onetrust-banner-sdk")):
         return False
     slots = parser.css('ins.adsbygoogle[data-ad-client][data-ad-slot],'
@@ -476,7 +490,7 @@ def _snapshot(html: str, final_url: str, *, sheets=None, scripting=False, route_
     for node in parser.css("meta[charset]"):
         node.attrs["charset"] = "utf-8"
     for node in parser.css("meta[http-equiv]"):
-        if (node.attributes.get("http-equiv") or "").lower() == "content-type":
+        if (node.attributes.get("http-equiv") or "").strip().lower() == "content-type":  # As its reader does.
             node.attrs["content"] = "text/html; charset=utf-8"
     for selector, attribute in (("a[href]", "href"), ("img[src]", "src")):
         for node in parser.css(selector):
@@ -721,6 +735,7 @@ def _external_startup(scripts) -> tuple[bool, bool]:
     return external, False
 
 
+# The heading over a label often names only what the label still loads, so both together are no content.
 def _loading_section(section, text: str) -> bool:
     """A heading may accompany a pending record, but substantive sibling text rules out bootstrap."""
     paragraphs = section.css("p")
@@ -732,6 +747,7 @@ def _loading_section(section, text: str) -> bool:
     return text in ((label + " " + heading).strip(), (heading + " " + label).strip())
 
 
+# An app leaves its demand for JavaScript in the page, so even a short text that came into its empty place is the content.
 def _notice_mount(body, *, filled: bool) -> tuple[str, str | None] | None:
     """Only direct text at the same unique mount can clear a noscript notice on a short page."""
     mounts = [n for n in htmltext._children(body) if not n.tag.startswith("-")
@@ -754,6 +770,7 @@ def _primary_target(node, membership: dict[int, bool]) -> bool:
             "button", "navigation", "complementary", "contentinfo")))
 
 
+# An article that explains how to enable JavaScript holds the same words as a shell that demands it.
 def _javascript_guide(body, notices: str) -> bool:
     """Discount a single instructional mention only inside a populated article."""
     if notices.count("enable javascript") != 1:
@@ -786,6 +803,7 @@ def _filled_notice(parser, before: tuple, after: tuple) -> bool:
             and all(n.text(strip=True) for n in parser.css(_APP_ROOTS)[:_NODE_LIMIT]))
 
 
+# The `<noscript>` text of a small app may link a version without scripts, which only the page as loaded prints.
 def _linked_alternative(parser) -> tuple | None:
     """Compare only sparse, unstructured markup with a labelled noscript link."""
     body = parser.body
@@ -808,6 +826,7 @@ def _linked_alternative(parser) -> tuple | None:
     return href, head, hashlib.sha256(body.html.encode("utf-8")).digest()
 
 
+# An app that failed before it showed anything has nothing to read but that link.
 def _failed_startup(partial: bool, errors: list[dict], before: PageCheck, after: PageCheck) -> bool:
     """Restore a linked alternative only when a failed script left the original page unchanged."""
     failures = {"script_resource_failed", "script_execution_failed", "unhandled_promise_rejection"}
@@ -830,6 +849,7 @@ def _primary_context(html: str, *, rendered: bool) -> bytes | None:
     return hashlib.sha256(parser.html.encode("utf-8")).digest()
 
 
+# An app that fails after its start can empty its main section or leave it at a label, and the short text it had would be lost.
 def _primary_collapsed(before: PageCheck, after: PageCheck, original: str, rendered: str) -> bool:
     """Recheck raw context only for a visible transition from substantive to empty or loading."""
     if before.primary_empty is not False or not after.primary_empty:
@@ -869,7 +889,7 @@ def _captcha_service(source: str) -> str | None:
     place = re.match(r"\s*(?:https?:)?//([^?#]*)", source.lower())
     host, slash, path = place[1].partition("/") if place else ("", "", "")
     return next((name for known, name in _CAPTCHA_SERVICES if path.startswith(known.partition("/")[2])
-                 and ("." + host).endswith("." + known.partition("/")[0])), None) if slash else None
+                 and _inside(host, known.partition("/")[0])), None) if slash else None
 
 
 def _whole_check(parser, title: str, code: str, lowered, fields: set, path: str, blocked: int) -> str | None:
@@ -1042,6 +1062,7 @@ def _decide_page(html: str, url: str, headers: tuple[tuple[str, str], ...], *, b
         return decided(None)
     if auto and (targets or deferred and not primary_text or mount and not visible):
         return decided("shell")
+    # A short page that demands JavaScript shows only a part. Unlike `_NO_JAVASCRIPT` these words only start its scripts.
     if auto and visible < _SHELL_TEXT_LIMIT and (
             writes or external and "javascript must be enabled" in fallback.lower()):
         return decided("shell")

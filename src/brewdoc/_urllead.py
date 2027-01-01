@@ -5,10 +5,12 @@
 from __future__ import annotations
 
 import re
+from typing import NamedTuple
 
 from brewdoc import htmltext
+from brewdoc._urlchoice import View, _shell_content, enriched, readable_words
 from brewdoc._urlpage import (_LEADS_ON, _WORDS, _fallback_in_body, _inherited, _is_waiting, _page_base, _page_check, _page_nodes,
-                              _says_little, _sheet_url, _site_key)
+                              _says_little, _sheet_url, _site_key, _snapshot, _unscripted)
 from brewdoc._urlpolicy import _browser_target, _request_key, _script_kind, _validate_url
 from brewdoc.common import BrewdocError, _joined_url
 
@@ -16,34 +18,36 @@ from brewdoc.common import BrewdocError, _joined_url
 _FORWARD_TEXT_LIMIT = 300
 _FORWARD = re.compile(r"""\s*0*[0-5](?:\.[\d.]*)?(?:\s*[;,]\s*|\s+)(?:url\s*=\s*)?(?:"([^"]*)|'([^']*)|(.*))""",
                       re.ASCII | re.IGNORECASE | re.DOTALL)
-# The only whole scripts that set one literal cookie for the whole site and load the page again. Longer pages do more.
+# Pages whose one script sets a cookie or opens an address hold no more than this. Longer pages do more.
 _RELOAD_PAGE_LIMIT = 16384
 _COOKIE = r"""(?P<quote>["'])(?P<name>[\w!#-&*+.^`|~-]+)=(?P<value>[!#-&(-+\--:<-\[\]-~]+)"""
 _RELOAD = r"(?:window\.)?location(?:\.reload\((?:true)?\)|(?:\.href)?\s*=\s*(?:window\.)?location\.href)[\s;]*"
 # A year that is over or near would delete the cookie, so the date must lie far ahead whatever the clock says.
 _FAR_DATE = r"expires=[A-Z][a-z]{2}, \d\d[ -][A-Z][a-z]{2}[ -](?:20[3-9]|2[1-9]\d)\d \d\d:\d\d:\d\d GMT"
-_COOKIE_LITERAL = re.compile(
-    r"\s*document\.cookie\s*=\s*" + _COOKIE + r"""(?P=quote)\s*\+\s*(?P<rest>["']);\s*""" + _FAR_DATE +
-    r";\s*path=/(?P=rest)\s*;\s*" + _RELOAD, re.ASCII)
 # The cookie and its attributes in one text: the path must stand there. An end without a month counts as none.
-_COOKIE_TEXT = re.compile(
+_COOKIE_TEXT = (
     r"\s*document\.cookie\s*=\s*" + _COOKIE + r"""(?=;(?:[^"']*;)?\s*path=/)"""
-    r"""(?:;\s*(?:path=/|max-age=[1-9]\d*+|expires=[\d*]++|""" + _FAR_DATE + r"""))+(?P=quote)\s*;\s*""" + _RELOAD, re.ASCII)
-_COOKIE_HELPER = re.compile(
+    r"""(?:;\s*(?:path=/|max-age=[1-9]\d*+|expires=[\d*]++|""" + _FAR_DATE + r"""))+(?P=quote)\s*;\s*""" + _RELOAD)
+# Exceptions for two known sites, whose pages end in an error without them: three spellings of "set this cookie for the whole
+# site, load again", each a whole script. The list is closed, because unknown bot checks look the same.
+_COOKIE_RELOADS = tuple(re.compile(script, re.ASCII) for script in (
+    r"\s*document\.cookie\s*=\s*" + _COOKIE + r"""(?P=quote)\s*\+\s*(?P<rest>["']);\s*""" + _FAR_DATE +
+    r";\s*path=/(?P=rest)\s*;\s*" + _RELOAD,
+    _COOKIE_TEXT,
     r"\s*function\s+(?P<helper>[A-Za-z_]\w*)\(\)\s*\{\s*var\s+(?P<date>[A-Za-z_]\w*)\s*=\s*new Date\(\)\s*;"
     r"\s*var\s+(?P<time>[A-Za-z_]\w*)\s*=\s*(?P=date)\.getTime\(\)\s*;\s*(?P=time)\s*\+=\s*[1-9]\d*\s*\*\s*1000\s*;"
     r"\s*(?P=date)\.setTime\((?P=time)\)\s*;\s*document\.cookie\s*=\s*" + _COOKIE +
     r"""(?P=quote)\s*\+\s*(?P<lead>["']);\s*expires=(?P=lead)\s*\+\s*(?P=date)\.to(?:GMT|UTC)String\(\)\s*\+"""
-    r"""\s*(?P<rest>["']);\s*path=/(?P=rest)\s*;\s*\}\s*(?P=helper)\(\)\s*;\s*""" + _RELOAD, re.ASCII)
-# The only whole script that may do so on a page with content, unless its cookie is there or the address lacks a word.
+    r"""\s*(?P<rest>["']);\s*path=/(?P=rest)\s*;\s*\}\s*(?P=helper)\(\)\s*;\s*""" + _RELOAD))
+# The one whole script that does so on a page with content, unless its cookie is there or the address lacks a word.
 _GUARDED_RELOAD = re.compile(
     r"""function\s+getCookie\(name\)\s*\{\s*var\s+value\s*=\s*"; "\s*\+\s*document\.cookie\s*;"""
     r"""\s*var\s+parts\s*=\s*value\.split\("; "\s*\+\s*name\s*\+\s*"="\)\s*;"""
     r"""\s*if\s*\(parts\.length\s*==\s*2\)\s*return parts\.pop\(\)\.split\(";"\)\.shift\(\)\s*;\s*\}"""
     r"""\s*if\s*\(\s*window\.location\.href\.indexOf\("(?P<word>[\w=-]+)"\)\s*>=\s*0\s*\)\s*\{"""
     r"""\s*if\s*\(!getCookie\('(?P<guard>[\w-]+)'\)\)\s*\{(?=\s*document\.cookie\s*=\s*["'](?P=guard)=)"""
-    + _COOKIE_TEXT.pattern + r"\}\s*\}", re.ASCII)
-# The function that Dreamweaver wrote into pages, and its call for one address. A line comment must end with its line.
+    + _COOKIE_TEXT + r"\}\s*\}", re.ASCII)
+# The function that Dreamweaver wrote into many sites, and its call for one address. A line comment must end with its line.
 _ONLOAD_FUNCTION = re.compile(
     r"\s*+(?:<!--[ \t]*+[\r\n]\s*+)?function\s+MM_goToURL\(\)\s*\{\s*//v3\.0[ \t]*+[\r\n]\s*var\s+i\s*,\s*args\s*=\s*MM_goToURL\.arguments\s*;"
     r"\s*document\.MM_returnValue\s*=\s*false\s*;\s*for\s*\(i\s*=\s*0\s*;\s*i\s*<\s*\(args\.length\s*-\s*1\)\s*;\s*i\s*\+=\s*2\)"
@@ -51,6 +55,44 @@ _ONLOAD_FUNCTION = re.compile(
 _ONLOAD_CALL = re.compile(r"\s*+MM_goToURL\('parent',\s*'([^'\\\r\n]+)'\)\s*;\s*return document\.MM_returnValue\s*+;?\s*", re.ASCII)
 # A `<noscript>` counts only without content: it may hold the only text of the page, which a failed reload would lose.
 _BLANK_PAGE = frozenset(("html", "head", "body", "meta", "title", "script", "noscript", "-comment"))
+
+
+class Leaves(NamedTuple):
+    """What a page leaves behind when its scripts lead on."""
+    words: frozenset[str]  # Of the page as browsers show it. A page that takes their place is in doubt.
+    unscripted: frozenset[str]  # What it holds for readers without scripts. An empty word stands for data.
+    early: bool  # Whether its scripts wrote more after they left.
+
+
+def leads_on(page: View, last: View, fullest: str, target: str, *, early: bool, auto: bool) -> Leaves | None:
+    """Return what a page leaves behind if its scripts lead to a checked address (`early`: before it showed text), or None if it stays.
+    `last` and `fullest` are its states after them. `_urlchain` follows HTML and the fixed scripts, `htmlurl` decides on reloads."""
+    url, check, own_site = page.url, page.check, _site_key(target) == _site_key(page.url)
+    follow, words = _script_redirect([page.html, last.html, fullest], url, target)
+    if early := early and not follow and own_site:
+        follow, words = _script_redirect([page.html], url, target)
+        # No login, notice or short page may replace what the scripts wrote after that.
+        words = words.union(readable_words(_snapshot(fullest, url, scripting=True)[0]))
+    if not own_site and _shell_content(page.html):
+        follow = False  # The data of the page says more than another site may.
+    words = words.union(check.note)  # A login or a few words must not take the place of a longer note.
+    if check.thin and not check.few or not follow:
+        # A page with little text is what the reader asked for, unless it only offers what the script takes.
+        follow, words = _chosen_link(page.html, url, target)
+        if not follow or enriched(page, last):  # Its scripts wrote content beside the links.
+            return None
+    # Auto would print words for readers without scripts, so no login or few words replace them. Data beside them counts more.
+    unscripted = ("",) if _shell_content(page.html) else (
+        filter(str.isalnum, _unscripted(_fallback_in_body(page.html), url, target)) if auto else ())
+    return Leaves(words, frozenset(unscripted), early)
+
+
+def words_stay(page: View, target: str, words: frozenset[str]) -> bool:
+    """Tell whether the words of a shell itself stay as well when the page to which it led fails, but no notice about scripts.
+    `words` are those that it left behind."""
+    own = {word.lower() for word in _script_redirect([page.html], page.url, target)[1]}
+    return bool(own and page.check.kind == "shell" and not page.check.old_browser and "javascript" not in own
+                and own >= {word.lower() for word in words})
 
 
 def _only_forwards(parser) -> bool:
@@ -103,14 +145,15 @@ def _chosen_link(html: str, url: str, target: str) -> tuple[bool, frozenset[str]
     return True, frozenset((*labels, *said))
 
 
-def _may_lead(html: str, url: str, headers: tuple[tuple[str, str], ...]) -> bool:
-    """Tell whether a page may lead on or load again: neither a login nor a page with a captcha or bot check."""
-    check = _page_check(html, url, headers)
+def _may_lead(html: str, url: str, headers: tuple[tuple[str, str], ...], blocked: int = 0) -> bool:
+    """Tell whether a page may lead on or load again: neither a login nor a page with a captcha or bot check, which that may answer."""
+    check = _page_check(html, url, headers, blocked=blocked)
     return check.captcha is None and check.kind in (None, "shell")
 
 
-def _client_redirect(html: str, url: str, headers: tuple[tuple[str, str], ...]) -> str | None:
-    """Return where a page that only forwards sends its reader; reloads and challenge pages stay as they are."""
+def _client_redirect(html: str, url: str, headers: tuple[tuple[str, str], ...], blocked: int = 0) -> str | None:
+    """Return where a page that only forwards sends its reader; reloads and challenge pages stay as they are.
+    `blocked` is an error status that a bot check may send."""
     if not re.search("refresh", html, re.I):
         return None
     parser = htmltext.LexborHTMLParser(html)
@@ -119,7 +162,7 @@ def _client_redirect(html: str, url: str, headers: tuple[tuple[str, str], ...]) 
                 and not any(parent.tag == "noscript" for parent in htmltext._ancestors(node)))
     target = _browser_target(next((next(filter(None, match.groups()), "") for match in forwards if match), ""))
     if (not target or _sheet_url(base := _page_base(parser, url), target) == _request_key(url)
-            or not _only_forwards(parser) or not _may_lead(html, url, headers)):
+            or not _only_forwards(parser) or not _may_lead(html, url, headers, blocked)):
         return None
     try:
         return _joined_url(base, target)
@@ -146,14 +189,15 @@ def _blank_page_script(html: str, needed: str) -> tuple[str, str] | None:
 def _reload_cookie(html: str, url: str, headers: tuple[tuple[str, str], ...]) -> tuple[str, str] | None:
     """Return name and value of the one literal cookie that an empty page sets before it loads itself again."""
     code, _onload = _blank_page_script(html, "document.cookie") or ("", "")
-    match = _COOKIE_LITERAL.fullmatch(code) or _COOKIE_TEXT.fullmatch(code) or _COOKIE_HELPER.fullmatch(code)
+    match = next(filter(None, (script.fullmatch(code) for script in _COOKIE_RELOADS)), None)
     if match is None:
         return None
     return (match["name"], match["value"]) if _may_lead(html, url, headers) else None
 
 
-def _onload_target(html: str, url: str, headers: tuple[tuple[str, str], ...]) -> str | None:
-    """Return the address of the same site that an empty page opens by the `MM_goToURL` of Dreamweaver."""
+def _dreamweaver_target(html: str, url: str, headers: tuple[tuple[str, str], ...]) -> str | None:
+    """Return the address of the same site that an empty page opens by the `MM_goToURL` of Dreamweaver.
+    The engine cannot run it: it lacks the `arguments` of a function object."""
     code, onload = _blank_page_script(html, "MM_goToURL") or ("", "")
     match = _ONLOAD_FUNCTION.fullmatch(code) and _ONLOAD_CALL.fullmatch(onload)
     if not match:
@@ -167,7 +211,7 @@ def _onload_target(html: str, url: str, headers: tuple[tuple[str, str], ...]) ->
 
 def _guarded_reload(html: str, url: str, shown: str) -> tuple[str, str] | None:
     """Return name and value of the literal cookie that a page with content sets before it loads itself again.
-    `shown` is what its scripts read as `document.cookie`."""
+    An exception for one known site, whose first answer lacks text. `shown` is what its scripts read as `document.cookie`."""
     if not _GUARDED_RELOAD.search(html):
         return None
     for node in htmltext.LexborHTMLParser(_fallback_in_body(html)).css("script"):

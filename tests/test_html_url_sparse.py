@@ -31,9 +31,9 @@ KEPT, DOUBT = ("static", "static_html", [], CONTACT_TEXT), ("partial", "static_h
 
 
 def document(body):
-    """Return a whole page around one body. What stands before a `</head>` in it belongs to the head."""
+    """Return a whole page around one body. What stands before a `</head>` in it is the head."""
     head, _end, body = body.rpartition("</head>")
-    return "<!doctype html><html><head><title>T</title>%s</head><body>%s</body></html>" % (head, body)
+    return "<!doctype html><html><head>%s</head><body>%s</body></html>" % (head or "<title>T</title>", body)
 
 
 HEAD_LINK = "<noscript><a href=https://consent.test/>Cookie Consent by Example</a></noscript></head><app-root>%s</app-root>"
@@ -280,7 +280,8 @@ def test_page_with_little_text_never_gets_worse(monkeypatch):
         "error": (ARTICLE, added("<p>Something went wrong. Try again later.</p>"), kept),
         "demand for scripts": (ARTICLE, added("<p>Please enable JavaScript.</p>" + SCRIPT), kept),
         "old browser": (ARTICLE, added("<h1>Your browser is unsupported, sorry.</h1>"), kept),
-        "captcha": (ARTICLE, added("<iframe src=https://hcaptcha.com/x></iframe>"), kept),
+        "captcha": (ARTICLE, added("<iframe src=https://hcaptcha.com/x></iframe>"), ("partial", *kept[1:])),
+        "login page": (ARTICLE, "<title>Login</title></head><form><input type=password></form>", ("partial", *kept[1:])),
         "button": (ARTICLE, added("<button>Back to top</button>"), kept),
         "new text": (ARTICLE, added("<p>Kettle 25 EUR</p>"), ("settled", "javascript_dom", ARTICLE_TEXT + PRICE)),
         **{"end by " + name: (ARTICLE, render, kept) for name, render in limits.items()},
@@ -296,7 +297,7 @@ def test_page_with_little_text_never_gets_worse(monkeypatch):
 
     # WHEN Auto converts each
     found, expected = outcomes(table, run_page)
-    # THEN only new content changes the page, and nothing else makes it uncertain
+    # THEN only new content changes the page, and only a captcha, a login or a loading text makes it uncertain
     assert found == expected, "scripts must not cost a readable page its text or its certainty"
 
 

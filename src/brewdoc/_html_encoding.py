@@ -12,24 +12,30 @@ from brewdoc.common import BrewdocError
 
 _TAG_NAME = re.compile(r"</?([A-Za-z][^\t\n\f\r />]*)")
 _ATTRIBUTE = re.compile(r"([^\s/=<>]+)(?:\s*=\s*(?:\"([^\"]*)\"|'([^']*)'|([^\s>]+)))?")
-def _tag_end(prefix: str, start: int) -> int | None:
-    """Find a complete tag boundary without treating quoted attribute text as markup."""
-    quote_character = ""
-    for index in range(start, len(prefix)):
-        character = prefix[index]
-        if quote_character:
-            if character == quote_character:
-                quote_character = ""
-        elif character in "\"'":
-            quote_character = character
-        elif character == ">":
-            return index
+# The rest of a tag after its name, with its `>`. A quote opens a value only behind `=`, and an open value has no end.
+_TAG_REST = re.compile(r"""(?:[\t\n\f\r /]++|[^\t\n\f\r />][^\t\n\f\r />=]*+(?:[\t\n\f\r ]*+=[\t\n\f\r ]*+"""
+                       r"""(?:"[^"]*+(?:"|\Z)|'[^']*+(?:'|\Z)|[^\t\n\f\r >"'][^\t\n\f\r >]*+)?)?+)*+>""")
+
+
+def _raw_end(prefix: str, start: int, name: str) -> int | None:
+    """Return where the name in the end tag of raw text ends. In a script, `<!-- <script` makes the next one end only the inner script."""
+    comment = inner = False
+    for mark in re.compile(r"<!(?=--)|-->|<(/?)%s(?=[\t\n\f\r />])" % name, re.I).finditer(prefix, start):
+        if mark[1] is None:
+            comment = mark[0] == "<!"
+            inner = inner and comment
+        elif not mark[1]:
+            inner = comment and name == "script"
+        elif inner:
+            inner = False
+        else:
+            return mark.end()
     return None
 
 
 def _meta_attributes(prefix: str):
-    """Yield real meta start tags within the prefix, excluding comments and raw text."""
-    position = 0
+    """Yield real meta start tags within the prefix and whether a template holds them, excluding comments and raw text."""
+    position = templates = 0
     while (start := prefix.find("<", position)) >= 0:
         if prefix.startswith("<!--", start):
             empty = re.match(r"<!---?>", prefix[start:])
@@ -42,28 +48,33 @@ def _meta_attributes(prefix: str):
                 return
             continue
         match = _TAG_NAME.match(prefix, start)
-        if match is None and not prefix.startswith(("<!", "<?"), start):
+        if match is None and not prefix.startswith(("<!", "<?", "</"), start):
             position = start + 1
             continue
-        end = _tag_end(prefix, start + 1)
-        if end is None:
-            return
-        position = end + 1
-        if match is None or prefix.startswith("</", start):
+        if match is None:  # Such markup ends with the first `>`.
+            if (position := prefix.find(">", start) + 1) == 0:
+                return
             continue
+        rest = _TAG_REST.match(prefix, match.end())
+        if rest is None:
+            return
+        position = rest.end()
         name = match.group(1).lower()
-        if name == "meta":
-            yield prefix[match.end():end]
+        if prefix.startswith("</", start):
+            if name == "template":
+                templates = max(0, templates - 1)
+        elif name == "template":
+            templates += 1
+        elif name == "meta":
+            yield prefix[match.end():position - 1], templates > 0
         elif name == "plaintext":
             return
         elif name in ("script", "style", "xmp", "iframe", "noembed", "noframes", "textarea", "title"):
-            closing = re.search(r"</%s(?=[\t\n\f\r />])" % name, prefix[position:], re.I)
-            if closing is None:
+            closing = _raw_end(prefix, position, name)
+            rest = closing and _TAG_REST.match(prefix, closing)
+            if not rest:
                 return
-            end = _tag_end(prefix, position + closing.end())
-            if end is None:
-                return
-            position = end + 1
+            position = rest.end()
 
 
 _BOMS = {b"\xef\xbb\xbf": "utf-8", b"\xfe\xff": "utf-16be", b"\xff\xfe": "utf-16le"}
@@ -272,9 +283,11 @@ def _meta_charset(source_attributes: str) -> str | None:
     return declared.group(1) if declared else None
 
 
-def _meta_labels(prefix: bytes):
-    """Yield WHATWG labels declared by metas in source order; others are ignored, as browsers do."""
-    labels = (_label(_meta_charset(attributes) or "") for attributes in _meta_attributes(prefix.decode("latin1")))
+def _meta_labels(prefix: bytes, templates: bool = False):
+    """Yield WHATWG labels declared by metas in source order; others are ignored, as browsers do.
+    Those in `templates` belong to markup that is not shown, so they are not the page's own."""
+    labels = (_label(_meta_charset(attributes) or "") for attributes, inside in _meta_attributes(prefix.decode("latin1"))
+              if inside == templates)
     return (label for label in labels if label in _ENCODINGS or label in _REFUSED_LABELS)
 
 
@@ -377,7 +390,7 @@ def _decode_anyway(raw: bytes, label: str | None, *, meta: bool = True) -> tuple
 def _decode_html(raw: bytes, header_charset: str | None = None, *, meta: bool = True,
                  shared: str | None = None, guess: bool = True) -> tuple[str, str, str]:
     """Decode by BOM, header, meta in 1024 bytes, then UTF-8; return text, WHATWG name and its source.
-    Other bytes use a 16 KiB meta, then statistics if `guess`. Mail sets `shared`, maybe empty, `meta` off for plain text."""
+    Other bytes use a 16 KiB meta, last one of a template, then statistics if `guess`. Mail sets `shared`, maybe empty, `meta` off for plain text."""
     if bom := next((label for bom, label in _BOMS.items() if raw.startswith(bom)), None):
         return _decode_bytes(raw, bom), _codec(bom)[0], "bom"
     label, source = header_charset, "header"
@@ -393,7 +406,7 @@ def _decode_html(raw: bytes, header_charset: str | None = None, *, meta: bool = 
     except BrewdocError:
         if codec != "utf-8":
             raise
-    late = next((declared for label in _meta_labels(raw[:16384])
+    late = next((declared for templates in (False, True) for label in _meta_labels(raw[:16384], templates)
                  if (declared := _codec(label))[0] not in ("UTF-8", "UTF-16BE", "UTF-16LE")), None) if meta else None
     if late:
         return _decode_declared(raw, *late, "meta")

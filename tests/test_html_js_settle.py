@@ -10,11 +10,12 @@ import ssl
 import subprocess
 import sys
 import time
-from pathlib import Path
 
 import pytest
 
 from brewdoc import _urlchain, _urlfetch, _urljs, _urlnet, htmljs, htmlurl
+from brewdoc._html_runtime import LexborHTMLParser
+from brewdoc._htmltree import _aria_hidden
 from brewdoc._urljs import HEAP_LIMIT
 from inspection_contract import readable_markdown, rendering_result
 from brewdoc.htmljs import render
@@ -223,6 +224,28 @@ def test_capture_waits_only_for_work_that_can_add_missing_content():
     # THEN only a missing text holds the capture open, and all other work is reported as pending
     assert {name: _state(record) for name, record in records.items()} == {name: expected for name, (_, expected) in cases.items()}, \
         'a capture must neither miss late content nor wait for work that adds none'
+
+
+def test_python_and_the_page_runtime_agree_on_what_aria_hidden_hides():
+    # GIVEN the marks of slides, of their copies and of what an open dialog covers, each around an empty place that a timer fills
+    table = {
+        'plain': ('aria-hidden="true"', True), 'switched-off': ('aria-hidden="false"', False), 'capitals': ('aria-hidden=" TRUE "', True),
+        'slide-of-slick': ('class="card slick-slide" aria-hidden="true"', False),
+        'copy-by-slick': ('class="slick-slide slick-cloned" aria-hidden="true"', True),
+        'slide-of-tiny-slider': ('class="tns-item" id="s1" aria-hidden="true"', False),
+        'copy-by-tiny-slider': ('class="tns-item tns-slide-cloned" id="s1" aria-hidden="true"', True),
+        'copy-by-old-tiny-slider': ('class="tns-item" aria-hidden="true"', True),
+        'longer-name': ('class="slick-slide-note tns-item-note" id="s1" aria-hidden="true"', True),
+        'behind-a-dialog': ('data-aria-hidden="true" aria-hidden="true"', False),
+        'hidden-before-the-dialog': ('aria-hidden="true" data-aria-hidden="true"', True)}
+    pages = {name: '<h1>Shop</h1><p>Open daily</p><div %s><div id="rows"></div></div><script>setTimeout(()=>{document.getElementById("rows").textContent="Late"},850)'
+                   '</script>' % marks for name, (marks, _hidden) in table.items()}
+    # WHEN Python judges each element, and the page runtime waits only for the places that it takes for shown
+    read = {name: _aria_hidden(LexborHTMLParser(page).css_first('div').attributes) for name, page in pages.items()}
+    waited = {name: record['text'] == 'Shop Open daily Late' for name, record in capture_pages(pages, targets=('#rows',), may_sleep=True).items()}
+    # THEN both give the same answer
+    assert {name: (read[name], not waited[name]) for name in table} == {name: (hidden,) * 2 for name, (_marks, hidden) in table.items()}, \
+        'a change of the rule in one language must reach the other'
 
 
 def test_soft_window_stops_every_kind_of_request():
@@ -1078,12 +1101,12 @@ def test_receipt_says_that_a_complete_page_kept_its_scripts_unstarted(monkeypatc
 
 
 def test_loading_words_are_the_same_in_the_page_runtime():
-    # GIVEN the script of the page runtime that knows the words of a loading text
-    source = (Path(htmljs.__file__).parent / '_urljs/glue/host.js').read_text(encoding='utf-8')
-    # WHEN its pattern is read
-    pattern = re.search(r'const WAITING = /\^\(\?:(.*)\)\$/i;', source)[1]
-    # THEN it equals the pattern of the page checks
-    assert pattern == _WAITING.pattern, 'a label that starts the scripts must also make them wait'
+    # GIVEN the page runtime as the worker starts it
+    source = _urljs.glue_source()
+    # WHEN each pattern with the words of a loading text is read
+    patterns = re.findall(r'WAITING = /\^\(\?:(.*)\)\$/i;', source)
+    # THEN there is one, and it equals the pattern of the page checks
+    assert patterns == [_WAITING.pattern], 'a label that starts the scripts must also make them wait'
 
 
 @pytest.mark.parametrize('body,expected', [

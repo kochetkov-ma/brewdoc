@@ -1394,7 +1394,7 @@ def _html_content(decoded_text: str, tally: dict, *, article: bool = False,
     return title, blocks
 
 
-def _render_html(path: Path, _sheets=None, *, article: bool = False, links: bool = True) -> Rendered:
+def _render_html(path: Path, _sheets=None, *, article: bool = False, links: bool = True, _content: tuple | None = None) -> Rendered:
     """Render one static chapter, or explicitly refuse an unavailable HTML prerequisite."""
     tally = new_tally()
     with reading(path, "HTML"):
@@ -1405,7 +1405,11 @@ def _render_html(path: Path, _sheets=None, *, article: bool = False, links: bool
         text, charset, source = _decode_html(raw)
         if source == "fallback":
             tally["charset_fallback"] = charset
-        title, blocks = _html_content(text, tally, article=article, links=links)
+        if _content:
+            title, blocks, counted = _content
+            tally.update(counted)
+        else:
+            title, blocks = _html_content(text, tally, article=article, links=links)
     selected = article and "article_fallback" not in tally
     omissions = ((ARTICLE_OMISSION,) if selected else ()) + (() if links else (LINKS_OMISSION,))
     rendered = _assemble(path, ROUTE.name, ROUTE.unit_kind, 1, [(1, title, blocks)], tally,
@@ -1425,7 +1429,7 @@ ROUTE = Route("html", "chapter", (".html", ".htm"), _render_html,
                "images without alt text",
                "navigation, footer and aside landmarks and headers without a page title, "
                "outside main or article content"),
-              options=("article", "links"))
+              options=("article", "links", "_content"))
 
 
 def render_html(path, *, article: bool = False, links: bool = True) -> tuple[str, dict]:

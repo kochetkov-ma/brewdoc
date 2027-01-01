@@ -23,8 +23,16 @@ COOKIE_BYTES = 4096  # Name and value together, as in browsers.
 # Writes to `document.cookie` in one message to the parent.
 COOKIE_WRITES, COOKIE_WRITE_BYTES = 1000, 1048576
 HINT_LIMIT = 32  # Requests that the parent is told of before the page makes them.
+WINDOW_WIDTH = 1280  # Pixels of window and screen. Pages that take 1024 for a tablet can leave texts out.
 # Names that Google's tags put into the links of a page, with a new number in each run. The jar and the page drop them.
 TRACKER_COOKIES = "_ga(?:_.+)?|_gid|_gac_.+|_gcl_.+|FPLC"
+# The whole text of a place that still loads. It starts the scripts of a page and keeps them waiting.
+# Words that also mean something else, such as "Laden" for a shop, count only before an ellipsis.
+WAITING = (
+    r"(?:loading|please wait|cargando|carregando|a carregar|wird geladen|bitte warten|chargement en cours|veuillez patienter"
+    r"|por favor,? (?:espere|aguarde)|(?:espere|aguarde),? por favor|aguarde|загружается|(?:пожалуйста,? )?подождите)"
+    r"(?:[^.\u2026]{0,40}(?:\u2026|\.{3}))?"
+    r"|(?:laden|(?:lade|lädt|chargement|загрузка)(?: [^.\u2026]{0,40})?|[^.\u2026]{1,40} (?:wird|werden) geladen) ?(?:\u2026|\.{3})")
 # Timer callbacks that may run, and timers of the page that may wait at the same time. More of them never run.
 TIMER_CALLBACK_LIMIT, WAITING_TIMER_LIMIT = 800, 1000
 
@@ -56,9 +64,10 @@ GLUE_FILES = tuple(Path(__file__).with_name("glue") / name for name in (
 
 def glue_source() -> str:
     """Join the browser layer into the one function that its files share."""
+    from .._urlpolicy import _BODY_LIMIT  # Only here, because CI runs this file without the package.
     names = ("STORAGE_LIMIT", "WAITING_TIMER_LIMIT", "POST_BODY_LIMIT",
-             "COOKIE_LIMIT", "COOKIE_BYTES", "COOKIE_WRITES", "COOKIE_WRITE_BYTES")
-    limits = "  const " + ", ".join("%s = %d" % (name, globals()[name]) for name in names) + ";\n"
-    trackers = "  const TRACKER_COOKIES = /^(?:%s)$/;\n" % TRACKER_COOKIES
-    return "(function () {\n" + limits + trackers + "\n".join(
+             "COOKIE_LIMIT", "COOKIE_BYTES", "COOKIE_WRITES", "COOKIE_WRITE_BYTES", "WINDOW_WIDTH")
+    limits = "  const " + ", ".join("%s = %d" % (name, globals()[name]) for name in names) + ", _BODY_LIMIT = %d;\n" % _BODY_LIMIT
+    patterns = "  const TRACKER_COOKIES = /^(?:%s)$/, WAITING = /^(?:%s)$/i;\n" % (TRACKER_COOKIES, WAITING)
+    return "(function () {\n" + limits + patterns + "\n".join(
         path.read_text(encoding="utf-8") for path in GLUE_FILES) + "})();\n"

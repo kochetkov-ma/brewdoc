@@ -15,7 +15,7 @@ Scripts run in QuickJS-NG, LinkeDOM builds the page. No download, browser, layou
 | Standalone, npm and Homebrew | Yes |
 | Intel Mac, 32-bit or free-threaded Python | Not supported |
 
-Without the engine the default mode converts what the page holds, as `partial`, or `static` if it has [little text](#when-scripts-run). `--render-js auto` and `always` give an error without it.
+Without the engine the default mode converts what the page holds, as `partial`, or `static` if it has [little text](#when-scripts-run). `--render-js auto` and `always` give an error.
 
 ## When scripts run
 
@@ -33,7 +33,7 @@ By default and with `--render-js auto` one of these is enough:
 On the last two kinds scripts can only add text. New text of a short page replaces its `<noscript>` text, a page with little text keeps it, unless it names JavaScript without a number or mail address. Known trackers get no request from these pages, except on their own site. If a script's server does not answer, both kinds wait up to [12 seconds](#when-the-capture-ends). `--no-render-js` avoids this.
 
 - A short page is kept as loaded if words, links, table cells or numbers disappear, unless it had under ten words, no number, and gets 20 times as many: `partial`. Unfilled `{{…}}` does not count as words, but then at least 100 must come. If nothing changes or still loads, it is `static`.
-- A page with little text changes only if all words stay, each number in its paragraph or row, and new text comes, not just a button, login, error or cookie notice. Else it is `static`, also if a script leads away and BrewDoc [stays](web.md#redirects). `errors` or `first_cause` names what failed.
+- A page with little text changes only if all words stay, each number in its paragraph or row, and new text comes, not just a button, login, error or cookie notice. Else it is `static`, also if a script leads away and BrewDoc [stays](web.md#redirects), but `partial` if it still loads or after a captcha or login.
 
 A captcha page is read: `partial`, named in `challenge`. The captcha stays, but never replaces earlier text.
 
@@ -47,12 +47,12 @@ The default runs no scripts on a page that looks complete: the [first cause](#th
 
 ## Files loaded ahead
 
-While a page waits for a script file or data, BrewDoc loads in parallel: script files found together, static module imports, requests of scripts, and files of `modulepreload` or `preload` links. Scripts still run in order.
+While a page waits for a script file or data, BrewDoc loads in parallel: script files found together, static module imports, script requests, and `modulepreload` or `preload` links. Scripts still run in order.
 
 - At most 12 load at once, 6 per scheme and host, plus the one a script waits for. Up to 32 wait until a script asks, at most 24 of them imports or links, 16 links. At 32 MiB of answers this pauses.
 - Up to 300 files no script asks for come on top of the [300 requests](limits.md#web-addresses). A POST sent ahead counts in `sent` of the [receipt](receipt.md#web-addresses).
 - As in browsers, requests sent ahead lack cookies set later.
-- Requests of scripts to other hosts ending in `.local` fail without a lookup.
+- Script requests to other `.local` hosts fail without a lookup.
 - `import()` and style sheets load one by one.
 
 ## When the capture ends
@@ -70,18 +70,18 @@ With nothing left or failed, the capture is `settled`, else `partial`.
 
 **Page time** is a clock of its own: 100 ms for the start and each request, a little for script work. When idle it jumps to the next timer, so a busy computer does not decide which timers run. `Date` starts at the real date in your time zone.
 
-After 12 seconds from the start of the call, or half of `--timeout` if less, plus up to a third of it for POSTs, BrewDoc takes the page as it is, as `partial`, or `static` with little text and nothing new.
+12 seconds after the start of the call, or half of `--timeout` if less, plus up to a third of it for POSTs, BrewDoc takes the page as it is.
 
 ## Why a capture is partial
 
-`partial` warns, but proves no loss. Once scripts ran, one problem in `errors`, listed below, or one of these is enough, unless a page with little text gets nothing new (`static`):
+`partial` warns, but proves no loss. A page with little text that gets nothing new [can stay `static`](#when-scripts-run). Else, once scripts ran, one problem in `errors` or one of these is enough:
 
 - A script opens a `WebSocket` or `EventSource`. Mere tests for them do not count.
 - A page sent the same POST again after its answer.
 - A module imports another file. BrewDoc cannot see its end: `pending.modules` is `null`.
 - A visible text still says only `Loading` or `Please wait`, also in German, French, Spanish, Portuguese or Russian. If scripts never ran or added nothing, only in a main section under 1,000 characters.
-- On a short page a part of the main section is still marked `aria-busy="true"`.
-- `pending` shows something left: a timer due in over 500 ms, a repeating timer after its first tick, an animation frame or an open promise. `errors` can be empty.
+- On a short page a part of the main section is still `aria-busy="true"`.
+- `pending` shows something left: a timer due in over 500 ms, a repeating timer after its first tick, an animation frame or an open promise.
 
 `errors` in the [receipt](receipt.md#web-addresses) names each problem as `category`:
 
@@ -102,7 +102,7 @@ After 12 seconds from the start of the call, or half of `--timeout` if less, plu
 - `page_redirect_not_followed`: A script opened an address and BrewDoc [stayed](web.md#redirects)
 - `scroll_loading_limited`: Endless list stopped after five more parts
 - `format_language_unsupported`, `format_time_zone_unsupported`, `format_option_unsupported`: BrewDoc lacks [a format](web-script-reference.md#other-languages) that a script used
-- `content_not_confirmed`: May be the wrong text. Scripts of a short page failed or removed text, a part of it is still `aria-busy`, all text is for screen readers, or an empty page lost its text again. Or the page was nested too deeply, [replaced readable words](web.md#redirects), or led to a worse one
+- `content_not_confirmed`: May be the wrong text. Scripts of a short page failed or removed text, a part of it is still `aria-busy`, a captcha or login followed little text, all text is for screen readers, or an empty page lost its text again. Or the page was nested too deeply, [replaced readable words](web.md#redirects), or led to a worse one
 - `capture_timeout`: Timeout
 - `page_cut`: Broken off, too large, or long `data:` addresses cut
 - `stylesheet_unavailable`: `--fetch-css` failed
@@ -117,7 +117,7 @@ Any other is the failed step, like `dns`.
 
 ## The first cause
 
-`acquisition.first_cause` in the receipt names what went wrong first.
+`acquisition.first_cause` names the first of: captcha on the page, limit that stopped the scripts, captcha asked by page or script, 300 requests, error, missing function or refused request, repeated POST, scripts not started, loading text.
 
 ```json
 {"kind": "browser_function", "name": "WebSocket", "script_host": "www.example.com", "script_line": 1}
@@ -131,15 +131,15 @@ Any other is the failed step, like `dns`.
 | `request_method` | A request with a method or option that BrewDoc does not send | The method |
 | `limit` | A [limit](limits.md#scripts) stopped the scripts or a request, or a POST was repeated | `cpu_step`, `time`, `heap`, `timers`, `jobs`, `storage`, `script_size`, `requests`, `bytes`, `dom` or `repeated_post` |
 | `scripts_not_started` | The page has scripts, but looked complete without them. `null` with scripts off | `other` |
-| `loading_text` | The page still shows loading text, nothing else failed | `other` |
-| `captcha` | The page shows or asked a captcha or bot check | As `challenge` |
+| `loading_text` | The page still shows loading text | `other` |
+| `captcha` | The page shows or asked a captcha or bot check | As `challenge`, unless that is `login` |
 
 - Names outside BrewDoc's lists are `other`.
 - `script_line` counts from the start of the script. Host and line are `null` if unknown. An error counts from where it was made.
-- `requests` and `repeated_post` stop no script and are named only without another cause. A repeated POST [gets the first answer again](web-script-reference.md#post-requests). A script file or static import above 300 gives `script_error`, with `counts.requests` at 300 or more, because POSTs count there too.
+- `requests` and `repeated_post` stop no script. A repeated POST [gets the first answer](web-script-reference.md#post-requests).
 - If a limit brings back the original page or an earlier state, it is the cause.
 - A caught error printed with `console.error` counts only if the capture is incomplete without another cause.
-- `null`: none seen. The page can still be `partial`: see `errors` and `pending`.
+- `null`: none seen, or only the scripts of a page with little text asked a check, or a login stood in the way. The page can still be `partial`: see `errors` and `pending`.
 
 ## What happens when something fails
 
@@ -164,7 +164,7 @@ A page without text is an [error](web.md#what-is-still-an-error). A caught error
 
 `acquisition.snapshot.kind` names what was converted:
 
-- `static_html`: The page as loaded, no scripts
+- `static_html`: The page as loaded
 - `javascript_dom`: The page after its scripts
 - `document`: A PDF, Office or other document
 - `embedded_data`: The [summary for search engines](#pages-that-start-empty)
@@ -182,7 +182,7 @@ The others mean the original page:
 
 ### Which page wins
 
-With `always` and a main section of 300 characters or more the scripted page wins if it keeps every text, link, table cell and number, at any place. No loss are:
+With `always` and a main section of 300 characters or more the scripted page wins if it keeps every text, link, table cell and number, anywhere. No loss are:
 
 - new numbers, such as prices
 - a new value in place of up to 8 words
@@ -222,7 +222,7 @@ If scripts show only this, the summary wins:
 ## Known problems
 
 - A script that breaks a safety rule, then blocks the engine, gives `partial` without naming the rule.
-- A short page that asks to enable cookies can be marked as a bot check by mistake.
+- A short page that asks to enable cookies can be mistaken for a bot check.
 - The order of `async` and `defer` scripts is only close to a browser's.
 - A script that waits in a loop stops after 2 seconds of work: `partial`.
 

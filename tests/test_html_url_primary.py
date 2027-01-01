@@ -272,7 +272,7 @@ def test_page_shows_what_its_scripts_left(monkeypatch):
     # THEN a page without text or with a mere error or loading label gives the page as loaded, and never as complete
     assert found == expected, "text that the scripts replaced by nothing better must be printed in doubt"
     assert {name: read.count((table[name][1], True)) for name in ("new price", "many words")} == {
-        "new price": 1, "many words": 0}, "a page of many words needs no other snapshot to be no label"
+        "new price": 1, "many words": 1}, "the search for a label must read the snapshot that is printed and make no other"
 
 
 def test_auto_preserves_noscript_link_only_after_failed_startup(monkeypatch):

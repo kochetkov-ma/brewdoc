@@ -79,6 +79,31 @@ def test_auto_reuses_styles_without_changing_script_input(monkeypatch):
     ), "the same stylesheet must drive shell detection and final content"
 
 
+def test_receipt_of_a_login_page_tells_whether_its_styles_were_read(monkeypatch):
+    # GIVEN a login page with a style sheet, as loaded or after its scripts, which is printed only because nothing better came
+    def login(link):
+        """Return a login page with this style sheet."""
+        return "<html><head><title>Login</title>%s</head><body>%s<form><input type=password></form></body></html>" % (link, SHOP)
+
+    read, shell, other = ok(CSS, RULE), LINK + '<div id="root"></div><script src="/app.js"></script>', LINK.replace("styles.css", "other.css")
+    table = {"read": (login(LINK), "", read, True, ("Table £22\n", False, ["login_page"])),
+             "missing": (login(LINK), "", UNUSABLE["missing"], True, (BOTH, True, ["stylesheet_unavailable", "login_page"])),
+             "not asked for": (login(LINK), "", read, False, (BOTH, True, ["login_page"])),
+             "after scripts": (shell, login(LINK), read, True, ("Table £22\n", False, ["login_page"])),
+             "after scripts, another sheet": (shell, login(other), read, True, (BOTH, True, ["stylesheet_unavailable", "login_page"]))}
+
+    def run_page(before, after, sheet, wanted):
+        """Return the text, whether the receipt calls style sheets unsupported, and its errors."""
+        scripted(htmlurl, monkeypatch, {PAGE: page_hop(before), SHEET: sheet}, after)
+        _code, line, text = rendering_result(htmlurl._run_url(PAGE, render_js=bool(after), fetch_css=wanted, body_only=True))
+        return text, "stylesheets" in line["acquisition"]["unsupported_resources"], [error["category"] for error in line["acquisition"]["errors"]]
+
+    # WHEN it is converted with and without them
+    found, expected = outcomes(table, run_page)
+    # THEN the receipt speaks of the page that is printed
+    assert found == expected, "a page printed with its styles must not call them unsupported"
+
+
 PAGE_ONLY = {
     "challenge": (LINK + CLOUDFLARE, "partial", 0),
     "alternate": (LINK.replace("stylesheet", "alternate stylesheet") + SHOP, "static", 0),

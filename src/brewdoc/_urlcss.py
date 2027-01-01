@@ -5,12 +5,12 @@
 import re
 from collections import Counter
 
+from brewdoc._urljs import WINDOW_WIDTH
 
 _COMPOUND = re.compile(r"(?:[a-zA-Z][\w-]*)?(?:[.#][a-zA-Z_][\w-]*)*", re.ASCII)
 _LITERAL = re.compile(r"""/\*.*?(?:\*/|\Z)|"[^"\r\n]*"|'[^'\r\n]*'|['"]""", re.S)
 _WIDTH = re.compile(r"(?:(?:screen|all)\s+and\s*)?\(\s*(min|max)-width\s*:\s*([0-9]{1,6})px\s*\)")
 _DISPLAY = re.compile(r"(none|block|inline|inline-block|flex|grid|table|table-row|table-cell|list-item)\s*(!\s*important)?")
-_VIEWPORT = 1280  # Pixels, the window that page scripts see: `windowWidth` in `_urljs/glue/boot.js`.
 MAX_CSS = 64 * 1024
 _MAX_SELECTORS = 64
 _MAX_MATCHES = 4096
@@ -24,7 +24,7 @@ def _active(media):
         return False
     if match := _WIDTH.fullmatch(media):
         bound = int(match[2])
-        return _VIEWPORT >= bound if match[1] == "min" else _VIEWPORT <= bound
+        return WINDOW_WIDTH >= bound if match[1] == "min" else WINDOW_WIDTH <= bound
     raise ValueError
 
 

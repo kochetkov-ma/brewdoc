@@ -130,8 +130,6 @@
   }
   // The selector library needs built-ins that a page may have broken. Then nothing counts as found.
   const firstMatch = selector => { try { return queryOne(selector); } catch { return null; } };
-  // The same words as `_WAITING` in `_urlpage.py`.
-  const WAITING = /^(?:(?:loading|please wait|cargando|carregando|a carregar|wird geladen|bitte warten|chargement en cours|veuillez patienter|por favor,? (?:espere|aguarde)|(?:espere|aguarde),? por favor|aguarde|загружается|(?:пожалуйста,? )?подождите)(?:[^.\u2026]{0,40}(?:\u2026|\.{3}))?|(?:laden|(?:lade|lädt|chargement|загрузка)(?: [^.\u2026]{0,40})?|[^.\u2026]{1,40} (?:wird|werden) geladen) ?(?:\u2026|\.{3}))$/i;
   function needsContent(selector) {
     const { node, label } = contentTargets.get(selector);
     if (node !== firstMatch(selector)) return false;
