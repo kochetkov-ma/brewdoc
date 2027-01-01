@@ -100,28 +100,23 @@
     "macos": "Ad hoc build signature; no Developer ID signing or notarization",
     "linux": "Archive SHA-256 checksums; no detached publisher signature"
   },
-  "release_notes_version": "0.18.0",
-  "release_pr": 120,
+  "release_notes_version": "0.19.0",
   "release_features": [
-    "**Changed:** `--url` prints every page that shows something. Errors such as 404, captchas, logins, pages with only a menu, and pages that are cut, still loading at the time limit, very deeply nested or forward in their HTML to a refused address ended with exit code 1. Now they end with 0, marked `partial`, and replace an existing `--out` file. **If your script checks only the exit code, also read `acquisition.capture_status` in the receipt.** The cause is in `acquisition.errors`, a captcha in `acquisition.challenge`. BrewDoc still never answers a captcha. Exit code 1 stays, for example for [pages without any text, binary data and failed connections](https://github.com/kochetkov-ma/brewdoc/blob/v0.18.0/docs/web.md#what-is-still-an-error).",
-    "**Changed:** Page scripts may send their own `Authorization` header, to another site only if it names this header in its permission. So a key in the page or its address can reach an API.",
-    "**Limit:** Word and PowerPoint files whose tables need more than 4,194,304 added empty cells are refused.",
-    "**Limit:** Pages that need no scripts take 3 to 4% more processor time (7 small saved pages, local server).",
-    "More pages built by scripts can be read, also with modules in `data:` addresses or AES-CBC decryption. A script may have 24 MiB (before 8), a page 800 timers (before 600). A page that scripts fill keeps its text when all answers pass 32 MiB.",
-    "On 25 script pages with missing facts that we developed with, an earlier 0.18.0 build (`982bbb2`, five to ten live loads per page) finds [66 of 122 facts](https://github.com/kochetkov-ma/brewdoc/blob/v0.18.0/benchmarks/results/0.18.0/README.md), 0.17.0 finds 12. On [60 pages drawn by lot](https://github.com/kochetkov-ma/brewdoc/blob/v0.18.0/benchmarks/results/0.18.0/sealed-script-pages/README.md) a later candidate (`c61c16d`) finds 222 of 295 facts, 0.17.0 finds 213. A gain is not proved: three pages better, one worse.",
-    "`--insecure` (`-k`) reads a site with an invalid certificate. Others on the way can then read and change everything: only for sites you know.",
-    "`--allow-private` reads the site you type inside your own network.",
-    "`--url` also opens other ports, such as `:8443`, host names with an underscore, and redirects to `http`. JSON and other text print as they are. `103 Early Hints` or `Content-Encoding: utf8` no longer stop a page."
+    "**Changed:** The Python package no longer installs pdfminer.six, charset-normalizer, cryptography, cffi and pycparser. If your own code got one of them only through BrewDoc, install it yourself.",
+    "**Changed:** With `--url` a page with a `Content-Security-Policy` gives the same text as without one. On a nearly empty page that can be less than before.",
+    "**Changed:** The receipt of a web page can judge the same text in another way, for example `partial` instead of `static` after a captcha or login. [All cases](https://github.com/kochetkov-ma/brewdoc/blob/v0.19.0/CHANGELOG.md#receipts-of-web-pages-in-0190)",
+    "**Limit:** Encrypted PDFs take longer, one of 10 MB 0.7 to 0.8 seconds of processor time, before 0.14.",
+    "**Limit:** A Python without the module `lzma` refuses some Chinese, Japanese and Korean PDFs that 0.18.0 read.",
+    "Smaller: installed on a Mac with Apple Silicon 37.0 MB, now TODO:installed-size MB, as a complete program for download 17 to 18 MB, now TODO:archive-sizes MB.",
+    "Less work: PDF files need TODO:pdf-median processor instructions (median of TODO:pdf-number files), web pages that run scripts TODO:script-pages-median (TODO:script-pages-number recorded pages). [All numbers](https://github.com/kochetkov-ma/brewdoc/blob/v0.19.0/docs/speed.md#0180-to-0190), also of files that got slower."
   ],
   "release_fixes": [
-    "Web pages, Word, EPUB and OpenDocument text: `19 €`, a picture and `10` printed `19 €10`, now `19 € 10`.",
-    "Web pages and HTML files: `10⁶` with the `6` written as a formula printed `106`, and a button in raised text lost its label.",
-    "Web pages: UTF-16 without a byte order mark printed as HTML source.",
-    "PDF: raised and lowered marks stay marks in text columns and in tables with a caption. `10⁻⁶` printed `10-6`, `11.0` with note 1 `11.01`.",
-    "PDF: a table with a caption that lost a whole column, or put the `2` of `CO₂` into a row of its own, now prints as a complete text block. A long word over merged cells is no longer dropped.",
-    "Web pages: the text behind an open cookie dialog and all slides of a `tiny-slider` are printed."
+    "Web pages: with `--render-js always` a page whose scripts leave only a label such as `Loading…` or `Something went wrong` printed that label. Now it prints the text that it had, such as `Pear 8 EUR`, as `partial`.",
+    "Web pages: a page that holds its text only in data for search engines printed just its title if another part of that data was nested too deep. Now the rest is read.",
+    "Web pages: a UTF-8 page that names another charset in a `<template>` printed `CrΓ¨me`, now `Crème`.",
+    "PDF: an encrypted file whose password entries are longer than the standard asks for (AES-256, revision 5) was refused with `no text layer`. Now it is read.",
+    "PDF: a file of 2 KB whose inline picture unpacks to 1 MB of the letter `E` took 18 seconds of processor time, now 0.5.",
+    "Markdown and HTML files: 48 KB of unclosed tags in Markdown took 8 seconds of processor time, now 0.1. A word of 50,000 letters in an HTML file with a link took 4, now 0.1."
   ],
-  "release_examples": [
-    "brewdoc --url https://localhost:8443/ --allow-private --insecure --out page.md"
-  ]
+  "release_examples": []
 }
