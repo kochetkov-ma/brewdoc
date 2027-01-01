@@ -393,8 +393,11 @@ def says_only_login(html: str, lines: list[str]) -> bool:
     """Tell whether a login page without a captcha prints a word and nothing but the labels of its form."""
     if any(_loaded_captcha(htmltext.LexborHTMLParser(html), html.lower)):
         return False
+    body = _page_body(html)
+    if len(body.text()) > _TEXT_LIMIT:  # Each of many nested labels would read all of it.
+        return False
     words = Counter(re.findall(r"\w+", " ".join(map(_plain, lines)).lower()))
-    labels = Counter(word for text in _field_labels(_page_body(html)) if _is_label(text) for word in re.findall(r"\w+", text.lower()))
+    labels = Counter(word for text in _field_labels(body) if _is_label(text) for word in re.findall(r"\w+", text.lower()))
     return bool(words) and words <= labels
 
 
