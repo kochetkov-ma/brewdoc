@@ -264,21 +264,13 @@ def _name(text: str, longest: int = 120, *, sheet: bool = False) -> str:
     return _code_span(text if cut == text else cut + "…")
 
 
-def _page(place: dict) -> str:
-    """Name a page of a PDF; a page of another version says so, because its number may mean something else now."""
-    if "page" in place:
-        return "page %d" % place["page"]
-    if "revision_page" not in place:
-        return ""
-    return "page %d of %s version" % (place["revision_page"], "an unlinked" if place.get("revision") is None else "an older")
-
-
 def _gaps(report: dict) -> tuple[str, list[str]]:
     """The start of the line with the parts that the source check missed, and each kind of reason once."""
     rows = [row for row in report["coverage"] if row["status"] in ("partial", "unavailable")]
     places = list(dict.fromkeys(
         _name(name, 60, sheet=name == place.get("sheet")) for row in rows for place in row["locations"] if (
-        name := place.get("part") or place.get("sheet") or place.get("header_name") or _page(place))))
+        name := place.get("part") or place.get("sheet") or place.get("header_name")
+        or ("page %d" % place["page"] if "page" in place else ""))))
     # Many reasons differ only in a number or in the name of the report section, a long list ends with a cut one,
     # and the message of the whole file repeats the one of its part.
     kinds: dict[str, str] = {}

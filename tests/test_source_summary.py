@@ -15,7 +15,7 @@ from brewdoc import _source_summary, inspection, service
 from table_contract import outcomes
 from test_contract import OFFICE, PACKAGE, docx
 from test_extraction_regressions import _image_button_pdf
-from test_inspect_pdf import _pdf, _stream, _table_revision
+from test_inspect_pdf import _pdf
 from test_presentations import base_parts, pptx, slide
 from test_spreadsheets import ZERO_SHEET_PROJECT, formula_book, rewrite_member, vba_book, vba_relationship
 
@@ -540,32 +540,6 @@ def test_an_incomplete_check_comes_first_and_a_page_from_the_web_names_the_way_t
         "## Source summary\n\n- Source check incomplete in `page 1`, `a.xml`, `Table\u00a01 `, 1 more: `stream is damaged`, "
         "`record 0x0180 is unknown`, `limit 9 exceeded`\n- Formulas: 1\n\n"
         + REPORT % "download the file and " + "\n"), "a gap must never be missed"
-
-
-def test_a_gap_in_another_version_of_a_pdf_names_its_page_and_that_version(tmp_path):
-    # GIVEN one page that draws a missing picture in its older, in both or in a version that no later one names
-    missing, path = _stream(b"/Missing Do"), tmp_path / "versions.pdf"
-    first = _pdf({1: b"<< /Type /Catalog /Pages 2 0 R >>", 2: b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-                  3: b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 9 9] /Resources << >> /Contents 4 0 R >>", 4: missing})
-    repaired, place = _table_revision(first, ((4, 0, _stream(b"q Q")),))
-    inherited = b"xref\n1 3\n" + b"".join(b"%010d 00000 n \n" % first.index(b"%d 0 obj\n" % number) for number in (1, 2, 3))
-    alone = (repaired[:place["section"]] + repaired[place["section"]:].replace(b"xref\n", inherited, 1)).replace(
-        b" /Prev %d" % place["previous"], b"", 1)
-    assert (alone.count(b"/Prev"), alone.startswith(first)) == (0, True), "the older version must stay in the file without a link"
-    files = {"older": (repaired, "`page 1 of an older version`"),
-             "older and current": (_table_revision(first, ((4, 0, missing),))[0], "`page 1`, `page 1 of an older version`"),
-             "unlinked": (alone, "`page 1 of an unlinked version`")}
-
-    def line(data):
-        path.write_bytes(data)
-        return [line for line in _source_summary.source_summary(inspection.inspect_document(path), "").splitlines()
-                if line.startswith("- Source check")]
-
-    # WHEN each file is summarized
-    actual, expected = outcomes(files, line)
-    # THEN the line names the page and tells the versions apart
-    assert actual == {name: ["- Source check incomplete in %s: `PDF drawing names a missing XObject resource: Missing`" % places]
-                      for name, places in expected.items()}, "a page number of another version sends the reader to the wrong page"
 
 
 def test_a_gap_always_prints_a_reason():
