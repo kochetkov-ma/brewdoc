@@ -3,7 +3,6 @@
 """Mixed-page facts and local captions preserve source-backed PDF ordering."""
 
 from collections import Counter
-from pathlib import Path
 import re
 
 from brewdoc._vendor import pdfplumber
@@ -12,7 +11,6 @@ import pytest
 from inspection_contract import rendering_result
 
 from brewdoc import selfcheck, service
-from table_contract import outcomes
 from test_contract import NOT_APPLICABLE, PDF_NOT_CARRIED, refused_receipt, schema_two, zero_tally
 from test_pdf_cells import compared, grid
 from test_pdf_regressions import cells, rule, table, text_op
@@ -177,107 +175,24 @@ def test_caption_outside_the_lane_of_a_table_follows_the_flow_of_the_page(tmp_pa
     assert actual == expected, "only a caption in the lane of its table belongs to it"
 
 
-GOES_ON = "Page 1: its last table continues on page 2."
-PORT = "Name/Count/Share"
-PORTS = ["Alder/%d/%d.5" % (at, at) for at in range(40)]
-EDGES = (60, 200, 340, 480)
 COUNCIL = ["The council opened on 7 June and heard two letters about it.", "The first one lists the price of timber in the old harbour.",
            "The other one thanks nine sailors for their help in the storm."]
-
-
-def ruled(records, top=740, xs=EDGES, title=None, head=()):
-    """Return a page with one ruled table of 18 pt rows, below its title if it has one, and its Markdown lines under `head`."""
-    ys = [top - 18 * at for at in range(len(records) + 1)]
-    drawing = grid(xs, ys) + cells([x + 4 for x in xs], *((y - 13, record) for y, record in zip(ys, records)))
-    return (drawing + text_op(60, top + 8, title), [title, *table(*head, *records)]) if title else (drawing, table(*head, *records))
-
-
-def rest(**place):
-    """Return the page that goes on with the last four rows alone; Markdown gives them an empty header."""
-    return ruled(PORTS[36:], head=["//"], **place)
-
-
-def told(top):
-    """Return three lines of prose from `top` down and their Markdown lines."""
-    return "".join(text_op(60, top - 12 * at, text) for at, text in enumerate(COUNCIL)), COUNCIL
-
-
-def stacked(*parts):
-    """Return the parts of one page as one drawing and the lines of all parts."""
-    return "".join(drawing for drawing, _ in parts), [line for _, lines in parts for line in lines]
-
-
-TO_THE_FOOT = ruled([PORT, *PORTS[:36]])
-INVOICE = ruled([PORT, *PORTS[:20]], top=736)
-FOOTED = [stacked(ruled([PORT, *PORTS[a:b]], title="ESTIMATED COSTS" + more), (text_op(60, 30, "Frm 0000%d" % at), ["Frm 0000%d" % at]))
-          for at, (a, b, more) in enumerate(((0, 34, ""), (34, 40, "-Continued")), 5)]
-# Facing pages have two running heads by turns; a head used three times is printed only once.
-BOOK = [stacked((text_op(60, 748, head), [head][at // 2:]), body) for at, (head, body) in enumerate(zip(
-    ["Harbour board", "Ports and their trade"] * 3, [told(700), TO_THE_FOOT, rest(), *[told(700)] * 3]))]
-BREAKS = {
-    "footer and a continued title between the parts": (FOOTED, [GOES_ON]),
-    "rows go on without a header": ([TO_THE_FOOT, rest()], [GOES_ON]),
-    "header is repeated": ([TO_THE_FOOT, ruled([PORT, *PORTS[36:]])], [GOES_ON]),
-    "next page is set 20 pt to the right": ([TO_THE_FOOT, rest(xs=[x + 20 for x in EDGES])], [GOES_ON]),
-    "title says continued, the first part ends at half height": (
-        [ruled([PORT, *PORTS[:20]], title="Table 1. Ports"), ruled([PORT, *PORTS[20:]], title="Table 1. Ports (continued)")], [GOES_ON]),
-    "two complete invoices, 358 pt free below the first": ([INVOICE, INVOICE], []),
-    "another table number": ([ruled([PORT, *PORTS[:36]], title="Table 1. Revenue"), ruled([PORT, *PORTS[36:]], title="Table 2. Expenses")], []),
-    "text between": ([TO_THE_FOOT, stacked(told(750), ruled([PORT, *PORTS[36:]], top=710))], []),
-    "page between": ([TO_THE_FOOT, told(700), rest()], []),
-    "one edge 1.5 pt away": ([TO_THE_FOOT, rest(xs=(60, 201.5, 340, 480))], []),
-    "next table starts at half height": ([TO_THE_FOOT, ruled([PORT, *PORTS[36:]], top=400)], []),
-    "no tables": ([told(700), told(500)], []),
-    "same running head": ([ruled([PORT, *PORTS[:36]], title="Port register"), ruled([PORT, *PORTS[36:]], title="Port register")], [GOES_ON]),
-    "running heads of facing pages": (BOOK, ["Page 2: its last table continues on page 3."]),
-    "another month in the top margin": ([ruled([PORT, *PORTS[:36]], title="Sales in %s" % month) for month in ("January", "February")], []),
-    "another annex in the top margin": ([ruled([PORT, *PORTS[:36]], title="Annex " + letter) for letter in "AB"], []),
-    "title says continued, the next part has no header": (
-        [ruled([PORT, *PORTS[:36]], title="Table 1. Ports"), rest(top=600, title="Table 1. Ports (continued)")], [GOES_ON]),
-    "chapter says continued, its table has another header": (
-        [TO_THE_FOOT, ruled(["Ship/Crew/Tons", *PORTS[:8]], top=600, title="3. Results (continued)")], []),
-}
-
-
-def test_table_that_goes_on_over_a_page_break_is_named_with_both_pages(tmp_path):
-    # GIVEN tables that go on over a page break, and pages whose tables only look alike
-    def convert(pages):
-        path = tmp_path / "pages.pdf"
-        path.write_bytes(selfcheck.synthetic_pdf([drawing for drawing, _ in pages]))
-        code, receipt, markdown = service.run(path)
-        return code, receipt["not_carried"], [selfcheck.chapter_lines(markdown, "Page %d" % at) for at in range(1, len(pages) + 1)]
-
-    # WHEN every file is converted
-    actual, notices = outcomes(BREAKS, convert)
-    # THEN only the first kind has a notice, and the text of every page stays as printed
-    assert actual == {name: (0, [*PDF_NOT_CARRIED, *notices[name]], [lines for _, lines in pages])
-                      for name, (pages, _) in BREAKS.items()}, "a reader must learn which table goes on, and only that"
+PORTS = ["Name/Count/Share", "Alder/0/0.5", "Alder/1/1.5", "Alder/2/2.5"]
 
 
 def test_page_box_without_height_keeps_every_page(tmp_path):
     # GIVEN a ruled table on a page whose box has no height, between two pages of prose
-    pages = [told(700), ruled([PORT, *PORTS[:3]]), told(500)]
-    whole = selfcheck.synthetic_pdf([drawing for drawing, _ in pages])
+    letters = "".join(text_op(60, y, text) for y, text in zip((700, 688, 676), COUNCIL))
+    ports = grid((60, 200, 340, 480), (740, 722, 704, 686, 668)) + cells((64, 204, 344), *zip((727, 709, 691, 673), PORTS))
+    whole = selfcheck.synthetic_pdf([letters, ports, letters])
     second = b"4 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 "
     assert whole.count(second + b"792]") == 1, "the box of the second page must be found"
     path = tmp_path / "sample.pdf"
     path.write_bytes(whole.replace(second + b"792]", second + b"000]"))
     # WHEN the file is converted
     actual = rendering_result(service.run(path))
-    # THEN the whole document is there, with the table and without a notice
+    # THEN the whole document is there, with the table
     prose = "\n\n".join(COUNCIL) + "\n"
-    bodies = [prose, "\n".join(pages[1][1]) + "\n", prose]
+    bodies = [prose, "\n".join(table(*PORTS)) + "\n", prose]
     body = "\n".join(page_heading(at) + "\n" + text for at, text in enumerate(bodies, 1))
     assert actual == expected_pdf(path, body, pages=3, tables=1, regions=2), "a faulty page box may not cost the document"
-
-
-@pytest.mark.heavy
-@pytest.mark.corpus
-def test_continued_table_of_a_real_document_is_named():
-    # GIVEN a printed table whose second part says "Continued" and stands 0.02 pt beside the first
-    path = Path(__file__).parent / "fixtures/pdf/federal-register-2020-17221.pdf"
-    # WHEN the file is converted
-    _, receipt, _ = service.run(path)
-    # THEN the receipt names both pages once, beside the turned text of the margins
-    assert [note for note in receipt["not_carried"] if "rotated characters" not in note] == [
-        *PDF_NOT_CARRIED, "Page 5: its last table continues on page 6."], "a footer between the parts is no text between them"

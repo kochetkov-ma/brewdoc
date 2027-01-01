@@ -10,15 +10,14 @@ from bisect import bisect_left, bisect_right
 from collections import Counter, defaultdict
 from itertools import accumulate, groupby, pairwise
 from operator import attrgetter, itemgetter
-from typing import NamedTuple
 
 from brewdoc._vendor.pdfplumber.utils import extract_text, extract_words
 
 from brewdoc._pdf_columns import RULE, charts, page_boxes, reading_order
 from brewdoc._pdf_lines import (SUBSCRIPT, WORD_GAP, _baseline_lines, _clean, _line_chars, _lines, _prose_runs, _script_units, _scripts,
                                 _spaced, _split_runs, _tabular_run, is_tabular, margin_band, space_unit)
-from brewdoc._pdf_open_tables import (BLANK_BAND, MIN_TABULAR_LINES, TABLE_CAPTION_RE, TEXT_TABLE, WIDE_TABLE, Grid, _cell_texts,
-                                      _ink_of, _inside, _line_crop, _marked, _page_tables, _rule_columns, _rule_table)
+from brewdoc._pdf_open_tables import (BLANK_BAND, MIN_TABULAR_LINES, TABLE_CAPTION_RE, TEXT_TABLE, WIDE_TABLE, _cell_texts, _ink_of,
+                                      _inside, _line_crop, _marked, _page_tables, _rule_columns, _rule_table)
 from brewdoc._pdf_page import _math_font, _math_glyph, _pdf_page, _structural_page
 from brewdoc._pdf_structure import Line, one_line, styled_line
 from brewdoc._pdf_tables import SNAP as RULE_SNAP
@@ -30,12 +29,6 @@ MAX_RISE = 2 / 3         # in sizes of the larger sign: small text further over 
 PAGE_NUMBER_RE = re.compile(r"^(?:page\s+)?\d+(?:\s*(?:of|/)\s*\d+)?$", re.I)
 COUNTED_RE = re.compile(r"(?!(?:pages?|p|pp|seite|s)\b)\b[^\W\d]+[.:]?\s*$", re.I)  # `No. 1001` numbers a document, `Page 7` a page
 REPEATS_AS_HEAD = 3      # a first/last line this many pages share is furniture, not content
-TABLE_NUMBER_RE = re.compile(r"\s*(?i:table)\s+((?:[A-Z][-.]?)?\d+(?:[.-]\d+)*[A-Za-z]?|[IVXLC]+)\b")
-CONTINUED_RE = re.compile(r"^\W*cont(?:inued|['\u2019]?d|\.)\W*(?:$|(?:on|from)\b)"
-                          r"|(?:[-\u2010-\u2015(\[]|^\s*table\s+\S+)\s*cont(?:inued|['\u2019]?d|\.)(?!\w)", re.I)
-SAME_EDGE = 1.0          # in points: the parts of one table are drawn from the same measures
-MARGIN_LINES = 3         # a running head has fewer lines, a paragraph that starts in the margin this many
-PAGE_END = 0.2           # share of a page at its foot and its head where a table can run over the break
 
 
 def _bands(lines) -> list[list]:
@@ -581,9 +574,7 @@ def render_page(page, tally: dict, *, preserve_unicode: bool = False,
         tally["tables"] += 1
         caption = cells[1] if kind == "caption" else None
         grid = cells[0] if caption is not None else cells
-        rows = Grid(_clean_rows(grid, tally, preserve_unicode=preserve_unicode))
-        rows.headed, rows.edges, rows.box = grid.headed, grid.edges, box
-        blocks = [("table", rows)]
+        blocks = [("table", _clean_rows(grid, tally, preserve_unicode=preserve_unicode))]
         if caption is not None:
             tally["text_regions"] += 1
             blocks.append(("text", _text_lines(page, caption, tally, margins, preserve_unicode=preserve_unicode)))
@@ -732,71 +723,3 @@ def kept_lines(lines, repeated: set[int], first: set[int]) -> list:
             out.append(line._replace(running=True) if id(line) in first else line)
         last = row
     return out
-
-
-class Part(NamedTuple):
-    """A table at the end or the start of a page, with what stands around it as (text, in the margin)."""
-    edges: list[float]
-    header: list[str] | None
-    headed: bool
-    top: float              # in heights of the page, as `bottom`
-    bottom: float
-    above: list[tuple[str, bool]]
-    below: list[tuple[str, bool]]
-    number: str | None
-
-
-def page_parts(page, blocks) -> tuple[Part | None, Part | None]:
-    """The first and the last table of a page, None for one without column edges or on a page without height."""
-    at = [index for index, (kind, _) in enumerate(blocks) if kind == "table"]
-    _, head, _, foot = page.bbox
-    if not at or foot <= head:
-        return None, None
-
-    def around(some):
-        # A block that is no text stands between two tables like text, and so does a paragraph set into the margin.
-        lines = [line for kind, lines in some for line in (lines if kind == "text" else [None])]
-        edge = [line for line in lines if getattr(line, "margin", False)]
-        running = len({round(line.bottom) for line in edge if not (
-            CONTINUED_RE.search(line.text) or TABLE_NUMBER_RE.match(line.text))}) < MARGIN_LINES
-        return [(getattr(line, "text", line) or "", running and getattr(line, "margin", False)) for line in lines]
-
-    def part(index, before, after):
-        rows = blocks[index][1]
-        if not getattr(rows, "edges", None):
-            return None
-        above = around(blocks[before:index])
-        numbers = [match[1] for text, _ in above if (match := TABLE_NUMBER_RE.match(text))]
-        return Part(rows.edges, rows[0] if any(rows[0]) else None, rows.headed, (rows.box[1] - head) / (foot - head),
-                    (rows.box[3] - head) / (foot - head), above, around(blocks[index + 1:after]), numbers[-1] if numbers else None)
-
-    first = part(at[0], 0, at[1] if at[1:] else None)
-    return first, part(at[-1], at[-2] + 1, None) if at[1:] else first
-
-
-def continued(first: Part, second: Part) -> Part | None:
-    """The second part with the header and number of the first if one table goes on over the page break, else None."""
-    if len(first.edges) < 3 or len(first.edges) != len(second.edges) or any(
-            abs(a - first.edges[0] - b + second.edges[0]) > SAME_EDGE for a, b in zip(first.edges, second.edges)):
-        return None
-    between = first.below + second.above
-    says = any(CONTINUED_RE.search(text) for text, _ in between)
-    if second.number != first.number and second.number and (first.number or not says):
-        return None
-    if second.above and TABLE_NUMBER_RE.match(second.above[-1][0]):
-        between.pop()       # the title of the second part
-    if any(not CONTINUED_RE.search(text) and (not margin or TABLE_NUMBER_RE.match(text)) for text, margin in between):
-        return None
-    # Only the first part may mark its header; the second then starts with a record.
-    same = second.header in (None, first.header) or first.headed and not second.headed
-    if not same or not says and not (first.bottom >= 1 - PAGE_END and second.top <= PAGE_END):
-        return None
-    return second._replace(header=first.header or second.header, headed=first.headed or second.headed,
-                           number=first.number or second.number)
-
-
-def foreign_titles(breaks: dict[str, Part], margins: list[list[Line]]) -> set[str]:
-    """Notices whose second part stands under a margin line of no other page: a title of its own, no running head."""
-    pages = Counter(text for page in margins for text in {line.text for line in page}) if breaks else {}
-    return {note for note, part in breaks.items() if any(
-        margin and any(map(str.isalpha, text)) and not CONTINUED_RE.search(text) and pages[text] < 2 for text, margin in part.above)}

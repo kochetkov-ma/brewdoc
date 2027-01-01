@@ -68,8 +68,6 @@ class Grid(list):
     """Rows of a table whose first row the page may mark as a header by weight, shading or its only inner rule."""
 
     headed = False
-    edges = ()              # the places of its column edges, none in a table read from its text alone
-    box = None              # its place on the page, with its caption
 
 
 def _inside(char, box):
@@ -79,12 +77,11 @@ def _inside(char, box):
 
 def _page_tables(page, physical, math_boxes) -> list:
     """Resolve physical claims first and use text alignment only for unclaimed records."""
-    kept, claimed, edges = [], set(), {}
+    kept, claimed = [], set()
     for table in physical:
         if not table.ambiguous:
             _logical_rows(page, table.bbox, table.xs, table)
         kept.append((table.bbox, table.eligible, table.resolved))
-        edges[table.bbox] = table.xs
         claimed.update(table.eligible)
     remaining = page.filter(lambda obj: obj["object_type"] != "char" or obj["_source_index"] not in claimed)
     horizontal, paired = _horizontal_tables(remaining)
@@ -110,7 +107,6 @@ def _page_tables(page, physical, math_boxes) -> list:
         if sum(sum(bool(cell.strip()) for cell in row) >= 2 for row in grid) < 2:
             continue
         kept.append((bbox, eligible, table.resolved))
-        edges[bbox] = xs
         claimed.update(eligible)
     reserved = [*math_boxes, *(box for box, _, _ in kept)]
     for table in _paired_tables(page, paired, reserved):
@@ -119,14 +115,12 @@ def _page_tables(page, physical, math_boxes) -> list:
         result = resolve(table, one_per_band=True)
         if not result.ambiguous:
             kept.append((table.bbox, table.eligible, result))
-            edges[table.bbox] = table.xs
             claimed.update(table.eligible)
     shades = _shaded_rows(page.root_page) if kept else ()
     for box, eligible, result in kept:
         if result is not None and not result.ambiguous:
             result.matrix = Grid(result.matrix)
             result.matrix.headed = _headed(page, box, eligible, shades)
-            result.matrix.edges = edges[box]
     return sorted(kept, key=lambda item: (item[0][1], item[0][0]))
 
 

@@ -55,7 +55,7 @@ def _render_pdf(path: Path, _sheets=None, *, preserve_unicode: bool = True) -> R
         from brewdoc._vendor import pdfplumber
         from brewdoc._vendor.pdfminer.pdftypes import resolve1
         from brewdoc._pdf_filters import page_limit
-        from brewdoc._pdf_layout import PAGE_NUMBER_RE, continued, foreign_titles, furniture, kept_lines, page_parts, render_page
+        from brewdoc._pdf_layout import PAGE_NUMBER_RE, furniture, kept_lines, render_page
         from brewdoc._pdf_lines import _clean
         from brewdoc._pdf_page import _inline_layout, _late_trailers, _named_codes, _turned
         from brewdoc._pdf_structure import structure
@@ -63,7 +63,7 @@ def _render_pdf(path: Path, _sheets=None, *, preserve_unicode: bool = True) -> R
         raise BrewdocError("BrewDoc installation is incomplete: %s" % exc, "Reinstall BrewDoc.") from exc
 
     tally = new_tally()
-    pages, margins, notes, found, breaks, last, empty = [], [], [], [], {}, None, 0
+    pages, margins, notes, found, empty = [], [], [], [], 0
     with reading(path, "pdf"), page_limit() as unpacked, pdfplumber.open(_from_header(path)) as pdf:
         _late_trailers(pdf.doc)
         _named_codes(pdf.rsrcmgr)
@@ -81,12 +81,6 @@ def _render_pdf(path: Path, _sheets=None, *, preserve_unicode: bool = True) -> R
                 notes.append("Page %d: no extractable text; %s." % (len(pages) + 1, content))
             blocks, page_margins = render_page(page, tally, preserve_unicode=preserve_unicode, found=found)
             pages.append(blocks)
-            first, final = page_parts(page, blocks)
-            if last and first and (joined := continued(last, first)):
-                found.append("Page %d: its last table continues on page %d." % (len(pages) - 1, len(pages)))
-                breaks[found[-1]] = first
-                final = joined if final is first else final
-            last = final
             margins.append(page_margins)
             page.flush_cache()          # a long book otherwise holds every char object
         outline = [(level, _clean(title, new_tally(), preserve_unicode=preserve_unicode)) for level, title in _outline(pdf.doc)]
@@ -99,8 +93,6 @@ def _render_pdf(path: Path, _sheets=None, *, preserve_unicode: bool = True) -> R
         raise BrewdocError(
             "no text layer: %d of %d pages carry zero characters in %s - this reader does no OCR"
             % (empty, len(pages), path))
-    untrue = foreign_titles(breaks, margins)
-    found = [note for note in found if note not in untrue]
     repeated, first = furniture(margins)
     for blocks in pages:
         for index, (kind, lines) in enumerate(blocks):

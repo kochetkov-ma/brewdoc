@@ -70,7 +70,7 @@ PDF_READABLE_SHA256 = {
     "pdf/arxiv-2402.00838v4.pdf": "0da4dbc10094a9f07f53f8dc75c9ebf4990c91572c56dae83122136b93a08a08",
     "pdf/eia-steo-table1.pdf": "0852e69952d0b8745db6cdeff35e27b9389fd11daecef861e7be03d8ca18e1eb",
     "pdf/fbi-nics-background-checks-2015-11.pdf": "5ee9681ca6b5c8d19938fb8d13d8c74b0cdf1c4d7ab3e87ac9cd0a69c25cf57e",
-    "pdf/federal-register-2020-17221.pdf": "4f782bd27c085351afc601ec0ee1b160b6101a2da805cd08028936af78cd9c88",
+    "pdf/federal-register-2020-17221.pdf": "45e6ad76639325d315efcdf350396f4181785199ba3952c0fe38af54221a47af",
     "pdf/nist-sp800-145.pdf": "fc2f61920c3356cd78753eea67d8ac5ecaf2356bbd98c2d36b53f2251f3f5942",
     "pdf/us-senate-expenditures.pdf": "c7faf0735c58e0367c0ab13998bad18546ae617fb9b6ecbe67bb9e4638678c02",
 }
