@@ -58,7 +58,7 @@ _SIDE_ELEMENTS = tuple((LatePattern(pattern), label) for pattern, label in (
     (r"style:1\.0\}(header|footer)(-left|-first)?\[|\}(odd|even|first)(Header|Footer)\[", "headers and footers"),
     (r"\}spreadsheet\[[0-9]+\]/.*drawing:1\.0\}", "drawings"),
 ))
-_SIDE_TEXT = tuple((LatePattern(pattern), label) for pattern, label in (
+_SIDE_TEXT = tuple((re.compile(pattern), label) for pattern, label in (
     (r"(?i)comment|annotations|/Annots\[[0-9]+\]/(Contents|RC)\Z", "comments"),
     ("/Outlines/", "bookmarks"),
     (r"/(ActualText|Alt)\Z", "alternative texts"),

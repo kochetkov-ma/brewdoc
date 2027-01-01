@@ -323,12 +323,12 @@ def site():
 
 @pytest.mark.parametrize("arguments,expected", [
     ("--version", ""),
-    ("{files}/pdf/us-patent-223898-scan.pdf", "pdf _inspection_pdf _vendor.pdfplumber _vendor.pdfminer"),
+    ("{files}/pdf/us-patent-223898-scan.pdf", "pdf _inspection_pdf _vendor.pdfplumber _vendor.pdfminer late_patterns"),
     ("{files}/txt/noaa-ghcn-daily-readme.txt", "text _inspection_html selectolax"),
-    ("{files}/docx/libreoffice-negative-cell-margin-twips.docx", "docx _inspection_package"),
-    ("{files}/xlsx/calamine-date.xlsx", "sheets _inspection_package _inspection_workbook python_calamine"),
+    ("{files}/docx/libreoffice-negative-cell-margin-twips.docx", "docx _inspection_package late_patterns"),
+    ("{files}/xlsx/calamine-date.xlsx", "sheets _inspection_package _inspection_workbook python_calamine late_patterns"),
     ("{files}/eml/tika-testRFC822_dkim.eml", "eml _inspection_mail _inspection_html selectolax"),
-    pytest.param("--allow-private --url {site}/html/apache-httpd-allowmethods.html", "htmlurl _inspection_html selectolax", marks=supported_html),
+    pytest.param("--allow-private --url {site}/html/apache-httpd-allowmethods.html", "htmlurl htmltext _inspection_html selectolax", marks=supported_html),
 ])
 def test_a_run_loads_only_what_its_own_format_needs(site, arguments, expected):
     # GIVEN every reader and native library, except a parser that this Python cannot load, and the patterns that few files need
@@ -340,7 +340,7 @@ def test_a_run_loads_only_what_its_own_format_needs(site, arguments, expected):
     command = [word.format(files=FIXTURES, site=site) for word in arguments.split()]
     # WHEN a fresh interpreter runs one command
     proc = subprocess.run([sys.executable, "-c", LOADED_MODULES, *command], capture_output=True, text=True, timeout=300)
-    # THEN no reader of another format costs time or can stop the run, and an ordinary page compiles no such pattern
+    # THEN no reader of another format costs time or can stop the run, and an ordinary web page compiles none of those patterns
     loaded = {name.removeprefix("brewdoc.") for name in json.loads(proc.stdout)}
     assert loaded & watched == set(expected.split()) & watched, "a foreign reader or a pattern for special files slows every run of this format"
 
