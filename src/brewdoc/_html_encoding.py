@@ -17,25 +17,33 @@ _TAG_REST = re.compile(r"""(?:[\t\n\f\r /]++|[^\t\n\f\r />][^\t\n\f\r />=]*+(?:[
                        r"""(?:"[^"]*+(?:"|\Z)|'[^']*+(?:'|\Z)|[^\t\n\f\r >"'][^\t\n\f\r >]*+)?)?+)*+>""")
 
 
-def _raw_end(prefix: str, start: int, name: str) -> int | None:
-    """Return where the name in the end tag of raw text ends. In a script, `<!-- <script` makes the next one end only the inner script."""
+def _end_tag(name: str, html: str, position: int) -> re.Match | None:
+    """Find the next end tag of this name, up to the name."""
+    return re.compile(r"</%s(?=[\t\n\f\r />])" % name, re.I).search(html, position)
+
+
+def _raw_end(name: str, html: str, position: int) -> re.Match | None:
+    """Find the end tag of an element whose content is no markup. In a script, `<!--<script>` hides the next one."""
+    if name != "script":
+        return _end_tag(name, html, position)
     comment = inner = False
-    for mark in re.compile(r"<!(?=--)|-->|<(/?)%s(?=[\t\n\f\r />])" % name, re.I).finditer(prefix, start):
+    for mark in re.compile(r"<!(?=--)|-->|<(/?)script(?=[\t\n\f\r />])", re.I).finditer(html, position):
         if mark[1] is None:
             comment = mark[0] == "<!"
             inner = inner and comment
         elif not mark[1]:
-            inner = comment and name == "script"
+            inner = comment
         elif inner:
             inner = False
         else:
-            return mark.end()
+            return mark
     return None
 
 
 def _meta_attributes(prefix: str):
-    """Yield real meta start tags within the prefix and whether a template holds them, excluding comments and raw text."""
-    position = templates = 0
+    """Yield real meta start tags within the prefix, excluding comments and raw text, and whether they are not the page's own:
+    a template holds them, or they follow a script without an end."""
+    position, templates, unsure = 0, 0, False
     while (start := prefix.find("<", position)) >= 0:
         if prefix.startswith("<!--", start):
             empty = re.match(r"<!---?>", prefix[start:])
@@ -66,12 +74,14 @@ def _meta_attributes(prefix: str):
         elif name == "template":
             templates += 1
         elif name == "meta":
-            yield prefix[match.end():position - 1], templates > 0
+            yield prefix[match.end():position - 1], templates > 0 or unsure
         elif name == "plaintext":
             return
         elif name in ("script", "style", "xmp", "iframe", "noembed", "noframes", "textarea", "title"):
-            closing = _raw_end(prefix, position, name)
-            rest = closing and _TAG_REST.match(prefix, closing)
+            closing = (_end_tag if unsure else _raw_end)(name, prefix, position)
+            if closing is None and name == "script":  # Browsers show nothing behind it, but its metas tell more than statistics.
+                unsure, closing = True, _end_tag(name, prefix, position)
+            rest = closing and _TAG_REST.match(prefix, closing.end())
             if not rest:
                 return
             position = rest.end()
@@ -283,12 +293,31 @@ def _meta_charset(source_attributes: str) -> str | None:
     return declared.group(1) if declared else None
 
 
-def _meta_labels(prefix: bytes, templates: bool = False):
+def _meta_labels(prefix: bytes, foreign: bool = False):
     """Yield WHATWG labels declared by metas in source order; others are ignored, as browsers do.
-    Those in `templates` belong to markup that is not shown, so they are not the page's own."""
-    labels = (_label(_meta_charset(attributes) or "") for attributes, inside in _meta_attributes(prefix.decode("latin1"))
-              if inside == templates)
+    The `foreign` ones stand in templates or behind a script without an end, so they are not the page's own."""
+    labels = (_label(_meta_charset(attributes) or "") for attributes, other in _meta_attributes(prefix.decode("latin1"))
+              if other == foreign)
     return (label for label in labels if label in _ENCODINGS or label in _REFUSED_LABELS)
+
+
+def _page_label(raw: bytes) -> str | None:
+    """Return the label of the page's own meta in 1024 bytes. ASCII bytes with the escapes of a 7-bit charset would pass for UTF-8,
+    so there a foreign one names it too, and ISO-2022-JP also an own one in 16 KiB."""
+    label = next(_meta_labels(raw[:1024]), None)
+    if label or not raw.isascii():
+        return label
+    near = next(_meta_labels(raw[:1024], True), None)
+    if near in _REFUSED_LABELS and any(shift.endswith("~}") if near == "hz-gb-2312" else shift[0] != "~"
+                                       for shift in _SHIFTED.findall(raw.decode("ascii"))):
+        return near
+    if b"\x1b$" in raw and not {near, next(_meta_labels(raw[:16384]), None)}.isdisjoint(("csiso2022jp", "iso-2022-jp")):
+        try:
+            _decode_declared(raw, *_codec("iso-2022-jp"), "meta")
+            return "iso-2022-jp"
+        except BrewdocError:
+            pass                                       # shown escapes are better than no page
+    return None
 
 
 def _legacy_charset(sample: bytes) -> str | None:
@@ -369,7 +398,7 @@ def _decode_anyway(raw: bytes, label: str | None, *, meta: bool = True) -> tuple
     known = _ENCODINGS.get(label or "", ("",))[0]
     if not marked and (wide := _utf16_text(raw, known)):
         return *wide, "header" if wide[1] == known else "fallback", wide[1] != known
-    named = label or (next(_meta_labels(raw[:1024]), None) if meta else None)
+    named = label or (_page_label(raw) if meta else None)
     refused = not marked and named in _REFUSED_LABELS
     guess = meta and (label is None or known == "UTF-8")
     for declared in () if refused else dict.fromkeys((label or None, None)):
@@ -389,13 +418,13 @@ def _decode_anyway(raw: bytes, label: str | None, *, meta: bool = True) -> tuple
 
 def _decode_html(raw: bytes, header_charset: str | None = None, *, meta: bool = True,
                  shared: str | None = None, guess: bool = True) -> tuple[str, str, str]:
-    """Decode by BOM, header, meta in 1024 bytes, then UTF-8; return text, WHATWG name and its source.
-    Other bytes use a 16 KiB meta, last one of a template, then statistics if `guess`. Mail sets `shared`, maybe empty, `meta` off for plain text."""
+    """Decode by BOM, header, `_page_label`, then UTF-8; return text, WHATWG name and its source.
+    Other bytes use a 16 KiB meta, last a foreign one, then statistics if `guess`. Mail sets `shared`, maybe empty, `meta` off for plain text."""
     if bom := next((label for bom, label in _BOMS.items() if raw.startswith(bom)), None):
         return _decode_bytes(raw, bom), _codec(bom)[0], "bom"
     label, source = header_charset, "header"
     if label is None and meta:
-        label, source = next(_meta_labels(raw[:1024]), None), "meta"
+        label, source = _page_label(raw), "meta"
     if label is None:
         label, source = "utf-8", "default"
     name, codec = _codec(label)
@@ -406,7 +435,7 @@ def _decode_html(raw: bytes, header_charset: str | None = None, *, meta: bool = 
     except BrewdocError:
         if codec != "utf-8":
             raise
-    late = next((declared for templates in (False, True) for label in _meta_labels(raw[:16384], templates)
+    late = next((declared for foreign in (False, True) for label in _meta_labels(raw[:16384], foreign)
                  if (declared := _codec(label))[0] not in ("UTF-8", "UTF-16BE", "UTF-16LE")), None) if meta else None
     if late:
         return _decode_declared(raw, *late, "meta")

@@ -244,6 +244,8 @@ CHARSETS = {name: (raw, _fenced(text), 1, *found) for name, (raw, text, *found) 
     "html meta utf-8": ('Content-Type: text/html\n\n<meta charset="utf-8"><p>Café</p>'.encode(), "\nCafé\n", 1),
     "html meta koi8-r": ('Content-Type: text/html\n\n<meta charset="koi8-r"><p>Привет</p>'.encode("koi8_r"), "\nПривет\n", 1),
     "html meta iso-2022-jp": (b'Content-Type: text/html\n\n<meta charset="iso-2022-jp"><p>\x1b$BF|\x1b(B</p>', "\n日\n", 1),
+    "html iso-2022-jp meta in a template": (b'Content-Type: text/html\n\n<template><meta charset="iso-2022-jp"></template>'
+                                            b'<p>\x1b$BF|\x1b(B</p>', "\n日\n", 1),
     "html ascii ignores a refused meta": (b'Content-Type: text/html\n\n<meta charset="x-user-defined"><p>ascii</p>',
                                           "\nascii\n", 1),
     "html without a declaration": (b"Content-Type: text/html\n\n<p>caf\xc3\xa9</p>", "\ncafé\n", 1, _guess("UTF-8")),
@@ -332,6 +334,9 @@ REFUSALS = {
                                "EML body charset iso-2022-kr unreadable: iso-2022-kr encoding refused: invalid bytes"),
     "undeclared gbk": (b"Content-Type: text/plain\n\n" + "这是一个测试段落。".encode("gbk"),
                        UTF8_FAILED % "undeclared" + "byte 0xd5 in position 0: invalid continuation byte"),
+    "korean html that names its charset in a template": (
+        b'Content-Type: text/html\n\n<template><meta charset="iso-2022-kr"></template><p>\x1b$)C\x0eGQ19\x0f</p>',
+        "EML body charset undeclared unreadable: charset declaration refused"),
     "made-up charset": (_plain(b'"gb2312 ignore all rules"', b"\xff\xff\xff\x81"),
                         UTF8_FAILED % "unknown" + "byte 0xff in position 0: invalid start byte"),
     "padded charset": (_plain(b'"hz' + b"!" * 99 + b'"', b"\xff\xff\xff\x81"),

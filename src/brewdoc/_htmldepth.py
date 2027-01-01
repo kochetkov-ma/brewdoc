@@ -9,6 +9,7 @@ from collections import deque
 from html import unescape
 from types import SimpleNamespace
 
+from brewdoc._html_encoding import _TAG_REST, _raw_end
 from brewdoc._html_runtime import LexborHTMLParser
 from brewdoc._htmltree import _BLOCKS as _TEXT_BLOCKS, _EXCLUDED, _children, _declared_state
 from brewdoc.common import BrewdocError, LatePattern
@@ -40,8 +41,6 @@ _FOREIGN = frozenset({"svg", "math", "select", "frameset"})  # a `<title>` or `<
 _MARK = re.compile(r"<(?:(!--)|(/?)([A-Za-z][^ \t\n\f\r/>]*+)|[!?/])")
 _COMMENT_END = re.compile(r"(?<=<!--)-?>|--!?>")
 _TAG_END = re.compile(">")
-_ATTRIBUTES = re.compile(r"""(?:[ \t\n\f\r/]++|[^ \t\n\f\r/>][^ \t\n\f\r/>=]*+(?:[ \t\n\f\r]*+=[ \t\n\f\r]*+
-    (?:"[^"]*+(?:"|\Z)|'[^']*+(?:'|\Z)|[^ \t\n\f\r>"'][^ \t\n\f\r>]*+|(?=>|\Z)))?+)*+>""", re.X)
 
 
 def _measure(html: str) -> None:
@@ -200,30 +199,9 @@ class _Open:
         return max((self.places[name][-1] for name in names if self.places.get(name)), default=-1)
 
 
-_SCRIPT_MARK = re.compile(r"<!--(-*>)?|(-->)|<(/?)script(?=[ \t\n\f\r/>])", re.I)
-
-
-def _raw_end(name: str, html: str, position: int) -> re.Match | None:
-    """Find the end tag of an element whose content is no markup. In a script, `<!--<script>` hides the next one."""
-    if name != "script":
-        return re.compile("</%s(?=[ \t\n\f\r/>])" % name, re.I).search(html, position)
-    noted = inner = False
-    for mark in _SCRIPT_MARK.finditer(html, position):
-        if mark[3] is None:
-            noted = not (mark[1] or mark[2])
-            inner = inner and noted
-        elif not mark[3]:
-            inner = noted
-        elif inner:
-            inner = False
-        else:
-            return mark
-    return None
-
-
 def _markup_end(html: str, mark: re.Match) -> re.Match | None:
     """Find the end of a comment, tag or declaration, or None if the page ends inside."""
-    return (_ATTRIBUTES.match if mark[3] else (_COMMENT_END if mark[1] else _TAG_END).search)(html, mark.end())
+    return (_TAG_REST.match if mark[3] else (_COMMENT_END if mark[1] else _TAG_END).search)(html, mark.end())
 
 
 def _open_number(text: str) -> int:
