@@ -146,13 +146,11 @@ def test_entry_starts_only_exact_private_requests_and_forwards_the_rest(monkeypa
 @native_supported
 def test_each_child_loads_only_the_modules_of_its_own_task():
     # GIVEN the three real child commands, which also list their imports, and a page for the script worker
-    def loaded(operation, *operands, record=None, **options):
+    def loaded(operation, *operands, **options):
         """Return the exit code of a child, and its BrewDoc modules and slow standard ones."""
         python, *command = _standalone.child_command(operation, *operands)
         with subprocess.Popen([python, "-X", "importtime", *command], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
                               text=True, **options) as child:
-            if record is not None:
-                parent.send_bytes(json.dumps(record).encode())
             names = {line.rpartition("|")[2].strip() for line in child.communicate(timeout=60)[1].splitlines()}
         return child.returncode, {name for name in names if name.split(".")[0] == "brewdoc" or name in slow}
 
@@ -162,8 +160,9 @@ def test_each_child_loads_only_the_modules_of_its_own_task():
     page = {"source": "<p>a</p><script>1</script>", "url": "https://fixture.test/", "soft_window": 5, "deadline": time.monotonic() + 30}
     # WHEN each child does its task
     with parent, theirs:
+        parent.send_bytes(json.dumps(page).encode())
         actual = {"dns": loaded("dns", "127.0.0.1", "443", owner), "signal": loaded("signal"),
-                  "js": loaded("js", str(descriptor), owner, record=page, pass_fds=(descriptor,))}
+                  "js": loaded("js", str(descriptor), owner, pass_fds=(descriptor,))}
         answer = json.loads(parent.recv_bytes())["kind"]
     # THEN no child pays for modules that only the parent needs
     guard = {"brewdoc", "brewdoc._urljs", "brewdoc._urljs.guard"}
