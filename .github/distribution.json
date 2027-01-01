@@ -101,6 +101,7 @@
     "linux": "Archive SHA-256 checksums; no detached publisher signature"
   },
   "release_notes_version": "0.19.0",
+  "release_pr": 144,
   "release_features": [
     "**Changed:** The Python package no longer installs pdfminer.six, charset-normalizer, cryptography, cffi and pycparser, so BrewDoc can now be installed beside any version of them. If your own code got one of them only through BrewDoc, install it yourself. An update with pip leaves these five packages installed: remove them if nothing else needs them, or use a new environment. Log messages of the PDF reader now come from `brewdoc._vendor.pdfminer` instead of `pdfminer`, far fewer of them at the level `DEBUG`.",
     "**Changed:** With `--url` a page with a `Content-Security-Policy` gives the same text as without one. On a nearly empty page that can be less than before.",
