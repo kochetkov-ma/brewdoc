@@ -860,7 +860,7 @@ def test_upgrade_of_a_copy_writes_everything_or_names_what_needs_a_person(tmp_pa
              "pdfminer/part.py": '"""\nfrom pdfminer import part\n"""\n# Copyright A\n',
              "pdfminer/cmap/README.txt": "Adobe", "pdfminer/cmap/H.json.gz": "{}"}
 
-    def publish(version, changes, needed="==2", kind="sdist", yanked=False):
+    def publish(version, changes, needed="==2", kind="sdist", yanked=False, python="<5,>=3.9"):
         """Serve one version, not as the newest, and a pdfplumber that needs the given one; return address and hash of the source."""
         stream, address = io.BytesIO(), f"https://example.invalid/pdfminer_six-{version}.tar.gz"
         with tarfile.open(fileobj=stream, mode="w:gz") as packed:
@@ -871,7 +871,7 @@ def test_upgrade_of_a_copy_writes_everything_or_names_what_needs_a_person(tmp_pa
                 packed.addfile(member, io.BytesIO(data))
         served[address], sha256 = stream.getvalue(), hashlib.sha256(stream.getvalue()).hexdigest()
         files = [{"packagetype": "bdist_wheel"}, {"packagetype": kind, "url": address, "digests": {"sha256": sha256}}]
-        for project, facts in ((f"pdfminer.six/{version}", {"info": {"version": version, "yanked": yanked}, "urls": files}),
+        for project, facts in ((f"pdfminer.six/{version}", {"info": {"version": version, "yanked": yanked, "requires_python": python}, "urls": files}),
                                ("pdfplumber", {"info": {"version": "9", "requires_dist": ["Pillow>=1", f"pdfminer.six{needed}"]}})):
             served[f"https://pypi.org/pypi/{project}/json"] = json.dumps(facts).encode()
         return address, sha256
@@ -897,6 +897,7 @@ def test_upgrade_of_a_copy_writes_everything_or_names_what_needs_a_person(tmp_pa
     for name, data in pinned("1", *source, package.copy_sha256).items():
         (tmp_path / name).write_bytes(data)
     before = state()
+    promised = verification.tomllib.loads((CHECKOUT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["requires-python"]
     withdrawn = ["pdfminer.six 2: nothing written, it is withdrawn or has no single source archive"]
     # Changed files of version 2, other facts of PyPI, then what a person must decide.
     table = {
@@ -910,6 +911,9 @@ def test_upgrade_of_a_copy_writes_everything_or_names_what_needs_a_person(tmp_pa
                           ["pdfminer imports other modules: brewdoc._vendor.pdfminer fresh, brewdoc._vendor.pdfminer part, codec"]),
         "pdfplumber that needs another version": ({}, {"needed": "==1"}, ["pdfplumber 9 needs pdfminer.six 1, not 2"]),
         "pdfplumber that needs no exact version": ({}, {"needed": "<3,>=1"}, ["pdfplumber 9 needs pdfminer.six in no exact version, not 2"]),
+        "Python that is newer than the promised one": (
+            {}, {"python": "<5,>=3.100"}, [f"pdfminer.six 2 needs Python <5,>=3.100, BrewDoc promises {promised}"]),
+        "the same in another form": ({}, {"python": "~=3.100"}, [f"pdfminer.six 2 needs Python ~=3.100, BrewDoc promises {promised}"]),
         "files that are gone": (
             dict.fromkeys(("LICENSE", "pdfminer/cmap/README.txt", "pdfminer/part.py")), {},
             ["LICENSE is not in the source", "pdfminer/part.py is not in the source", "pdfminer/cmap/README.txt is not in the source",
@@ -927,7 +931,7 @@ def test_upgrade_of_a_copy_writes_everything_or_names_what_needs_a_person(tmp_pa
     # THEN every point is named and nothing was written
     assert (actual, state()) == (wanted, before), "an upgrade may not be written in part or without a word"
     # AND without a version the one that pdfplumber needs brings its copy, notice and at last its pins, so that a rerun repairs a stop
-    source = publish("2", {"pdfminer/core.py": "import json\n" + core})
+    source = publish("2", {"pdfminer/core.py": "import json\n" + core}, python=None)
     monkeypatch.setattr(reader, "__file__", str(tmp_path / "gone.py"))
     with pytest.raises(FileNotFoundError):
         reader.upgrade("pdfminer.six")

@@ -11,9 +11,9 @@ permissions:
   contents: read
 
 jobs:
-  # Dependabot does not see copied code, so nobody else reports its security problems.
+  # Dependabot watches only the Actions here, so nobody else reports security problems of the code that BrewDoc ships.
   advisories:
-    name: security reports on copied code
+    name: security reports on copied and pinned code
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
@@ -25,7 +25,7 @@ jobs:
           version: "0.14.0"
           python-version: "3.12.16"
           enable-cache: false
-      - name: Ask OSV for the pinned versions
+      - name: Ask OSV for the pinned versions, npm and PyPI for newer ones
         run: uv run --no-project --python 3.12.16 python .github/workflows/check_advisories.py
 
   # The failed run is the message: it may write nothing to the repository.
