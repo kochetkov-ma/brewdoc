@@ -734,6 +734,7 @@ def _external_startup(scripts) -> tuple[bool, bool]:
     return external, False
 
 
+# The heading over a label often names only what the label still loads, so both together are no content.
 def _loading_section(section, text: str) -> bool:
     """A heading may accompany a pending record, but substantive sibling text rules out bootstrap."""
     paragraphs = section.css("p")
@@ -745,6 +746,7 @@ def _loading_section(section, text: str) -> bool:
     return text in ((label + " " + heading).strip(), (heading + " " + label).strip())
 
 
+# An app leaves its demand for JavaScript in the page, so even a short text that came into its empty place is the content.
 def _notice_mount(body, *, filled: bool) -> tuple[str, str | None] | None:
     """Only direct text at the same unique mount can clear a noscript notice on a short page."""
     mounts = [n for n in htmltext._children(body) if not n.tag.startswith("-")
@@ -767,6 +769,7 @@ def _primary_target(node, membership: dict[int, bool]) -> bool:
             "button", "navigation", "complementary", "contentinfo")))
 
 
+# An article that explains how to enable JavaScript holds the same words as a shell that demands it.
 def _javascript_guide(body, notices: str) -> bool:
     """Discount a single instructional mention only inside a populated article."""
     if notices.count("enable javascript") != 1:
@@ -799,6 +802,7 @@ def _filled_notice(parser, before: tuple, after: tuple) -> bool:
             and all(n.text(strip=True) for n in parser.css(_APP_ROOTS)[:_NODE_LIMIT]))
 
 
+# The `<noscript>` text of a small app may link a version without scripts, which only the page as loaded prints.
 def _linked_alternative(parser) -> tuple | None:
     """Compare only sparse, unstructured markup with a labelled noscript link."""
     body = parser.body
@@ -821,6 +825,7 @@ def _linked_alternative(parser) -> tuple | None:
     return href, head, hashlib.sha256(body.html.encode("utf-8")).digest()
 
 
+# An app that failed before it showed anything has nothing to read but that link.
 def _failed_startup(partial: bool, errors: list[dict], before: PageCheck, after: PageCheck) -> bool:
     """Restore a linked alternative only when a failed script left the original page unchanged."""
     failures = {"script_resource_failed", "script_execution_failed", "unhandled_promise_rejection"}
@@ -843,6 +848,7 @@ def _primary_context(html: str, *, rendered: bool) -> bytes | None:
     return hashlib.sha256(parser.html.encode("utf-8")).digest()
 
 
+# An app that fails after its start can empty its main section or leave it at a label, and the short text it had would be lost.
 def _primary_collapsed(before: PageCheck, after: PageCheck, original: str, rendered: str) -> bool:
     """Recheck raw context only for a visible transition from substantive to empty or loading."""
     if before.primary_empty is not False or not after.primary_empty:
@@ -1055,6 +1061,7 @@ def _decide_page(html: str, url: str, headers: tuple[tuple[str, str], ...], *, b
         return decided(None)
     if auto and (targets or deferred and not primary_text or mount and not visible):
         return decided("shell")
+    # A short page that demands JavaScript shows only a part. Unlike `_NO_JAVASCRIPT` these words only start its scripts.
     if auto and visible < _SHELL_TEXT_LIMIT and (
             writes or external and "javascript must be enabled" in fallback.lower()):
         return decided("shell")
