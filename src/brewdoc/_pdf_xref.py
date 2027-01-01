@@ -346,7 +346,8 @@ class PDFRevision(PDFDocument):
             turn, plain = next(turns), kept.get(key, ())
             if turn < len(plain):
                 return plain[turn]
-            # Objects do not overlap, so each key adds at most the file. More comes only from a stream with many values of `Length`.
+            # Objects do not overlap: each key adds at most the file, more comes only from a stream with many values of `Length`.
+            # Each of the four views open at once adds at most the file too, so the newest revision, read first, always fits.
             if self.source.decrypted_bytes + len(data) > MAX_KEYS * len(self.source.data):
                 raise PDFSourceError("PDF has more than %d times its size to decrypt: this part of an older revision was not read"
                                      % MAX_KEYS, self.source.row_location(row))

@@ -32,7 +32,7 @@ REPOSITORY = re.compile(r"https://(?:github\.com/kochetkov-ma/brewdoc/blob|raw\.
 SIZES = {"README.md": 9_300, "INSTALL.md": 9_400, "CHANGELOG.md": 20_000, "FORMATS.md": 3_100, "llms.txt": 3_300,
          "docs/pipelines.md": 6_800, "docs/cli.md": 9_200, "docs/receipt.md": 9_200, "docs/python-api.md": 5_000, "docs/web.md": 8_800,
          "docs/web-javascript.md": 17_800, "docs/web-script-reference.md": 10_800,
-         "docs/limits.md": 6_600, "docs/benchmarks.md": 8_500, "docs/speed.md": 4_000,
+         "docs/limits.md": 6_700, "docs/benchmarks.md": 8_500, "docs/speed.md": 4_000,
          "docs/comparison.md": 6_000, "docs/formats/README.md": 3_000, "docs/formats/html.md": 12_000,
          "docs/formats/pdf.md": 5_900,
          **{"docs/formats/%s.md" % name: 4_000 for name in (
@@ -138,7 +138,8 @@ LIMITS = {
                 size(_urlpolicy._BODY_LIMIT), size(_urljs.HEAP_LIMIT), size(_urljs.PROCESS_LIMIT), size(_urljs.SCRIPT_STACK),
                 number(native.JOB_LIMIT), number(_urljs.TIMER_CALLBACK_LIMIT), number(_urljs.WAITING_TIMER_LIMIT), "200", size(_urljs.STORAGE_LIMIT)],
     "Inspection report": [size(REPORT["source_bytes"]), size(REPORT["decoded_bytes"]), number(REPORT["records"]),
-                          number(REPORT["documents"]), number(REPORT["nesting"]), size(REPORT["report_bytes"]), number(_pdf_xref.MAX_KEYS)],
+                          number(REPORT["documents"]), number(REPORT["nesting"]), size(REPORT["report_bytes"]), number(_pdf_xref.MAX_KEYS),
+                          number(_pdf_xref.MAX_KEYS)],
 }
 
 
