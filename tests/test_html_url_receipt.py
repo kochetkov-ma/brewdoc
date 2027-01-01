@@ -127,3 +127,14 @@ def test_one_order_decides_what_a_receipt_says_first():
     found, expected = outcomes(ROWS, told)
     # THEN it names the first cause and all known ones in one order, the captcha, and every error once, also where the list is full
     assert found == expected, "a reader must see why a page may be incomplete, whichever way it was printed"
+
+
+def test_failed_output_changes_only_the_status_of_a_receipt():
+    # GIVEN the same pages
+    def told(found, ending, after):
+        """Return the verdict on a page whose output could not be written."""
+        return verdict(Evidence(**{"address": PAGE, "scripted": True, "picked": state()} | found), ending, after, refused=True)
+    # WHEN the output of each fails
+    found, expected = outcomes(ROWS, told)
+    # THEN causes, errors and challenge stay as if it was printed
+    assert found == {name: row | {"capture_status": "refused"} for name, row in expected.items()}, "an output failure must not hide what scripts did"
