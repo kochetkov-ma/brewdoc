@@ -7,7 +7,7 @@ import zipfile
 import pytest
 
 import brewdoc
-from brewdoc import BrewdocError, common
+from brewdoc import BrewdocError, _ooxml_charts, common
 from brewdoc.pptx import ROUTE, _render_presentation, render_presentation
 from chart_contract import (ASCII_CHART, ASCII_TABLE, CHART, LINE, OMITTED, OMITTED_BESIDE_TABLES, OTHER, OTHER_TABLE, SIMPLE,
                             SIMPLE_TABLE, TABLES, WITHOUT_TABLE, chart, omissions)
@@ -595,6 +595,20 @@ def test_pptx_charts_take_only_the_empty_cells_that_tables_leave(tmp_path, monke
     # THEN the table of the slide comes first and the chart falls back to its line
     assert actual == ["%s\n\n|  | Sales |\n| --- | --- |\n| Q1 | 7 |\n| Q2 |  |\n| Q3 | 9 |\n\n%s\n" % (LINE, filled),
                       "%s\n\n%s\n" % (LINE, filled)], "a chart must not make a presentation refuse"
+
+
+def test_pptx_charts_share_one_limit_of_printed_cells(tmp_path, monkeypatch):
+    # GIVEN room for four chart cells in a file whose charts need two, three and two
+    monkeypatch.setattr(_ooxml_charts, "FILE_CHART_CELLS", 4)
+    gap = chart({0: "Q1", 2: "Q3"}, ("Sales", {0: "7", 2: "9"}))
+    names = ("one", "two", "three")
+    path = deck(tmp_path, *map(charted, names), relations=[relationship(name, "chart", "../charts/%s.xml" % name) for name in names],
+                parts=dict(zip(("deck/charts/%s.xml" % name for name in names), (SIMPLE, gap, OTHER))))
+    # WHEN the presentation is rendered
+    rendered = _render_presentation(path)
+    # THEN the chart that passes the limit keeps its line, and a later one may still use what is left
+    assert (text_of(rendered), rendered[1]["tables"]) == (
+        "\n\n".join([LINE, SIMPLE_TABLE, LINE, LINE, OTHER_TABLE]) + "\n", 2), "the limit must be exact and count gaps"
 
 
 def test_pptx_chart_table_has_ascii_text_in_the_ascii_output(tmp_path):

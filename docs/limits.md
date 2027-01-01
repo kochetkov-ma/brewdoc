@@ -25,11 +25,11 @@ The values themselves are allowed. MiB means 1,048,576 bytes, KiB 1,024.
 | Separate pieces of text | 3,000 |
 
 - A page above the first limit refuses the file: `PDF unpacked bytes limit exceeded on page 7: 67108864`. Split the file and leave that page out.
-- Data packed as row differences (a predictor) needs twice the room, so its limit is about 32 MiB, and about 5 MB in one row.
+- Data packed as row differences (a predictor) needs twice the room: its limit is about 32 MiB, in one row about 5 MB.
 - A page with much text reaches the limit of form fields earlier, in our test at 500.
 - A page above the last limit is read across, not by column: `too many pieces of text to look for columns`.
 - Above the other limits the page keeps its text.
-- The receipt names the last three cases, and form values that are damaged or a stream, and annotations that cannot be read.
+- The receipt names the last three cases, form values that are damaged or a stream, and unreadable annotations.
 
 ## Office and OpenDocument files
 
@@ -47,7 +47,7 @@ For `.docx`, `.pptx`, `.odt`, `.odp` and the parts of a workbook with names, for
 | Levels of nested elements | 16,384 |
 | Empty cells added to tables of one `.docx` or `.pptx` | 4,194,304 |
 
-A `.docx` chart above 20,000 values, or what these limits leave, prints no table.
+A `.docx` or `.pptx` chart above 20,000 values (200,000 per file) or what these limits leave prints no table.
 
 Tables in `.odt` and `.odp`:
 
