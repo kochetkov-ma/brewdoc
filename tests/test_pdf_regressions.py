@@ -10,7 +10,7 @@ from operator import itemgetter
 from brewdoc._vendor import pdfplumber
 import pytest
 
-from brewdoc import _pdf_layout, _pdf_tables, common, pdf, selfcheck, service
+from brewdoc import _pdf_layout, _pdf_page, _pdf_tables, common, pdf, selfcheck, service
 from brewdoc._pdf_fonts import PDF_FONT_GLYPHS, type1_encoding
 
 FONT_NAME = "BDTEST+CMEX10"
@@ -125,7 +125,7 @@ def test_type1_header_names_only_literal_unambiguous_glyphs():
     actual = {name: type1_encoding(header) for name, (header, _) in TYPE1_HEADERS.items()}
     # THEN comments, strings and procedures name no glyph
     assert actual == {name: expected for name, (_, expected) in TYPE1_HEADERS.items()}, "a header may not name a glyph by accident"
-    assert _pdf_layout.PDF_FONT_GLYPHS is PDF_FONT_GLYPHS, "both PDF readers must share one table of glyph names"
+    assert _pdf_page.PDF_FONT_GLYPHS is PDF_FONT_GLYPHS, "both PDF readers must share one table of glyph names"
 
 
 def font_identity_pdf(fonts, encoding, char_code):
@@ -584,7 +584,7 @@ def test_two_bad_streams_of_one_page_give_one_notice(tmp_path):
     # WHEN both streams are repaired
     with pdfplumber.open(path) as document:
         document.pages[0].page_obj.contents *= 2
-        _pdf_layout._inline_layout(document.pages[0], found)
+        _pdf_page._inline_layout(document.pages[0], found)
     # THEN the page is named once
     assert found == ["Page 1: inline image data may stand in the text."], "one notice says everything about the page"
 
@@ -632,7 +632,7 @@ def test_copied_glyphs_equal_the_ones_of_pdfplumber(tmp_path):
     assert [(c["text"], c["mcid"], c["x0"]) for c in expected] == [("a", 3, 72), ("b", 3, 77.56)], "the source must hold two tagged glyphs"
     # WHEN the glyphs are copied without the search for references
     with pdfplumber.open(path) as document:
-        _pdf_layout._char_objects(document.pages[0])
+        _pdf_page._char_objects(document.pages[0])
         actual = document.pages[0].chars
     # THEN every attribute has the value pdfplumber gives it
     assert actual == expected, "the direct copy must not change an attribute"
