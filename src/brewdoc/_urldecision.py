@@ -23,8 +23,7 @@ class Run(NamedTuple):
     quiet: bool
     errors: tuple[dict, ...]
     timers_ignored: bool
-    unanswered: bool
-    repeated: bool
+    unanswered: bool  # Or an answered POST was asked again.
     fallback: str | None  # The engine gave the loaded page back, and why.
     cause: dict | None = None  # What stopped it first.
     count: int = 0  # Of all errors, also of those that the list has no room for.
@@ -85,7 +84,7 @@ def choose(page: View, last: View | None, fullest: View | None, run: Run | None,
         plain = before.kind is None and not (before.sparse or before.thin)
         if before.sparse:  # Row 3
             gain, loading = (False, False) if check.kind else _script_gain(page.html, new.html, page.url, new.route, page.styles, new.styles)
-            doubt = (gain is False or bool(check.captcha) or loading or run.unanswered or run.repeated or gain is None and not run.quiet)
+            doubt = (gain is False or bool(check.captcha) or loading or run.unanswered or gain is None and not run.quiet)
             if not gain and not (gain is False and check.kind is None and not check.asks and outgrown(page, new)):
                 return as_loaded("withdrawn", check.captcha or login, doubt=doubt)
         if before.thin and (check.kind or late() or not enriched(page, new)):  # Row 4. The comparison itself takes seconds.

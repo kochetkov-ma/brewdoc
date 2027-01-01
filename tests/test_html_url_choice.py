@@ -186,7 +186,7 @@ CROWDED = "<table><tr>%s</tr>%s</table>" % ("<td>7</td>" * 101, "<tr><td>8</td><
 SHEET, OTHER = '<link rel="stylesheet" href="/s.css"></head>', '<link rel="stylesheet" href="/other.css"></head>'
 SHEETS = {("https://fixture.test", "/s.css"): ".gone{display:none}"}
 FAILED = ({"category": "script_execution_failed", "resource_url": None},)
-ENDED = Run(settled=True, partial=False, quiet=True, errors=(), timers_ignored=False, unanswered=False, repeated=False, fallback=None)
+ENDED = Run(settled=True, partial=False, quiet=True, errors=(), timers_ignored=False, unanswered=False, fallback=None)
 BROKEN = ENDED._replace(settled=False, partial=True, quiet=False, errors=FAILED)
 CUT = BROKEN._replace(errors=(), fallback="initial_html_timeout_fallback")
 IGNORED = ENDED._replace(timers_ignored=True)

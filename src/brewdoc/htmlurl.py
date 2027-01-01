@@ -157,8 +157,7 @@ class Loaded(NamedTuple):
 class Ran(NamedTuple):
     """What the scripts of a page did. Without a `capture` none ran."""
     check: PageCheck  # Of the page as loaded.
-    withheld: str | None  # The check that they would have answered.
-    repeated: bool  # Whether an answered POST was asked again.
+    withheld: str | None = None  # The check that a request of them would have answered.
     capture: dict | None = None
     stopped: Exception | None = None  # Why the engine gave nothing.
     asked: bool = False
@@ -168,7 +167,6 @@ class Ran(NamedTuple):
 class Followed(NamedTuple):
     """What became of the address to which the scripts of a page led."""
     led_to: str | None
-    withheld: str | None
     outcome: Outcome | None = None
     opened: BrewdocError | None = None  # Why it was not asked.
     stepped: bool = False  # Whether the words of the page itself stay as well.
@@ -210,8 +208,7 @@ def _check_call(call: Call, *, known: bool, timeout: int | float, insecure: bool
 
 def _compare(left: Left, page: bytes, address: str) -> None:
     """Refuse a page that is worse than the words that scripts left behind to come here."""
-    words_before, least = left.words, left.least
-    if words_before and not may_replace(page, address, words_before, least):
+    if left.words and not may_replace(page, address, left.words, left.least):
         raise _error("URL page shows only %s after its scripts", "no_readable_text", BrewdocError,
                      "a notice, a login or a few words")
 
@@ -230,9 +227,7 @@ def _convert(call: Call, acquisition: dict, known: Evidence, printable: Printabl
         path.write_bytes(printable.snapshot)
         code, receipt, markdown = service._run(
             path, options.out, article=options.article and marked_up, body_only=options.body_only, links=options.links or not marked_up,
-            _content=printable.content, _inspection_source={"snapshot": acquisition["snapshot"],
-                                "requested_url": acquisition["requested_url"],
-                                "final_url": acquisition["final_url"]})
+            _inspection_source={key: acquisition[key] for key in ("snapshot", "requested_url", "final_url")}, _content=printable.content)
     if code != 0:
         refusal = conversion_refusal(receipt["reason"])
         acquisition.update(verdict(known, rescued), capture_status="refused",
@@ -465,10 +460,10 @@ def _with_styles(call: Call, record: PageRecord, loaded: Loaded, jar: CookieJar)
     return loaded._replace(check=check, styles=styles)
 
 
-def _run_scripts(call: Call, arrival: Arrival, loaded: Loaded, record: PageRecord, jar: CookieJar, acquisition: dict) -> Ran:
+def _run_scripts(call: Call, loaded: Loaded, record: PageRecord, jar: CookieJar, acquisition: dict) -> Ran:
     """Run the scripts of a page, if it needs them and may run them."""
     check, source, final_url, own, render_js, known = loaded.check, loaded.source, loaded.url, loaded.own, loaded.render_js, record.known
-    idle = Ran(check, loaded.led_to, arrival.repeated)
+    idle = Ran(check)
     # A sparse or thin page is readable. Its scripts run only to be sure, so nothing they do may cost its text.
     # Text that no browser shows may start scripts too, but stays when they bring nothing better.
     kept = check.sparse or check.thin or check.unseen
@@ -513,7 +508,8 @@ def _run_scripts(call: Call, arrival: Arrival, loaded: Loaded, record: PageRecor
         is_tracker=lambda host: spared and not _own_host(host, own) and _TRACKERS.search(host) is not None)
     if capture is None:
         capture, stopped = _render(call, loaded, record, requests)
-    return Ran(check, loaded.led_to or requests.withheld, arrival.repeated or requests.repeated, capture, stopped, requests.asked, requests.unanswered)
+    known.repeated = known.repeated or requests.repeated
+    return Ran(check, requests.withheld, capture, stopped, requests.asked, requests.unanswered)
 
 
 def _render(call: Call, loaded: Loaded, record: PageRecord, requests: PageRequests) -> tuple[dict, Exception | None]:
@@ -561,7 +557,7 @@ def _follow(call: Call, arrival: Arrival, loaded: Loaded, ran: Ran, record: Page
     """Open the address to which the scripts of a page led, unless this page is the better one.
     `unsure`: whether this one already took the place of words that may have been the content."""
     if ran.capture is None:
-        return Followed(loaded.led_to, ran.withheld)
+        return Followed(loaded.led_to)
     chain, capture, check, final_url = call.chain, ran.capture, ran.check, loaded.url
     left = capture.get("left") or ""
     early, left = left.startswith(" "), left.strip()  # Whether the page left before its scripts showed text.
@@ -586,9 +582,9 @@ def _follow(call: Call, arrival: Arrival, loaded: Loaded, ran: Ran, record: Page
                 else:
                     visits.clear()
                 followed = _lead(call, arrival, target, (*loaded.redirects, final_url),
-                                 Left(leaves.words | leaves.unscripted, arrival.left.least, unsure or bool(leaves.words)), ran.repeated)
+                                 Left(leaves.words | leaves.unscripted, arrival.left.least, unsure or bool(leaves.words)), record.known.repeated)
                 if not followed[0]:
-                    return Followed(None, None, followed)
+                    return Followed(None, followed)
                 if leaves.early:  # What the scripts wrote stands before the page that did not replace it.
                     chain.pages.sort(key=lambda item: item is record)
                 asked_there = followed[1]["acquisition"]["challenge"]
@@ -596,7 +592,7 @@ def _follow(call: Call, arrival: Arrival, loaded: Loaded, ran: Ran, record: Page
                 stepped = words_stay(page, target, leaves.words)
         except URLPolicyError as exc:  # An address that repeats or is not allowed leaves this page.
             opened = _failed_again(exc)
-    return Followed(leads_to_check, leads_to_check or ran.withheld, followed, opened, stepped)
+    return Followed(leads_to_check, followed, opened, stepped)
 
 
 def _note_run(call: Call, loaded: Loaded, ran: Ran, record: PageRecord, acquisition: dict) -> Run:
@@ -608,7 +604,7 @@ def _note_run(call: Call, loaded: Loaded, ran: Ran, record: PageRecord, acquisit
     version = htmljs.QUICKJS_ENGINE if os.name == "nt" else htmljs.QUICKJS_PACKAGE
     acquisition["engine"].update({"version": version, "dom_version": htmljs.LINKEDOM_VERSION})
     first, known.refused = capture.get("first_cause"), call.usage.requests_refused
-    stopped = first or (cause("limit", "requests") if known.refused or ran.repeated else None)  # Such a run is not quiet.
+    stopped = first or (cause("limit", "requests") if known.refused or known.repeated else None)  # Such a run is not quiet.
     errors = capture.get("errors", [])
     count = capture.get("error_count", len(errors))
     for error in errors:
@@ -620,7 +616,7 @@ def _note_run(call: Call, loaded: Loaded, ran: Ran, record: PageRecord, acquisit
     acquisition["pending"] = capture["pending"]
     acquisition["counts"].update(capture["counts"])
     # The page may have waited for another answer than the first one that it got again.
-    whole = capture.get("capture_status") == "settled" and not ran.repeated
+    whole = capture.get("capture_status") == "settled" and not known.repeated
     # A policy that the engine cannot apply marks the page, but alone it says nothing about how its scripts ended.
     settled = whole or (stopped is None and _quiet(None, capture["pending"], errors)
                         and {error["category"] for error in errors} == {"csp_policy_unsupported"})
@@ -628,7 +624,7 @@ def _note_run(call: Call, loaded: Loaded, ran: Ran, record: PageRecord, acquisit
         whole, (errors, count) = False, _listed(errors, count, [("csp_policy_unsupported", None)])
     kind = capture.get("snapshot_kind", "javascript_dom")
     known.run = Run(settled, not whole, _quiet(stopped, capture["pending"], errors), tuple(errors), bool(capture.get("ignored_timers")),
-                    ran.unanswered, ran.repeated, None if kind == "javascript_dom" else kind, first, count)
+                    ran.unanswered or known.repeated, None if kind == "javascript_dom" else kind, first, count)
     return known.run
 
 
@@ -644,7 +640,7 @@ def _choose_state(call: Call, loaded: Loaded, ran: Ran, followed: Followed, run:
             state["html"], loaded.url, state.get("route_url", loaded.url), loaded.styles, before=ran.check,
             strict=state is ran.capture and loaded.implicit and run.fallback in _GIVEN_BACK) for state in (ran.capture, ran.capture.get("fullest")))
     try:
-        picked = choose(page, last, fullest, run, stepped=followed.stepped, withheld=followed.withheld, always=loaded.render_js == "always",
+        picked = choose(page, last, fullest, run, stepped=followed.stepped, withheld=record.known.withheld, always=loaded.render_js == "always",
                         late=lambda: time.monotonic() >= call.deadline)
     except BrewdocError:  # A state is above a limit: the captcha of the last one still counts.
         record.captcha = last.check.captcha if last else record.captcha
@@ -671,25 +667,24 @@ def _refused(picked: Refusal, loaded: Loaded, ran: Ran, followed: Followed, engi
 def _page_printable(call: Call, left: Left, loaded: Loaded, ran: Ran, followed: Followed, picked: Choice, acquisition: dict,
                     known: Evidence) -> Printable:
     """Return the chosen state of a page as it goes to conversion, and note what it lacks."""
-    words_before, withheld = left.words, followed.withheld
     view, check, article = picked.view, picked.check, call.options.article
     call.stage = "snapshot"
     scripted = picked.kind == "javascript_dom"
     # Uncovered only for printing: comparisons count what a dialog covers as hidden.
-    covered = view.snapshot(scripting=scripted)[0] if article or words_before else b""
+    covered = view.snapshot(scripting=scripted)[0] if article or left.words else b""
     # With --article a dialog that says more than a notice is the article itself.
     snapshot, base = view.snapshot(scripting=scripted, uncover=not article or _says_little(_page_parts(covered)[0])
                                    or only_notice(covered, view.route) is not None)
     if _lacks_text(snapshot):
         if ran.stopped:
             raise ran.stopped
-        if captcha := check.captcha or picked.dropped or withheld:
+        if captcha := check.captcha or picked.dropped or known.withheld:
             raise _captcha_refusal(captcha)
         raise followed.opened or _no_text_refusal(view.html, rendered=acquisition["engine"] is not None)
-    if words_before and check.asks:  # A check takes the place of no words.
+    if left.words and check.asks:  # A check takes the place of no words.
         raise _captcha_refusal(check.captcha)
     # Data gives way to any page but a check, a login or a barrier with less text than data must have.
-    if (words_before != {""} or check.captcha or check.kind == "login"
+    if (left.words != {""} or check.captcha or check.kind == "login"
             or len("".join(readable_words(covered))) < _EMBEDDED_TEXT_LIMIT):
         _compare(left, covered, view.route)
     known.waits = (scripted or picked.ending == "withdrawn" and check.thin or known.idle) and _shows_loading(snapshot, short=not scripted)
@@ -742,13 +737,12 @@ def _read_page(call: Call, arrival: Arrival) -> Outcome:
             loaded = loaded._replace(led_to=chain.check)
             loaded = _with_styles(call, record, loaded, jar)
             del response
-            ran = _run_scripts(call, arrival, loaded, record, jar, acquisition)
-            known.repeated = ran.repeated
+            ran = _run_scripts(call, loaded, record, jar, acquisition)
             followed = _follow(call, arrival, loaded, ran, record, jar, unsure)
             other = followed.outcome or other
             if followed.outcome and not followed.outcome[0]:
                 return followed.outcome
-            known.led_to, known.withheld = followed.led_to, followed.withheld
+            known.led_to, known.withheld = followed.led_to, followed.led_to or ran.withheld
             run = _note_run(call, loaded, ran, record, acquisition) if ran.capture else None
             picked = _choose_state(call, loaded, ran, followed, run, record)
             if isinstance(picked, Refusal):

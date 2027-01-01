@@ -19,7 +19,7 @@ SCRIPT = ("script_execution_failed", None)
 
 def run(first=None, *errors, partial=True, fallback=None):
     """Return the report of an engine that stopped for a cause or with errors."""
-    return Run(not partial, partial, not partial, listed(errors), False, False, False, fallback, first, len(errors))
+    return Run(not partial, partial, not partial, listed(errors), False, False, fallback, first, len(errors))
 
 
 def listed(errors):
