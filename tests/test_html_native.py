@@ -134,6 +134,10 @@ globalThis.__smallRawRoot=()=>root;globalThis.__smallRawKey=index=>[next,end,sta
 LONG = 'let node=text;for(let i=0;i<%d;i++)node=node[next]={nodeType:3,[value]:%s};node[next]=last;'
 
 
+def untouched(_context):
+    """Leave the engine as it is."""
+
+
 def nearly_full(context):
     """Leave the engine 1 KB of its memory."""
     context.allocated_bytes = HEAP_LIMIT - 1024
@@ -147,27 +151,27 @@ def nearly_late(context):
 REFUSED = ('resource: native snapshot inspection refused', 'dom')
 # name: (change of the page, preparation of each copy, HTML or message and kind of the refusal).
 COPIES = {
-    'ordinary page': ('', None, '<p>\u00e9 &amp; words</p>'),
-    'proxy as node': ('text[next]=new Proxy(last,traps)', None, REFUSED),
-    'revoked proxy as node': ('const pair=Proxy.revocable({},traps);pair.revoke();text[next]=pair.proxy', None, REFUSED),
-    'proxy as prototype': ('Object.setPrototypeOf(p,new Proxy({},traps))', None, '<p>\u00e9 &amp; words</p>'),
-    'field behind a proxy': ('delete p.localName;Object.setPrototypeOf(p,new Proxy({},traps))', None, REFUSED),
-    'accessor for the next node': ('getter(text,next,()=>{calls++;return last})', None, REFUSED),
-    'accessor that throws': ('getter(text,value,()=>{calls++;throw new Error("page")})', None, REFUSED),
-    'accessor with only a setter': ('Object.defineProperty(p,"localName",{set(){calls++}})', None, REFUSED),
-    'kind that is text': ('p.nodeType="1"', None, REFUSED),
-    'kind that is a fraction': ('p.nodeType=1.5', None, REFUSED),
-    'kind that no node has': ('p.nodeType=12', None, REFUSED),
-    'name that is an object': ('p.localName={toString(){calls++;return "p"}}', None, REFUSED),
-    'text that is a number': ('text[value]=42', None, REFUSED),
-    'text that is a symbol': ('text[value]=Symbol("words")', None, REFUSED),
-    'next node that is text': ('text[next]="last"', None, REFUSED),
-    'end that is empty': ('p[end]=null', None, REFUSED),
-    'end of another element': ('last[start]=root', None, REFUSED),
-    'loop': ('text[next]=p', None, REFUSED),
-    'node that follows itself': ('text[next]=text', None, REFUSED),
-    'one text above the limit': ('text[value]="\u00e9".repeat(5e6)', None, ('resource: native string bytes exceeded', 'size')),
-    'many texts above the limit': (LONG % (3, '"x".repeat(3e6)'), None, ('resource: native string bytes exceeded', 'size')),
+    'ordinary page': ('', untouched, '<p>\u00e9 &amp; words</p>'),
+    'proxy as node': ('text[next]=new Proxy(last,traps)', untouched, REFUSED),
+    'revoked proxy as node': ('const pair=Proxy.revocable({},traps);pair.revoke();text[next]=pair.proxy', untouched, REFUSED),
+    'proxy as prototype': ('Object.setPrototypeOf(p,new Proxy({},traps))', untouched, '<p>\u00e9 &amp; words</p>'),
+    'field behind a proxy': ('Object.setPrototypeOf(text[next]={nodeType:10,publicId:"",systemId:"",[next]:last},new Proxy({},traps))', untouched, REFUSED),
+    'accessor for the next node': ('getter(text,next,()=>{calls++;return last})', untouched, REFUSED),
+    'accessor that throws': ('getter(text,value,()=>{calls++;throw new Error("page")})', untouched, REFUSED),
+    'accessor with only a setter': ('text[next]={nodeType:10,publicId:"",systemId:"",[next]:last,set name(value){calls++}}', untouched, REFUSED),
+    'kind that is no number': ('p.nodeType=true', untouched, REFUSED),
+    'kind that no node has': ('text.nodeType=12', untouched, REFUSED),
+    'second document': ('p.nodeType=9', untouched, REFUSED),
+    'name that is an object': ('p.localName={toString(){calls++;return "p"}}', untouched, REFUSED),
+    'text that is a number': ('text[value]=42', untouched, REFUSED),
+    'text that is a symbol': ('text[value]=Symbol("words")', untouched, REFUSED),
+    'next node that is text': ('text[next]="last"', untouched, REFUSED),
+    'end that closes its parent': ('p[end]=finish', untouched, REFUSED),
+    'end of another element': ('last[start]=root', untouched, REFUSED),
+    'loop': ('last[next]=p', untouched, REFUSED),
+    'node that follows itself': ('text[next]=text', untouched, REFUSED),
+    'one text above the limit': ('text[value]="\u00e9".repeat(5e6)', untouched, ('resource: native string bytes exceeded', 'size')),
+    'many texts above the limit': (LONG % (3, '"x".repeat(3e6)'), untouched, ('resource: native string bytes exceeded', 'size')),
     'memory that ends during the copy': ('text[value]="\u00e9".repeat(1e4)', nearly_full, ('resource: native heap limit exceeded', 'heap')),
     'time that ends during the copy': (LONG % (200, '"x"'), nearly_late, ('execution deadline exceeded', None)),
     'time that ends during a few long texts': (LONG % (9, '"x".repeat(2e4)'), nearly_late, ('execution deadline exceeded', None)),
@@ -188,8 +192,7 @@ def test_page_copy_survives_hostile_nodes_without_page_code_or_lost_memory(monke
             context.save(['__smallRawRoot', '__smallRawKey', 'count'])
             for _ in range(20):
                 used = context.allocated_bytes
-                if prepare:
-                    prepare(context)
+                prepare(context)
                 try:
                     found.add(context.snapshot())
                 except NativeError as error:

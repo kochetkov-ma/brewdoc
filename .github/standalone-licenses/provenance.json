@@ -261,24 +261,6 @@
       ]
     },
     {
-      "component": "pyinstaller-hooks-contrib-2026.11",
-      "version": "2026.11",
-      "url": "https://files.pythonhosted.org/packages/3f/e8/6b548b5b5a43e830406ba8bbcaffaa15e1488d4ea5f5abd774db96976d0b/pyinstaller_hooks_contrib-2026.11.tar.gz",
-      "sha256": "f7e95f6fccc8a7120464fb3cd2bcaad8e89009665290cedb1e72231fc0314de8",
-      "expected_sha256": "f7e95f6fccc8a7120464fb3cd2bcaad8e89009665290cedb1e72231fc0314de8",
-      "gaps": [],
-      "files": [
-        {
-          "member": "LICENSE",
-          "path": "pyinstaller-hooks-contrib-2026.11/LICENSE",
-          "input_sha256": "91d0baaff00773038e72c0a1fc9d5d2d38706b7a2b9c04f34296608f931b9cd0",
-          "sha256": "91d0baaff00773038e72c0a1fc9d5d2d38706b7a2b9c04f34296608f931b9cd0",
-          "bytes": 27666,
-          "normalization": "Add final LF when absent; license text otherwise unchanged"
-        }
-      ]
-    },
-    {
       "component": "rust-android_system_properties-0.1.6",
       "version": "0.1.6",
       "url": "https://static.crates.io/crates/android_system_properties/android_system_properties-0.1.6.crate",

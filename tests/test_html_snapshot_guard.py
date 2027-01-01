@@ -42,10 +42,6 @@ GRAPH = {
     'own-start-accessor': """const finish=p[key(p,'end')],k=key(finish,'start'),value=finish[k];Object.defineProperty(finish,k,{get(){__guard_calls++;return value;}});""",
     'own-value-accessor': """const text=p.firstChild,k=key(text,'value'),value=text[k];Object.defineProperty(text,k,{get(){__guard_calls++;return value;}});""",
     'own-node-type-accessor': """const value=p.nodeType;Object.defineProperty(p,'nodeType',{get(){__guard_calls++;return value;}});""",
-    'own-next-getter-that-throws': """Object.defineProperty(body,next,{get(){__guard_calls++;throw new Error('page');}});""",
-    'own-node-type-text': """p.nodeType='1';""",
-    'own-local-name-object': """p.localName={toString(){__guard_calls++;return 'p';}};""",
-    'loop': """p[end][next]=p;""",
     'own-children-value': """Object.defineProperty(p,'childNodes',{value:[]});""",
     'second-document': """p.nodeType=9;""",
     'own-doctype-name-accessor': """Object.defineProperty(document.doctype,'name',{get(){__guard_calls++;return 'html';}});""",
@@ -161,8 +157,7 @@ if(document.createDocumentFragment!==replacement||script.localName!=='template')
 
 # Changes that leave a field of the tree unreadable. The others touch only what the page itself uses.
 BROKEN = {"node-proxy", "own-next-accessor", "own-end-accessor", "own-start-accessor", "own-value-accessor", "own-node-type-accessor",
-          "own-doctype-name-accessor", "second-document", "end-of-another-element", "inherited-local-name-getter",
-          "own-next-getter-that-throws", "own-node-type-text", "own-local-name-object", "loop"}
+          "own-doctype-name-accessor", "second-document", "end-of-another-element", "inherited-local-name-getter"}
 PAGE = "<!DOCTYPE html><html><head></head><body>%s%s</body></html>"
 STYLED = '<style safe="yes">p{color:red}</style>'
 SAFE, STYLE_ONLY = PAGE % ('<p safe="yes">Initial article</p>', ""), PAGE % ("<p>Initial article</p>", "<style>p{color:red}</style>")

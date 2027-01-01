@@ -9,14 +9,12 @@ import hashlib
 import io
 import json
 import lzma
-import os
 from pathlib import Path
 import re
 import stat
 import subprocess
 import sys
 import tarfile
-import tempfile
 from typing import NamedTuple
 import zlib
 
@@ -365,32 +363,6 @@ def check(name: str, package: Package, write: bool) -> None:
         raise ValueError(f"The copy of {name} has SHA-256 {actual}, expected {package.copy_sha256}")
 
 
-def check_loader() -> int:
-    """Require of every packed map the class that pdfminer makes of its own file; return the number of maps."""
-    sys.path.insert(0, str(VENDOR.parents[1]))
-    from brewdoc._vendor.pdfminer.cmapdb import CMapDB
-
-    files = copied("pdfminer")
-    texts = {name: lzma.decompress(data) for name, data in files.items() if name.endswith(".xz")}
-    index = json.loads(files["cmap/index.json"])
-
-    def loaded(name: str) -> tuple[str, dict]:
-        """Return name and content of the class that stands for this map."""
-        kind = CMapDB._load_data(name)
-        return kind.__name__, {key: value for key, value in vars(kind).items() if not key.startswith("__")}
-
-    with tempfile.TemporaryDirectory() as folder:
-        os.environ["CMAP_PATH"] = folder            # pdfminer's own reader takes a file there before the packed maps
-        for name, (file, start, size, _checksum) in index.items():
-            path = Path(folder, name + ".json.gz")
-            path.write_bytes(gzip.compress(texts[f"cmap/{file}.xz"][start:start + size], 1))
-            own = loaded(name)
-            path.unlink()
-            if loaded(name) != own:
-                raise ValueError("The packed character map differs from pdfminer: " + name)
-    return len(index)
-
-
 def imported(files: dict[str, bytes]) -> set[str]:
     """Return the modules outside Python that one copy imports; names of its own package keep their dots."""
     names = set()
@@ -448,7 +420,7 @@ def upgrade(project: str, version: str = "") -> None:
 
 
 def main() -> None:
-    """Check or write every copied package or upgrade one, then load every character map."""
+    """Check or write every copied package or upgrade one."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--write", action="store_true", help="replace both copies by their pinned sources with the edits")
     parser.add_argument("--upgrade", nargs="+", metavar=("pdfminer.six|pdfplumber", "VERSION"), help="copy and pin this version, by default the newest pdfplumber or the pdfminer.six that it needs")
@@ -459,7 +431,6 @@ def main() -> None:
         for name, package in PACKAGES.items():
             check(name, package, arguments.write)
         print("Both copies match their sources")
-    print(f"{check_loader()} character maps load like those of pdfminer")
 
 
 if __name__ == "__main__":

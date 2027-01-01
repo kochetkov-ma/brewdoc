@@ -27,7 +27,7 @@ from ._standalone import child_command
 from ._urljs import (COOKIE_WRITE_BYTES, COOKIE_WRITES, GLUE_FILES, HEAP_LIMIT, HINT_LIMIT, LINKEDOM_VERSION, POST_BODY_LIMIT,
                      PROCESS_LIMIT, QUICKJS_ENGINE, QUICKJS_PACKAGE, SCRIPT_LIMIT, TIMER_CALLBACK_LIMIT,
                      glue_source)
-from ._urljs import guard, importmap
+from ._urljs import importmap
 from ._urljs.causes import cause, member_at, refused_header, script_cause, valid_cause
 from ._urljs.guard import _guarded_call
 from ._urlpolicy import (_BODY_LIMIT, _USER_AGENT, _WRITES, QUOTA_LABELS, URLPermissionError, URLPolicyError, URLQuotaError, URLResourceError,
@@ -744,7 +744,6 @@ def _refused_option(request):
 
 def _worker_fd(descriptor, parent_pid):
     """Open the inherited private descriptor without starting helper processes."""
-    guard._CHILD_ONLY = True
     if sys.platform == 'win32':
         from multiprocessing.connection import PipeConnection
         os.set_handle_inheritable(descriptor, False)
