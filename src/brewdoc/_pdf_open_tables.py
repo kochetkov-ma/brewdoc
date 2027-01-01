@@ -75,12 +75,13 @@ class Grid(list):
     """Rows of a table whose first row the page may mark as a header by weight, shading or its only inner rule."""
 
     headed = False
-    edges = ()              # the places of its column edges
+    edges = ()              # the places of its column edges, none in a table read from its text alone
+    box = None              # its place on the page, with its caption
 
 
 class Part(NamedTuple):
     """A table at the end or the start of a page, with what stands around it as (text, in the margin)."""
-    edges: tuple[float, ...]
+    edges: list[float]
     header: list[str] | None
     headed: bool
     top: float              # in heights of the page, as `bottom`
@@ -90,16 +91,16 @@ class Part(NamedTuple):
     number: str | None
 
 
-def page_parts(page, blocks, places) -> tuple[Part, Part] | None:
-    """The first and the last table of a page; `places` holds grid and box of each table read from its edges."""
+def page_parts(page, blocks) -> tuple[Part | None, Part | None]:
+    """The first and the last table of a page, None for one without column edges."""
     at = [index for index, (kind, _) in enumerate(blocks) if kind == "table"]
     if not at:
-        return None
+        return None, None
     _, head, _, foot = page.bbox
 
     def around(some):
         # A block that is no text stands between two tables like text, and so does a paragraph set into the margin.
-        lines = [line if kind == "text" else None for kind, lines in some for line in (lines if kind == "text" else lines[:1])]
+        lines = [line for kind, lines in some for line in (lines if kind == "text" else [None])]
         edge = [line for line in lines if getattr(line, "margin", False)]
         running = len({round(line.bottom) for line in edge if not (
             CONTINUED_RE.search(line.text) or TABLE_NUMBER_RE.match(line.text))}) < MARGIN_LINES
@@ -107,11 +108,12 @@ def page_parts(page, blocks, places) -> tuple[Part, Part] | None:
 
     def part(index, before, after):
         rows = blocks[index][1]
-        grid, box = places.get(id(rows), (Grid(), page.bbox))
+        if not getattr(rows, "edges", None):
+            return None
         above = around(blocks[before:index])
         numbers = [match[1] for text, _ in above if (match := TABLE_NUMBER_RE.match(text))]
-        return Part(tuple(grid.edges), rows[0] if any(rows[0]) else None, grid.headed, (box[1] - head) / (foot - head),
-                    (box[3] - head) / (foot - head), above, around(blocks[index + 1:after]), numbers[-1] if numbers else None)
+        return Part(rows.edges, rows[0] if any(rows[0]) else None, rows.headed, (rows.box[1] - head) / (foot - head),
+                    (rows.box[3] - head) / (foot - head), above, around(blocks[index + 1:after]), numbers[-1] if numbers else None)
 
     first = part(at[0], 0, at[1] if at[1:] else None)
     return first, part(at[-1], at[-2] + 1, None) if at[1:] else first

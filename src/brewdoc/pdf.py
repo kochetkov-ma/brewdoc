@@ -57,14 +57,14 @@ def _render_pdf(path: Path, _sheets=None, *, preserve_unicode: bool = True) -> R
         from brewdoc._pdf_filters import page_limit
         from brewdoc._pdf_layout import PAGE_NUMBER_RE, furniture, kept_lines, render_page
         from brewdoc._pdf_lines import _clean
-        from brewdoc._pdf_open_tables import continued
+        from brewdoc._pdf_open_tables import continued, page_parts
         from brewdoc._pdf_page import _inline_layout, _late_trailers, _named_codes, _turned
         from brewdoc._pdf_structure import structure
     except ImportError as exc:
         raise BrewdocError("BrewDoc installation is incomplete: %s" % exc, "Reinstall BrewDoc.") from exc
 
     tally = new_tally()
-    pages, margins, notes, found, parts, last, empty = [], [], [], [], [], None, 0
+    pages, margins, notes, found, last, empty = [], [], [], [], None, 0
     with reading(path, "pdf"), page_limit() as unpacked, pdfplumber.open(_from_header(path)) as pdf:
         _late_trailers(pdf.doc)
         _named_codes(pdf.rsrcmgr)
@@ -80,13 +80,13 @@ def _render_pdf(path: Path, _sheets=None, *, preserve_unicode: bool = True) -> R
                            "image content present" if image else "vector drawing content present" if vector else
                            "no image or vector drawing objects detected")
                 notes.append("Page %d: no extractable text; %s." % (len(pages) + 1, content))
-            blocks, page_margins = render_page(page, tally, preserve_unicode=preserve_unicode, found=found, parts=parts)
+            blocks, page_margins = render_page(page, tally, preserve_unicode=preserve_unicode, found=found)
             pages.append(blocks)
-            ends = parts.pop()
-            if last and ends and (joined := continued(last, ends[0])):
+            first, final = page_parts(page, blocks)
+            if last and first and (joined := continued(last, first)):
                 found.append("Page %d: its last table continues on page %d." % (len(pages) - 1, len(pages)))
-                ends = (joined, joined if ends[0] is ends[1] else ends[1])
-            last = ends and ends[1]
+                final = joined if final is first else final
+            last = final
             margins.append(page_margins)
             page.flush_cache()          # a long book otherwise holds every char object
         outline = [(level, _clean(title, new_tally(), preserve_unicode=preserve_unicode)) for level, title in _outline(pdf.doc)]

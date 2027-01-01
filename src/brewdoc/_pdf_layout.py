@@ -16,8 +16,8 @@ from brewdoc._vendor.pdfplumber.utils import extract_text, extract_words
 from brewdoc._pdf_columns import RULE, charts, page_boxes, reading_order
 from brewdoc._pdf_lines import (SUBSCRIPT, WORD_GAP, _baseline_lines, _clean, _line_chars, _lines, _prose_runs, _script_units, _scripts,
                                 _spaced, _split_runs, _tabular_run, is_tabular, margin_band, space_unit)
-from brewdoc._pdf_open_tables import (BLANK_BAND, MIN_TABULAR_LINES, TABLE_CAPTION_RE, TEXT_TABLE, WIDE_TABLE, _cell_texts, _ink_of,
-                                      _inside, _line_crop, _marked, _page_tables, _rule_columns, _rule_table, page_parts)
+from brewdoc._pdf_open_tables import (BLANK_BAND, MIN_TABULAR_LINES, TABLE_CAPTION_RE, TEXT_TABLE, WIDE_TABLE, Grid, _cell_texts,
+                                      _ink_of, _inside, _line_crop, _marked, _page_tables, _rule_columns, _rule_table)
 from brewdoc._pdf_page import _math_font, _math_glyph, _pdf_page, _structural_page
 from brewdoc._pdf_structure import Line, one_line, styled_line
 from brewdoc._pdf_tables import SNAP as RULE_SNAP
@@ -479,9 +479,9 @@ def _local_caption(page, bbox):
 
 
 def render_page(page, tally: dict, *, preserve_unicode: bool = False,
-                found: list[str] | None = None, parts: list | None = None) -> tuple[list[tuple], list[Line]]:
+                found: list[str] | None = None) -> tuple[list[tuple], list[Line]]:
     """Render qualified table boxes and preserve the text beside them in column order.
-    Adds omissions seen on this page to `found`, and its `page_parts` to `parts`."""
+    Omissions seen on this page are added to `found`."""
     found = [] if found is None else found
     given, page = page, _structural_page(_pdf_page(page, preserve_unicode=preserve_unicode))
     physical = components(page, found)
@@ -533,7 +533,7 @@ def render_page(page, tally: dict, *, preserve_unicode: bool = False,
             bbox = (min(c["x0"] for c in source.chars), min(c["top"] for c in source.chars),
                     max(c["x1"] for c in source.chars), max(c["bottom"] for c in source.chars))
             regions.append((bbox, (source, lines), "layout"))
-    counted, places = set(), {}
+    counted = set()
 
     def count_chars(chars):
         """Count unresolved glyphs only at final source-character ownership."""
@@ -574,8 +574,8 @@ def render_page(page, tally: dict, *, preserve_unicode: bool = False,
         tally["tables"] += 1
         caption = cells[1] if kind == "caption" else None
         grid = cells[0] if caption is not None else cells
-        rows = _clean_rows(grid, tally, preserve_unicode=preserve_unicode)
-        places[id(rows)] = grid, box
+        rows = Grid(_clean_rows(grid, tally, preserve_unicode=preserve_unicode))
+        rows.headed, rows.edges, rows.box = grid.headed, grid.edges, box
         blocks = [("table", rows)]
         if caption is not None:
             tally["text_regions"] += 1
@@ -657,14 +657,11 @@ def render_page(page, tally: dict, *, preserve_unicode: bool = False,
                  for char in page.chars)
     if turned:
         found.append("Page %d: %d rotated characters are not in the text." % (page.page_number, turned))
-    blocks = [block for block in blocks if block[1]]
-    if parts is not None:
-        parts.append(page_parts(page, blocks, places))
     render_region = None                # it holds itself, as every derived page does through its text cache
     while page is not given:
         page.close()                    # else copies of the glyphs of several pages wait for the garbage collector
         page = page.parent_page
-    return blocks, margins
+    return [block for block in blocks if block[1]], margins
 
 
 def _near(lines, place, limit):
