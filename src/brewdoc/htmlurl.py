@@ -37,7 +37,7 @@ from brewdoc._urlpage import (_EMBEDDED_TEXT_LIMIT, _TRACKERS, PageCheck, _captc
                               _status_refusal)
 from brewdoc._urlpolicy import (_DEFAULT_TIMEOUT, _REDIRECTS, QUOTA_LABELS, URLPolicyError, URLResourceError, URLTimeoutError,
                                 _display_url, _error, _failed_again, _own_host, _request_key, _script_kind, _validate_url)
-from brewdoc._urlreceipt import (_FACTS, _RECEIPT_ERROR_LIMIT, Evidence, Failed, Rescued, _acquisition, _facts, _inert_fields, _listed,
+from brewdoc._urlreceipt import (_FACTS, _RECEIPT_ERROR_LIMIT, _RUN, Evidence, Failed, Rescued, _acquisition, _facts, _inert_fields, _listed,
                                  _script_fields, verdict)
 from brewdoc._urlrefusal import acquisition_refusal, conversion_refusal, kept_category
 from brewdoc.common import BrewdocError
@@ -249,9 +249,10 @@ def _styled(styles: dict | None) -> bool | None:
     return None if styles is None else bool(styles)
 
 
-def rescue(call: Call, acquisition: dict, known: Evidence, stage: str, reason: str) -> Outcome | None:
-    """Print the best state of the pages that arrived, with the cause in the receipt, or return None. `known` is of the failed page."""
-    before = acquisition.copy()
+def rescue(call: Call, acquisition: dict, stage: str, reason: str) -> Outcome | None:
+    """Print the best state of the pages that arrived, with the cause in the receipt of that page, or return None."""
+    before, last = acquisition.copy(), call.chain.pages[-1]
+    runs = {id(page): copy.deepcopy({name: page.receipt[name] for name in _RUN}) for page in call.chain.pages}
     pages, owners, sound, flat, less = call.chain.pages, {}, [], [], {}
     over = re.match("HTML .* limit exceeded|URL snapshot byte limit", reason) is not None
     for owner in pages:
@@ -294,8 +295,11 @@ def rescue(call: Call, acquisition: dict, known: Evidence, stage: str, reason: s
     for state, snapshot, base, kind, lack in printable():
         owner = owners[id(state)]
         suffix = ".txt" if lack == "plain_text_only" else ".html"
-        acquisition.update(before | state.facts | {"refusal_stage": None, "effective_base_url": _display_url(base)})
-        causes, address = owner.causes or pages[-1].causes, acquisition["final_url"]
+        acquisition.update(before | state.facts | copy.deepcopy(runs[id(owner)]) | {
+            "refusal_stage": None, "effective_base_url": _display_url(base)})
+        # Of a later page only its check or login matters here, and that it led nowhere.
+        causes, address = owner.causes or [(category, resource or last.states[0].facts["final_url"]) for category, resource in last.causes
+                                           if last.challenge or category == "redirect_stopped"], acquisition["final_url"]
         if lack in ("plain_text_only", "page_cut"):  # That says it all, unless the page has another fault.
             causes = [item for item in causes if item[0] not in ("content_not_confirmed", "engine_stopped")]
         else:
@@ -307,8 +311,8 @@ def rescue(call: Call, acquisition: dict, known: Evidence, stage: str, reason: s
             lacks.append(("page_cut", address))
         styled = None if lack == "plain_text_only" else _styled(state.sheets)
         try:
-            result = _convert(call, acquisition, known, Printable(snapshot, kind, suffix, state.notes),
-                              Rescued(tuple(lacks), owner.challenge or pages[-1].challenge, styled))
+            result = _convert(call, acquisition, owner.known, Printable(snapshot, kind, suffix, state.notes),
+                              Rescued(tuple(lacks), owner.challenge or last.challenge, styled))
         except (BrewdocError, OSError):
             continue
         if not result[0] or acquisition["refusal_stage"] == "output":
@@ -353,7 +357,7 @@ def _failed(call: Call, arrival: Arrival, acquisition: dict, known: Evidence, ex
                             else kept_category(exc, stage, record is not None),
                             getattr(exc, "resource_url", None) or (None if record else final_url)))
         page.challenge = getattr(exc, "challenge", None) or page.challenge or record and record.captcha
-        if not arrival.redirects and (kept := rescue(call, acquisition, known, stage, str(exc))):
+        if not arrival.redirects and (kept := rescue(call, acquisition, stage, str(exc))):
             return kept
     return _refuse(call, acquisition, known, exc, final_url, suffix, bool(arrival.redirects))
 
@@ -724,7 +728,8 @@ def _read_page(call: Call, arrival: Arrival) -> Outcome:
             if uncertain:
                 notes.add("charset_guessed")
             call.stage = "challenge"
-            record = PageRecord([State(source, final_url, final_url, {name: acquisition[name] for name in _FACTS}, notes=notes)], known)
+            record = PageRecord([State(source, final_url, final_url, {name: acquisition[name] for name in _FACTS}, notes=notes)], known,
+                                receipt=acquisition)
             chain.pages.append(record)
             _bounded(source)
             loaded = _judge(call, record, response, source, acquisition)
@@ -758,11 +763,11 @@ def _read_page(call: Call, arrival: Arrival) -> Outcome:
                 chain.pages[-1].causes.append(("redirect_stopped", final_url))
             else:
                 record.challenge = record.captcha
-            outcome = not arrival.redirects and rescue(call, acquisition, known, call.stage, outcome[1]["reason"]) or outcome
+            outcome = not arrival.redirects and rescue(call, acquisition, call.stage, outcome[1]["reason"]) or outcome
     except (BrewdocError, OSError, ValueError, ImportError) as exc:
         picked = None  # Like the frames of the traceback it holds snapshots, and the rescue makes its own.
         outcome = _failed(call, arrival, acquisition, known, exc.with_traceback(None), record, final_url, suffix, ran and ran.stopped)
-    if outcome[0] and other:
+    if outcome[0] and other and acquisition["refusal_stage"] != "output":
         return other  # Nothing of either page can be printed, and a reader would see the second one.
     return _completed(call, acquisition, jar, outcome)
 

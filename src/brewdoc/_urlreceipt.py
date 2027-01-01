@@ -14,6 +14,7 @@ from brewdoc._urljs.causes import cause
 from brewdoc._urlpolicy import _display_url
 
 _RECEIPT_ERROR_LIMIT = 16
+_RUN = ("mode", "engine", "pending", "counts", "soft_window_seconds", "soft_window_origin")  # What the scripts of one page did
 _FACTS = ("final_url", "http_status", "redirect_count", "response", "charset", "charset_source")  # Of one answer in a receipt
 # What BrewDoc does not read, with and without scripts.
 _UNSUPPORTED = {
