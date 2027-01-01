@@ -91,8 +91,8 @@ def choose(page: View, last: View | None, fullest: View | None, run: Run | None,
                 return as_loaded("withdrawn", check.captcha or login, doubt=doubt)
         if before.thin and (check.kind or late() or not (enriched(page, new) or outdates(page, new))):  # Row 4. The comparison itself takes seconds.
             return as_loaded("withdrawn", check.captcha or login, doubt=bool(check.captcha or login))
-        waited = plain and run.timers_ignored and (login or _scripts_lost_text(page, new, strict=True)) and page.sound
-        if waited:  # Row 5: a timer that never ran could have shown the text again.
+        waited = plain and run.timers_ignored and (login or _scripts_lost_text(page, new, strict=True))
+        if waited:  # Row 5: a timer that never ran could have shown the text again. A mere label still gives way in row 10a.
             new, kind, dropped, check = page, "initial_html_content_fallback", check.captcha, before
             login = rendered = None
         if login:  # Row 6
@@ -136,14 +136,14 @@ def choose(page: View, last: View | None, fullest: View | None, run: Run | None,
             offer = text()
         return offer
 
-    if waited:
-        return as_loaded("timers", dropped)
     if run and not check.wordy and new.is_label and not (check.kind and offered()):  # Row 10a
         if fullest and stands(fullest):
-            return Choice(fullest, replace(fullest.check, captcha=fullest.check.captcha or check.captcha), "javascript_dom", "scripts", True,
-                          dropped=dropped)
+            return Choice(fullest, replace(fullest.check, captcha=fullest.check.captcha or check.captcha), "javascript_dom",
+                          "timers" if waited else "scripts", True, dropped=dropped)
         if page.sound:
             return as_loaded("restored", check.captcha or dropped)
+    if waited:
+        return as_loaded("timers", dropped)
     if plain and check.kind is None and not check.captcha and new.is_bare_notice:  # Row 10b
         if fullest and stands(fullest):
             return Choice(fullest, fullest.check, "javascript_dom", "scripts", True)

@@ -434,7 +434,7 @@ def test_a_bare_notice_label_or_login_takes_no_place_of_a_loaded_text(monkeypatc
         "login of a shell after prices": (shell, login, "auto", earlier, fuller_login), "choice after prices": (shell, choice, "auto", earlier, ferry),
         "price beside an error after prices": (CATALOG, notices["error beside a price"][0], "always", earlier, price),
         "login without a word after prices and a label": (label, SIGN_IN % "", "always", {"ignored_timers": 1} | earlier, page_result(
-            "partial", "javascript_dom", ["login_page"], figs + "\n", "login")),
+            "partial", "javascript_dom", ["content_not_confirmed"], figs + "\n", None, cause("limit", "timers"))),
         "label after a program error": (CATALOG, label, "always", broken, BACK),
         "label of an empty shell after a program error": (ROOT, label, "auto", broken, waits),
         "cookie notice of an empty shell after a program error": (ROOT, COOKIE_DIALOG, "auto", broken, page_result(
