@@ -12,7 +12,7 @@ import pytest
 from inspection_contract import rendering_result
 
 import brewdoc
-from brewdoc import epub
+from brewdoc import _epub_body, epub
 from table_contract import outcomes, refusal
 from test_contract import NOT_APPLICABLE, SCHEMA_TWO, zero_tally
 from test_fixtures import HTML_SUPPORTED
@@ -990,22 +990,22 @@ def test_a_part_stored_twice_is_refused(tmp_path):
         "a reader must not guess which copy is the chapter")
 
 
-@pytest.mark.parametrize("unreached,head,body", [
-    pytest.param("_assemble", "", '<a href="https://x.test/%s">%s</a>' % ("q" * 2000, "<p>x</p>" * 100),
+@pytest.mark.parametrize("module,unreached,head,body", [
+    pytest.param(epub, "_assemble", "", '<a href="https://x.test/%s">%s</a>' % ("q" * 2000, "<p>x</p>" * 100),
                  id="link-around-paragraphs"),
-    pytest.param("_region", '<base href="https://x.test/%s/"/>' % ("q" * 2000),
+    pytest.param(_epub_body, "_region", '<base href="https://x.test/%s/"/>' % ("q" * 2000),
                  '<p>%s</p>' % ('<a href="a">x</a>' * 100), id="base-of-many-links"),
-    pytest.param("_assemble", '<base href="https://x.test/%s/"/>' % ("q" * 2000),
+    pytest.param(epub, "_assemble", '<base href="https://x.test/%s/"/>' % ("q" * 2000),
                  '<table><tr>%s</tr></table>' % ('<td><img src="a" alt="x"/></td>' * 100),
                  id="base-of-images-in-cells"),
 ])
-def test_repeated_addresses_are_refused_while_they_are_written(tmp_path, monkeypatch, unreached, head, body):
+def test_repeated_addresses_are_refused_while_they_are_written(tmp_path, monkeypatch, module, unreached, head, body):
     # GIVEN a short chapter whose one long address would be written a hundred times
     members = epub3_members()
     members["OPS/b.xhtml"] = xhtml(body).replace("</head>", head + "</head>")
     path = write_epub(tmp_path / "sample.epub", members)
     monkeypatch.setitem(epub.LIMITS, "markdown_bytes", 50_000)
-    monkeypatch.setattr(epub, unreached, None)
+    monkeypatch.setattr(module, unreached, None)
     # WHEN the book converts
     result = rendering_result(brewdoc.run(path))
     # THEN it refuses before the copies are joined
