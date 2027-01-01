@@ -230,7 +230,7 @@ def _convert(call: Call, acquisition: dict, known: Evidence, printable: Printabl
             _inspection_source={key: acquisition[key] for key in ("snapshot", "requested_url", "final_url")}, _content=printable.content)
     if code != 0:
         refusal = conversion_refusal(receipt["reason"])
-        acquisition.update(verdict(known, rescued), capture_status="refused",
+        acquisition.update(verdict(known, rescued, refused=True),
                            refusal_stage="output" if receipt["reason"].startswith("output ") else "conversion")
         receipt.update(reason=str(refusal), hint=refusal.hint)
         return code, receipt, markdown
