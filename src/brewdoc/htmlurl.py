@@ -760,7 +760,8 @@ def _read_page(call: Call, arrival: Arrival) -> Outcome:
                 record.challenge = record.captcha
             outcome = not arrival.redirects and rescue(call, acquisition, known, call.stage, outcome[1]["reason"]) or outcome
     except (BrewdocError, OSError, ValueError, ImportError) as exc:
-        outcome = _failed(call, arrival, acquisition, known, exc, record, final_url, suffix, ran and ran.stopped)
+        picked = None  # Like the frames of the traceback it holds snapshots, and the rescue makes its own.
+        outcome = _failed(call, arrival, acquisition, known, exc.with_traceback(None), record, final_url, suffix, ran and ran.stopped)
     if outcome[0] and other:
         return other  # Nothing of either page can be printed, and a reader would see the second one.
     return _completed(call, acquisition, jar, outcome)
