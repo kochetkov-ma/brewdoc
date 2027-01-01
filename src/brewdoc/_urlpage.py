@@ -354,9 +354,13 @@ _UNFILLED = re.compile(r"0?\{\{[^{}]{0,500}\}\}")
 _NO_PLACE = frozenset({"-text", "-comment", "noscript", "link", "meta", "br", "hr", "input"})
 
 
+# The roles of a dialog. Cookie notices and new text ask for less than `_is_dialog`, so each keeps its own test.
+_DIALOGS = frozenset({"dialog", "alertdialog"})
+
+
 def _is_dialog(node) -> bool:
     """Tell whether an element is a dialog; a closed `<dialog>` counts as hidden elsewhere."""
-    return node.tag == "dialog" or htmltext._role(node) in ("dialog", "alertdialog") or node.attributes.get("aria-modal") == "true"
+    return node.tag == "dialog" or htmltext._role(node) in _DIALOGS or node.attributes.get("aria-modal") == "true"
 
 
 def _dialog_words(area) -> tuple[list[str], list[str]]:

@@ -10,7 +10,7 @@ from functools import cache
 from urllib.parse import urlsplit
 
 from brewdoc import htmltext
-from brewdoc._urlpage import _APP_ROOTS, _WAITING, _from_root, _inherited, _lacks_text, _page_body, _page_nodes
+from brewdoc._urlpage import _APP_ROOTS, _DIALOGS, _WAITING, _from_root, _inherited, _lacks_text, _page_body, _page_nodes
 
 _ERROR, _CONSENT, _SHARE, _NAVIGATION = "an error message", "a cookie notice", "share links", "navigation"
 _KINDS = (_ERROR, _CONSENT, _SHARE, _NAVIGATION)
@@ -60,7 +60,6 @@ _NOTICE_WORDS = 200
 _CONSENT_NAMES = ("cookie", "consent", "gdpr", "onetrust")
 _SHARE_NAMES = frozenset({"addtoany", "share", "sharedaddy", "sharing", "social"})
 _PATH_NAMES = frozenset({"breadcrumb", "breadcrumbs", "pagination"})
-_DIALOGS = frozenset({"dialog", "alertdialog"})
 _CONTROLS, _HEADINGS = "button, [role=button], input", "h1, h2, h3, h4, h5, h6"
 _SENTENCE_END = re.compile(r"[\n.!?\u2026:]+")
 # A page with more text than this is more than a notice, which also bounds the work.
