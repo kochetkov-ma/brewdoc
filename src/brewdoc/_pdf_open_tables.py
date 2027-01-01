@@ -128,9 +128,9 @@ def continued(first: Part, second: Part) -> Part | None:
     says = any(CONTINUED_RE.search(text) for text, _ in between)
     if second.number != first.number and second.number and (first.number or not says):
         return None
-    title = second.above[-1:] if second.number and second.above and TABLE_NUMBER_RE.match(second.above[-1][0]) else []
-    if any(not CONTINUED_RE.search(text) and (not margin or TABLE_NUMBER_RE.match(text))
-           for text, margin in between[:len(between) - len(title)]):
+    if second.above and TABLE_NUMBER_RE.match(second.above[-1][0]):
+        between.pop()       # the title of the second part
+    if any(not CONTINUED_RE.search(text) and (not margin or TABLE_NUMBER_RE.match(text)) for text, margin in between):
         return None
     # Only the first part may mark its header; the second then starts with a record.
     same = second.header in (None, first.header) or first.headed and not second.headed
