@@ -722,8 +722,8 @@ class _ImageOccurrences:
         return inventory
 
     def text_first(self):
-        """Have page text read before pictures take the second half of the report."""
-        if _half_used(self.context, "report_bytes"):
+        """Have page text read before pictures take the second half of a limit they share with it."""
+        if _half_used(self.context, *TEXT_LIMITS):
             self.text()
 
     def occurrence(self, stream, scope, path, kind, bundle, invocation, *, record=None, resource_name=None):
@@ -1323,6 +1323,9 @@ def _one_stream(refusal):
     return refusal.reached["limit"] in ("payload_bytes", "decoded_bytes", "retained_bytes")
 
 
+TEXT_LIMITS = ("decoded_bytes", "retained_bytes", "records", "report_bytes")      # shared by images and page text
+
+
 def _half_used(context, *limits):
     """Tell whether images could take what findings and page text still need from one of these limits."""
     return any(context.consumed[name] * 2 > context.limits[name] for name in limits)
@@ -1505,9 +1508,7 @@ def _pdf_view(source, pdf, context, document, inventory, image_cache, scan_embed
     content = sum(len(value.data or b"") for value in objects.values() if isinstance(value, PDFStream) and (
         _name(value.attrs.get("Subtype")) == "Form" or not value.attrs.keys() & {"Type", "Subtype", "Length1", "N"}))
     # Images read the content again, and on real pages 0.9 to 2 bytes of it cost them one record.
-    first = content > context.remaining("records") * 1.3 or _half_used(
-        context, "decoded_bytes", "retained_bytes", "records", "report_bytes")
-    if first:
+    if content > context.remaining("records") * 1.3 or _half_used(context, *TEXT_LIMITS):
         text()
     stopped = None
     try:
