@@ -140,13 +140,13 @@ def verdict(known: Evidence, ending: Rescued | Failed | None = None, after: Iter
     if isinstance(ending, Failed):  # It names only what refused it: the page that led here takes that for its own barrier.
         dropped = asked = None
     # Where a login left nothing to choose, no check stood in the way.
-    met = _captcha(dropped) or (None if shown == "login" and not picked else _captcha(asked))
+    met = [check for name in (dropped, None if shown == "login" and not picked else asked) if (check := _captcha(name))]
     # The first cause is the first of these: what the reader sees or can act on stands before what may follow from it.
     causes = (_captcha(shown),
               cause("limit", "timers") if picked and picked.ending == "timers" else None,
               ending.spent if isinstance(ending, Failed) else None,
               first if first and first["kind"] == "limit" else None,
-              met,
+              *met,
               cause("limit", "requests") if run and known.refused else None,
               first,
               cause("limit", "repeated_post") if known.repeated else None,
