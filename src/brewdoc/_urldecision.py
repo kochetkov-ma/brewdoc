@@ -57,8 +57,8 @@ def choose(page: View, last: View | None, fullest: View | None, run: Run | None,
     text = cache(lambda: text_before(page.html, page.url))
 
     def stands(state: View) -> bool:
-        """Tell whether a state is a readable page with content."""
-        return state.check.kind is None and state.holds
+        """Tell whether a state is a readable page that may take the place of a later one. Ask it last."""
+        return state.check.kind is None and state.sound
 
     def as_loaded(ending: str, dropped: str | None, earlier: bool = False, doubt: bool = False) -> Choice:
         """Print the page as it was before its scripts."""
@@ -76,8 +76,9 @@ def choose(page: View, last: View | None, fullest: View | None, run: Run | None,
             if not new.converts:
                 new = page
         check, settled = new.check, run.settled
-        if shell and fullest and (check.kind == "shell" or check.captcha or check.kind is None and not new.holds) and (
-                stands(fullest) and fullest.sound):
+        if shell and fullest and (check.kind == "shell" or check.captcha or check.kind is None and not new.holds
+                                  or check.kind == "login" and new.is_bare_login) and stands(fullest):
+            dropped = "login" if check.kind == "login" else None
             new, settled, earlier = fullest, False, True  # Row 2: a shell had nothing to lose. The check still stands on the last state.
             check = replace(fullest.check, captcha=fullest.check.captcha or check.captcha)
         kind = "javascript_dom" if earlier else run.fallback or "javascript_dom"
@@ -96,6 +97,13 @@ def choose(page: View, last: View | None, fullest: View | None, run: Run | None,
             login = rendered = None
         if login:  # Row 6
             if not unseen:
+                if new.is_bare_login:
+                    if plain and fullest and stands(fullest):
+                        return Choice(fullest, fullest.check, "javascript_dom", "scripts", True, dropped=login)
+                    if shell and (offer := data()):
+                        return Choice(_offered(offer[0], new), before, offer[1], "offer", dropped=login)
+                    if page.sound:
+                        return as_loaded("restored", login)
                 return Refusal(check)
             check, dropped = before, login
         if rendered and (
@@ -103,7 +111,7 @@ def choose(page: View, last: View | None, fullest: View | None, run: Run | None,
                     (before.kind is None and check.old_browser and not before.old_browser
                      or _primary_collapsed(before, check, page.html, new.html)) and page.sound
                     or check.kind is None and _failed_startup(run.partial, run.errors, before, check))):  # Row 7
-            return as_loaded("restored", check.captcha, earlier, doubt)
+            return as_loaded("restored", check.captcha or dropped, earlier, doubt)
         if rendered and plain and (not before.captcha and check.captcha and not enriched(page, new)
                                    or _scripts_lost_text(page, new)) and page.sound:  # Row 8
             return as_loaded("restored", check.captcha)
@@ -115,7 +123,7 @@ def choose(page: View, last: View | None, fullest: View | None, run: Run | None,
             if offer and (notice or check.asks and not {*readable_words(_urlpage._snapshot(offer[0], page.url)[0])} <= {*readable_words(new.shown)}
                           or unseen and not may_replace(new.shown, new.route, readable_words(page.html))
                           or not _stands_for(new.shown, new.route, offer[0], settled)):  # Row 9
-                return Choice(_offered(offer[0], new), before, offer[1], "offer", earlier, dropped=check.captcha)
+                return Choice(_offered(offer[0], new), before, offer[1], "offer", earlier, dropped=check.captcha or dropped)
             if notice and only_notice(new.snapshot(uncover=True)[0], new.route):  # Row 10. What a dialog covers will be printed too.
                 if not check.captcha and new.is_bare_notice and page.sound:
                     return as_loaded("restored", dropped)
@@ -131,13 +139,13 @@ def choose(page: View, last: View | None, fullest: View | None, run: Run | None,
     if waited:
         return as_loaded("timers", dropped)
     if run and not check.wordy and new.is_label and not (check.kind and offered()):  # Row 10a
-        if fullest and stands(fullest) and fullest.sound:
-            return Choice(fullest, replace(fullest.check, captcha=fullest.check.captcha or check.captcha), "javascript_dom",
-                          "scripts", True, dropped=dropped)
+        if fullest and stands(fullest):
+            return Choice(fullest, replace(fullest.check, captcha=fullest.check.captcha or check.captcha), "javascript_dom", "scripts", True,
+                          dropped=dropped)
         if page.sound:
             return as_loaded("restored", check.captcha or dropped)
     if plain and check.kind is None and not check.captcha and new.is_bare_notice:  # Row 10b
-        if fullest and stands(fullest) and fullest.sound:
+        if fullest and stands(fullest):
             return Choice(fullest, fullest.check, "javascript_dom", "scripts", True)
         if page.sound:
             return as_loaded("restored", None)

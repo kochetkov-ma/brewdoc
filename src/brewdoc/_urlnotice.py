@@ -6,11 +6,14 @@ from __future__ import annotations
 
 import re
 from bisect import bisect_left
+from collections import Counter
+from collections.abc import Iterator
 from functools import cache
 from urllib.parse import urlsplit
 
 from brewdoc import htmltext
-from brewdoc._urlpage import _APP_ROOTS, _DIALOGS, _WAITING, _count_words, _from_root, _inherited, _lacks_text, _page_body, _page_nodes
+from brewdoc._urlpage import (_APP_ROOTS, _DIALOGS, _WAITING, _count_words, _from_root, _inherited, _lacks_text, _loaded_captcha,
+                              _page_body, _page_nodes)
 from brewdoc.common import LatePattern
 
 _ERROR, _CONSENT, _SHARE, _NAVIGATION = "an error message", "a cookie notice", "share links", "navigation"
@@ -58,6 +61,8 @@ _SHARE_NAMES = frozenset({"addtoany", "share", "sharedaddy", "sharing", "social"
 _PATH_NAMES = frozenset({"breadcrumb", "breadcrumbs", "pagination"})
 _CONTROLS, _HEADINGS = "button, [role=button], input", "h1, h2, h3, h4, h5, h6"
 _SENTENCE_END = re.compile(r"[\n.!?\u2026:]+")
+# The fields of a login that a reader types into, and the titles of its page.
+_TYPED, _LOGIN_TITLES = frozenset({"text", "email", "password"}), frozenset({"login", "log in", "sign in"})
 # A link as conversion prints it.
 _LINK = re.compile(r"\[([^\[\]]*)\]\([^()\s]*\)")
 # A page with more text than this is more than a notice, which also bounds the work.
@@ -362,6 +367,35 @@ def leaves_only_notice(snapshot: bytes, lines: list[str]) -> bool:
                                                       and any(" %s " % words in notice for notice in notices)):
             return False
     return True
+
+
+def _field_labels(body) -> Iterator[str]:
+    """Yield what a login form says about itself: the short names of its text fields and submit buttons, and its title."""
+    named = {node.attributes["id"]: node for node in body.css("input[id]")}
+    for label in body.css("label"):
+        name, field = label.attributes.get("for"), label.css_first("input, select, textarea")
+        if name:
+            field = named.get(name)
+        elif field is None:
+            field = label.next
+            while field is not None and field.tag == "-text" and not field.text().strip():
+                field = field.next
+        if field is not None and field.tag == "input" and (field.attributes.get("type") or "text").lower() in _TYPED:
+            yield label.text(separator=" ")
+    for button in body.css("form button, form input[type=submit i]"):
+        if button.tag == "input" or (button.attributes.get("type") or "submit").lower() == "submit":
+            yield button.text(separator=" ") or button.attributes.get("value") or ""
+    yield from (text for title in body.css("form legend, " + ", ".join("form h%d" % level for level in range(1, 7)))
+                if " ".join((text := title.text(separator=" ")).lower().split()) in _LOGIN_TITLES)
+
+
+def says_only_login(html: str, lines: list[str]) -> bool:
+    """Tell whether a login page without a captcha prints a word and nothing but the labels of its form."""
+    if any(_loaded_captcha(htmltext.LexborHTMLParser(html), html.lower)):
+        return False
+    words = Counter(re.findall(r"\w+", " ".join(map(_plain, lines)).lower()))
+    labels = Counter(word for text in _field_labels(_page_body(html)) if _is_label(text) for word in re.findall(r"\w+", text.lower()))
+    return bool(words) and words <= labels
 
 
 def holds_content(snapshot: bytes, url: str) -> bool:

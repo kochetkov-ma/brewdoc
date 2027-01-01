@@ -18,7 +18,7 @@ from typing import NamedTuple
 from brewdoc import _urlpage, htmltext
 from brewdoc._htmltree import _BREAKS
 from brewdoc._urlnotice import (_AGREE, _AMOUNT, _CONSENT_NAMES, _COOKIES, _NOTICE_WORDS, _far_from_cookies, _read_notice, _text_of,
-                                 holds_content, leaves_only_notice, only_notice)
+                                 holds_content, leaves_only_notice, only_notice, says_only_login)
 from brewdoc._urlpage import (_ASKS_FOR_JAVASCRIPT, _DIALOGS, _EMBEDDED_TEXT_LIMIT, _LETTERS, _NO_JAVASCRIPT, _OLD_BROWSER, _PARTS, _SPARSE_TEXT_LIMIT, _UNFILLED, _WORDS,
                               PageCheck, _count_words, _fallback_in_body, _inherited, _lacks_text, _main_area, _page_body, _page_check, _page_nodes,
                               _page_parts, _page_units, _says_little, _unscripted)
@@ -330,6 +330,14 @@ class View:
             page = self.snapshot(uncover=True)[0]
             return (only_notice(self.shown, self.route) is not None and only_notice(page, self.route) is not None
                     and leaves_only_notice(page, self._lines(page)))
+        except BrewdocError:
+            return False  # Printing meets the same limit and names it.
+
+    @cached_property
+    def is_bare_login(self) -> bool:
+        """Tell whether this login page prints only the labels of its form, at least one."""
+        try:
+            return says_only_login(self.html, self._lines(self.snapshot(uncover=True)[0]))
         except BrewdocError:
             return False  # Printing meets the same limit and names it.
 
