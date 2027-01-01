@@ -201,7 +201,7 @@ It adds `/usr/local/lib/brewdoc` and `/usr/local/bin/brewdoc`. Check it with `RU
 | Intel Mac | Not tested and not supported. Web pages convert without scripts | No |
 | Windows ARM64, 32-bit systems | Not supported | No |
 
-- **Python versions.** HTML files, web pages and mail that has only an HTML text need the standard CPython, 3.12 to 3.15. Some East Asian PDFs need its `lzma` module. Another Python refuses them by name and reads the rest.
+- **Python versions.** HTML files, web pages and mail that has only an HTML text need the standard CPython, 3.12 to 3.15. Some East Asian PDFs need its `lzma` module. A Python that lacks this refuses only such files and names the reason.
 - **Tests.** Each release is installed and tested on Windows x64, macOS with Apple Silicon, and Ubuntu, Debian and Alpine for x64. The Python package on Linux ARM64 is tested in Debian and Alpine containers on a Mac.
 - **Certificates.** `--url` uses the certificates of your operating system.
 

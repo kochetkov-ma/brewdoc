@@ -102,19 +102,18 @@
   },
   "release_notes_version": "0.19.0",
   "release_features": [
-    "**Changed:** The Python package no longer installs pdfminer.six, charset-normalizer, cryptography, cffi and pycparser. If your own code got one of them only through BrewDoc, install it yourself. Log messages of the PDF reader now come from `brewdoc._vendor.pdfminer`.",
+    "**Changed:** The Python package no longer installs pdfminer.six, charset-normalizer, cryptography, cffi and pycparser, so BrewDoc can now be installed beside any version of them. If your own code got one of them only through BrewDoc, install it yourself. An update with pip leaves these five packages installed: remove them if nothing else needs them, or use a new environment. Log messages of the PDF reader now come from `brewdoc._vendor.pdfminer` instead of `pdfminer`, far fewer of them at the level `DEBUG`.",
     "**Changed:** With `--url` a page with a `Content-Security-Policy` gives the same text as without one. On a nearly empty page that can be less than before.",
-    "**Changed:** The receipt of a web page can judge the same text in another way, for example `partial` instead of `static` after a captcha or login. [All cases](https://github.com/kochetkov-ma/brewdoc/blob/v0.19.0/CHANGELOG.md#receipts-of-web-pages-in-0190)",
-    "**Limit:** Encrypted PDFs take longer, one of 10 MB 0.7 to 0.8 seconds of processor time, before 0.14. Their inspection report names a gap if older versions in the file need more than four keys or four times the file size to decrypt.",
+    "**Changed:** The receipt of a web page can judge the same text in another way, for example `partial` instead of `static` after a captcha or login. [Details](https://github.com/kochetkov-ma/brewdoc/blob/v0.19.0/CHANGELOG.md#receipts-of-web-pages-in-0190)",
+    "**Limit:** Encrypted PDFs can take longer, one of 10 MB 0.7 to 0.8 seconds of processor time, before 0.14. Their inspection report names a gap if older versions in the file need more than four keys or four times the file size to decrypt.",
     "**Limit:** A Python without the module `lzma` refuses some Chinese, Japanese and Korean PDFs that 0.18.0 read.",
-    "Smaller: installed on a Mac with Apple Silicon 37.0 MB, now 16.5, as a complete program for download 17 to 18 MB, now about 13.",
-    "Less work, counted in processor instructions (medians): PDF files -16.7% (39 files), web pages whose scripts run -11.6% (108 recorded pages), other web pages -4.3% (45). [All numbers](https://github.com/kochetkov-ma/brewdoc/blob/v0.19.0/docs/speed.md#0180-to-0190), also of files that got slower."
+    "Smaller: a new installation with Python packages on a Mac with Apple Silicon takes 16.5 MB without bytecode, before 37.0. A complete program for download has about 13 MB, before 17 to 18.",
+    "Less work, counted in processor instructions (medians): PDF files -16.7% (39 files), web pages whose scripts run -11.6% (108 recorded pages), other web pages -4.3% (45). [Details](https://github.com/kochetkov-ma/brewdoc/blob/v0.19.0/docs/speed.md#0180-to-0190), also on files that got slower."
   ],
   "release_fixes": [
     "Web pages: with `--render-js always` a page whose scripts leave only a label such as `Loading…` or `Something went wrong` printed that label. Now it prints the text that it had, such as `Pear 8 EUR`, as `partial`.",
     "Web pages: a page that holds its text only in data for search engines printed just its title if another part of that data was nested too deep. Now the rest is read.",
     "Web pages, HTML files and mail: a charset named only in a `<template>` no longer overrides the page's own. `CrΓ¨me` is now `Crème`.",
-    "Web pages, HTML files and mail: a page that names ISO-2022-KR, ISO-2022-CN or HZ only in a `<template>` was refused, and with `--url` could print only its title. Now its text is printed, with the codes of such a charset as they stand.",
     "PDF: an encrypted file whose password entries are longer than the standard asks for (AES-256, revision 5) was refused with `no text layer`. Now it is read.",
     "PDF: a file of 2 KB whose inline picture unpacks to 1 MB of the letter `E` took 17 seconds of processor time, now 0.5.",
     "Markdown and HTML files: 48 KB of unclosed tags in Markdown took 8 seconds of processor time, now 0.1. A word of 50,000 letters in an HTML file with a link took 4, now 0.1."
