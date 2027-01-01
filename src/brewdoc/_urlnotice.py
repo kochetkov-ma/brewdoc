@@ -10,7 +10,7 @@ from functools import cache
 from urllib.parse import urlsplit
 
 from brewdoc import htmltext
-from brewdoc._urlpage import _APP_ROOTS, _DIALOGS, _WAITING, _from_root, _inherited, _lacks_text, _page_body, _page_nodes
+from brewdoc._urlpage import _APP_ROOTS, _DIALOGS, _WAITING, _count_words, _from_root, _inherited, _lacks_text, _page_body, _page_nodes
 
 _ERROR, _CONSENT, _SHARE, _NAVIGATION = "an error message", "a cookie notice", "share links", "navigation"
 _KINDS = (_ERROR, _CONSENT, _SHARE, _NAVIGATION)
@@ -47,11 +47,6 @@ _LEGAL = re.compile(r"\b(?:privacy|terms (?:of|and)|legal notice|imprint|impress
                     r"|confidentialité|aviso legal|privacidad\w*|конфиденциальност\w*)", re.I)
 # A price, a weight or a time of day. No notice names one.
 _AMOUNT = re.compile(r"[$\xa3-\xa5\u20a0-\u20cf]|\d\s*(?:eur|usd|gbp|chf|brl|rub|k?g|ml)\b|\b\d{1,2}:\d\d\b", re.I)
-_LETTERS = re.compile(r"[^\W\d_]+")
-# Chinese and Japanese write without spaces, so each of their signs counts as a word. Large ranges cost much to compile,
-# so only the first text with a sign that `_WESTERN` lacks pays for them.
-_WESTERN = re.compile(r"[\x00-\u04ff\u2000-\u20ff]*+")
-_WORD = r"[\u3040-\u30ff\u3400-\u9fff]|[^\W\d_\u3040-\u30ff\u3400-\u9fff]+"
 # A button or a link home says this much at most, and so many of them may stand beside a notice.
 _LABEL_WORDS, _LABELS = 6, 3
 _CONSENT_WORDS = 60
@@ -64,11 +59,6 @@ _CONTROLS, _HEADINGS = "button, [role=button], input", "h1, h2, h3, h4, h5, h6"
 _SENTENCE_END = re.compile(r"[\n.!?\u2026:]+")
 # A page with more text than this is more than a notice, which also bounds the work.
 _TEXT_LIMIT = 20_000
-
-
-def _count_words(text: str) -> int:
-    """Count the words of a text."""
-    return len(_LETTERS.findall(text) if text.isascii() or _WESTERN.fullmatch(text) else re.findall(_WORD, text))
 
 
 def _says_failure(text: str) -> bool:

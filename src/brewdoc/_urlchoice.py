@@ -17,17 +17,14 @@ from typing import NamedTuple
 
 from brewdoc import _urlpage, htmltext
 from brewdoc._htmltree import _BREAKS
-from brewdoc._urlnotice import (_AGREE, _AMOUNT, _CONSENT_NAMES, _COOKIES, _NOTICE_WORDS, _count_words, _far_from_cookies,
-                                 _read_notice, _text_of, holds_content)
-from brewdoc._urlpage import (_DIALOGS, _EMBEDDED_TEXT_LIMIT, _OLD_BROWSER, _SPARSE_TEXT_LIMIT, _UNFILLED, _WORDS, PageCheck, _fallback_in_body, _inherited,
-                              _lacks_text, _main_area, _page_body, _page_check, _page_nodes, _page_parts, _page_units, _says_little, _unscripted)
+from brewdoc._urlnotice import (_AGREE, _AMOUNT, _CONSENT_NAMES, _COOKIES, _NOTICE_WORDS, _far_from_cookies, _read_notice, _text_of,
+                                 holds_content)
+from brewdoc._urlpage import (_DIALOGS, _EMBEDDED_TEXT_LIMIT, _LETTERS, _OLD_BROWSER, _PARTS, _SPARSE_TEXT_LIMIT, _UNFILLED, _WORDS, PageCheck,
+                              _count_words, _fallback_in_body, _inherited, _lacks_text, _main_area, _page_body, _page_check, _page_nodes,
+                              _page_parts, _page_units, _says_little, _unscripted)
 from brewdoc.common import BrewdocError, new_tally
 
 _MARK = re.compile(r"<\w+>")
-_LETTER = re.compile(r"[^\W\d_]")
-# Chinese and Japanese write without spaces, so each of their signs counts as a word: `.` takes what the class leaves.
-# `\d\d*` and a class that starts with their ranges match faster than `\d+` and another order.
-_PARTS = re.compile(r"<\w+>|\d\d*|[^\u3040-\u30ff\u3400-\u9fff\W\d]+|.")
 # What JavaScript writes when a value is missing.
 _FAILED = re.compile(r"\b(?:NaN|undefined|null|Invalid Date|object Object)\b")
 _SIGN_IN = re.compile(r"\s*(?:please )?(?:(?:sign|log) ?in to |melden sie sich an, um |connectez-vous pour |inicia(?:r)? sesión para |"
@@ -65,7 +62,7 @@ def _anchors(old: list, new: list) -> list[tuple[int, int]]:
     ends, tails, links = [], [], {}
     for index, item in enumerate(old):
         if (counts[item] == 1 and (place := places.get(item)) is not None
-                and _LETTER.search(_MARK.sub("", "".join(item)))):
+                and _LETTERS.search(_MARK.sub("", "".join(item)))):
             rank = bisect_left(ends, place)
             links[index, place] = tails[rank - 1] if rank else None
             ends[rank:rank + 1], tails[rank:rank + 1] = [place], [(index, place)]
@@ -467,7 +464,7 @@ def _loses_value(old, new) -> bool:
     had = Counter(map(_joined, blocks))
     lost = {text for text in had - Counter(map(_joined, others)) if any(map(str.isdigit, "".join(text)))}
     whole = Counter(block[0] for block in blocks if len(block) == 1)
-    if any(whole[text] < had[text] or not _LETTER.search("".join(text)) for text in lost):
+    if any(whole[text] < had[text] or not _LETTERS.search("".join(text)) for text in lost):
         return True
     known = {text for text, _block in texts}
     return bool(Counter(place for place in _places(texts, known) if place[1] in lost)

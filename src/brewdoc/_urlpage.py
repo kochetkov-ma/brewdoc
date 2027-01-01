@@ -224,8 +224,22 @@ def _has_page_text(body) -> bool:
     return any(node.tag == "-text" and node.text().strip() for node in _page_nodes(body))
 
 
+# Three readings of words, which differ on purpose. `_WORDS` is what a reader gets, with digits inside a word.
 # A sign in front of a number and a currency sign change its meaning; other punctuation does not count.
 _WORDS = re.compile(r"(?<!\w)[-+\u2212](?=[\s$\xa2-\xa5\u20a0-\u20cf]*\d)|[$\xa2-\xa5\u20a0-\u20cf]|\w+")
+# `_PARTS` splits these for a comparison, with digits and marks apart. Chinese and Japanese write without spaces, so each
+# sign is a word: `.` takes what the class leaves. `\d\d*` and a class that starts with their ranges match faster.
+_PARTS = re.compile(r"<\w+>|\d\d*|[^\u3040-\u30ff\u3400-\u9fff\W\d]+|.")
+# `_count_words` measures a length, so only words of letters count. Large ranges cost much to compile, and only the
+# first text with a sign that `_WESTERN` lacks pays for them.
+_LETTERS = re.compile(r"[^\W\d_]+")
+_WESTERN = re.compile(r"[\x00-\u04ff\u2000-\u20ff]*+")
+_WORD = r"[\u3040-\u30ff\u3400-\u9fff]|[^\W\d_\u3040-\u30ff\u3400-\u9fff]+"
+
+
+def _count_words(text: str) -> int:
+    """Count the words of a text."""
+    return len(_LETTERS.findall(text) if text.isascii() or _WESTERN.fullmatch(text) else re.findall(_WORD, text))
 
 
 def _page_body(page: str | bytes):
