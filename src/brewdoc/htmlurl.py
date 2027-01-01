@@ -251,11 +251,11 @@ def _styled(styles: dict | None) -> bool | None:
 
 def rescue(call: Call, acquisition: dict, stage: str, reason: str) -> Outcome | None:
     """Print the best state of the pages that arrived, with the cause in the receipt of that page, or return None."""
-    before, last = acquisition.copy(), call.chain.pages[-1]
-    # Without a version no scripts of the page ran, also with `always`.
-    runs = {id(page): copy.deepcopy({name: page.receipt[name] for name in _RUN}) | (
-        {} if (page.receipt["engine"] or {}).get("version") else _inert_fields()) for page in call.chain.pages}
     pages, owners, sound, flat, less = call.chain.pages, {}, [], [], {}
+    before, last = acquisition.copy(), pages[-1]
+    # Without a version no scripts of the page ran, also with `always`.
+    runs = {id(page): {name: page.receipt[name] for name in _RUN} | (
+        {} if (page.receipt["engine"] or {}).get("version") else _inert_fields()) for page in pages}
     over = re.match("HTML .* limit exceeded|URL snapshot byte limit", reason) is not None
     for owner in pages:
         for state in owner.states:

@@ -67,7 +67,8 @@ def choose(page: View, last: View | None, fullest: View | None, run: Run | None,
 
     if run is None and not before.kind:
         return Choice(page, before, "static_html", "loaded")
-    new, check, kind, ending, dropped, earlier, doubt, waited, plain = page, before, "static_html", "scripts", None, False, False, False, False
+    plain = before.kind is None and not (before.sparse or before.thin)
+    new, check, kind, ending, dropped, earlier, doubt, waited = page, before, "static_html", "scripts", None, False, False, False
     if run is not None:
         new = last
         if unseen:  # Row 1: a state that does not convert is nothing better.
@@ -83,7 +84,6 @@ def choose(page: View, last: View | None, fullest: View | None, run: Run | None,
             check = replace(fullest.check, captcha=fullest.check.captcha or check.captcha)
         kind = "javascript_dom" if earlier else run.fallback or "javascript_dom"
         rendered, login = kind == "javascript_dom", check.kind if check.kind != "shell" else None
-        plain = before.kind is None and not (before.sparse or before.thin)
         if before.sparse:  # Row 3
             gain, loading = (False, False) if check.kind else _script_gain(page.html, new.html, page.url, new.route, page.styles, new.styles)
             doubt = (gain is False or bool(check.captcha) or loading or run.unanswered or gain is None and not run.quiet)
@@ -117,7 +117,7 @@ def choose(page: View, last: View | None, fullest: View | None, run: Run | None,
             if page.sound:
                 return as_loaded("restored", check.captcha)
             # Neither state says anything, so the last one stays. The receipt names `Loading…` by itself.
-            doubt = doubt or not check.captcha and (new.is_bare_notice or new.is_label and not _urlpage._shows_loading(new.shown))
+            doubt = not check.captcha and (new.is_bare_notice or new.is_label and not _urlpage._shows_loading(new.shown))
         if shell and check.kind is None:
             notice, offer = only_notice(new.shown, new.route), data()
             if not offer and (check.asks or withheld):
