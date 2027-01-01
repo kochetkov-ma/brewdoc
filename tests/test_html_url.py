@@ -531,7 +531,7 @@ def test_private_dns_hard_failure_preserves_existing_output_and_exact_safe_recei
             "effective_base_url": None, "url_sha256": hashlib.sha256(requested.encode()).hexdigest(),
             "response": {"entity_bytes": None, "entity_sha256": None, "body_bytes": None, "body_sha256": None},
             "snapshot": {"kind": None, "bytes": None, "sha256": None}, "engine": None,
-            "capture_status": "refused", "first_cause": None, "errors": [{"category": "dns", "resource_url": shown}],
+            "capture_status": "refused", "first_cause": None, "causes": [], "errors": [{"category": "dns", "resource_url": shown}],
             "error_count": 1, "pending": {"requests": None, "timers": None, "modules": None, "promises": None, "jobs": None},
             "counts": {"requests": 1, "promise_jobs": 0, "timer_callbacks": 0},
             "unsupported_resources": ["scripts", "stylesheets", "images", "subframes", "media", "browser_state"],
@@ -666,7 +666,7 @@ def document_acquisition(url, final_url, body, snapshot, requests=1, http_status
             "response": {"entity_bytes": len(body), "entity_sha256": sha256(body),
                          "body_bytes": len(body), "body_sha256": sha256(body)},
             "snapshot": {"kind": "document", "bytes": len(snapshot), "sha256": sha256(snapshot)},
-            "engine": None, "capture_status": "static", "first_cause": None, "errors": [], "error_count": 0,
+            "engine": None, "capture_status": "static", "first_cause": None, "causes": [], "errors": [], "error_count": 0,
             "pending": PENDING, "counts": {"requests": requests, "promise_jobs": 0, "timer_callbacks": 0},
             "unsupported_resources": STATIC_RESOURCES, "refusal_stage": None,
             "soft_window_seconds": None, "soft_window_origin": None, "timeout_seconds": 30.0,
@@ -681,7 +681,7 @@ def refused(route, shown, url, stage, resource_url, **changes):
         "url_sha256": sha256(url.encode()),
         "response": {"entity_bytes": None, "entity_sha256": None, "body_bytes": None, "body_sha256": None},
         "snapshot": {"kind": None, "bytes": None, "sha256": None}, "engine": None,
-        "capture_status": "refused", "first_cause": None, "errors": [{"category": stage, "resource_url": resource_url}],
+        "capture_status": "refused", "first_cause": None, "causes": [], "errors": [{"category": stage, "resource_url": resource_url}],
         "error_count": 1, "pending": PENDING, "counts": {"requests": 1, "promise_jobs": 0, "timer_callbacks": 0},
         "unsupported_resources": STATIC_RESOURCES, "refusal_stage": stage,
         "soft_window_seconds": None, "soft_window_origin": None, "timeout_seconds": 30.0,
@@ -1429,7 +1429,7 @@ def test_static_page_check_refuses_an_empty_captcha_page_with_a_plain_reason(
     calls = serve(htmlurl, monkeypatch, hops)
     expected = page_refused(shown, hops[final]["body"], "no_readable_text", reason, redirect_count=redirect_count,
                             challenge=challenge, charset_source=charset_source,
-                            first_cause=captcha_cause(challenge))
+                            first_cause=captcha_cause(challenge), causes=[captcha_cause(challenge)])
     assert calls == [], "acquisition starts without a request"
     # WHEN static URL acquisition checks the decoded page
     result = htmlurl._run_url(PAGE)
@@ -1820,7 +1820,7 @@ def test_auto_without_a_runtime_preserves_embedded_content_with_a_warning(htmlur
     result = htmlurl._run_url(PAGE, render_js="implicit")
     # THEN the receipt discloses the omission and the Markdown retains the original facts
     expected = embedded(static_page(PAGE, AIRBNB_SHELL.encode(), snapshot), snapshot)
-    expected.update(render_js="auto", error_count=2, first_cause=UNSTARTED)
+    expected.update(render_js="auto", error_count=2, first_cause=UNSTARTED, causes=[UNSTARTED])
     expected["errors"].insert(0, {"category": "javascript_unavailable", "resource_url": PAGE})
     assert (rendering_result(result), calls) == (
         (0, expected_url_success(receipt, expected), markdown), [PAGE],

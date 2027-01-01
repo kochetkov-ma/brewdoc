@@ -32,9 +32,9 @@ def state(ending="scripts", kind="javascript_dom", *, captcha=None, thin=False, 
     return Choice(None, PageCheck(captcha=captcha, thin=thin), kind, ending, **more)
 
 
-def said(status, first=None, challenge=None, *errors, scripts=True, styled=False, count=None):
-    """Return all fields that the verdict fills."""
-    return {"capture_status": status, "first_cause": first, "challenge": challenge, "errors": list(listed(errors)),
+def said(status, first=None, challenge=None, *errors, scripts=True, styled=False, count=None, then=()):
+    """Return all fields that the verdict fills. `then` are the causes after the first."""
+    return {"capture_status": status, "first_cause": first, "causes": [*filter(None, (first,)), *then], "challenge": challenge, "errors": list(listed(errors)),
             "error_count": len(errors) if count is None else count,
             "unsupported_resources": [name for name in _UNSUPPORTED[scripts] if not (styled and name == "stylesheets")]}
 
@@ -49,23 +49,26 @@ ROWS = {
     "scripts not started": ({"scripted": False, "idle": True, "picked": state("loaded", "static_html")}, None, (),
                             said("static", NOT_STARTED, scripts=False)),
     "scripts not started, loading": ({"scripted": False, "idle": True, "waits": True, "picked": state("loaded", "static_html")}, None, (),
-                                     said("partial", NOT_STARTED, scripts=False)),
-    "scripts not started, POST repeated": ({"idle": True, "repeated": True, "picked": state("loaded", "static_html")}, None, (), said("partial", REPEATED)),
+                                     said("partial", NOT_STARTED, scripts=False, then=(LOADING,))),
+    "scripts not started, POST repeated": ({"idle": True, "repeated": True, "picked": state("loaded", "static_html")}, None, (), said("partial", REPEATED, then=(NOT_STARTED,))),
     "no engine": ({"idle": True, "lacks": (("javascript_unavailable", PAGE), UNSURE), "picked": state("loaded", "static_html")}, None, (),
                   said("partial", NOT_STARTED, None, ("javascript_unavailable", PAGE), UNSURE)),
     "scripts ended": ({"run": ENDED}, None, (), said("settled")),
     "script error": ({"run": FAILED}, None, (), said("partial", BROKEN, None, SCRIPT)),
     "captcha": ({"run": ENDED, "picked": state(captcha="hcaptcha")}, None, (), said("partial", HCAPTCHA, "hcaptcha")),
-    "script error, POST repeated": ({"run": FAILED, "repeated": True}, None, (), said("partial", BROKEN, None, SCRIPT)),
+    "captcha, requests refused, script error, POST repeated": (
+        {"run": FAILED, "refused": True, "repeated": True, "picked": state(captcha="hcaptcha")}, None, (),
+        said("partial", HCAPTCHA, "hcaptcha", SCRIPT, then=(REQUESTS, BROKEN, REPEATED))),
+    "script error, POST repeated": ({"run": FAILED, "repeated": True}, None, (), said("partial", BROKEN, None, SCRIPT, then=(REPEATED,))),
     "requests refused": ({"run": run(), "refused": True}, None, (), said("partial", REQUESTS)),
-    "requests refused, check": ({"run": run(), "refused": True} | CHECK, None, (), said("partial", CLOUDFLARE, "cloudflare")),
-    "requests refused, script error, POST repeated": ({"run": FAILED, "refused": True, "repeated": True}, None, (), said("partial", REQUESTS, None, SCRIPT)),
-    "engine at a limit, check": ({"run": run(HEAP)} | CHECK, None, (), said("partial", HEAP, "cloudflare")),
+    "requests refused, check": ({"run": run(), "refused": True} | CHECK, None, (), said("partial", CLOUDFLARE, "cloudflare", then=(REQUESTS,))),
+    "requests refused, script error, POST repeated": ({"run": FAILED, "refused": True, "repeated": True}, None, (), said("partial", REQUESTS, None, SCRIPT, then=(BROKEN, REPEATED))),
+    "engine at a limit, check": ({"run": run(HEAP)} | CHECK, None, (), said("partial", HEAP, "cloudflare", then=(CLOUDFLARE,))),
     "loading": ({"run": ENDED, "waits": True}, None, (), said("partial", LOADING)),
-    "timers ignored": ({"run": FAILED, "picked": state("timers", FALLBACK)}, None, (), said("partial", TIMERS, None, SCRIPT, (FALLBACK, None))),
+    "timers ignored": ({"run": FAILED, "picked": state("timers", FALLBACK)}, None, (), said("partial", TIMERS, None, SCRIPT, (FALLBACK, None), then=(BROKEN,))),
     "timers ignored, check": ({"run": ENDED, "picked": state("timers", FALLBACK, dropped="hcaptcha")} | CHECK, None, (),
-                              said("partial", TIMERS, "hcaptcha", (FALLBACK, None))),
-    "timers ignored, captcha": ({"run": ENDED, "picked": state("timers", FALLBACK, captcha="hcaptcha")}, None, (), said("partial", HCAPTCHA, "hcaptcha", (FALLBACK, None))),
+                              said("partial", TIMERS, "hcaptcha", (FALLBACK, None), then=(HCAPTCHA,))),
+    "timers ignored, captcha": ({"run": ENDED, "picked": state("timers", FALLBACK, captcha="hcaptcha")}, None, (), said("partial", HCAPTCHA, "hcaptcha", (FALLBACK, None), then=(TIMERS,))),
     "captcha instead of the page": ({"run": ENDED, "picked": state("restored", FALLBACK, dropped="hcaptcha")}, None, (), said("partial", HCAPTCHA, "hcaptcha", (FALLBACK, None))),
     "captcha instead of the page, another check": ({"run": ENDED, "picked": state("restored", FALLBACK, dropped="hcaptcha")} | CHECK, None, (),
                                                    said("partial", HCAPTCHA, "hcaptcha", (FALLBACK, None))),
@@ -78,14 +81,14 @@ ROWS = {
     "short page kept in doubt": ({"run": FAILED, "picked": KEPT._replace(doubt=True)}, None, (), said("partial", BROKEN, None, SCRIPT, UNSURE)),
     "little text kept": ({"run": FAILED, "picked": THIN}, None, (), said("static", BROKEN, None, SCRIPT)),
     "little text kept, check asked by a script": ({"run": FAILED, "picked": THIN, "withheld": "cloudflare"}, None, (), said("static", BROKEN, None, SCRIPT)),
-    "little text kept, check": ({"run": FAILED, "picked": THIN} | CHECK, None, (), said("partial", CLOUDFLARE, "cloudflare", SCRIPT)),
+    "little text kept, check": ({"run": FAILED, "picked": THIN} | CHECK, None, (), said("partial", CLOUDFLARE, "cloudflare", SCRIPT, then=(BROKEN,))),
     "little text kept, captcha": ({"run": ENDED, "picked": THIN._replace(dropped="hcaptcha", doubt=True)}, None, (), said("partial", HCAPTCHA, "hcaptcha", UNSURE)),
     "little text kept, login": ({"run": ENDED, "picked": THIN._replace(dropped="login", doubt=True)}, None, (), said("partial", None, "login", UNSURE)),
     "little text kept, login, check asked by a script": (
         {"run": ENDED, "picked": THIN._replace(dropped="login", doubt=True), "withheld": "cloudflare"}, None, (), said("partial", None, "login", UNSURE)),
     "little text kept, loading": ({"run": ENDED, "picked": THIN, "waits": True}, None, (), said("partial", LOADING)),
     "little text kept, loading, check asked by a script": ({"run": ENDED, "picked": THIN, "waits": True, "withheld": "cloudflare"}, None, (),
-                                                           said("partial", CLOUDFLARE, "cloudflare")),
+                                                           said("partial", CLOUDFLARE, "cloudflare", then=(LOADING,))),
     "earlier state": ({"run": run(None, SCRIPT, (CUT, None), fallback=CUT), "picked": state(earlier=True)}, None, (), said("partial", None, None, SCRIPT, UNSURE)),
     "styles read": ({"run": ENDED, "styled": True}, None, (), said("settled", styled=True)),
     "styles missing": ({"run": ENDED, "styled": False}, None, (), said("partial", None, None, ("stylesheet_unavailable", None))),
@@ -94,7 +97,7 @@ ROWS = {
         "partial", None, None, *[("script_resource_failed", None)] * 13, ("capture_timeout", None), ("csp_policy_unsupported", None), UNSURE, count=32)),
     "rescued": ({"run": FAILED, "picked": None}, Rescued((("notice_only", PAGE),), None, None), (("charset_guessed", PAGE),),
                 said("partial", BROKEN, None, SCRIPT, ("notice_only", PAGE), ("charset_guessed", PAGE))),
-    "rescued, captcha": ({"run": FAILED, "picked": None}, Rescued((("captcha", PAGE),), "hcaptcha", None), (), said("partial", HCAPTCHA, "hcaptcha", SCRIPT, ("captcha", PAGE))),
+    "rescued, captcha": ({"run": FAILED, "picked": None}, Rescued((("captcha", PAGE),), "hcaptcha", None), (), said("partial", HCAPTCHA, "hcaptcha", SCRIPT, ("captcha", PAGE), then=(BROKEN,))),
     "rescued, login": ({"idle": True, "picked": None}, Rescued((("login_page", PAGE),), "login", None), (),
                        said("partial", NOT_STARTED, "login", ("login_page", PAGE))),
     "rescued from a login, check": ({"run": ENDED, "picked": None} | CHECK, Rescued((("login_page", PAGE),), "login", None), (),
@@ -108,10 +111,10 @@ ROWS = {
     "rescued as bare text of a styled page": ({"run": ENDED, "styled": True}, Rescued((("plain_text_only", PAGE),), None, None), (),
                                               said("partial", None, None, ("plain_text_only", PAGE))),
     "refused": ({"run": FAILED, "picked": None}, Failed("no_readable_text", PAGE, None, None), (), said("refused", BROKEN, None, ("no_readable_text", PAGE))),
-    "refused, captcha": ({"run": FAILED, "picked": None}, Failed("challenge", PAGE, "hcaptcha", None), (), said("refused", HCAPTCHA, "hcaptcha", ("challenge", PAGE))),
+    "refused, captcha": ({"run": FAILED, "picked": None}, Failed("challenge", PAGE, "hcaptcha", None), (), said("refused", HCAPTCHA, "hcaptcha", ("challenge", PAGE), then=(BROKEN,))),
     "refused, check": ({"run": FAILED, "picked": None} | CHECK, Failed("no_readable_text", PAGE, None, None), (),
                        said("refused", BROKEN, None, ("no_readable_text", PAGE))),
-    "refused at a limit": ({"idle": True, "picked": None}, Failed("resource", PAGE, None, REQUESTS), (), said("refused", REQUESTS, None, ("resource", PAGE))),
+    "refused at a limit": ({"idle": True, "picked": None}, Failed("resource", PAGE, None, REQUESTS), (), said("refused", REQUESTS, None, ("resource", PAGE), then=(NOT_STARTED,))),
 }
 
 
@@ -122,5 +125,5 @@ def test_one_order_decides_what_a_receipt_says_first():
         return verdict(Evidence(**{"address": PAGE, "scripted": True, "picked": state()} | found), ending, after)
     # WHEN the receipt is written
     found, expected = outcomes(ROWS, told)
-    # THEN it names one cause, the captcha, and every error once, also where the list is full
+    # THEN it names the first cause and all known ones in one order, the captcha, and every error once, also where the list is full
     assert found == expected, "a reader must see why a page may be incomplete, whichever way it was printed"
