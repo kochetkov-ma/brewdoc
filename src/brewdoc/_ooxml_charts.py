@@ -18,6 +18,11 @@ CATEGORY_PLOTS = {name + "Chart" for name in """
     bar bar3D line line3D area area3D pie pie3D ofPie doughnut radar stock surface surface3D""".split()}
 # Anything else beside them, such as a date axis or a scatter plot, needs more than one column of names.
 BESIDE_PLOTS = {"layout", "catAx", "valAx", "serAx", "dTable", "spPr", "extLst"}
+_BRANCHES = _COMPATIBILITY + "AlternateContent"
+# Places in a plot where a series or what is read of it depends on the program. Labels and lines may depend on it.
+_BRANCHED = (_BRANCHES + "//{*}ser",
+             *("{*}ser/%s/*/%s" % (_BRANCHES, name) for name in ("{*}tx", "{*}cat", "{*}val", _BRANCHES)),
+             *("{*}ser/{*}%s//%s" % (name, _BRANCHES) for name in ("tx", "cat", "val")))
 
 
 def _points(source: Element | None, room: int, date1904: bool = False, *, dates: bool = True) -> dict[int, str]:
@@ -71,8 +76,8 @@ def chart_rows(root: Element | None, added: _AddedCells, room: int, letters: int
         raise ValueError("a chart without plain categories")
     system = root.find("{*}date1904")
     date1904 = system is not None and system.get("val", "1") in ("1", "true")
-    if any(plot.find(_COMPATIBILITY + "AlternateContent//{*}ser") is not None for plot in plots):
-        raise ValueError("a series that only some programs read")
+    if any(plot.find(path) is not None for plot in plots for path in _BRANCHED):
+        raise ValueError("values that only some programs read")
     series = [item for plot in plots for item in plot.iterfind("{*}ser")]
     names, labels, values, width = [], {}, [], 0      # width: characters of the labels, measured once
     for item in series:                           # each text is counted before the next one is kept
