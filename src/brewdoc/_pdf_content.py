@@ -13,6 +13,8 @@ from binascii import unhexlify
 from brewdoc._vendor.pdfminer.ccitt import CCITTG4Parser
 from brewdoc._vendor.pdfminer.psparser import KWD, LIT, PSBaseParser, PSEOF, PSException, PSKeyword, PSLiteral, literal_name
 
+from brewdoc._inspection_common import InspectionLimit
+from brewdoc._pdf_filters import _early_change
 from brewdoc.common import BrewdocError
 
 
@@ -501,9 +503,7 @@ def _fax(cursor, parameter):
 
 def _lzw_extent(cursor, parameter):
     """Find the real LZW EOD using code widths, without allocating a string table."""
-    early = parameter.get("EarlyChange", 1)
-    if type(early) is not int or early not in (0, 1):
-        cursor.fail("invalid LZW EarlyChange")
+    early = _early_change(parameter)
     bits, width, size, previous = _Bits(cursor), 9, 258, False
     while True:
         code = bits.read(width)
@@ -531,15 +531,18 @@ def _filtered_extent(cursor, attrs):
         cursor.fail("JPX/JBIG2 filters are forbidden in inline images")
     if any(_name(item) in ("DCTDecode", "DCT", "CCITTFaxDecode", "CCF") for item in filters[:-1]):
         cursor.fail("an image codec must be the terminal inline filter")
-    parameter = attrs.get("DecodeParms", {})
-    if isinstance(parameter, list):
-        if len(parameter) != len(filters):
-            cursor.fail("inline filter and parameter counts differ")
-        parameter = parameter[0]
-    parameter = {} if parameter is None else parameter
-    if not isinstance(parameter, dict):
-        cursor.fail("invalid inline DecodeParms")
-    name = _name(filters[0])
+    parameters = attrs.get("DecodeParms", {})
+    parameters = parameters if isinstance(parameters, list) else [parameters] * len(filters)
+    if len(parameters) != len(filters):
+        cursor.fail("inline filter and parameter counts differ")
+    parameters = [item or {} for item in parameters]
+    for name, parameter in zip(map(_name, filters), parameters):
+        # Framing reads no parameter of a JPEG, so a wrong one costs no picture.
+        if not isinstance(parameter, dict) and name not in ("DCTDecode", "DCT"):
+            cursor.fail("invalid inline DecodeParms")
+        if name in ("LZWDecode", "LZW") and _early_change(parameter) is None:
+            cursor.fail("invalid LZW EarlyChange")
+    name, parameter = _name(filters[0]), parameters[0]
     if name in ("DCTDecode", "DCT"):
         _jpeg(cursor)
     elif name in ("CCITTFaxDecode", "CCF"):
@@ -610,7 +613,12 @@ def _inline(cursor, start, resolve_color, version, decode):
     if filters and _name(filters[0]) not in ("DCTDecode", "DCT", "CCITTFaxDecode", "CCF"):
         if decode is None:
             cursor.fail("filtered inline data requires bounded decoder validation", start)
-        decoded = decode(attrs, payload, cursor.context, cursor.location)
+        try:
+            decoded = decode(attrs, payload, cursor.context, cursor.location)
+        except InspectionLimit:
+            raise
+        except BrewdocError as exc:
+            cursor.fail(str(exc), start)
         if not isinstance(decoded, bytes):
             cursor.fail("bounded decoder must return validated bytes", start)
         terminal = _name(filters[-1])

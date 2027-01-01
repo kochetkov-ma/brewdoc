@@ -67,10 +67,17 @@ def _bounded_runlength(data: bytes, limit: int) -> bytes:
     raise BrewdocError("PDF RunLength stream has no end marker")
 
 
+def _early_change(parameter: dict) -> int | None:
+    """Read EarlyChange of LZW parameters as 0 or 1, also from `1.5` or `(1)`; anything else gives None."""
+    try:
+        value = int(parameter.get("EarlyChange", 1))
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return value if value in (0, 1) else None
+
+
 def _bounded_lzw(data: bytes, limit: int, early_change: int) -> bytes:
     """Decode PDF LZW with a bounded table and output, requiring its end marker."""
-    if early_change not in (0, 1):
-        raise BrewdocError("PDF LZW EarlyChange must be zero or one")
     table, output, previous = [bytes((item,)) for item in range(256)] + [None, None], bytearray(), b""
     width, bit = 9, 0
     while bit + width <= len(data) * 8:
@@ -131,7 +138,10 @@ def _filtered(data, filter_name, parameter, remaining):
     """Decode one admitted filter; check expansion before materializing its result."""
     if filter_name in ("FlateDecode", "Fl"):
         decoder = zlib.decompressobj()
-        decoded = decoder.decompress(data, remaining + 1)
+        try:
+            decoded = decoder.decompress(data, remaining + 1)
+        except zlib.error:
+            raise BrewdocError("PDF Flate stream has invalid data") from None
         if len(decoded) > remaining or decoder.unconsumed_tail:
             raise _StreamLimit("PDF decoded stream exceeds its remaining byte allowance")
         if not decoder.eof:
@@ -144,13 +154,19 @@ def _filtered(data, filter_name, parameter, remaining):
         encoded = encoded[:-1]
         if (len(encoded) + 1) // 2 > remaining:
             raise _StreamLimit("PDF decoded stream exceeds its remaining byte allowance")
-        return bytes.fromhex((encoded + (b"0" if len(encoded) % 2 else b"")).decode("ascii"))
+        try:
+            return bytes.fromhex((encoded + (b"0" if len(encoded) % 2 else b"")).decode("ascii"))
+        except ValueError:
+            raise BrewdocError("PDF ASCIIHex stream has an invalid digit") from None
     if filter_name in ("ASCII85Decode", "A85"):
-        return _bounded_ascii85(data, remaining)
+        try:
+            return _bounded_ascii85(data, remaining)
+        except ValueError:
+            raise BrewdocError("PDF ASCII85 stream has an invalid group") from None
     if filter_name in ("RunLengthDecode", "RL"):
         return _bounded_runlength(data, remaining)
     if filter_name in ("LZWDecode", "LZW"):
-        return _bounded_lzw(data, remaining, int(parameter.get("EarlyChange", 1)))
+        return _bounded_lzw(data, remaining, _early_change(parameter))
     if filter_name in IMAGE_FILTERS:
         raise BrewdocError("PDF image codec retained without pixel decoding: %s" % filter_name)
     raise BrewdocError("PDF stream filter is unsupported: %s" % filter_name)
@@ -243,7 +259,7 @@ def _decode_stream(stream: PDFStream, context, location: dict) -> bytes:
         return stream.data
     try:
         return _admit_stream(stream, context, location)
-    except (BrewdocError, ValueError, zlib.error) as exc:
+    except (BrewdocError, ValueError) as exc:
         stream._inspection_decode_error = str(exc)
         raise
 
@@ -260,11 +276,13 @@ def _admit_stream(stream, context, location):
     parameters = parameters if isinstance(parameters, list) else [parameters] * len(filters)
     if len(parameters) != len(filters):
         raise BrewdocError("PDF stream filter and parameter counts differ")
-    for filter_value, parameter in zip(filters, parameters):
-        filter_name = _name(_resolve(filter_value))
-        parameter = _resolve(parameter) or {}
+    steps = [(_name(_resolve(name)), _resolve(parameter) or {}) for name, parameter in zip(filters, parameters)]
+    for filter_name, parameter in steps:
         if not isinstance(parameter, dict):
             raise BrewdocError("PDF stream decoder parameters are not a dictionary")
+        if filter_name in ("LZWDecode", "LZW") and _early_change(parameter) is None:
+            raise BrewdocError("PDF LZW EarlyChange must be zero or one")
+    for filter_name, parameter in steps:
         remaining = min(context.remaining("decoded_bytes"), context.limits["payload_bytes"])
         try:
             data = _filtered(data, filter_name, parameter, remaining)
@@ -310,7 +328,7 @@ def _page_flate(data: bytes, limit: int) -> bytes:
         return _filtered(data, "FlateDecode", {}, limit)
     except _StreamLimit:
         raise
-    except (BrewdocError, zlib.error):
+    except BrewdocError:
         decoder, parts = zlib.decompressobj(), []
     try:
         for part in (data[:-3], *(data[-3:][index:index + 1] for index in range(3))):

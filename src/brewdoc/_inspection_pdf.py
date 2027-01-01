@@ -448,6 +448,10 @@ def _inspect_graph(document, objects, components, streams, sources, context, doc
     return pages
 
 
+class _StreamTooLarge(InspectionLimit):
+    """One stream does not fit, while the counters still have room for the rest of the file."""
+
+
 class _ImageOccurrences:
     """Replay admitted source content while keeping payload inventory physically distinct."""
 
@@ -643,7 +647,7 @@ class _ImageOccurrences:
         return self.decode_stream(PDFStream({"Filter": filters, "DecodeParms": parameters}, encoded), context, location)
 
     def parse(self, streams, bundle, location):
-        """Cache one small source interpretation inside this view only."""
+        """Cache one small source interpretation, and why it ends early, inside this view only."""
         colors, interpretation = self.colors(bundle, location)
         segments, identities = [], []
         for stream in streams:
@@ -660,9 +664,9 @@ class _ImageOccurrences:
             program = self.version > (0, 0), *(segment["data"] for segment in segments)
             known, used = (self.replays or {}).get(program), self.context.consumed.copy()
             if known is not None and self.context.admit(*known[0]):
-                self.parsed[key] = known[1], [segment["source"] for segment in segments]
+                self.parsed[key] = known[1], [segment["source"] for segment in segments], None
                 return self.parsed[key], interpretation
-            records = []
+            records, failure = [], None
             try:
                 for record in iter_content(segments, self.context, location,
                                            resolve_color=lambda name: self.color(colors.get(name)),
@@ -670,18 +674,21 @@ class _ImageOccurrences:
                     self.context.charge("records", 1, location)
                     record.pop("operands", None)
                     records.append(record)
-            except ContentError as exc:
-                origin = exc.segments[0]["source"] if exc.segments else location
-                self.problem(str(exc), self.location(origin, decoded_span=exc.span, source_segments=exc.segments))
-                program = None
+            except (BrewdocError, ValueError, UnicodeError, zlib.error) as exc:
+                if (isinstance(exc, InspectionLimit) and not isinstance(exc, _StreamTooLarge)
+                        and " payload_bytes " not in str(exc)):
+                    raise
+                # Kept without the traceback, whose frames hold the content.
+                failure, program = exc.with_traceback(None), None
+                failure.__cause__ = failure.__context__ = None
             self.context.charge("records", 1, location)
-            self.parsed[key] = records, None
+            self.parsed[key] = records, None, failure
             # Past half the record limit another whole revision rarely fits, so storing would mostly hold memory.
             if (self.replays is not None and program and self.context.consumed["records"] * 2 < self.context.limits["records"]
                     and all(record["operator"] != "BI" for record in records)):
                 stored = list(_located(records, [None] * len(segments)))
                 self.replays[program] = _spent(self.context, used), stored
-                self.parsed[key] = stored, [segment["source"] for segment in segments]
+                self.parsed[key] = stored, [segment["source"] for segment in segments], None
         return self.parsed[key], interpretation
 
     def inline(self, record, interpretation, bundle):
@@ -839,6 +846,14 @@ class _ImageOccurrences:
             location = self.location(location, source_error_location=source_error)
         self.context.problem(self.document, ("images", "inventory"), str(reason), location)
 
+    def unreadable(self, reason, location, scope, path):
+        """Name the page, the path and, if known, the span of content that could not be read."""
+        span = {}
+        if isinstance(reason, ContentError):
+            location = reason.segments[0]["source"] if reason.segments else location
+            span = {"decoded_span": reason.span, "source_segments": reason.segments}
+        self.problem(reason, self.location(location, **scope, dictionary_path=path, **span))
+
     def visit(self, streams, scope, path, fallback, invocation, ancestry, *, replay):
         """Parse source once, then replay every invocation with active-ancestry cycles."""
         location = fallback["owner"]
@@ -866,11 +881,13 @@ class _ImageOccurrences:
                          and "Resources" not in streams[0].attrs and ancestry)
             if not inherited:
                 self.declarations(bundle, scope, invocation, active)
-            records, interpretation = self.parse(streams, bundle, location)
+            (records, sources, failure), interpretation = self.parse(streams, bundle, location)
+            if failure is not None:
+                self.unreadable(failure, location, scope, path)
             xobjects = self.value(bundle["values"].get("XObject", {}))
             if not isinstance(xobjects, dict):
                 raise BrewdocError("PDF XObject resources is not a dictionary")
-            for record in _located(*records):
+            for record in _located(records, sources):
                 location = self.location(record["segments"][0]["source"], operator=record["operator"],
                                          operator_ordinal=record["operator_ordinal"], operator_span=record["span"],
                                          source_segments=record["segments"])
@@ -888,14 +905,10 @@ class _ImageOccurrences:
                                              encoded_container_artifacts=encoded, decoded_container_artifacts=decoded)
                 elif record["operator"] == "Do":
                     self.drawing(record, scope, path, bundle, invocation, active, xobjects, replay, location)
-        except InspectionLimit:
-            raise
-        except ContentError as exc:
-            origin = exc.segments[0]["source"] if exc.segments else location
-            self.problem(str(exc), self.location(origin, **scope, dictionary_path=path,
-                                                decoded_span=exc.span, source_segments=exc.segments))
         except (BrewdocError, ValueError, UnicodeError, zlib.error) as exc:
-            self.problem(exc, self.location(location, **scope, dictionary_path=path))
+            if isinstance(exc, InspectionLimit) and not isinstance(exc, _StreamTooLarge):
+                raise
+            self.unreadable(exc, location, scope, path)
 
     def appearances(self, annotation, scope, path, fallback):
         """Visit every appearance key and named state, regardless of selected AS."""
@@ -1475,7 +1488,7 @@ def _pdf_view(source, pdf, context, document, inventory, image_cache, scan_embed
         except InspectionLimit as exc:
             if not _one_stream(context, exc):
                 raise
-            raise BrewdocError(str(exc)) from exc
+            raise _StreamTooLarge(str(exc)) from exc
 
     def text():
         return _page_text(pdf, page_rows, objects, components, streams, context, document, sources, replays)
