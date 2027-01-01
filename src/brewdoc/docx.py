@@ -18,7 +18,7 @@ from brewdoc._formula import _run_character, linear_formula, office_formula
 from brewdoc._symbols import symbol_text
 from brewdoc.common import (CONTENTS, OBJECT_KINDS, OBJECT_OMISSION, STYLE_OMISSION, UNDESCRIBED, UNNAMED, UNPRINTED,
                             BrewdocError, Rendered, Route, TextRun, _AddedCells, _alternate_branches, _assemble,
-                            _check_zip_members, _flat_list, _link_tokens, _list_marker, _local_name,
+                            _chart_parts, _check_zip_members, _flat_list, _link_tokens, _list_marker, _local_name,
                             _note_blocks, _object_line, _opc_main_part, _optional_xml_part, _part_at_objects,
                             _plain_line, _relationship_part, _resolve_ooxml_part, _run_label, _run_text,
                             _source_lines, _xml_part, _ZipBudget, new_tally, reading)
@@ -153,7 +153,9 @@ class _Document:
         self.cited: list[Element] = []                          # notes in reference order
         self.added = _AddedCells()
         optional: dict[str, Element | None] = {}
-        for relationship in self._resolve(package, part, root, budget):
+        relationships = self._resolve(package, part, root, budget)
+        self.charts = _chart_parts(relationships, part)         # by relationship id
+        for relationship in relationships:
             kind = relationship.get("Type", "").rpartition("/")[2]
             if kind not in ("styles", "numbering", "footnotes", "endnotes") or kind in optional:
                 continue
@@ -226,8 +228,9 @@ class _Document:
     def _text(self, runs: list[TextRun]) -> str:
         return _run_text(runs, self.tally, preserve_unicode=self.preserve_unicode) if runs else ""
 
-    def _record(self, drawing: Element) -> str:
-        """Describe a chart, a picture or a shape without text of its own, and count what stays unsaid."""
+    def _record(self, drawing: Element) -> list[tuple]:
+        """Describe a chart, a picture or a shape without text of its own, and count what stays unsaid.
+        The part of a chart follows its line."""
         parts, text = {_local_name(part.tag): part for part in drawing}, ""
         kind, properties, group = "Image", drawing, drawing.tag == VML + "group"
         if TAGS[drawing.tag] == "pic":            # one of a group
@@ -251,16 +254,19 @@ class _Document:
         if text and not group:
             if described - {text}:
                 self._count(UNPRINTED)
-            return ""
+            return []
         if described or kind in OBJECT_KINDS.values():
             fields = {"name": "" if kind == "Image" else properties.get("name"), "alt": alt or title,
                       "caption": title if alt else ""}
-            return _object_line(kind, **{key: self._plain(value) for key, value in fields.items()})
+            line = _object_line(kind, **{key: self._plain(value) for key, value in fields.items()})
+            part = self.charts.get(next((value for item in content for name, value in item.items()
+                                         if name.endswith("}id")), "")) if kind == "Chart" else None
+            return [("text", [line]), *([("chart", part)] if part else ())]
         if kind == "Image":
             self._count(UNDESCRIBED)
         elif not text and drawing.tag != VML + "group":      # the shapes of a VML group count on their own
             self._count(UNNAMED)
-        return ""
+        return []
 
     def _cite(self, kind: str, key: str | None) -> int:
         """Number a note at its first reference; return 0 when its text is missing."""
@@ -345,9 +351,7 @@ class _Document:
                         places.append(len(runs))
                     elif tag == "shape":          # what a floating group holds floats with it
                         floating.update(node.iter())
-                line = self._record(node)
-                if line:
-                    beside.append((len(runs), ("text", [line])))
+                beside += [(len(runs), block) for block in self._record(node)]
             elif tag == "textpath":               # the text of a WordArt shape
                 text = self._text([TextRun(node.get("string", ""))])
                 if text:
@@ -369,6 +373,8 @@ class _Document:
             beside = [(index, item) for index, item in beside if index > start]
             runs = [replace(run, bold=False, italic=False) for run in runs]
         listed = facts.kind and not heading and not in_cell
+        if story is not self.body or in_cell or listed:      # values stand only in the main text
+            beside = [(index, item) for index, item in beside if not (isinstance(item, tuple) and item[0] == "chart")]
         marker, label = _list_marker(facts.label) if listed else ("", facts.label.replace(BULLET, ""))
         text = self._text(runs)
         if facts.unnumbered and (text or beside):
@@ -400,7 +406,7 @@ class _Document:
             if node is None:
                 stack.pop()
             elif isinstance(node, tuple):
-                self.tally["text_regions"] += len(node[3]) if node[0] == "item" else node[0] != "title"
+                self.tally["text_regions"] += len(node[3]) if node[0] == "item" else node[0] not in ("title", "chart")
                 yield node
             elif isinstance(node, list):
                 stack.append((self._paragraph(node, story), story))
@@ -480,18 +486,25 @@ class _Document:
 def _render_doc(path: Path, _sheets=None, *, preserve_unicode: bool = True) -> Rendered:
     """Render the main story as heading chapters; the ZIP is closed before assembly."""
     tally, budget = new_tally(), _ZipBudget()
-    with reading(path, "document"), zipfile.ZipFile(path) as package:
-        _check_zip_members(package, budget)
-        part = _opc_main_part(package, budget)
-        root = _xml_part(package, part, budget)
-        body, *others = [child for child in root if child.tag in (W + "body", W_STRICT + "body")] or [None]
-        if body is None:
-            raise BrewdocError("no document body: %s carries no <w:body> in %s" % (path, part))
-        for other in others:                      # damaged files hold several; moved, not copied, to print once
-            body.extend(other)
-            other.clear()
-        document = _Document(package, part, root, body, budget, tally, preserve_unicode)
-    units = document.chapters()
+    with reading(path, "document"):
+        package = zipfile.ZipFile(path)
+    with package:
+        with reading(path, "document"):
+            _check_zip_members(package, budget)
+            part = _opc_main_part(package, budget)
+            root = _xml_part(package, part, budget)
+            body, *others = [child for child in root if child.tag in (W + "body", W_STRICT + "body")] or [None]
+            if body is None:
+                raise BrewdocError("no document body: %s carries no <w:body> in %s" % (path, part))
+            for other in others:                      # damaged files hold several; moved, not copied, to print once
+                body.extend(other)
+                other.clear()
+            document = _Document(package, part, root, body, budget, tally, preserve_unicode)
+        units = document.chapters()
+        if document.charts:                       # last, so that no chart costs a note or a cell
+            from brewdoc._ooxml_charts import fill_charts
+
+            fill_charts(units, package, budget, document.added, tally, lambda text: document._text([TextRun(text)]))
     found = ["%s: %d" % (name, count) if count else name for name, count in document.found.items()]
     return _assemble(path, ROUTE.name, ROUTE.unit_kind, len(units), units, tally, not_carried=ROUTE.not_carried,
                      preserve_unicode=preserve_unicode, escaped=True, found=found)

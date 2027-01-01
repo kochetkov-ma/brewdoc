@@ -7,7 +7,7 @@ BrewDoc reads 15 file endings, with `.htm` as a second name of `.html`. Each pag
 |---|---|---|
 | [PDF](pdf.md) `.pdf` | Headings, lists, tables, captions, form values, in reading order | Scans, pictures |
 | [Word](word.md) `.docx` | Headings, numbers, lists, tables, links, notes, formulas | Pictures, comments, page headers |
-| [Slides](slides.md) `.pptx` `.odp` | Titles, lists, tables, speaker notes | Pictures, chart values |
+| [Slides](slides.md) `.pptx` `.odp` | Titles, lists, tables, chart values (`.pptx`), speaker notes | Pictures, chart values (`.odp`) |
 | [Spreadsheets](spreadsheets.md) `.xlsx` `.xlsm` `.xlsb` `.xls` `.ods` | Cell values, dates, known units, merged ranges | Formulas in the text, colors, charts |
 | [OpenDocument text](opendocument.md) `.odt` | Same as Word | Same as Word |
 | [HTML](html.md) `.html` `.htm` | Headings, lists, tables, links, code, formulas | Menus, forms, scripts |

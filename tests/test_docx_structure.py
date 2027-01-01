@@ -10,6 +10,8 @@ import pytest
 
 import brewdoc
 from brewdoc import common, docx
+from chart_contract import (ASCII_CHART, ASCII_TABLE, CHART, LINE, NEWER, OMITTED, OMITTED_BESIDE_TABLES, OTHER, OTHER_TABLE, SIMPLE,
+                            SIMPLE_TABLE, TABLES, WITHOUT_TABLE, chart, omissions)
 from inspection_contract import rendering_result
 from table_contract import outcomes, refusal
 from test_documents import OMISSIONS
@@ -21,7 +23,8 @@ PICTURE = "http://schemas.openxmlformats.org/drawingml/2006/picture"
 STRICT = {W: "http://purl.oclc.org/ooxml/wordprocessingml/main",
           RELATIONS: "http://purl.oclc.org/ooxml/officeDocument/relationships",
           MATH: "http://purl.oclc.org/ooxml/officeDocument/math",
-          PICTURE: "http://purl.oclc.org/ooxml/drawingml/picture"}
+          PICTURE: "http://purl.oclc.org/ooxml/drawingml/picture",
+          CHART: "http://purl.oclc.org/ooxml/drawingml/chart"}
 NAMESPACES = " ".join('xmlns:%s="%s"' % item for item in {
     "w": W, "r": RELATIONS, "m": MATH, "pic": PICTURE, "v": "urn:schemas-microsoft-com:vml",
     "mc": "http://schemas.openxmlformats.org/markup-compatibility/2006",
@@ -30,12 +33,15 @@ NAMESPACES = " ".join('xmlns:%s="%s"' % item for item in {
 CONTENTS = "contents and figure lists, which repeat headings and captions"
 
 
-def word(path: Path, body: str, links=(), note_links=(), **parts: str) -> Path:
-    """Write a DOCX with optional parts and `(id, target)` external hyperlinks of the main part and its footnotes."""
+def word(path: Path, body: str, links=(), note_links=(), charts=(), **parts: str) -> Path:
+    """Write a DOCX with optional parts, `(id, target)` external hyperlinks of the main part and its footnotes,
+    and `(id, chart part or None, TargetMode)` charts of the main part."""
     related = "".join('<Relationship Id="p-%s" Type="%s/%s" Target="%s.xml"/>' % (name, RELATIONS, name, name)
                       for name in parts)
     external = ["".join('<Relationship Id="%s" Type="%s/hyperlink" Target="%s" TargetMode="External"/>'
                         % (key, RELATIONS, target) for key, target in owned) for owned in (links, note_links)]
+    external[0] += "".join('<Relationship Id="%s" Type="%s/chart" Target="charts/%s.xml" TargetMode="%s"/>'
+                           % (key, RELATIONS, key, mode) for key, _content, mode in charts)
     relationships = '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">%s</Relationships>'
     with zipfile.ZipFile(path, "w") as package:
         package.writestr("_rels/.rels", relationships % (
@@ -46,6 +52,8 @@ def word(path: Path, body: str, links=(), note_links=(), **parts: str) -> Path:
                          "<w:document %s><w:body>%s</w:body></w:document>" % (NAMESPACES, body))
         for name, content in parts.items():
             package.writestr("word/%s.xml" % name, "<w:%s %s>%s</w:%s>" % (name, NAMESPACES, content, name))
+        for key, content in [(key, content) for key, content, _mode in charts if content is not None]:
+            package.writestr("word/charts/%s.xml" % key, content)
     return path
 
 
@@ -563,3 +571,125 @@ def test_cells_added_to_tables_are_limited_for_the_whole_document(tmp_path, monk
     actual, expected_results = outcomes(wanted, at_the_limit)
     # THEN the exact number gives complete tables and one more is refused by name
     assert actual == expected_results, "the limit must be exact and count all tables together"
+
+
+def charted(key="rChart") -> str:
+    """Return a run with a chart that names its part by relationship."""
+    return drawing("chart", 'name="G" descr="Sales"', '<c:chart xmlns:c="%s" r:id="%s"/>' % (CHART, key))
+
+
+def beside(content, mode="Internal"):
+    """Return the source and parts of one chart between two paragraphs."""
+    return par("Before") + par(charted()) + par("After"), {"charts": [("rChart", content, mode)]}
+
+
+def either(*runs):
+    """Return a run with the object of the first run and what older programs show instead."""
+    return "<w:r><mc:AlternateContent><mc:Choice>%s</mc:Choice><mc:Fallback>%s</mc:Fallback></mc:AlternateContent></w:r>" % tuple(
+        item.removeprefix("<w:r>").removesuffix("</w:r>") for item in runs)
+
+
+NEWER_CHART = charted().replace(CHART, NEWER)
+GROUPED = drawing("wordprocessingGroup", 'name="Group"', (
+    '<wpg:wgp xmlns:wpg="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup"><wpg:graphicFrame>'
+    '<a:graphic><a:graphicData uri="%s"/></a:graphic></wpg:graphicFrame></wpg:wgp>') % NEWER)
+
+
+# name: (source, parts, blocks, tables, text regions).
+CHARTS = {
+    **{name: (*beside(part), ["Before", LINE, table, "After"], 1, 3) for name, (part, table) in TABLES.items()},
+    **{name: (*beside(part), ["Before", LINE, "After"], 0, 3) for name, part in WITHOUT_TABLE.items()},
+    "external-target": (*beside(SIMPLE, "External"), ["Before", LINE, "After"], 0, 3),
+    "newer-charts-with-a-picture-and-a-notice": (
+        par(either(NEWER_CHART, drawing("picture", 'descr="Old"', picture("")))) + par(either(NEWER_CHART, run("Notice"))),
+        {}, ['Image: alt="Old"', "Notice"], 0, 2),
+    "newer-chart-in-a-group-with-a-notice": (par(either(GROUPED, box(par("Notice")))), {}, ["Notice"], 0, 1),
+    "relationship-id-used-twice": (
+        par(charted()), {"charts": [("rChart", SIMPLE, "Internal"), ("rChart", None, "Internal")]}, [LINE], 0, 1),
+    "missing-relationship": (par("Before") + par(charted("rNone")), beside(SIMPLE)[1], ["Before", LINE], 0, 2),
+    "between-words-of-a-paragraph": (
+        par(run("Before ") + charted() + run("after")), beside(SIMPLE)[1], ["Before after", LINE, SIMPLE_TABLE], 1, 2),
+    "two-charts-keep-their-parts": (
+        par(charted("rTwo")) + par(charted("rOne")), {"charts": [("rOne", SIMPLE, "Internal"), ("rTwo", OTHER, "Internal")]},
+        [LINE, OTHER_TABLE, LINE, SIMPLE_TABLE], 2, 2),
+    "in-a-cell": (table(row(cell(par(charted())), cell("x"))), beside(SIMPLE)[1], ["| %s | x |\n| --- | --- |" % LINE], 1, 0),
+    "in-a-list-item": (listed(charted(), 1), {**beside(SIMPLE)[1], "numbering": LISTS}, ["1. " + LINE], 0, 1),
+    # The note has no relationship of this name, so the chart of the document is not its own.
+    "in-a-note-without-the-relationship": (
+        par(run("Text") + cite("footnote", 1)), {**beside(SIMPLE)[1], "footnotes": note("footnote", 1, par("Aside"), par(charted()))},
+        ["Text[^1]", "[^1]: Aside", "    " + LINE], 0, 3),
+}
+PRINTED = {*TABLES, "between-words-of-a-paragraph", "two-charts-keep-their-parts"}
+
+
+@pytest.mark.parametrize("namespaces", [{}, STRICT], ids=["transitional", "strict"])
+def test_docx_chart_values_become_a_table_only_in_body_paragraphs(tmp_path, namespaces):
+    # GIVEN charts with readable and unusable parts in paragraphs, a cell, a list and a note
+    def converted(source, parts):
+        path = word(tmp_path / "sample.docx", source, **parts)
+        with zipfile.ZipFile(path) as package:
+            members = {member: package.read(member).decode() for member in package.namelist()}
+        with zipfile.ZipFile(path, "w") as package:
+            for member, text in members.items():
+                package.writestr(member, reduce(lambda text, names: text.replace(*names), namespaces.items(), text))
+        code, receipt, markdown = rendering_result(brewdoc.run(path))
+        return (code, receipt["tables"], receipt["text_regions"], receipt["not_carried"], omissions(markdown),
+                markdown[markdown.index('<a id="brewdoc-chapter-000001"></a>'):])
+
+    wanted = {}
+    for name, (source, parts, blocks, tables, regions) in CHARTS.items():
+        carried = [OMITTED_BESIDE_TABLES if name in PRINTED else OMITTED, *OMISSIONS[1:]]
+        wanted[name] = source, parts, (0, tables, regions, carried, carried, expected(blocks)[0])
+    # WHEN the public service renders each document
+    actual, results = outcomes(wanted, converted)
+    # THEN stored values follow the line of their chart, and any other chart keeps that line alone
+    assert actual == results, "chart values must stand under their own series or not at all"
+
+
+@pytest.mark.parametrize("limit", ["consumed_bytes", "total_elements", "total_characters"])
+def test_docx_charts_never_use_up_the_limits_of_notes(tmp_path, monkeypatch, limit):
+    # GIVEN a document whose styles, numbering and notes just fit a limit without the part of its chart
+    source = styled("Kop", "kop") + par(charted()) + listed(run("Item") + cite("footnote", 1), 1)
+    parts, spent = {name: content for name, content in WHOLE.items() if name != "links"}, []
+    charge = common._ZipBudget.charge
+    monkeypatch.setattr(common._ZipBudget, "charge", lambda self, key, amount, part: (
+        charge(self, key, amount, part), spent.append(getattr(self, key)) if key == limit else None))
+    docx._render_doc(word(tmp_path / "missing.docx", source, charts=[("rChart", None, "Internal")], **parts))
+    path, used = word(tmp_path / "sample.docx", source, charts=[("rChart", SIMPLE, "Internal")], **parts), spent[-1]
+
+    def converted():
+        markdown, tally = docx._render_doc(path)[:2]
+        return markdown[markdown.index('<a id="brewdoc-chapter-000001"></a>'):], tally["tables"]
+
+    # WHEN the chart part is there, first with room and then without
+    unlimited = converted()
+    monkeypatch.setitem(common.ZIP_XML_LIMITS, limit, used)
+    limited = converted()
+    # THEN only the values of the chart give way
+    assert (unlimited, limited) == (
+        (expected(["## Kop", LINE, SIMPLE_TABLE, "1. Item[^1]", "[^1]: Aside"])[0], 1),
+        (expected(["## Kop", LINE, "1. Item[^1]", "[^1]: Aside"])[0], 0)), "a chart must never cost a note or a style"
+
+
+def test_docx_charts_take_only_the_empty_cells_that_tables_leave(tmp_path, monkeypatch):
+    # GIVEN a chart without its middle point before a table that needs one empty cell
+    gap = chart({0: "Q1", 1: "Q2", 2: "Q3"}, ("Sales", {0: "7", 2: "9"}))
+    path = word(tmp_path / "sample.docx", par(charted()) + SHORT, charts=[("rChart", gap, "Internal")])
+    filled, actual = "| a | b |\n| --- | --- |\n| c |  |", []
+    # WHEN the file may add many empty cells, and then one
+    for amount in (common.ADDED_CELLS, 1):
+        monkeypatch.setattr(common, "ADDED_CELLS", amount)
+        actual.append(docx._render_doc(path)[0].partition('"Body"\n\n')[2])
+    # THEN the table of the document comes first and the chart falls back to its line
+    assert actual == ["%s\n\n|  | Sales |\n| --- | --- |\n| Q1 | 7 |\n| Q2 |  |\n| Q3 | 9 |\n\n%s\n" % (LINE, filled),
+                      "%s\n\n%s\n" % (LINE, filled)], "a chart must not make a document refuse"
+
+
+def test_docx_chart_table_has_ascii_text_in_the_ascii_output(tmp_path):
+    # GIVEN a chart whose names, unit and category hold signs that ASCII lacks
+    path = word(tmp_path / "sample.docx", par(charted()), charts=[("rChart", ASCII_CHART, "Internal")])
+    # WHEN the legacy wrapper renders it
+    markdown, tally = brewdoc.render_doc(path)
+    # THEN the same table stands in ASCII and nothing counts as lost
+    assert (markdown.partition('"Body"\n\n')[2], tally["tables"], tally["dropped"]["non_ascii_replaced"]) == (
+        "%s\n\n%s\n" % (LINE, ASCII_TABLE), 1, 0), "a chart table must keep its values in ASCII"
