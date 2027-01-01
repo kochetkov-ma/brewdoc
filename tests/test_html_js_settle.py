@@ -1056,7 +1056,7 @@ def test_request_301_fails_alone(monkeypatch, hints, more):
     assert (limited, sorted(calls[301:])) == ((0, whole | {
         'reason': whole['reason'].partition('. Partial')[0] + '. Partial page capture. Some content may be missing.',
         'acquisition': acquisition | {
-            'capture_status': 'partial', 'first_cause': cause('limit', 'requests'), 'causes': [cause('limit', 'requests')], 'error_count': 1,
+            'capture_status': 'partial', 'first_cause': cause('limit', 'requests'), 'causes': [cause('limit', 'requests'), *acquisition['causes']], 'error_count': 1,
             'errors': [{'category': 'ancillary_transport_failed', 'resource_url': SITE + 'data/299'}],
             'counts': acquisition['counts'] | {'requests': 300}}}, text),
         sorted([SITE, *('%sdata/%d' % (SITE, index) for index in range(299))])), 'one request too many must not cost the page'
