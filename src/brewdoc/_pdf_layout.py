@@ -793,3 +793,10 @@ def continued(first: Part, second: Part) -> Part | None:
         return None
     return second._replace(header=first.header or second.header, headed=first.headed or second.headed,
                            number=first.number or second.number)
+
+
+def foreign_titles(breaks: dict[str, Part], margins: list[list[Line]]) -> set[str]:
+    """Notices whose second part stands under a margin line of no other page: a title of its own, no running head."""
+    pages = Counter(text for page in margins for text in {line.text for line in page}) if breaks else {}
+    return {note for note, part in breaks.items() if any(
+        margin and any(map(str.isalpha, text)) and not CONTINUED_RE.search(text) and pages[text] < 2 for text, margin in part.above)}
