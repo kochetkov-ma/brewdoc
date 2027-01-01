@@ -76,7 +76,8 @@ def choose(page: View, last: View | None, fullest: View | None, run: Run | None,
             if not new.converts:
                 new = page
         check, settled = new.check, run.settled
-        if shell and fullest and (check.kind == "shell" or check.captcha or check.kind is None and not new.holds) and stands(fullest):
+        if shell and fullest and (check.kind == "shell" or check.captcha or check.kind is None and not new.holds) and (
+                stands(fullest) and fullest.sound):
             new, settled, earlier = fullest, False, True  # Row 2: a shell had nothing to lose. The check still stands on the last state.
             check = replace(fullest.check, captcha=fullest.check.captcha or check.captcha)
         kind = "javascript_dom" if earlier else run.fallback or "javascript_dom"
@@ -89,8 +90,8 @@ def choose(page: View, last: View | None, fullest: View | None, run: Run | None,
                 return as_loaded("withdrawn", check.captcha or login, doubt=doubt)
         if before.thin and (check.kind or late() or not (enriched(page, new) or outdates(page, new))):  # Row 4. The comparison itself takes seconds.
             return as_loaded("withdrawn", check.captcha or login, doubt=bool(check.captcha or login))
-        waited = plain and run.timers_ignored and (login or _scripts_lost_text(page, new, strict=True))
-        if waited:  # Row 5: a timer that never ran could have shown the text again. A mere label still gives way in row 10a.
+        waited = plain and run.timers_ignored and (login or _scripts_lost_text(page, new, strict=True)) and page.sound
+        if waited:  # Row 5: a timer that never ran could have shown the text again.
             new, kind, dropped, check = page, "initial_html_content_fallback", check.captcha, before
             login = rendered = None
         if login:  # Row 6
@@ -99,11 +100,12 @@ def choose(page: View, last: View | None, fullest: View | None, run: Run | None,
             check, dropped = before, login
         if rendered and (
                 new.route == page.url and new.styles == page.styles and (
-                    before.kind is None and check.old_browser and not before.old_browser
-                    or _primary_collapsed(before, check, page.html, new.html)
+                    (before.kind is None and check.old_browser and not before.old_browser
+                     or _primary_collapsed(before, check, page.html, new.html)) and page.sound
                     or check.kind is None and _failed_startup(run.partial, run.errors, before, check))):  # Row 7
             return as_loaded("restored", check.captcha, earlier, doubt)
-        if rendered and plain and (not before.captcha and check.captcha and not enriched(page, new) or _scripts_lost_text(page, new)):  # Row 8
+        if rendered and plain and (not before.captcha and check.captcha and not enriched(page, new)
+                                   or _scripts_lost_text(page, new)) and page.sound:  # Row 8
             return as_loaded("restored", check.captcha)
         if shell and check.kind is None:
             notice, offer = only_notice(new.shown, new.route), data()

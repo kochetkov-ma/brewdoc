@@ -30,7 +30,7 @@ By default and with `--render-js auto` one of these is enough:
 - Short page: The main section has under 300 characters, an empty `div`, list, section or table with an `id` or `class`, and a script file that is no known tracker. Or it has under 1,000 characters and a loading text or a part marked `aria-busy="true"`. Or the page has under ten words, no number, and an inline script that opens an address: with a script file or module it has little text. Without one, a page that says only `If you are not redirected automatically, follow the link` also counts, and only a page with content replaces it. That link's address is then not printed.
 - Page with little text: It is not short, the main section has under 400 characters, or under 1,500 and ten such empty places, the page under 20,000 and 10,000 tags (`<` in its HTML), and such a script file.
 
-On the last two kinds scripts can only add text. New text of a short page replaces its `<noscript>` text, a page with little text keeps it, unless it names JavaScript without a number or mail address. Known trackers get no request from these pages, except on their own site. If a script's server is silent, both wait up to [12 seconds](#when-the-capture-ends), but not with `--no-render-js`.
+On the last two kinds scripts can only add text. On a short page it replaces `<noscript>` text, one with little text keeps it, unless it names JavaScript without a number or mail address. Known trackers get no request from these pages, except on their own site. If a script's server is silent, both wait up to [12 seconds](#when-the-capture-ends), but not with `--no-render-js`.
 
 - A short page is kept as loaded if words, links, table cells or numbers disappear, unless it had under ten words, no number, and gets 20 times as many: `partial`. Unfilled `{{…}}` does not count as words, but then at least 100 must come. If nothing changes or still loads, it is `static`.
 - A page with little text changes only if all words stay, each number in its paragraph or row, and new text comes, not just a button, login, error or cookie notice. Else it is `static`, also if a script leads away and BrewDoc [stays](web.md#redirects), but `partial` if it still loads or after a captcha or login. A covered mail address (`[email protected]`) may become the real one.
@@ -52,7 +52,7 @@ While a page waits for a script file or data, BrewDoc loads in parallel: script 
 
 - At most 12 load at once, 6 per scheme and host, plus the one a script waits for. Up to 32 wait until a script asks, at most 24 of them imports or links, 16 links. At 32 MiB of answers this pauses.
 - Up to 300 files no script asks for come on top of the [300 requests](limits.md#web-addresses). A POST sent ahead counts in `sent` of the [receipt](receipt.md#web-addresses).
-- As in browsers, requests sent ahead lack cookies set later.
+- Requests sent ahead lack cookies set later.
 - Script requests to other `.local` hosts fail without a lookup.
 - `import()` and style sheets load one by one.
 
@@ -69,7 +69,7 @@ After 200 timers it looks for text only every tenth one and before requests: bri
 
 With nothing left or failed, the capture is `settled`, else `partial`.
 
-**Page time** is a clock of its own: 100 ms for the start and each request, a little for script work. Idle, it jumps to the next timer, however busy the computer is. `Date` starts at the real date in your time zone.
+**Page time** is a clock of its own: 100 ms for the start and each request, a little for script work. Idle, it jumps to the next timer. `Date` starts at the real date in your time zone.
 
 12 seconds after the call starts, or half of `--timeout` if less, plus up to a third of it for POSTs, BrewDoc takes the page as is.
 
@@ -190,7 +190,7 @@ With `always` and a main section of 300 characters or more the scripted page win
 - a translation with the same numbers
 - up to 8 words without a number or table cell, if the page grew by ten times as much
 
-Else the loaded page wins, `partial`, also if a tab, filter or page number added text. Under 300 the scripted page wins unless empty or only an English label like `Something went wrong` or `Loading…`. Default: [other rules](#when-scripts-run).
+Else the loaded page wins, `partial`, also if a tab, filter or page number added text. Labels, unfilled `{{…}}` and mere demands for JavaScript never come back. Under 300 the scripted page wins unless empty or only an English label like `Loading…`. Default: [other rules](#when-scripts-run).
 
 ### Pages that start empty
 

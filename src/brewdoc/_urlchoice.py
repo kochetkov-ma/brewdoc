@@ -19,8 +19,8 @@ from brewdoc import _urlpage, htmltext
 from brewdoc._htmltree import _BREAKS
 from brewdoc._urlnotice import (_AGREE, _AMOUNT, _CONSENT_NAMES, _COOKIES, _NOTICE_WORDS, _far_from_cookies, _read_notice, _text_of,
                                  holds_content)
-from brewdoc._urlpage import (_DIALOGS, _EMBEDDED_TEXT_LIMIT, _LETTERS, _OLD_BROWSER, _PARTS, _SPARSE_TEXT_LIMIT, _UNFILLED, _WORDS, PageCheck,
-                              _count_words, _fallback_in_body, _inherited, _lacks_text, _main_area, _page_body, _page_check, _page_nodes,
+from brewdoc._urlpage import (_ASKS_FOR_JAVASCRIPT, _DIALOGS, _EMBEDDED_TEXT_LIMIT, _LETTERS, _NO_JAVASCRIPT, _OLD_BROWSER, _PARTS, _SPARSE_TEXT_LIMIT, _UNFILLED, _WORDS,
+                              PageCheck, _count_words, _fallback_in_body, _inherited, _lacks_text, _main_area, _page_body, _page_check, _page_nodes,
                               _page_parts, _page_units, _says_little, _unscripted)
 from brewdoc.common import BrewdocError, LatePattern, new_tally
 
@@ -44,6 +44,8 @@ _ASKS_FOR_BROWSER = LatePattern(
     r"(?:(?:sorry|warning)[,:!.]? )?(?:your|this) (?:(?:web|current|internet) )*browser(?: version)? is "
     r"(?:unsupported|not supported|no longer supported|out of date|outdated|too old)[.!]?"
     r"(?: (?:please|to continue,?) (?:update|upgrade|switch|change|install|download|use|try) ?[^.!?\d]{0,80}[.!]?)?", re.I)
+# A text of up to so many words that holds one of the fixed phrases for it only demands JavaScript.
+_DEMAND = 20
 # Labels beside unfilled templates count as at least so many words, else one new word would replace them.
 _LABELS = 5
 # The whole text of a page that failed or still loads, also as a heading. Any other word may be content.
@@ -287,6 +289,16 @@ class View:
         return holds_content(self.shown, self.route)
 
     @cached_property
+    def sound(self) -> bool:
+        """Tell whether it may take the place of a later state: beside notices, labels, templates and demands it says something.
+        Ask it last, because it converts the page."""
+        if not self.holds:
+            return False
+        page, base = self.snapshot()
+        words = _words(_page_units(_page_body(page), base.partition("#")[0], skip=_says_nothing)[0])
+        return not all(map(_MARK.fullmatch, words)) and not self.is_label
+
+    @cached_property
     def converts(self) -> bool:
         """Tell whether conversion succeeds and finds something to read."""
         try:
@@ -426,6 +438,14 @@ def _unfilled(text: str) -> bool:
     """Tell whether a text is mostly templates that no script filled: no number and no more words than templates beside them."""
     rest, count = _UNFILLED.subn(" ", text) if "{{" in text else (text, 0)
     return count > 0 and not any(map(str.isdigit, rest)) and len(_WORDS.findall(rest)) <= count
+
+
+def _says_nothing(text: str) -> bool:
+    """Tell an unfilled template or a whole demand for JavaScript or another browser from content."""
+    text = " ".join(text.split())
+    return bool(_unfilled(text) or _ASKS_FOR_BROWSER.fullmatch(text) or "javascript" in text.lower() and (
+        _ASKS_FOR_JAVASCRIPT.fullmatch(text) or _count_words(text) <= _DEMAND and not any(map(str.isdigit, text))
+        and any(demand in text.lower() for demand in _NO_JAVASCRIPT)))
 
 
 def outgrown(old: View, new: View) -> bool:
