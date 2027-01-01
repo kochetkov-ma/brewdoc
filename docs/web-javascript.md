@@ -13,7 +13,7 @@ Scripts run in QuickJS-NG, LinkeDOM builds the page. No download, browser, layou
 |---|---|
 | Python package on Windows x64, macOS with Apple Silicon, Linux x64 and ARM64 (glibc and Alpine) | Yes |
 | Standalone, npm and Homebrew | Yes |
-| Intel Mac, 32-bit or free-threaded Python | Not supported |
+| Intel Mac, 32-bit or free-threaded Python | No |
 
 Without the engine the default mode converts what the page holds, as `partial`, or `static` if it has [little text](#when-scripts-run). `--render-js auto` and `always` give an error.
 
@@ -30,10 +30,11 @@ By default and with `--render-js auto` one of these is enough:
 - Short page: The main section has under 300 characters, an empty `div`, list, section or table with an `id` or `class`, and a script file that is no known tracker. Or it has under 1,000 characters and a loading text or a part marked `aria-busy="true"`. Or the page has under ten words, no number, and an inline script that opens an address: with a script file or module it has little text. Without one, a page that says only `If you are not redirected automatically, follow the link` also counts, and only a page with content replaces it. That link's address is then not printed.
 - Page with little text: It is not short, the main section has under 400 characters, or under 1,500 and ten such empty places, the page under 20,000 and 10,000 tags (`<` in its HTML), and such a script file.
 
-On the last two kinds scripts can only add text. New text of a short page replaces its `<noscript>` text, a page with little text keeps it, unless it names JavaScript without a number or mail address. Known trackers get no request from these pages, except on their own site. If a script's server does not answer, both kinds wait up to [12 seconds](#when-the-capture-ends). `--no-render-js` avoids this.
+On the last two kinds scripts can only add text. New text of a short page replaces its `<noscript>` text, a page with little text keeps it, unless it names JavaScript without a number or mail address. Known trackers get no request from these pages, except on their own site. If a script's server is silent, both wait up to [12 seconds](#when-the-capture-ends), but not with `--no-render-js`.
 
 - A short page is kept as loaded if words, links, table cells or numbers disappear, unless it had under ten words, no number, and gets 20 times as many: `partial`. Unfilled `{{…}}` does not count as words, but then at least 100 must come. If nothing changes or still loads, it is `static`.
 - A page with little text changes only if all words stay, each number in its paragraph or row, and new text comes, not just a button, login, error or cookie notice. Else it is `static`, also if a script leads away and BrewDoc [stays](web.md#redirects), but `partial` if it still loads or after a captcha or login. A covered mail address (`[email protected]`) may become the real one.
+- If it only asks for another browser, a page 20 times as long replaces it.
 
 A captcha page is read: `partial`, named in `challenge`. The captcha stays, but never replaces earlier text.
 
@@ -64,13 +65,13 @@ Scripts are done when no request is open, no script waits and no timer is due wi
 
 Animation frames and intervals of up to 100 ms run for up to 3 seconds of page time or 100 timers, but stop before a timer due in over 500 ms.
 
-After 200 timers it looks for text only every tenth timer and before requests, and may miss brief text.
+After 200 timers it looks for text only every tenth one and before requests: brief text may be missed.
 
 With nothing left or failed, the capture is `settled`, else `partial`.
 
-**Page time** is a clock of its own: 100 ms for the start and each request, a little for script work. When idle it jumps to the next timer, so a busy computer does not decide which timers run. `Date` starts at the real date in your time zone.
+**Page time** is a clock of its own: 100 ms for the start and each request, a little for script work. Idle, it jumps to the next timer, however busy the computer is. `Date` starts at the real date in your time zone.
 
-12 seconds after the start of the call, or half of `--timeout` if less, plus up to a third of it for POSTs, BrewDoc takes the page as it is.
+12 seconds after the call starts, or half of `--timeout` if less, plus up to a third of it for POSTs, BrewDoc takes the page as is.
 
 ## Why a capture is partial
 
@@ -83,7 +84,7 @@ With nothing left or failed, the capture is `settled`, else `partial`.
 - On a short page a part of the main section is still `aria-busy="true"`.
 - `pending` shows something left: a timer due in over 500 ms, a repeating timer after its first tick, an animation frame or an open promise.
 
-`errors` in the [receipt](receipt.md#web-addresses) names each problem as `category`:
+`errors` in the [receipt](receipt.md#web-addresses) names problems as `category`:
 
 - `script_execution_failed`: A script stopped with an error
 - `javascript_callback_failed`: So did a timer or event function
@@ -171,11 +172,11 @@ A page without text is an [error](web.md#what-is-still-an-error). A caught error
 
 The others mean the original page:
 
-- `initial_html_timeout_fallback`: The engine did not answer in time
+- `initial_html_timeout_fallback`: Engine did not answer in time
 - `initial_html_heap_fallback`: Scripts used up their memory, or gave over 8 MiB of text at once
 - `initial_html_job_fallback`: Too many promise jobs or messages
 - `initial_html_storage_fallback`: Scripts stored too much
-- `initial_html_script_size_fallback`: Its scripts are too large
+- `initial_html_script_size_fallback`: Scripts too large
 - `initial_html_bytes_fallback`: Answers passed 32 MiB
 - `initial_html_dom_fallback`: Scripts made the page unsafe to read
 - `initial_html_content_fallback`: The scripted one lacks a part

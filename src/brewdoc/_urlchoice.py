@@ -39,6 +39,11 @@ _GROWTH = 10
 _WHOLE = 100
 # A page of a few words is a shell beside one with so many times more. A longer page than this is more than a barrier.
 _OUTGROWN, _BARRIER = 20, 400
+# A whole text that only asks for another browser. Words before or after it, as in an article about that, are content.
+_ASKS_FOR_BROWSER = LatePattern(
+    r"(?:(?:sorry|warning)[,:!.]? )?(?:your|this) (?:(?:web|current|internet) )*browser(?: version)? is "
+    r"(?:unsupported|not supported|no longer supported|out of date|outdated|too old)[.!]?"
+    r"(?: (?:please|to continue,?) (?:update|upgrade|switch|change|install|download|use|try) ?[^.!?\d]{0,80}[.!]?)?", re.I)
 # Labels beside unfilled templates count as at least so many words, else one new word would replace them.
 _LABELS = 5
 # The whole text of a page that failed or still loads, also as a heading. Any other word may be content.
@@ -431,6 +436,18 @@ def outgrown(old: View, new: View) -> bool:
     least = len(had) if len(had) == len(_page_parts(first, start)[0]) else max(len(had), _LABELS)
     return (_says_little(had) and len(_page_parts(page, base)[0]) >= _OUTGROWN * least
             and not shows_barrier(page, new.route))
+
+
+def outdates(old: View, new: View) -> bool:
+    """Tell whether scripts put a long readable page in place of a mere demand for another browser. One word may stand beside it."""
+    page = old.snapshot(scripting=False)[0]
+    texts = [text for node in _page_nodes(_page_body(page)) if (text := " ".join(_text_of(node).split()))]
+    beside = [text for text in texts if not _ASKS_FOR_BROWSER.fullmatch(text)]
+    if len(beside) == len(texts) or _unscripted(page) or len(beside) > 1 or any(
+            len(_WORDS.findall(text)) > 1 or any(map(str.isdigit, text)) for text in beside):
+        return False
+    return (new.converts and len(_page_parts(*new.snapshot())[0]) >= _OUTGROWN * len(_page_parts(page)[0])
+            and not shows_barrier(new.shown, new.route))
 
 
 def enriched(loaded: View, scripted: View) -> bool:

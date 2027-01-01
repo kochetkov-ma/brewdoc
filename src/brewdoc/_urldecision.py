@@ -10,8 +10,8 @@ from functools import cache
 from typing import NamedTuple
 
 from brewdoc import _urlpage
-from brewdoc._urlchoice import (View, _scripts_lost_text, _shell_content, _stands_for, enriched, may_replace, outgrown, readable_words,
-                                text_before)
+from brewdoc._urlchoice import (View, _scripts_lost_text, _shell_content, _stands_for, enriched, may_replace, outdates, outgrown,
+                                readable_words, text_before)
 from brewdoc._urlnotice import only_notice
 from brewdoc._urlpage import PageCheck, _failed_startup, _primary_collapsed, _script_gain
 
@@ -87,7 +87,7 @@ def choose(page: View, last: View | None, fullest: View | None, run: Run | None,
             doubt = (gain is False or bool(check.captcha) or loading or run.unanswered or gain is None and not run.quiet)
             if not gain and not (gain is False and check.kind is None and not check.asks and outgrown(page, new)):
                 return as_loaded("withdrawn", check.captcha or login, doubt=doubt)
-        if before.thin and (check.kind or late() or not enriched(page, new)):  # Row 4. The comparison itself takes seconds.
+        if before.thin and (check.kind or late() or not (enriched(page, new) or outdates(page, new))):  # Row 4. The comparison itself takes seconds.
             return as_loaded("withdrawn", check.captcha or login, doubt=bool(check.captcha or login))
         waited = plain and run.timers_ignored and (login or _scripts_lost_text(page, new, strict=True))
         if waited:  # Row 5: a timer that never ran could have shown the text again. A mere label still gives way in row 10a.
