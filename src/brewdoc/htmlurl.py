@@ -254,7 +254,7 @@ def rescue(call: Call, acquisition: dict, stage: str, reason: str) -> Outcome | 
     before, last = acquisition.copy(), call.chain.pages[-1]
     # Without a version no scripts of the page ran, also with `always`.
     runs = {id(page): copy.deepcopy({name: page.receipt[name] for name in _RUN}) | (
-        {} if (page.receipt["engine"] or {}).get("version") else {"mode": "static", "engine": None}) for page in call.chain.pages}
+        {} if (page.receipt["engine"] or {}).get("version") else _inert_fields()) for page in call.chain.pages}
     pages, owners, sound, flat, less = call.chain.pages, {}, [], [], {}
     over = re.match("HTML .* limit exceeded|URL snapshot byte limit", reason) is not None
     for owner in pages:
@@ -311,9 +311,10 @@ def rescue(call: Call, acquisition: dict, stage: str, reason: str) -> Outcome | 
             lacks.append((lack, address))
         if lack == "plain_text_only" and len(state.html) > _urlpolicy._BODY_LIMIT:
             lacks.append(("page_cut", address))
-        styled = None if lack == "plain_text_only" else _styled(state.sheets)
+        styled, known = None if lack == "plain_text_only" else _styled(state.sheets), copy.copy(owner.known)
+        known.scripted = acquisition["mode"] == "javascript"
         try:
-            result = _convert(call, acquisition, owner.known, Printable(snapshot, kind, suffix, state.notes),
+            result = _convert(call, acquisition, known, Printable(snapshot, kind, suffix, state.notes),
                               Rescued(tuple(lacks), owner.challenge or last.challenge, styled))
         except (BrewdocError, OSError):
             continue
