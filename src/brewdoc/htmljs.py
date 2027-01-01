@@ -207,11 +207,13 @@ def _receive(channel, limit=IPC_LIMIT):
     return record
 
 
-def _cut(channel):
+def _cut(channel, stop):
     """End a blocked read or write of the parent; Windows delivers whole messages, so only its writes can stall."""
     if sys.platform == 'win32':
-        if (write := channel._send_ov) is not None:  # `close` of the standard library ends a write the same way.
-            write.cancel()
+        while not (stop.is_set() or channel.closed):  # A write can be recorded, or start, after the first look.
+            if (write := channel._send_ov) is not None:  # `close` of the standard library ends a write the same way.
+                write.cancel()
+            stop.wait(0.05)
     else:
         with contextlib.suppress(OSError), socket.socket(fileno=os.dup(channel.fileno())) as end:
             end.shutdown(socket.SHUT_RDWR)
@@ -464,13 +466,13 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
                 cancelled = True
             except (ProcessLookupError, PermissionError):
                 pass
-    def expire():
-        """Stop the worker and, if it survives, end every wait for the rest of a record."""
+    def expire(stop):
+        """Stop the worker and, if it survives, end every wait for the rest of a record until `stop` is set."""
         terminate()
         try:
             process.wait(1)
         except subprocess.TimeoutExpired:
-            _cut(parent)
+            _cut(parent, stop)
     def ran_out():
         """Tell whether time ended the worker: our own kill, or its exit when its processor time was used up."""
         with cancellation_lock:  # The effect of a kill in progress can be visible before it is recorded.
@@ -483,8 +485,17 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
         """Write to the worker; if it is gone, the next read finds the reason."""
         with contextlib.suppress(OSError):
             _send(parent, record, limit)
-    watchdog = threading.Timer(max(0, recovery_deadline - time.monotonic()), expire)
-    watchdog.start()
+    def watch():
+        """Start a watchdog and return what ends it: its stop event comes first, else the join can hang."""
+        stop = threading.Event()
+        watchdog = threading.Timer(max(0, recovery_deadline - time.monotonic()), lambda: expire(stop))
+        watchdog.start()
+        def end():
+            stop.set()
+            watchdog.cancel()
+            watchdog.join()
+        return end
+    end_watchdog = watch()
     try:
         tell({'source': source, 'url': final_url, 'soft_window': soft_window,
               'deadline': deadline, 'content_targets': content_targets, 'user_agent': user_agent, 'allow_post': allow_post,
@@ -592,12 +603,9 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
                     notified = True
                     timing_stop = True
                     received_at = time.monotonic()
-                    watchdog.cancel()
-                    watchdog.join()
+                    end_watchdog()
                     recovery_deadline = min(recovery_deadline, offered, received_at + 1)
-                    if not cancelled:
-                        watchdog = threading.Timer(max(0, recovery_deadline - time.monotonic()), expire)
-                        watchdog.start()
+                    end_watchdog = watch()  # Also after a kill request, which the worker can survive.
             elif message.get('kind') == 'result':
                 result = message.get('result')
                 _validate_capture(result, soft_window, final_url)
@@ -626,8 +634,7 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
             else:
                 raise BrewdocError('JS resource IPC kind invalid')
     finally:
-        watchdog.cancel()
-        watchdog.join()
+        end_watchdog()
         try:
             process.wait(0.1)
         except subprocess.TimeoutExpired:
