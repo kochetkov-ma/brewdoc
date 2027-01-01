@@ -123,7 +123,7 @@ def _presentation_part(package: zipfile.ZipFile, budget: _ZipBudget) -> str:
     return _resolve_ooxml_part("", relationship.attrib.get("Target", ""))
 
 
-def _required_target(relationships: tuple[ET.Element, ...], relation_id: str,
+def _required_target(relationships: Iterable[ET.Element], relation_id: str,
                      allowed_types: set[str], source_part: str, noun: str,
                      *, external: bool = False) -> tuple[str, ET.Element]:
     """Resolve one exact typed relationship after rejecting ambiguity and unsafe targets."""
@@ -318,15 +318,16 @@ def _described(shape: ET.Element, text: str = "") -> bool:
 
 
 def _picture_source(picture: ET.Element, package: zipfile.ZipFile, slide_part: str,
-                    relationships: tuple[ET.Element, ...], budget: _ZipBudget) -> tuple[str, str]:
+                    relationships: dict[str | None, list[ET.Element]], budget: _ZipBudget) -> tuple[str, str]:
     """Say where the data of a picture is and count its bytes; an ambiguous, mistyped or escaping link refuses."""
     blip = next((item for item in picture.iter() if _local_name(item.tag) == "blip"), None)
     relation_id = None
     if blip is not None:
         relation_id = (_relationship_attribute(blip, "embed")
                        or _relationship_attribute(blip, "link"))
-    if relation_id and any(item.get("Id") == relation_id and item.get("Target") for item in relationships):
-        target, relationship = _required_target(relationships, relation_id, IMAGE_TYPES, slide_part,
+    same_id = relationships.get(relation_id, ()) if relation_id else ()
+    if any(item.get("Target") for item in same_id):
+        target, relationship = _required_target(same_id, relation_id, IMAGE_TYPES, slide_part,
                                                 "picture relationship", external=True)
         if relationship.get("TargetMode") == "External":
             return "external", "unknown"
@@ -335,7 +336,7 @@ def _picture_source(picture: ET.Element, package: zipfile.ZipFile, slide_part: s
     return "missing", "unknown"
 
 
-def _picture_line(package: zipfile.ZipFile, slide_part: str, relationships: tuple[ET.Element, ...],
+def _picture_line(package: zipfile.ZipFile, slide_part: str, relationships: dict[str | None, list[ET.Element]],
                   budget: _ZipBudget, clean: Callable[[str], str], picture: ET.Element,
                   *, offered: bool = False) -> str:
     """Describe one picture from OOXML metadata without decoding or fetching pixels."""
@@ -498,7 +499,10 @@ def _render_presentation(path: Path, _sheets=None, *, preserve_unicode: bool = T
             background = child(child(child(slide, "cSld"), "bg"), "bgPr")
             found["picture backgrounds"] += child(background, "blipFill") is not None
             shapes = (item for item in _shape_nodes(tree, branches) if item[0] is not title_shape)
-            picture = partial(_picture_line, package, slide_part, slide_relationships, budget, clean)
+            by_id: dict[str | None, list[ET.Element]] = {}
+            for item in slide_relationships:
+                by_id.setdefault(item.get("Id"), []).append(item)
+            picture = partial(_picture_line, package, slide_part, by_id, budget, clean)
             charts = _chart_parts(slide_relationships, slide_part)
             blocks = [*_slide_blocks(shapes, read, picture, charts, tally, found, clean, partial(write, targets), added),
                       *_notes_text(package, slide_part, slide_relationships, budget, ascii_tally)]

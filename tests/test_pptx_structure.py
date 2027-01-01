@@ -13,6 +13,7 @@ from chart_contract import (ASCII_CHART, ASCII_TABLE, CHART, LINE, NEWER, OMITTE
                             SIMPLE_TABLE, TABLES, WITHOUT_TABLE, chart, omissions)
 from inspection_contract import rendering_result
 from table_contract import outcomes, refusal
+from test_merge_index import loop_steps
 from test_presentations import (A, P, base_parts, body, group, notes, paragraph, picture, pptx, relationship,
                                 relationships, shape, slide, table)
 
@@ -212,6 +213,20 @@ def test_slide_content_becomes_markdown(tmp_path):
     actual, expected = outcomes(CONTENT, lambda items: text_of(_render_presentation(deck(tmp_path, *items, relations=LINKS))))
     # THEN the text is complete and its structure reads as in every other format
     assert actual == expected, "slide text must keep its meaning, order and structure"
+
+
+def test_work_grows_with_pictures_and_not_with_their_square(tmp_path):
+    # GIVEN slides with 150 and 300 pictures, each with a relationship of its own to the same part
+    def read(count):
+        names = ["r%d" % number for number in range(count)]
+        path = deck(tmp_path, *map(picture, names), relations=[relationship(name, "image", "../media/photo.png") for name in names],
+                    parts={PHOTO: "x"})
+        return loop_steps(lambda: _render_presentation(path))
+
+    # WHEN both are rendered with counted loop steps
+    growth = read(300) / read(150)
+    # THEN twice the pictures take twice the steps
+    assert growth == pytest.approx(2, abs=0.2), "a picture must not search all relationships of its slide"
 
 
 UNPRINTED, UNNAMED = "alternative text of shapes with text", "shapes without text or alternative text"
