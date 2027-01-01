@@ -294,7 +294,7 @@ _COMPATIBILITY = "{http://schemas.openxmlformats.org/markup-compatibility/2006}"
 
 def _alternate_branches(root: ET.Element) -> dict[ET.Element, ET.Element | None]:
     """Map every `mc:AlternateContent` of a tree to the branch to read, scanning each element once.
-    Fallback wins with text, or with a picture when the first Choice has no text, but never over a `chartex` chart."""
+    Fallback wins with text, or with a picture when the first Choice has no text; otherwise that Choice does."""
     branches, contents = {}, {}
 
     def scan(branch: ET.Element | None) -> set[str]:
@@ -310,8 +310,6 @@ def _alternate_branches(root: ET.Element) -> dict[ET.Element, ET.Element | None]
                 shown.add("text")
             elif name in ("pic", "imagedata"):
                 shown.add("picture")
-            elif name == "graphicData" and element.get("uri", "").endswith("/chartex"):
-                shown.add("chart")
             pending.extend(element)
         return shown
 
@@ -319,8 +317,7 @@ def _alternate_branches(root: ET.Element) -> dict[ET.Element, ET.Element | None]
     for alternative in reversed(list(root.iter(_COMPATIBILITY + "AlternateContent"))):
         choice, fallback = (alternative.find(_COMPATIBILITY + name) for name in ("Choice", "Fallback"))
         offered, reserve = scan(choice), scan(fallback)
-        keep = choice is None or "chart" not in offered and (
-            "text" in reserve or "picture" in reserve and "text" not in offered)
+        keep = choice is None or "text" in reserve or "picture" in reserve and "text" not in offered
         branches[alternative], contents[alternative] = (fallback, reserve) if keep else (choice, offered)
     return branches
 
