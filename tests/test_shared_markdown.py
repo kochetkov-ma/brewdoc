@@ -15,6 +15,7 @@ import pytest
 import brewdoc
 from brewdoc import common, service
 from brewdoc.common import TextRun
+from chart_contract import NEWER
 from inspection_contract import rendering_result
 from table_contract import outcomes
 import test_docx_structure as word
@@ -528,6 +529,7 @@ BRANCHES = {
     "fallback-text": (alternative("<x:t>new</x:t>", "<y:t>old</y:t>"), ["Fallback"]),
     "formula-and-its-picture": (alternative("<m:t>a+b</m:t>", "<y:pic/><y:t> </y:t>"), ["Choice"]),
     "picture-of-ink": (alternative("<x:ink/>", "<y:pic/>"), ["Fallback"]),
+    "newer-chart": (alternative('<x:graphicData uri="%s"/>' % NEWER, "<y:pic/><y:t>not available</y:t>"), ["Choice"]),
     "legacy-picture": (alternative("<x:ink/>", "<y:imagedata/>"), ["Fallback"]),
     "choice-only": (alternative("<x:t>new</x:t>"), ["Choice"]),
     "nothing-to-read": (alternative("", ""), ["Choice"]),

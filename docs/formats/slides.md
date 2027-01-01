@@ -37,7 +37,7 @@ Image: name="Content Placeholder 6"; size=3632200x2724150 EMU; alt="none"; capti
 
 ## What is lost
 
-- Pictures, diagram text, embedded objects, all chart values in `.odp`, and in `.pptx` those of charts with other axes (scatter, dates, several levels). Only names and alternative text stay.
+- Pictures, diagram text, embedded objects, all chart values in `.odp`, and in `.pptx` those of charts of newer kinds (waterfall, map) or with other axes (scatter, dates, several levels). Only names and alternative text stay.
 - Audio, video and comments.
 - Date, footer and slide number fields, and text that stands only on the slide master.
 - Animations, transitions, positions, fonts and colors.

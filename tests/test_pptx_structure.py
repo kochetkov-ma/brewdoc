@@ -9,7 +9,7 @@ import pytest
 import brewdoc
 from brewdoc import BrewdocError, _ooxml_charts, common
 from brewdoc.pptx import ROUTE, _render_presentation, render_presentation
-from chart_contract import (ASCII_CHART, ASCII_TABLE, CHART, LINE, OMITTED, OMITTED_BESIDE_TABLES, OTHER, OTHER_TABLE, SIMPLE,
+from chart_contract import (ASCII_CHART, ASCII_TABLE, CHART, LINE, NEWER, OMITTED, OMITTED_BESIDE_TABLES, OTHER, OTHER_TABLE, SIMPLE,
                             SIMPLE_TABLE, TABLES, WITHOUT_TABLE, chart, omissions)
 from inspection_contract import rendering_result
 from table_contract import outcomes, refusal
@@ -64,6 +64,9 @@ def frame(uri, attributes):
     """Build a graphic frame without convertible content."""
     return ('<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="9" %s/></p:nvGraphicFramePr><a:graphic>'
             '<a:graphicData uri="http://schemas.openxmlformats.org/%s"/></a:graphic></p:graphicFrame>' % (attributes, uri))
+
+
+NEWER_CHART = frame("drawingml/2006/chart", 'name="G" descr="Sales"').replace(CHART, NEWER)
 
 
 def alternative(choice, *fallback):
@@ -196,6 +199,8 @@ CONTENT = {
         [shape("Steps", par(" ", bullet=auto("arabicParenR")), par("a", bullet=auto("arabicParenR"))),
          table([[("H", {})], [("CELL", {})]]).replace(paragraph("CELL"), par(" ", bullet=auto("arabicParenR")))],
         "2. a\n\n| H |\n| --- |\n|  |\n"),
+    "newer-charts-with-a-picture-and-a-notice": (
+        [alternative(NEWER_CHART, picture("rNone")), alternative(NEWER_CHART, shape("Note", par("Old")))], LINE + "\n\n" + LINE + "\n"),
     "ink-with-a-picture-fallback": ([alternative(picture("rNone", name="Choice"), picture("rNone"))],
         IMAGE + "source=missing; bytes=unknown\n"),
 }

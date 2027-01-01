@@ -6,6 +6,8 @@ from html import escape
 
 CHART = "http://schemas.openxmlformats.org/drawingml/2006/chart"
 LINE = 'Chart: name="G"; alt="Sales"'
+# A waterfall, map or other newer chart; older programs show the picture or the notice beside it.
+NEWER = "http://schemas.microsoft.com/office/drawing/2014/chartex"
 OMITTED = "images, charts, diagrams and embedded objects - only names and alternative text"
 # Only for a converted file with at least one printed chart table.
 OMITTED_BESIDE_TABLES = ("images, diagrams and embedded objects - only names and alternative text; "
