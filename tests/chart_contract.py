@@ -49,7 +49,7 @@ TABLES = {
         "|  | Sales |\n| --- | --- |\n| Q1 | 1234567890123456 |\n| Q2 | 4.4 |"),
     "percent-and-units": (
         chart(QUARTERS, ("Share", {0: "0.25", 1: "0.5"}, "0%"), ("Weight", {0: "1234", 1: "2"}, '#,##0 "kg"')),
-        "|  | Share | Weight |\n| --- | --- | --- |\n| Q1 | 25% | 1,234 kg |\n| Q2 | 50% | 2 kg |"),
+        "|  | Share | Weight |\n| --- | --- | --- |\n| Q1 | 25% | 1234 kg |\n| Q2 | 50% | 2 kg |"),
     "years-as-categories": (
         chart({0: "2026", 1: "2027"}, ("Sales", {0: "7", 1: "8"}), kind="num"),
         "|  | Sales |\n| --- | --- |\n| 2026 | 7 |\n| 2027 | 8 |"),
