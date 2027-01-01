@@ -26,7 +26,7 @@ from brewdoc._urlcookie import MODES, Cookie, CookieJar
 from brewdoc._urlcss import MAX_CSS
 from brewdoc._urlmedia import _validate_media
 from brewdoc._urlnet import _ACCEPT, _Connections, _NoRoom, _Response, _too_large
-from brewdoc._urlpolicy import (_DEFAULT_TIMEOUT, _REDIRECTS, URLPermissionError, URLPolicyError, URLQuotaError, URLResourceError,
+from brewdoc._urlpolicy import (_REDIRECTS, URLPermissionError, URLPolicyError, URLQuotaError, URLResourceError,
                                 URLTimeoutError, _browser_headers, _browser_target, _display_url, _error, _failed_again, _header,
                                 _needs_permission, _permits, _refused_header, _remaining, _request_key, _validate_url)
 from brewdoc.common import BrewdocError, _joined_url
@@ -221,10 +221,10 @@ class _Trip:
     site: str | None = None
 
 
-def _start_trip(url: str, kind: str, *, deadline: float | None = None, usage: Usage | None = None,
-                connections: _Connections | _Load | None = None, origin: str | None = None, requested_with: bool = False,
+def _start_trip(url: str, kind: str, *, deadline: float, usage: Usage,
+                connections: _Connections | _Load | None, cookies: CookieJar, origin: str | None = None, requested_with: bool = False,
                 method: str = "GET", page_headers: dict[str, str] | None = None, earlier: tuple[str, ...] = (),
-                body: bytes | None = None, credentials: str = "omit", cookies: CookieJar | None = None,
+                body: bytes | None = None, credentials: str = "omit",
                 visits: dict[tuple, set[str]] | None = None) -> _Trip:
     """Check what a load asks for, before anything leaves. Pages share a jar and `visits`, what was sent to each address."""
     current = _validate_url(url)
@@ -241,9 +241,8 @@ def _start_trip(url: str, kind: str, *, deadline: float | None = None, usage: Us
     if (page_headers or method != "GET") and (
             kind != "api" or origin is None or method not in ("GET", "HEAD", "POST") or _refused_header(page_headers or {}) is not None):
         raise _error("URL child request policy refused", "url", URLPolicyError)
-    deadline = deadline if deadline is not None else time.monotonic() + _DEFAULT_TIMEOUT
     return _Trip(kind, current, origin, requested_with, method, page_headers, body, credentials, MODES.get(kind, credentials),
-                 usage or Usage(), connections, deadline, cookies or CookieJar(), {} if visits is None else visits, [*earlier], [])
+                 usage, connections, deadline, cookies, {} if visits is None else visits, [*earlier], [])
 
 
 def _ask_permission(trip: _Trip, names: list[str]) -> None:

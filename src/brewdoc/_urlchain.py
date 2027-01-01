@@ -133,11 +133,9 @@ def _load_style(url: str, origin: str, *, deadline: float, usage: Usage, connect
         raise _broken_off(trip, exc)
 
 
-def _open_page(url: str, *, deadline: float | None = None, usage: Usage | None = None, connections: _Connections | None = None,
-               chain: Chain | None = None, earlier: tuple[str, ...] = ()) -> dict:
+def _open_page(url: str, *, deadline: float, usage: Usage, connections: _Connections | None, chain: Chain, earlier: tuple[str, ...]) -> dict:
     """Load a page or document and go where it leads by redirects, by its markup and by a cookie that it sets before it loads again.
     `earlier` are the addresses that led here."""
-    chain = chain or Chain()
     cookies = chain.cookies
     trip = _start_trip(url, "html", deadline=deadline, usage=usage, connections=connections, earlier=earlier, cookies=cookies,
                        visits=chain.visits)
