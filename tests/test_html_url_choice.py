@@ -79,6 +79,8 @@ LOST = {
     "long offer for one price": (FARES, FARES.replace(ZONE, "<p>%s</p>" % OFFER)),
     "consent wall": (FARES, "<h1>Your privacy</h1><p>%s</p><p>Accept all 827 partners.</p>" % OFFER),
     "short error": (FARES, "<h1>Error 500</h1><p>Something went wrong.</p>"),
+    "error instead of a price": ("<p>Pear 8 EUR</p>", "<p>Something went wrong</p>"),
+    "cookie notice instead of a price": ("<p>Pear 8 EUR</p>", '<div role="dialog"><p>We use cookies on this site. Accept all</p></div>'),
     "long error": (FARES, "<h1>Error</h1><p>%s</p>" % ("Something went wrong, please try again later. " * 40)),
     "list of links": (FARES, LINKS * 20),
     "Japanese offer": ("<h1>運賃</h1><p>%s</p>" % ("切符はすべての駅と車内で販売しています" * 20),
