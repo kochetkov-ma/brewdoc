@@ -409,7 +409,7 @@ def _decode_anyway(raw: bytes, label: str | None, *, meta: bool = True) -> tuple
         lost = text.count("\ufffd") > raw.count("\ufffd".encode()) or _shifted(text, label)
         return text, name, source, lost or source == "fallback" and name != "UTF-8" or declared != (label or None)
     text = raw.decode("utf-8", "replace")
-    if refused:
+    if refused or meta and b"\x0e" in raw and next(_meta_labels(raw[:1024], True), None) in _REFUSED_LABELS:
         text = _SHIFTED.sub("\ufffd", text)
     if (controls := len(_CONTROL.findall(text))) >= 2 and 50 * controls > len(text):
         raise BrewdocError("HTML charset declaration refused")  # Not text at all.

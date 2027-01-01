@@ -289,13 +289,14 @@ def test_html_bytes_decode_by_mark_header_meta_and_measured_fallback():
 
 
 def test_a_loaded_page_never_prints_the_escapes_of_a_charset_that_browsers_refuse():
-    # GIVEN a word in each such charset, named only in a template
-    pages = {label: page(text, head=IN_TEMPLATE % label) for label, text in SEVEN_BITS.items()}
+    # GIVEN a word in each such charset, named only in a template, and the two with control characters before a stray byte
+    table = {label + name: (page(SEVEN_BITS[label], head=IN_TEMPLATE % label) + end, None,
+                            (IN_TEMPLATE % label + "<p>\ufffd</p>" + "\ufffd" * len(end), "UTF-8", "fallback", True))
+             for name, end, labels in (("", b"", SEVEN_BITS), (" and a stray byte", b"\xff", ("iso-2022-kr", "iso-2022-cn"))) for label in labels}
     # WHEN the decoder of loaded pages reads them, which refuses none
-    results = {label: _html_encoding._decode_anyway(raw, None) for label, raw in pages.items()}
+    actual, expected = outcomes(table, _html_encoding._decode_anyway)
     # THEN a replacement character stands for the word and the charset counts as uncertain
-    assert results == {label: (IN_TEMPLATE % label + "<p>\ufffd</p>", "UTF-8", "fallback", True) for label in SEVEN_BITS}, (
-        "raw escapes must not pass for the text of a page")
+    assert actual == expected, "raw escapes must neither pass for the text of a page nor refuse it"
 
 
 def test_text_snapshots_refuse_the_damaged_bytes_that_html_repairs():
