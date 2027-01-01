@@ -6,8 +6,12 @@ import zipfile
 
 import pytest
 
+import brewdoc
 from brewdoc import BrewdocError, common
-from brewdoc.pptx import _render_presentation, render_presentation
+from brewdoc.pptx import ROUTE, _render_presentation, render_presentation
+from chart_contract import (ASCII_CHART, ASCII_TABLE, CHART, LINE, OMITTED, OMITTED_BESIDE_TABLES, OTHER, OTHER_TABLE, SIMPLE,
+                            SIMPLE_TABLE, TABLES, WITHOUT_TABLE, chart, omissions)
+from inspection_contract import rendering_result
 from table_contract import outcomes, refusal
 from test_presentations import (A, P, base_parts, body, group, notes, paragraph, picture, pptx, relationship,
                                 relationships, shape, slide, table)
@@ -510,3 +514,94 @@ def test_cells_added_to_tables_are_limited_for_the_whole_presentation(tmp_path, 
     actual, expected = outcomes(wanted, at_the_limit)
     # THEN the exact number gives complete tables and one more is refused by name
     assert actual == expected, "the limit must be exact and count the tables of all slides together"
+
+
+def charted(key="rChart"):
+    """Build a frame whose chart names its part by relationship."""
+    return frame("drawingml/2006/chart", 'name="G" descr="Sales"').replace(
+        "/></a:graphic>", '><c:chart xmlns:c="%s" r:id="%s"/></a:graphicData></a:graphic>' % (CHART, key))
+
+
+CHART_PART = "deck/charts/one.xml"
+TO_CHART = relationship("rChart", "chart", "../charts/one.xml")
+# name: (chart part or None, relationships, blocks between the two texts, tables).
+CHARTS = {
+    **{name: (part, [TO_CHART], [LINE, table], 1) for name, (part, table) in TABLES.items()},
+    **{name: (part, [TO_CHART], [LINE], 0) for name, part in WITHOUT_TABLE.items()},
+    "external-target": (SIMPLE, [relationship("rChart", "chart", "../charts/one.xml", "External")], [LINE], 0),
+    "missing-relationship": (SIMPLE, [], [LINE], 0),
+}
+
+
+def test_pptx_chart_values_become_a_table(tmp_path):
+    # GIVEN a slide with a chart between two texts, whose part is readable, unusable or missing
+    def converted(part, relations):
+        path = deck(tmp_path, shape("Body", par("Before")), charted(), shape("Body", par("After")), relations=relations,
+                    parts={name: content for name, content in [(CHART_PART, part)] if content is not None})
+        code, receipt, markdown = rendering_result(brewdoc.run(path))
+        return code, receipt["tables"], receipt["text_regions"], receipt["not_carried"], omissions(markdown), body(markdown)
+
+    wanted = {}
+    for name, (part, relations, blocks, tables) in CHARTS.items():
+        carried = [OMITTED_BESIDE_TABLES if tables else OMITTED, *ROUTE.not_carried[1:]]
+        wanted[name] = part, relations, (0, tables, 3, carried, carried, '<a id="brewdoc-slide-000001"></a>\n## Slide 1: "Untitled"\n\n'
+                                         + "\n\n".join(["Before", *blocks, "After"]) + "\n")
+    # WHEN the public service renders each presentation
+    actual, results = outcomes(wanted, converted)
+    # THEN stored values follow the line of their chart, and any other chart keeps that line alone
+    assert actual == results, "chart values must stand under their own series or not at all"
+
+
+@pytest.mark.parametrize("limit", ["consumed_bytes", "total_elements", "total_characters"])
+def test_pptx_charts_never_use_up_the_limits_of_later_slides(tmp_path, monkeypatch, limit):
+    # GIVEN two slides with a chart each under the same relationship id, and a layout that numbers their text
+    parts = base_parts([("rId1", "slides/one.xml", False), ("rId2", "slides/two.xml", False)])
+    for name in ("one", "two"):
+        parts["deck/slides/%s.xml" % name] = slide(charted(), content(par("x"), kind='idx="1"'))
+        parts["deck/slides/_rels/%s.xml.rels" % name] = relationships(
+            TO_LAYOUT, relationship("rChart", "chart", "../charts/%s.xml" % name))
+    parts, spent = {**parts, **INHERITED}, []
+    charge = common._ZipBudget.charge
+    monkeypatch.setattr(common._ZipBudget, "charge", lambda self, key, amount, part: (
+        charge(self, key, amount, part), spent.append(getattr(self, key)) if key == limit else None))
+    _render_presentation(pptx(tmp_path / "missing.pptx", parts))
+    path = pptx(tmp_path / "two.pptx", {**parts, CHART_PART: SIMPLE, "deck/charts/two.xml": OTHER})
+    used = spent[-1]
+
+    def converted():
+        markdown, tally = _render_presentation(path)[:2]
+        return body(markdown), tally["tables"]
+
+    # WHEN the chart parts are there, first with room and then without
+    unlimited = converted()
+    monkeypatch.setitem(common.ZIP_XML_LIMITS, limit, used)
+    limited = converted()
+    # THEN each slide has its own chart, and only the values give way while every slide and number stays
+    pages = ['<a id="brewdoc-slide-00000%d"></a>\n## Slide %d: "Untitled"\n\n%s\n\n' % (number, number, LINE) for number in (1, 2)]
+    assert (unlimited, limited) == (
+        ("%s%s\n\n1. x\n\n%s%s\n\n1. x\n" % (pages[0], SIMPLE_TABLE, pages[1], OTHER_TABLE), 2),
+        ("%s1. x\n\n%s1. x\n" % tuple(pages), 0)), "a chart must never cost a slide or a list number"
+
+
+def test_pptx_charts_take_only_the_empty_cells_that_tables_leave(tmp_path, monkeypatch):
+    # GIVEN a chart without its middle point before a table that needs one empty cell
+    gap = chart({0: "Q1", 1: "Q2", 2: "Q3"}, ("Sales", {0: "7", 2: "9"}))
+    path = deck(tmp_path, charted(), SHORT, relations=[TO_CHART], parts={CHART_PART: gap})
+    filled, actual = "| a | b |\n| --- | --- |\n| c |  |", []
+    # WHEN the file may add many empty cells, and then one
+    for amount in (common.ADDED_CELLS, 1):
+        monkeypatch.setattr(common, "ADDED_CELLS", amount)
+        actual.append(text_of(_render_presentation(path)))
+    # THEN the table of the slide comes first and the chart falls back to its line
+    assert actual == ["%s\n\n|  | Sales |\n| --- | --- |\n| Q1 | 7 |\n| Q2 |  |\n| Q3 | 9 |\n\n%s\n" % (LINE, filled),
+                      "%s\n\n%s\n" % (LINE, filled)], "a chart must not make a presentation refuse"
+
+
+def test_pptx_chart_table_has_ascii_text_in_the_ascii_output(tmp_path):
+    # GIVEN a chart whose names, unit and category hold signs that ASCII lacks
+    path = deck(tmp_path, charted(), relations=[TO_CHART], parts={CHART_PART: ASCII_CHART})
+    # WHEN the legacy wrapper renders it
+    rendered = render_presentation(path)
+    # THEN the same table stands in ASCII and nothing counts as lost
+    assert (text_of(rendered), rendered[1]["tables"], rendered[1]["dropped"]["non_ascii_replaced"]) == (
+        "%s\n\n%s\n" % (LINE, ASCII_TABLE), 1, 0), "a chart table must keep its values in ASCII"
