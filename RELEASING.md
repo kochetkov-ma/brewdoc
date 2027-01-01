@@ -5,15 +5,17 @@ Link version-specific INSTALL.md for practical lifecycle instructions. Never cha
 release tags/package bytes merely to revise notes. A notes-only revision needs exact public
 readback, but no new version, package rebuild or PyPI republish.
 Every version except a PyPI-only patch follows the full channel sequence below.
-Verify a plain `python -m pip install "brewdoc==0.18.0"` and the compatible `[render-js]` extra.
+Verify a plain `python -m pip install "brewdoc==0.19.0"` and the compatible `[render-js]` extra.
 List a channel as available only after publication and consumer acceptance.
 
 The universal wheel carries the Windows x64 DLL (678,912 bytes) and license (7,417 bytes)
 so Windows can load the verified DLL directly from the installation. `verify_install.py` stops
-above these byte limits: wheel 2,220,000, sdist 2,130,000, JavaScript support (engine package,
-bundled scripts, DLL and license) 10,000,000, whole macOS ARM64 installation 17,260,000 without
+above these byte limits: wheel 2,240,000, sdist 2,150,000, JavaScript support (engine package,
+bundled scripts, DLL and license) 10,000,000, whole macOS ARM64 installation 17,340,000 without
 bytecode. The limits of wheel, sdist and whole installation follow one rule: the measured size plus 5 percent, rounded up
 to 10,000 bytes.
+Measure them in the same run of `ci` as the archives below: wheel and sdist in `ci-dist`, the installation in
+`ci-python-compat-macos-arm64-*`: `jq '[.installations[].probe.installed_bytes | add] | max' verification-darwin-*.json`.
 `build_standalone.py` stops above `archive_limit` in
 `.github/distribution.json`: the measured archive plus 5 percent, rounded up to 100,000 bytes. Take the
 sizes from a run of `ci`, which builds every target: `gh run download RUN -p 'ci-native-target-*' -D sizes`, then
@@ -22,7 +24,7 @@ older build of the same Python until `uv python install --reinstall 3.12.16`. An
 
 ## Release format
 
-Use this format for GitHub releases. The examples below use 0.18.0.
+Use this format for GitHub releases. The examples below use 0.19.0.
 Leave earlier release bodies, tags and packages unchanged. The existing
 admission, publication and consumer gates below still apply.
 
@@ -63,14 +65,14 @@ Put one `---` between Release notes and Installation. Every release body keeps
 concise, complete installation, downloads and documentation sections:
 
 - Installation states the Python prerequisite and all three exact-version choices:
-  `python -m pip install "brewdoc==0.18.0"` in an active virtual environment,
-  `uv tool install --python 3.12 "brewdoc==0.18.0"` and
-  `pipx install --python 3.12 "brewdoc==0.18.0"`. Replace 0.18.0 with the release
+  `python -m pip install "brewdoc==0.19.0"` in an active virtual environment,
+  `uv tool install --python 3.12 "brewdoc==0.19.0"` and
+  `pipx install --python 3.12 "brewdoc==0.19.0"`. Replace 0.19.0 with the release
   version and state its declared Python compatibility. Include
   `brewdoc --self-check` and `brewdoc file.pdf --out file.md`.
 - Public npm/npx commands require admission and consumer acceptance on every target of
-  `npm.packages` in `distribution.json`. Use `npm install --global brewdoc@0.18.0` and
-  `npx --yes --package brewdoc@0.18.0 brewdoc --self-check` with the release version.
+  `npm.packages` in `distribution.json`. Use `npm install --global brewdoc@0.19.0` and
+  `npx --yes --package brewdoc@0.19.0 brewdoc --self-check` with the release version.
   Staged notes keep their conditional-publication statement and omit npm commands.
   Homebrew stays pending until public formula readback and both-host acceptance;
   support metadata alone does not establish availability.
@@ -96,8 +98,8 @@ Every Monday the workflow `upstream` asks [OSV](https://osv.dev/) for reports on
 packages read from `THIRD_PARTY_NOTICES.txt`. It does not ask about the data copied from other projects, such as character maps.
 
 OSV can answer for an unknown version as for one without reports, and it can miss a security repair: it had no report on
-QuickJS-ng 0.18.0 after 0.19.0 repaired memory errors. So the run also compares LinkeDOM with npm and `quickjs-ng` with PyPI,
-and its second job tries the newest PDF reader. Four things are still not named: a QuickJS-ng release without a wheel on
+QuickJS-ng 0.18.0 after QuickJS-ng 0.19.0 repaired memory errors. So the run also compares LinkeDOM with npm and
+`quickjs-ng` with PyPI, and its second job tries the newest PDF reader. Four things are still not named: a QuickJS-ng release without a wheel on
 PyPI, a newer version of another runtime package, a repair in a package of the LinkeDOM bundle that OSV does not know, and
 a report on the Python or OpenSSL inside the archives.
 

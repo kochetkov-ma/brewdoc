@@ -3,6 +3,48 @@
 
 Changes for users, newest first. Versions link to notes and downloads.
 
+## [0.19.0](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.19.0) (2027-01-01)
+
+**Changed:** The Python package no longer installs pdfminer.six, charset-normalizer, cryptography, cffi and pycparser, so BrewDoc can now be installed beside any version of them. If your own code imports one of them and got it only through BrewDoc, install it yourself, for example `python -m pip install pdfminer.six`. An update with pip leaves these five packages installed: remove them if nothing else needs them, or use a new environment. Log messages of the PDF reader now come from `brewdoc._vendor.pdfminer` instead of `pdfminer`, far fewer of them at the level `DEBUG`.
+
+**Changed:** With `--url` a page with a `Content-Security-Policy` gives the same text as without one. On a nearly empty page that can be less: only the sentence that its scripts write, where 0.18.0 printed the summary that the page holds for search engines.
+
+**Changed:** The receipt of a web page can judge the same text in another way, see [below](#receipts-of-web-pages-in-0190).
+
+**Limit:** Encrypted PDFs can take longer: one of 10 MB 0.7 to 0.8 seconds of processor time, before 0.14, one page with AES-256 0.3, before 0.1. Their [inspection report](docs/receipt.md#inspection-report) uses up to four different keys and, in a file with older versions, decrypts up to four times the file size. It reads the newest version first and names what it leaves out as a gap.
+
+**Limit:** A Python without the module `lzma` refuses some Chinese, Japanese and Korean PDFs that 0.18.0 read: `this Python has no lzma module to read the character map KSCms-UHC-H`. The programs for download have the module.
+
+**Added:**
+
+- Smaller: a new installation with Python packages on a Mac with Apple Silicon takes 16.5 MB without bytecode, before 37.0. A complete program for download has about 13 MB, before 17 to 18.
+- Less work, counted in processor instructions (medians): PDF files -16.7% (39 files), web pages whose scripts run -11.6% (108 recorded pages), other web pages -4.3% (45). [Details](docs/speed.md#0180-to-0190), also on files that got slower. How many seconds a live page saves is not measured.
+
+**Fixed:**
+
+- Web pages: with `--render-js always` a page whose scripts leave only a label such as `Loading…` or `Something went wrong` printed that label. Now it prints the text that it had, such as `Pear 8 EUR`, as `partial`.
+- Web pages: a page that holds its text only in data for search engines printed just its title if another part of that data was nested too deep. Now the rest is read.
+- Web pages, HTML files and mail: a charset named only in a `<template>` no longer overrides the page's own. `CrΓ¨me` is now `Crème`.
+- Web pages, HTML files and mail: a Japanese page that names ISO-2022-JP only after its first 1,024 bytes printed codes such as `$BEl5`, now its text.
+- Web pages and HTML files: a page that names ISO-2022-KR, ISO-2022-CN or HZ only in a `<template>` was refused, and with `--url` could print only its title. Some mail whose header names no charset was refused too. Now the text is printed. Words really written in these charsets stay codes, such as `~{VP~}`.
+- PDF: an encrypted file whose password entries are longer than the standard asks for (AES-256, revision 5) was refused with `no text layer`. Now it is read.
+- PDF: a file of 2 KB whose inline picture unpacks to 1 MB of the letter `E` took 17 seconds of processor time, now 0.5.
+- Markdown and HTML files: 48 KB of unclosed tags in Markdown took 8 seconds of processor time, now 0.1. A word of 50,000 letters in an HTML file with a link took 4, now 0.1.
+- PDF: messages about damaged files name the fault. A damaged link in an encrypted file was called a damaged form value, now `an annotation is damaged`. An RC4 key without bytes gave `integer modulo by zero`, now `Invalid key size (0) for RC4.` Garbage between the commands of a page gave `'ascii' codec can't decode byte 0xf4`, now `unexpected content operator` with its position.
+
+### Receipts of web pages in 0.19.0
+
+Text and exit code stay the same in these cases:
+
+- A page with little text whose scripts show only a captcha or login is `partial`, before `static`.
+- `first_cause` names a captcha or bot check also if a script failed, a browser function was missing or the limit of 300 requests was reached. Before, it could name those.
+- If a page reached the limit of 300 requests, `first_cause` names this limit also if a script failed or a browser function was missing. Before, it named those.
+- If a page shows one captcha and its scripts ask for another, `first_cause` names the shown one, as `challenge` does. Before, it named the other one.
+- A captcha or bot check that only the scripts ask for is also named if the page shows nothing but a cookie notice.
+- With `--render-js always` a page that holds only an error such as `Application error: a client-side exception has occurred` is `partial`, with `initial_html_content_fallback` in `errors`. Before, it was mostly `settled`.
+- A login page that is printed with `--fetch-css` no longer lists `stylesheets` in `unsupported_resources`. If its style sheet could not be used, `errors` has `stylesheet_unavailable`.
+- If a page is loaded again, or leads to an address that differs only in the values after the `?`, the receipt has only the notes about the page that is printed, such as `charset_guessed`, `page_cut` and `headers_contradict`. Before, it could also have those about the other one.
+
 ## [0.18.0](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.18.0) (2026-12-31)
 
 **Changed:** `--url` prints every page that shows something. Errors such as 404, captchas, logins, pages with only a menu, and pages that are cut, still loading at the time limit, very deeply nested or forward in their HTML to a refused address ended with exit code 1. Now they end with 0, marked `partial`, and replace an existing `--out` file. **If your script checks only the exit code, also read `acquisition.capture_status` in the receipt.** The cause is in `acquisition.errors`, a captcha in `acquisition.challenge`. BrewDoc still never answers a captcha. Exit code 1 stays, for example for [pages without any text, binary data and failed connections](docs/web.md#what-is-still-an-error).
