@@ -27,7 +27,7 @@ Some notes on the second slide.
 - **Lists and tables.** Levels, numbers and merged cells are kept.
 - **Text.** Emphasis, links, powers and formulas print as in [Word files](word.md#what-you-get).
 - **Notes.** Speaker notes follow the slide after the line `Speaker notes:`.
-- **Pictures and charts.** One line names each: `Chart: name="Sales"; alt="Sales by region"`. In `.pptx` a table of the chart's values by category and series follows it.
+- **Pictures and charts.** One line names each: `Chart: name="Sales"; alt="Sales by region"`. In `.pptx` a table of the chart's values by category and series follows it, unless the file holds a picture or text in its place for older programs.
 
 A picture line in a PowerPoint file also gives size and source:
 
