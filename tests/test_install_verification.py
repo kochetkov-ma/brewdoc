@@ -861,10 +861,7 @@ def test_upgrade_of_a_copy_writes_everything_or_names_what_needs_a_person(tmp_pa
              "pdfminer/part.py": '"""\nfrom pdfminer import part\n"""\n# Copyright A\n',
              "pdfminer/cmap/README.txt": "Adobe", "pdfminer/cmap/H.json.gz": "{}"}
 
-    # Clauses of each form that exclude no Python of BrewDoc.
-    fits = "==3.*, ~=3.9,>3.11,>=3.12.0,!=3.9.7,!=3.11.*,<3.16,<=4"
-
-    def publish(version, changes, needed="==2", kind="sdist", yanked=False, python=fits):
+    def publish(version, changes, needed="==2", kind="sdist", yanked=False, python=">=3.12"):
         """Serve one version, not as the newest, and a pdfplumber that needs the given one; return address and hash of the source."""
         stream, address = io.BytesIO(), f"https://example.invalid/pdfminer_six-{version}.tar.gz"
         with tarfile.open(fileobj=stream, mode="w:gz") as packed:
@@ -916,8 +913,10 @@ def test_upgrade_of_a_copy_writes_everything_or_names_what_needs_a_person(tmp_pa
         "pdfplumber that needs another version": ({}, {"needed": "==1"}, ["pdfplumber 9 needs pdfminer.six 1, not 2"]),
         "pdfplumber that needs no exact version": ({}, {"needed": "<3,>=1"}, ["pdfplumber 9 needs pdfminer.six in no exact version, not 2"]),
         **{f"Python {python}": ({}, {"python": python}, [f"pdfminer.six 2 needs Python {python}, BrewDoc promises {promised}"])
-           for python in ("<5,>=3.100", "~=3.100", ">3.12", ">=3.9,!=3.12.*", ">=3.9, !=3.14.1", "<3.15,>=3.9", "<=3.15", "~=3.12.0", "==3.12.*",
+           for python in (">=3.100", ">=3.12.1", "<5,>=3.100", "~=3.100", ">3.12", ">=3.9,!=3.12.*", ">=3.9, !=3.14.1", "<3.15,>=3.9", "<=3.15", "~=3.12.0", "==3.12.*",
                           ">=3.9,!=3.13.0rc1")},
+        "own range in another form": ({}, {}, '[project]\nrequires-python = ">=3.12,<4"',
+                                      ["pdfminer.six 2 needs Python >=3.12, BrewDoc promises >=3.12,<4"]),
         "files that are gone": (
             dict.fromkeys(("LICENSE", "pdfminer/cmap/README.txt", "pdfminer/part.py")), {},
             ["LICENSE is not in the source", "pdfminer/part.py is not in the source", "pdfminer/cmap/README.txt is not in the source",
@@ -925,8 +924,9 @@ def test_upgrade_of_a_copy_writes_everything_or_names_what_needs_a_person(tmp_pa
         "no source archive": ({}, {"kind": "bdist_wheel"}, withdrawn),
         "withdrawn version": ({}, {"yanked": True}, withdrawn)}
 
-    def refused(changes, facts):
+    def refused(changes, facts, project=reader.PROJECT.read_text(encoding="utf-8")):
         """Try version 2 and return the points that it names after address and hash."""
+        monkeypatch.setattr(reader, "PROJECT", types.SimpleNamespace(read_text=lambda encoding: project))
         address, sha256 = publish("2", changes, **facts)
         return raised(reader.upgrade, "pdfminer.six", "2", error=SystemExit).removeprefix(f"pdfminer.six 1 -> 2: nothing written\n{address}\n{sha256}\n- ").split("\n- ")
 

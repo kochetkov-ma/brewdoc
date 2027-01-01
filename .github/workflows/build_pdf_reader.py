@@ -383,20 +383,10 @@ def released(project: str, version: str = "") -> dict:
     return json.loads(download(f"https://pypi.org/pypi/{project}/{version and version + '/'}json"))
 
 
-def allows(python: str | None, version: tuple[int, int, int]) -> bool:
-    """Tell whether a `requires-python` allows one Python version; a clause that this cannot read allows none."""
-    for clause in filter(None, map(str.strip, (python or "").split(","))):
-        parsed = re.fullmatch(r"(~=|[=!<>]=|[<>])\s*(\d+(?:\.\d+){0,2})(\.\*)?", clause)
-        if parsed is None:
-            return False
-        sign, number, series = parsed.groups()
-        parts = tuple(map(int, number.split(".")))
-        bound = (*parts, 0, 0)[:3]
-        same = version[:len(parts)] == parts if series else version == bound
-        if not {">=": version >= bound, ">": version > bound, "<=": version <= bound, "<": version < bound, "==": same, "!=": not same,
-                "~=": version >= bound and version[:len(parts) - 1] == parts[:-1]}[sign]:
-            return False
-    return True
+def lowest(python: str | None) -> tuple[int, ...]:
+    """Return the version of a `requires-python` that is one `>=X.Y`, 0.0 if it is absent; any other form counts as too high."""
+    bound = re.fullmatch(r">=(\d+)\.(\d+)", python or ">=0.0")
+    return tuple(map(int, bound.groups())) if bound else (sys.maxsize,)
 
 
 def upgrade(project: str, version: str = "") -> None:
@@ -424,12 +414,8 @@ def upgrade(project: str, version: str = "") -> None:
     miner = number if name == "pdfminer" else PACKAGES["pdfminer"].version
     if needed != miner:
         problems.append(f"pdfplumber {plumber['info']['version']} needs pdfminer.six {needed or 'in no exact version'}, not {miner}")
-    project_facts = tomllib.loads(PROJECT.read_text(encoding="utf-8"))["project"]
-    python, promised = answer["info"]["requires_python"], project_facts["requires-python"]
-    # The classifiers name the supported series; none comes near 100 releases.
-    series = re.findall(r"(?m)Python :: (\d+)\.(\d+)$", "\n".join(project_facts["classifiers"]))
-    versions = [(int(major), int(minor), patch) for major, minor in series for patch in range(100)]
-    if any(allows(promised, version) and not allows(python, version) for version in versions):
+    python, promised = answer["info"]["requires_python"], tomllib.loads(PROJECT.read_text(encoding="utf-8"))["project"]["requires-python"]
+    if not lowest(python) <= lowest(promised) < (sys.maxsize,):
         problems.append(f"{project} {number} needs Python {python}, BrewDoc promises {promised}")
     title = f"{project} {package.version} -> {number}"
     if problems:
