@@ -143,7 +143,8 @@ class InspectionContext:
     def _exhaust(self, limit: str, maximum: int, location: dict) -> None:
         failure = {"limit": limit, "maximum": maximum,
                    "location": json.loads(json_bytes(location))}
-        if failure not in self.exhausted and len(self.exhausted) < 32:
+        # Past 32 rows only a limit without a row gets one, so its name and place are known and the list stays short.
+        if failure not in self.exhausted and (len(self.exhausted) < 32 or all(row["limit"] != limit for row in self.exhausted)):
             self.exhausted.append(failure)
 
     def charge(self, counter: str, amount: int, location: dict) -> None:

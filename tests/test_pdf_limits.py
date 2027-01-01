@@ -5,6 +5,7 @@
 import base64
 import tracemalloc
 import zlib
+from collections import Counter
 
 import pytest
 from brewdoc._vendor.pdfminer.pdftypes import PDFStream
@@ -15,6 +16,7 @@ from brewdoc.common import BrewdocError
 from brewdoc.inspection import _inspect_document
 from brewdoc.pdf import render_pdf
 from inspection_contract import readable_markdown
+from table_contract import outcomes
 from test_inspect_pdf import _pdf, _stream
 
 TEXT = b"BT /F1 12 Tf 72 700 Td (Harvest plan) Tj ET\n"
@@ -304,16 +306,33 @@ def test_report_keeps_text_and_links_beside_images_it_cannot_unpack(tmp_path):
                      for name, (_source, _limits, reason, places) in GAPS.items()}, "one image must not cost the rest of the report"
 
 
+LARGE_PICTURE = b" BI /W 2 /H 1 /CS /G /BPC 8 /F [/AHx /Fl] ID " + zlib.compress(bytes(60_000)).hex().encode() + b"> EI"
+# One oversized picture on each of 33 pages, which the page of `document` follows
+CROWD = {"o2": b"<< /Type /Pages /Kids [%s 3 0 R] /Count 34 >>" % b" ".join(b"%d 0 R" % number for number in range(40, 73))} | {
+    "o%d" % number: document(contents=b"%d 0 R" % (number + 100))[3] for number in range(40, 73)} | {
+    "o%d" % number: _stream(TEXT + LARGE_PICTURE) for number in range(140, 173)}
+USED_UP = {
+    "one-page": ({}, {"records": 2_000}, (1, {"records": 1}, [4])),
+    "behind-33-oversized-pictures": (CROWD, {"records": 15_000, "payload_bytes": 50_000}, (34, {"payload_bytes": 32, "records": 1}, [4])),
+}
+
+
 def test_report_reads_page_text_before_images_that_use_up_the_records(tmp_path):
-    # GIVEN a page whose drawing needs more records than the inspection has left
+    # GIVEN a page whose drawing needs more records than the inspection has left, alone or behind many other refusals
     path = tmp_path / "drawing.pdf"
-    path.write_bytes(_pdf(document(o4=_stream(TEXT + b"10 20 m " * 2_000))))
-    # WHEN the file is inspected
-    report, _payloads = _inspect_document(path, _limits={"records": 2_000})
-    # THEN the text is there and the limit is named
-    assert ([item["text"] for item in report["findings"] if item["kind"] == "pdf-page-text"],
-            [item["limit"] for item in report["limits"]["exhausted"]]) == (["Harvest plan\n"], ["records"]), (
-        "work on images must not cost the page its text")
+
+    def read(objects, limits):
+        """Return the number of texts, the limits named with their number, and the objects that the gap in the links names."""
+        path.write_bytes(_pdf(document(o4=packed(40_000, head=TEXT + b"10 20 m " * 4_000), **objects)))
+        report, _payloads = _inspect_document(path, _limits=limits)
+        return (sum(item["kind"] == "pdf-page-text" and item["text"] == "Harvest plan\n" for item in report["findings"]),
+                Counter(item["limit"] for item in report["limits"]["exhausted"]),
+                [place["object_id"] for item in report["coverage"] if item["capability"] == "links" for place in item["locations"]])
+
+    # WHEN each file is inspected
+    actual, expected = outcomes(USED_UP, read)
+    # THEN every text is there, and the limit that ended the work is named with its place
+    assert actual == expected, "work on images must cost neither the text of a page nor the name of the limit"
 
 
 def test_report_keeps_the_pages_that_fit(tmp_path):
