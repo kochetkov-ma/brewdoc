@@ -290,14 +290,15 @@ def test_consumer_result_must_equal_the_packet_in_every_field_type_and_position(
 
 
 @pytest.mark.filterwarnings("ignore:Duplicate name:UserWarning")
-def test_both_archives_must_hold_exactly_the_current_modules_and_engine(tmp_path):
-    # GIVEN matching archives with nested modules, the Windows engine and allowed sdist files
+def test_both_archives_must_hold_exactly_the_current_package_files(tmp_path):
+    # GIVEN matching archives with nested modules, data files and allowed sdist files, and bytecode only in the checkout
     checkout, bundle, modules = module_pair(tmp_path)
-    engine = {name: name.encode() for name in verification.WINDOWS_ENGINE}
-    for name, payload in engine.items():
-        (checkout / "src" / name).parent.mkdir(exist_ok=True)
+    reader, cmap, notice = "brewdoc/nested/reader.py", "brewdoc/_vendor/cmap/japanese-unicode.xz", "brewdoc/_vendor/LICENSE"
+    data = {cmap: b"packed map", notice: b"license"}
+    for name, payload in {**data, "brewdoc/__pycache__/epub.pyc": b"bytecode"}.items():
+        (checkout / "src" / name).parent.mkdir(parents=True, exist_ok=True)
         (checkout / "src" / name).write_bytes(payload)
-    good = [*engine.items(), *modules.items()]
+    good = [*data.items(), *modules.items()]
     allowed = [(tarfile.TarInfo(ROOT + name), b"public") for name in ("README.md", "tests/test_example.py")]
 
     def swapped(name, payload):
@@ -320,22 +321,24 @@ def test_both_archives_must_hold_exactly_the_current_modules_and_engine(tmp_path
         member.type, member.linkname = kind, "epub.py"
         return [*good, (member, b"")]
 
-    reader, dll, license_name = "brewdoc/nested/reader.py", *verification.WINDOWS_ENGINE
     canonical, irregular = "Distribution member name is not canonical", "Distribution member is linked or not regular"
-    private, foreign = "Distribution includes private or local project files", "Distribution contains a foreign package module"
-    early = "Distribution module membership or size differs from source"
-    members = "Distribution package module membership differs from source"
-    changed_engine, no_engine = "Windows engine or license differs from source", "Distribution lacks Windows engine or license"
-    wheel = {
-        "module missing": (without(reader), members), "module added": ([*good, ("brewdoc/foreign.py", b"pass\n")], foreign),
+    private, foreign = "Distribution includes private or local project files", "Distribution contains a foreign package file: "
+    lacks, size = "Distribution lacks package files: ", "Distribution file size differs from source: "
+    changed = "Distribution file bytes differ from source: "
+    package = {
+        "module missing": (without(reader), lacks + reader), "map missing": (without(cmap), lacks + cmap),
+        "data missing": (list(modules.items()), f"{lacks}{notice}, {cmap}"),
+        "module added": ([*good, ("brewdoc/foreign.py", b"pass\n")], foreign + "brewdoc/foreign.py"),
+        "data added": ([*good, ("brewdoc/_vendor/foreign.xz", b"map")], foreign + "brewdoc/_vendor/foreign.xz"),
+        "bytecode added": ([*good, ("brewdoc/__pycache__/epub.pyc", b"bytecode")], foreign + "brewdoc/__pycache__/epub.pyc"),
         "module twice": ([*good, good[-1]], "Distribution member occurs more than once"),
-        "module bytes": (swapped(reader, b"value=2\n"), "Distribution module bytes differ from source"),
-        "module size": (swapped(reader, b"value=10\n"), "Distribution module size differs from source"),
-        "engine bytes": (swapped(dll, b"changed"), changed_engine), "license missing": (without(license_name), no_engine),
-        "no EPUB adapter": (without("brewdoc/epub.py"), "Both distributions must include the EPUB adapter"),
+        "module bytes": (swapped(reader, b"value=2\n"), changed + reader), "map bytes": (swapped(cmap, b"PACKED MAP"), changed + cmap),
+        "module size": (swapped(reader, b"value=10\n"), size + reader), "map size": (swapped(cmap, b"junk"), size + cmap)}
+    wheel = {
+        **package, "no EPUB adapter": (without("brewdoc/epub.py"), "Both distributions must include the EPUB adapter"),
         **{f"name {name}": ([*good, (name, b"pass\n")], canonical) for name in (
             "/foreign.py", "C:/foreign.py", "brewdoc\\alias.py", "brewdoc//alias.py", "brewdoc/./alias.py", "brewdoc/../alias.py")},
-        "top-level module": ([*good, ("foreign.py", b"pass\n")], foreign),
+        "top-level module": ([*good, ("foreign.py", b"pass\n")], foreign + "foreign.py"),
         "purelib alias": ([*good, (ROOT[:-1] + ".data/purelib/brewdoc/epub.py", b"pass\n")],
                           "Distribution member has an installable alias"),
         "symlink": (link("brewdoc/link.py", stat.S_IFLNK), irregular), "pipe": (link("brewdoc/link.py", stat.S_IFIFO), irregular),
@@ -343,12 +346,7 @@ def test_both_archives_must_hold_exactly_the_current_modules_and_engine(tmp_path
         "private folder": ([*good, (".codex/private.txt", b"private")], private),
         "markdown": ([*good, ("README.md", b"private")], private)}
     sdist = {
-        "module missing": (without(reader), members), "module added": ([*good, ("brewdoc/foreign.py", b"pass\n")], early),
-        "module twice": ([*good, good[-1]], "Distribution member occurs more than once"),
-        "module bytes": (swapped(reader, b"value=2\n"), "Distribution module bytes differ from source"),
-        "module size": (swapped(reader, b"value=10\n"), early),
-        "engine missing": (without(dll), no_engine), "license bytes": (swapped(license_name, b"changed"), changed_engine),
-        "no EPUB adapter": (without("brewdoc/epub.py"), "Both distributions must include the EPUB adapter"),
+        **package, "no EPUB adapter": (without("brewdoc/epub.py"), "Both distributions must include the EPUB adapter"),
         "parent path": ([*good, ("brewdoc/../alias.py", b"pass\n")], canonical),
         "symlink": (tar_link(tarfile.SYMTYPE), irregular), "hard link": (tar_link(tarfile.LNKTYPE), irregular),
         "second root": ([*good, (tarfile.TarInfo("foreign-1.0/tests/test_example.py"), b"pass\n")],
@@ -363,7 +361,7 @@ def test_both_archives_must_hold_exactly_the_current_modules_and_engine(tmp_path
         write_module_pair(bundle, wheel_rows, sdist_rows)
         actual[name] = refusal(verification.check_module_sources, checkout, bundle)
     # THEN every change is refused for its own reason
-    assert actual == {name: row[-1] for name, row in table.items()}, "an archive must install the reviewed sources and nothing else"
+    assert actual == {name: row[-1] for name, row in table.items()}, "an archive must install the reviewed files and nothing else"
 
 
 def test_damaged_archive_stops_preparation_before_the_first_command(tmp_path, monkeypatch):
@@ -378,11 +376,13 @@ def test_damaged_archive_stops_preparation_before_the_first_command(tmp_path, mo
         "the producer must admit the archives first"
 
 
-def test_declared_size_of_a_module_is_refused_before_its_body_is_decompressed(tmp_path, monkeypatch):
+@pytest.mark.parametrize("name", ["brewdoc/nested/reader.py", "brewdoc/nested/map.xz"])
+def test_declared_size_of_a_package_file_is_refused_before_its_body_is_decompressed(tmp_path, monkeypatch, name):
     # GIVEN an sdist member with a declared size above its admitted source
     checkout, bundle, modules = module_pair(tmp_path)
-    rows = list(modules.items())
-    write_module_pair(bundle, rows, rows[:-1] + [(rows[-1][0], b"x" * 1024)])
+    (checkout / "src" / name).write_bytes(b"value=1\n")
+    rows = list({**modules, name: b"value=1\n"}.items())
+    write_module_pair(bundle, rows, [*(row for row in rows if row[0] != name), (name, b"x" * 1024)])
     with tarfile.open(bundle / "dist/brewdoc.tar.gz") as archive:
         after_body = archive.getmembers()[-1].offset_data + 1024
     original, offsets = tarfile.TarFile.next, []
@@ -390,7 +390,7 @@ def test_declared_size_of_a_module_is_refused_before_its_body_is_decompressed(tm
     # WHEN the pair is admitted
     actual = refusal(verification.check_module_sources, checkout, bundle)
     # THEN reading stops at the header
-    assert (actual, after_body in offsets) == ("Distribution module membership or size differs from source", False), \
+    assert (actual, after_body in offsets) == ("Distribution file size differs from source: " + name, False), \
         "a small download must not expand before its size is admitted"
 
 
@@ -422,10 +422,11 @@ def test_source_inventory_never_follows_links_or_opens_special_files(tmp_path):
 
 
 @pytest.mark.skipif(not hasattr(verification.os, "mkfifo"), reason="a named pipe needs a POSIX host")
-def test_source_inventory_refuses_a_pipe_without_reading_it(tmp_path):
-    # GIVEN a named pipe in the place of a module, which would block a reader
+@pytest.mark.parametrize("name", ["pipe.py", "pipe.xz"])
+def test_source_inventory_refuses_a_pipe_without_reading_it(tmp_path, name):
+    # GIVEN a named pipe in the place of a package file, which would block a reader
     checkout, _bundle, _modules = module_pair(tmp_path)
-    verification.os.mkfifo(checkout / "src/brewdoc/pipe.py")
+    verification.os.mkfifo(checkout / "src/brewdoc" / name)
     # WHEN the modules are listed
     actual = refusal(verification.module_sources, checkout)
     # THEN the file type alone refuses it

@@ -105,13 +105,21 @@ def test_fixture_code_enters_the_builder_only_as_reviewed(tmp_path):
 
 
 def test_east_asian_probe_reads_every_script_and_names_a_lost_one(tmp_path, monkeypatch):
-    # GIVEN the real command and the page whose four fonts are readable only through the packed maps
-    # WHEN the probe of the bundle converts it, and then a command that loses the Japanese line
-    complete = refusal(BUILDER.east_asian_probe, [sys.executable, "-m", "brewdoc"], tmp_path, os.environ.copy())
-    monkeypatch.setattr(BUILDER, "command", lambda *unused, **options: SimpleNamespace(stdout="中文字符 繁體中文 한국어문".encode()))
-    lost = refusal(BUILDER.east_asian_probe, ["brewdoc"], tmp_path, {})
-    # THEN Python's own codecs confirm the text of every script, and a lost one stops the build by name
-    assert (complete, lost) == ("accepted", "Standalone character maps lost East Asian text: Japan1"), "a bundle without its maps must not ship"
+    # GIVEN the real command and the page whose eight fonts are readable only through the packed maps
+    # WHEN the probe of the bundle converts it, and then a command that refuses it and commands that each lose one line
+    refusing = [sys.executable, "-c", "raise SystemExit(print('japanese-unicode.xz is unreadable') or 1)"]
+    actual = {name: refusal(BUILDER.east_asian_probe, arguments, tmp_path, os.environ.copy())
+              for name, arguments in (("complete", [sys.executable, "-m", "brewdoc"]), ("refused", refusing))}
+    for _collection, encoding, _codec, text in BUILDER.EAST_ASIAN_LINES:
+        rest = " ".join(row[-1] for row in BUILDER.EAST_ASIAN_LINES if row[-1] != text).encode()
+        monkeypatch.setattr(BUILDER, "command", lambda *unused, rest=rest, **options: SimpleNamespace(stdout=rest))
+        actual[encoding] = refusal(BUILDER.east_asian_probe, ["brewdoc"], tmp_path, {})
+    # THEN Python's own codecs confirm each text, which no other line repeats, and a lost one stops the build by name
+    maps = {"GBK-EUC-H": "GB1", "ETen-B5-H": "CNS1", "90ms-RKSJ-H": "Japan1", "KSCms-UHC-H": "Korea1",
+            "UniGB-UCS2-H": "GB1", "UniCNS-UCS2-H": "CNS1", "UniJIS-UCS2-H": "Japan1", "UniKS-UCS2-H": "Korea1"}
+    assert actual == {"complete": "accepted", "refused": f"Command failed: {sys.executable}\njapanese-unicode.xz is unreadable\n"} | {
+        encoding: f"Standalone character maps lost East Asian text: {collection} {encoding}" for encoding, collection in maps.items()}, (
+        "a bundle without its maps must not ship")
 
 
 def test_bundle_drops_unused_files_and_keeps_engines_metadata_and_licenses():
