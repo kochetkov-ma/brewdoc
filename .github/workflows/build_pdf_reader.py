@@ -15,11 +15,13 @@ import stat
 import subprocess
 import sys
 import tarfile
+import tomllib
 from typing import NamedTuple
 import zlib
 
 
 VENDOR = Path(__file__).resolve().parents[2] / "src/brewdoc/_vendor"
+PROJECT = Path(__file__).resolve().parents[2] / "pyproject.toml"
 
 
 class Edit(NamedTuple):
@@ -381,6 +383,12 @@ def released(project: str, version: str = "") -> dict:
     return json.loads(download(f"https://pypi.org/pypi/{project}/{version and version + '/'}json"))
 
 
+def lowest(python: str | None) -> list[int]:
+    """Return the lowest Python version that a `requires-python` allows, as three numbers."""
+    versions = re.findall(r"(?:>=?|~=|==)\s*(\d+(?:\.\d+)*)", python or "")
+    return max(([int(part) for part in f"{version}.0.0".split(".")[:3]] for version in versions), default=[])
+
+
 def upgrade(project: str, version: str = "") -> None:
     """Copy another version and rewrite its pins and notice; if anything needs a person, write nothing and name all of it."""
     # Each pdfplumber needs one exact pdfminer.six, so that one goes first, by default in the version that the newest needs.
@@ -406,6 +414,9 @@ def upgrade(project: str, version: str = "") -> None:
     miner = number if name == "pdfminer" else PACKAGES["pdfminer"].version
     if needed != miner:
         problems.append(f"pdfplumber {plumber['info']['version']} needs pdfminer.six {needed or 'in no exact version'}, not {miner}")
+    python, promised = answer["info"]["requires_python"], tomllib.loads(PROJECT.read_text(encoding="utf-8"))["project"]["requires-python"]
+    if lowest(python) > lowest(promised):
+        problems.append(f"{project} {number} needs Python {python}, BrewDoc promises {promised}")
     title = f"{project} {package.version} -> {number}"
     if problems:
         raise SystemExit("\n- ".join((f"{title}: nothing written\n{source}\n{sha256}", *problems)))

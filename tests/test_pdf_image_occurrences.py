@@ -73,10 +73,13 @@ def _changed(content, resources=b"<< >>", **changes):
     return objects | {int(key[1:]): body for key, body in changes.items()}
 
 
+PIXEL = b"/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8"
 BAD_COLOR = b"<< /ColorSpace << /Bad 5 0 R /Good /DeviceGray >> >>"
 WIDGET = b"<< /Type /Annot /Subtype /Widget /AS /Unused /AP << %s >> >>"
 RECOVERED = {
     "broken-image-behind": (_changed(_inline(b"x") + b" BI /W 1garbage /H 1 /CS /G /BPC 8 ID y EI"), [(1, 4, 1, None, None, b"x")]),
+    "garbage-behind": (_changed(_inline(b"x") + b" /A Do \xf4 Q", b"<< /XObject << /A 5 0 R >> >>", o5=_stream(b"y", PIXEL)),
+                       [(1, 4, 1, None, None, b"x"), (1, 5, None, None, None, b"y"), (1, 4, 2, None, None, b"y")]),
     "broken-page-before": (_changed(b"q", o2=b"<< /Type /Pages /Kids [3 0 R 5 0 R] /Count 2 >>",
                                     o3=b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Resources 17 /Contents 4 0 R >>",
                                     o5=b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Resources << >> /Contents 6 0 R >>",
@@ -99,14 +102,15 @@ def test_a_broken_part_does_not_erase_valid_images_beside_it():
         # WHEN the image pass reads every admitted part
         context, document, _sources, _cache = _run(objects)
         actual[name] = [(*map(item["location"].get, ("page", "object_id", "operator_ordinal", "annotation_ordinal", "appearance_key")),
-                         context.payloads[item["artifact"]]) for item in found(context, "pdf-inline-image-occurrence")
-                        ], context.coverage[(document, "images")]["status"]
+                         context.payloads[item["artifact"]]) for kind in ("pdf-inline-image-occurrence", "pdf-image-occurrence")
+                        for item in found(context, kind)], context.coverage[(document, "images")]["status"]
     # THEN the valid image keeps its page, operator, annotation and bytes, and coverage stays open
     assert actual == {name: (images, "partial") for name, (_, images) in RECOVERED.items()}, "one failure must not cost its neighbours"
 
 
 UNPROVED = {
     "missing-resource": (_changed(b"/Missing Do"), "missing XObject"),
+    "garbage": (_changed(b"\xf4"), "PDF content at 0:1: unexpected content operator"),
     "unknown-color": (_changed(b"BI /W 1 /H 1 /CS /Unknown /BPC 8 ID x EI"), "ColorSpace resource"),
     "broken-number": (_changed(b"BI /W 1e3 /H 1 /CS /G /BPC 8 ID x EI"), "native tokens"),
     "selected-broken-color": (_changed(b"BI /W 1 /H 1 /CS /Bad /BPC 8 ID x EI", BAD_COLOR, o5=b"garbage"), "ColorSpace resource"),

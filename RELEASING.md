@@ -88,16 +88,27 @@ After publication, read back the exact public body and verify the rendered
 navigation, documentation links and downloads. Static checks alone do not prove
 rendered anchor behavior or consumer availability.
 
-## Security reports on copied code
+## Security reports on copied and pinned code
 
-BrewDoc contains copies of pdfminer.six, pdfplumber, LinkeDOM with the npm packages in its bundle, and QuickJS-ng, so users
-get their security fixes only with a new BrewDoc version. Every Monday the workflow `upstream` asks [OSV](https://osv.dev/)
-for reports on the pinned versions, those of the bundled packages read from `THIRD_PARTY_NOTICES.txt`. It does not ask about
-the data copied from other projects, such as character maps. OSV can answer for an unknown version as for one without reports.
-The run fails for each report that is not in `REVIEWED` of `check_advisories.py`, for an incomplete answer, and for an entry
-of `REVIEWED` that OSV no longer returns. Read a new report and try it with a page or file. If BrewDoc can be harmed, make a
-patch release, otherwise add its ID with the reason. To ask at any time:
+BrewDoc contains copies of pdfminer.six, pdfplumber, LinkeDOM with the npm packages in its bundle, and QuickJS-ng, and pins
+its runtime packages in `pyproject.toml` to exact versions, so users get their security fixes only with a new BrewDoc version.
+Every Monday the workflow `upstream` asks [OSV](https://osv.dev/) for reports on all these versions, those of the bundled
+packages read from `THIRD_PARTY_NOTICES.txt`. It does not ask about the data copied from other projects, such as character maps.
+
+OSV can answer for an unknown version as for one without reports, and it can miss a security repair: it had no report on
+QuickJS-ng 0.18.0 after 0.19.0 repaired memory errors. So the run also compares LinkeDOM with npm and `quickjs-ng` with PyPI,
+and its second job tries the newest PDF reader. Four things are still not named: a QuickJS-ng release without a wheel on
+PyPI, a newer version of another runtime package, a repair in a package of the LinkeDOM bundle that OSV does not know, and
+a report on the Python or OpenSSL inside the archives.
+
+The run fails for each report and newer version that is not in `REVIEWED` of `check_advisories.py`, for an incomplete answer,
+and for an entry of `REVIEWED` that is gone. If OSV, npm or PyPI does not answer, start the run again. To ask at any time:
 `gh workflow run upstream.yml -R kochetkov-ma/brewdoc`.
+
+- **Report:** read it and try it with a page or file. If BrewDoc can be harmed, make a patch release, otherwise add its ID
+  with the reason.
+- **Newer version:** read its changes. If they repair a security problem, [upgrade by hand](#upgrading-linkedom-and-quickjs-ng-by-hand),
+  otherwise add the text of the run, such as `linkedom 0.18.15 is out`, with what changes.
 
 ## Upgrading the copied PDF reader
 
@@ -107,7 +118,9 @@ pinned one, after the tests if it fits. It changes nothing in the repository. To
     uv run --no-project --python 3.12.16 python .github/workflows/build_pdf_reader.py --upgrade pdfminer.six
 
 and then the same with `pdfplumber`. A version may follow the name. The command writes the copy, its pins in the script and its
-address, hash and version in `THIRD_PARTY_NOTICES.txt`. Then run the tests and compare converted PDFs with the released version.
+address, hash and version in `THIRD_PARTY_NOTICES.txt`. Read `git diff -- src/brewdoc/_vendor` before you run the tests,
+because they execute the new code, and the command checks only its edits, imports and terms. Then run the tests and compare
+converted PDFs with the released version.
 
 If something needs a person, the command writes nothing, ends with 1 and names it:
 
@@ -116,9 +129,42 @@ If something needs a person, the command writes nothing, ends with 1 and names i
 - pdfplumber needs another pdfminer.six: upgrade that one first, without a version. If it needs no exact one any more, change
   that check.
 - License, copyright or character maps are other ones: read them and change the notices.
+- The new version needs a newer Python than `requires-python` of BrewDoc: keep the old one. Dropping a Python version is a
+  decision of its own.
 
 If other modules, terms or maps are right, put the address and hash shown into the script and the notices, the version into the
 notices too, and run the script with `--write`. It writes the copy and ends with 1 and the hash of the new copy, which belongs into the script too.
+
+## Upgrading LinkeDOM and QuickJS-ng by hand
+
+No command does this, because both can need changes in BrewDoc's own code. Read the changes of the new version before you run it.
+
+LinkeDOM:
+
+1. Put the address and SHA-256 of the new npm archive into `LINKEDOM` of `build_linkedom.py` and the version into
+   `LINKEDOM_VERSION` of `src/brewdoc/_urljs/__init__.py`.
+2. With Node 26.15.1 run `uv run --no-project --python 3.12.16 .github/workflows/build_linkedom.py --write`. It writes the
+   bundle and ends with 1 and the new hash, which belongs into `WORKER_SHA256`. Read the diff of the published `worker.js`,
+   because the minified one is hard to read.
+3. Check every internal name of the bundle that `src/brewdoc/_urljs/glue/` uses, such as `Parser$1` or `libExports`. The next
+   bundle can give such a name to something else.
+4. In `THIRD_PARTY_NOTICES.txt` change version, address and hashes, and list the packages of the new `package-lock.json` that
+   are in the bundle, with their licenses. The weekly run reads them there. Delete the LinkeDOM entry from `REVIEWED`.
+
+QuickJS-ng, only when PyPI has wheels for every target except Windows:
+
+1. Change the pin in `pyproject.toml`, run `uv lock --upgrade-package quickjs-ng`, and change `QUICKJS_PACKAGE` and
+   `QUICKJS_ENGINE` in `src/brewdoc/_urljs/__init__.py`. Compare the new `quickjs.h` with the calls in `native.py`.
+2. Build the Windows DLL from the same engine version: put the address and SHA-256 of its `quickjs-amalgam.zip` into
+   `build_quickjs.py`. The script only compares and deletes what it built. So put `quickjs-amalgam.c` and an `exports.h` with
+   one line `#pragma comment(linker, "/EXPORT:NAME")` per name of `EXPORTS` into a folder of your own, run the compiler
+   command of the script there with the ziglang version of its docstring, and copy the DLL to `_vendor`.
+3. Change the license file beside the DLL. Put size and hash of both files into `verify_install.py` and the hash of the DLL
+   into `build_quickjs.py` and `WINDOWS_DLL_SHA256`, then run `build_quickjs.py`: it must build the same bytes.
+4. Change `THIRD_PARTY_NOTICES.txt` and `.github/standalone-licenses/`.
+
+After either one change the versions that the tests expect, run the checks under [Validation](#validation) and compare recorded
+pages with the released version.
 
 ## Channels and publisher setup
 

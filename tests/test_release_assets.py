@@ -497,36 +497,49 @@ def test_workflows_use_the_pinned_tools_and_admit_npm_reports_only_from_the_main
     assert upload[1] == f"always() && matrix.node == '{node}'", "only the main Node version may upload the admission report"
 
 
-def test_weekly_check_asks_for_every_copied_version_and_names_each_new_report(tmp_path, monkeypatch, capsys):
-    # GIVEN the versions that the notices state, one reviewed report, and answers of the database by package
+def test_weekly_check_asks_for_every_shipped_version_and_names_each_new_report_and_newer_version(tmp_path, monkeypatch, capsys):
+    # GIVEN the versions that notices and project state, a reviewed report and newer version, and answers by package
     advisories, asked = pack_script("check_advisories"), []
     notices = (CHECKOUT / "src/brewdoc/_vendor/THIRD_PARTY_NOTICES.txt").read_text(encoding="utf-8")
     plumber, miner, dom, engine = (re.search(pattern, notices, re.MULTILINE)[1] for pattern in (
         r"^pdfplumber (\S+), copy", r"^pdfminer\.six (\S+), copy", r"^LinkeDOM (\S+) published", r"^QuickJS-ng .* upstream (\S+) header"))
     bundled = [tuple(line.split(" ")) for line in re.findall(r"^(.+)\nhttps://registry\.npmjs\.org/", notices, re.MULTILINE)]
     assert (len(bundled), dict(bundled)["css-what"]) == (19, "8.0.0"), "the notices must list every package of the LinkeDOM bundle"
-    engine_url = "https://github.com/quickjs-ng/quickjs"
+    project = (CHECKOUT / "pyproject.toml").read_text(encoding="utf-8").partition("\ndependencies = [\n")[2].partition("\n]\n")[0]
+    runtime = dict(re.findall(r'^    "([\w-]+)==([\d.]+)[";]', project, re.MULTILINE))
+    assert list(runtime) == ["python-calamine", "quickjs-ng", "selectolax", "truststore"], "every line of the runtime dependencies must be read"
+    engine_url, wheel = "https://github.com/quickjs-ng/quickjs", runtime["quickjs-ng"]
     packages = [("PyPI", "pdfplumber", plumber), ("PyPI", "pdfminer_six", miner), ("npm", "linkedom", dom),
-                *(("npm", name, version) for name, version in bundled), ("GIT", engine_url, "v" + engine)]
-    known, head = {"vulns": [{"id": "GHSA-known"}]}, "Security reports on copied code, see https://osv.dev/<id>\n"
-    clean = "OSV knows no new security report on " + ", ".join(f"{name} {version}" for _system, name, version in packages) + "\nGHSA-known: harmless\n"
+                *(("npm", name, version) for name, version in bundled), ("GIT", engine_url, "v" + engine),
+                *(("PyPI", name, version) for name, version in runtime.items())]
+    known, head = {"vulns": [{"id": "GHSA-known"}]}, "New for copied or pinned code, see https://osv.dev/<id> or the changes of the version\n"
+    clean = "OSV knows no new security report on " + ", ".join(f"{name} {version}" for _system, name, version in packages)
+    clean += "\nNobody has to read a newer version of linkedom, quickjs-ng\nGHSA-known: harmless\nlinkedom 99 is out: read\n"
     incomplete = (f"{head}linkedom {dom}: incomplete answer", "")
     rows = {"reviewed": ({}, (None, clean)),
             "new reports": ({1: {"vulns": [{"id": "GHSA-1"}, {"id": "PYSEC-2"}]}, 5: {"vulns": [{"id": "GHSA-known"}, {"id": "GHSA-3"}]}},
                             (f"{head}pdfminer_six {miner}: GHSA-1, PYSEC-2\ncss-what 8.0.0: GHSA-3", "")),
+            "report on a pinned package": ({len(packages) - 4: {"vulns": [{"id": "PYSEC-4"}]}},
+                                           (f"{head}python-calamine {runtime['python-calamine']}: PYSEC-4", "")),
             "gone": ({5: {}}, (f"{head}GHSA-known: reviewed, but not in this answer", "")),
+            "newer versions": ({"linkedom": "100", "quickjs-ng": "98"}, (
+                f"{head}linkedom {dom}: linkedom 100 is out\nquickjs-ng {wheel}: quickjs-ng 98 is out\nlinkedom 99 is out: reviewed, but not in this answer", "")),
+            "upgraded": ({"linkedom": dom}, (f"{head}linkedom 99 is out: reviewed, but not in this answer", "")),
             **{f"answer {shape}": ({2: shape}, incomplete) for shape in (
                 None, "", 0, [], {"vulns": []}, {"vulns": None}, {"vulns": [{}]}, {"next_page_token": "more"},
                 {"vulns": [{"id": "GHSA-known"}], "next_page_token": "more"})}}
 
-    def answer(results, request, timeout):
+    def answer(served, request, timeout):
         """Keep the question and give the prepared answer."""
-        asked.append((request.full_url, json.loads(request.data)))
-        return io.BytesIO(json.dumps({"results": results}).encode())
+        address = getattr(request, "full_url", request)
+        asked.append((address, json.loads(getattr(request, "data", "null"))))
+        return io.BytesIO(json.dumps(served[address]).encode())
 
-    def outcome(results):
+    def outcome(results, changed={}):
         """Return why the run ends red, None for green, and its output."""
-        monkeypatch.setattr(advisories.urllib.request, "urlopen", functools.partial(answer, results))
+        newest = {"linkedom": "99", "quickjs-ng": wheel} | changed
+        served = dict(zip(addresses, ({"results": results}, {"version": newest["linkedom"]}, {"info": {"version": newest["quickjs-ng"]}})))
+        monkeypatch.setattr(advisories.urllib.request, "urlopen", functools.partial(answer, served))
         try:
             reason = advisories.main()
         except (SystemExit, ValueError) as error:
@@ -534,18 +547,20 @@ def test_weekly_check_asks_for_every_copied_version_and_names_each_new_report(tm
         return reason, capsys.readouterr().out
 
     monkeypatch.setattr("sys.argv", ["check_advisories"])
-    monkeypatch.setattr(advisories, "REVIEWED", {"GHSA-known": "harmless"}, raising=False)
+    monkeypatch.setattr(advisories, "REVIEWED", {"GHSA-known": "harmless", "linkedom 99 is out": "read"})
+    addresses = ["https://api.osv.dev/v1/querybatch", "https://registry.npmjs.org/linkedom/latest", "https://pypi.org/pypi/quickjs-ng/json"]
     # WHEN the weekly run reads each answer, a lost one, and notices whose address names another version
     quiet = [known if number == 5 else {} for number in range(len(packages))]
-    actual = {name: outcome([changed.get(number, usual) for number, usual in enumerate(quiet)]) for name, (changed, _wanted) in rows.items()}
-    actual["lost answer"], questions = outcome(quiet[:-1]), len(rows) + 1
+    actual = {name: outcome([changed.get(number, usual) for number, usual in enumerate(quiet)], changed) for name, (changed, _wanted) in rows.items()}
+    actual["lost answer"] = outcome(quiet[:-1])
     changed = tmp_path / "notices.txt"
     changed.write_text(notices.replace("css-what 8.0.0\n", "css-what 8.1.0\n"), encoding="utf-8")
-    monkeypatch.setattr(advisories, "NOTICES", changed, raising=False)
+    monkeypatch.setattr(advisories, "NOTICES", changed)
     actual["other address"] = outcome(quiet)
-    # THEN each run asks for the shipped versions, and only an answer without new reports is green
+    # THEN each run asks for the shipped versions, and only an answer without new reports and unread newer versions is green
     question = {"queries": [{"package": {"ecosystem": ecosystem, "name": name}, "version": version} for ecosystem, name, version in packages]}
-    assert asked == [("https://api.osv.dev/v1/querybatch", question)] * questions, "a repeated version would miss the next upgrade"
+    questions = list(zip(addresses, (question, None, None)))
+    assert asked == questions * len(rows) + questions[:1], "a repeated version would miss the next upgrade"
     assert actual == {**{name: wanted for name, (_changed, wanted) in rows.items()},
                       "lost answer": ("zip() argument 2 is shorter than argument 1", ""),
                       "other address": ("A bundled package in the notices has no version, or its address names another one", "")}, "a report must not pass unseen"

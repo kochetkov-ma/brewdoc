@@ -152,8 +152,8 @@ def canonical_json(value: object) -> bytes:
                        separators=(",", ":")) + "\n").encode("utf-8")
 
 
-def module_sources(checkout: Path) -> dict[str, dict]:
-    """Inventory all current package modules without following source symlinks."""
+def package_sources(checkout: Path) -> dict[str, dict]:
+    """Inventory all current package files except bytecode folders without following source symlinks."""
     root = checkout / "src/brewdoc"
     for path in (checkout, checkout / "src", root):
         if path.is_symlink() or not path.is_dir():
@@ -165,13 +165,24 @@ def module_sources(checkout: Path) -> dict[str, dict]:
             if stat.S_ISLNK(mode):
                 raise ValueError("Package module source contains a symlink")
             if stat.S_ISDIR(mode):
-                pending.append(path)
-            elif path.suffix == ".py":
-                if not stat.S_ISREG(mode):
-                    raise ValueError("Package module source is not a regular file")
-                found[path.relative_to(checkout / "src").as_posix()] = {
-                    "size": path.stat().st_size, "sha256": digest(path)}
+                if path.name != "__pycache__":
+                    pending.append(path)
+                continue
+            if not stat.S_ISREG(mode):
+                raise ValueError("Package module source is not a regular file")
+            found[path.relative_to(checkout / "src").as_posix()] = {
+                "size": path.stat().st_size, "sha256": digest(path)}
     return dict(sorted(found.items()))
+
+
+def _modules(files: dict[str, dict]) -> dict[str, dict]:
+    """Select the Python modules, which the producer seals, from the package files."""
+    return {name: record for name, record in files.items() if name.endswith(".py")}
+
+
+def module_sources(checkout: Path) -> dict[str, dict]:
+    """Inventory all current package modules without following source symlinks."""
+    return _modules(package_sources(checkout))
 
 
 def sealed_module_sources(manifest: dict) -> dict:
@@ -213,8 +224,21 @@ def _check_public_member(name: str, *, sdist: bool) -> None:
             raise ValueError("Distribution includes private or local project files")
 
 
+def _is_package_file(name: str) -> bool:
+    """Tell whether an installed path needs a source file: all below the package and modules beside it."""
+    return name.startswith("brewdoc/") or name.endswith(".py")
+
+
+def _admit_member(files: dict[str, dict], name: str, size: int) -> None:
+    """Refuse a package file that the checkout lacks or holds in another size before its body is read."""
+    if name not in files:
+        raise ValueError(f"Distribution contains a foreign package file: {name}")
+    if size != files[name]["size"]:
+        raise ValueError(f"Distribution file size differs from source: {name}")
+
+
 def check_module_sources(checkout: Path, bundle: Path, sealed: dict | None = None) -> dict:
-    """Admit original archive occurrences against every current source module."""
+    """Admit original archive occurrences against every current package file and return the sealed modules."""
     wheel, sdist = distributions(bundle / "dist")
     with zipfile.ZipFile(wheel) as zipped, tarfile.open(sdist) as packed:
         wheel_members = zipped.infolist()
@@ -222,29 +246,25 @@ def check_module_sources(checkout: Path, bundle: Path, sealed: dict | None = Non
             _check_public_member(item.orig_filename, sdist=False)
         project = tomllib.loads((checkout / "pyproject.toml").read_text(encoding="utf-8"))["project"]
         root = project.get("name", "brewdoc").replace("-", "_") + "-" + project["version"]
-        current, source_members = None, []
+        files = package_sources(checkout)
+        modules = _modules(files)
+        if sealed is not None and canonical_json(modules) != canonical_json(sealed):
+            raise ValueError("Current package module sources differ from the producer")
+        source_members = []
         for member in packed:
             _check_public_member(member.name, sdist=True)
             name = archive_member_name(member.name, member.isdir())
             if not member.isdir() and not member.isfile():
                 raise ValueError("Distribution member is linked or not regular")
-            if name.startswith(root + "/src/") and name.endswith(".py") and member.isfile():
-                current = module_sources(checkout) if current is None else current
-                if sealed is not None and canonical_json(current) != canonical_json(sealed):
-                    raise ValueError("Current package module sources differ from the producer")
-                module = name[len(root + "/src/"):]
-                if module not in current or member.size != current[module]["size"]:
-                    raise ValueError("Distribution module membership or size differs from source")
+            path = name.removeprefix(root + "/src/")
+            if member.isfile() and path != name and _is_package_file(path):
+                _admit_member(files, path, member.size)
             source_members.append(member)
         if (not any(item.orig_filename == "brewdoc/epub.py" for item in wheel_members)
                 or not any(item.name == root + "/src/brewdoc/epub.py" and item.isfile() for item in source_members)):
             raise ValueError("Both distributions must include the EPUB adapter")
-        current = module_sources(checkout) if current is None else current
-        if sealed is not None and canonical_json(current) != canonical_json(sealed):
-            raise ValueError("Current package module sources differ from the producer")
         for archive, members, is_wheel in ((zipped, wheel_members, True), (packed, source_members, False)):
-            seen, modules = set(), {}
-            assets = set(WINDOWS_ENGINE) if (checkout / "src/brewdoc/_vendor").is_dir() else set()
+            seen, missing = set(), set(files)
             for member in members:
                 directory = member.is_dir() if is_wheel else member.isdir()
                 raw_name = member.orig_filename if is_wheel else member.name
@@ -261,40 +281,24 @@ def check_module_sources(checkout: Path, bundle: Path, sealed: dict | None = Non
                     if member.flag_bits & 1 or (parts[0].endswith(".data") and len(parts) > 1
                                                 and parts[1] in ("purelib", "platlib")):
                         raise ValueError("Distribution member has an installable alias")
-                    module = name
+                    path = name
                 else:
                     if parts[0] != root:
                         raise ValueError("Distribution member has a foreign source root")
-                    module = "/".join(parts[2:]) if len(parts) > 2 and parts[1] == "src" else ""
-                if module in WINDOWS_ENGINE:
-                    source = checkout / "src" / module
-                    if module not in assets or directory or source.is_symlink() or not source.is_file():
-                        raise ValueError("Unexpected Windows engine asset")
-                    stream = archive.open(member) if is_wheel else archive.extractfile(member)
-                    with stream:
-                        if stream.read(source.stat().st_size + 1) != source.read_bytes():
-                            raise ValueError("Windows engine or license differs from source")
-                    assets.remove(module)
-                if directory or not name.endswith(".py"):
+                    path = "/".join(parts[2:]) if len(parts) > 2 and parts[1] == "src" else ""
+                if directory or not _is_package_file(path):
                     continue
-                if not is_wheel and not module:
-                    continue
-                if module not in current:
-                    raise ValueError("Distribution contains a foreign package module")
                 size = member.file_size if is_wheel else member.size
-                if size != current[module]["size"]:
-                    raise ValueError("Distribution module size differs from source")
+                _admit_member(files, path, size)
                 stream = archive.open(member) if is_wheel else archive.extractfile(member)
                 with stream:
                     payload = stream.read(size + 1)
-                if payload != (checkout / "src" / module).read_bytes():
-                    raise ValueError("Distribution module bytes differ from source")
-                modules[module] = current[module]
-            if assets:
-                raise ValueError("Distribution lacks Windows engine or license")
-            if modules != current:
-                raise ValueError("Distribution package module membership differs from source")
-    return current
+                if payload != (checkout / "src" / path).read_bytes():
+                    raise ValueError(f"Distribution file bytes differ from source: {path}")
+                missing.remove(path)
+            if missing:
+                raise ValueError("Distribution lacks package files: " + ", ".join(sorted(missing)))
+    return modules
 
 
 def verify_manifest(bundle: Path, manifest: dict) -> None:

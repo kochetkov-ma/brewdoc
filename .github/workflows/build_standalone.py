@@ -95,7 +95,8 @@ def command(arguments: list[str], *, cwd: Path | None = None, env: dict | None =
     """Stop at failed preparation commands and retain useful bounded diagnostics."""
     result = subprocess.run(arguments, cwd=cwd, env=env, capture_output=True, timeout=timeout)
     if result.returncode:
-        raise ValueError(f'Command failed: {arguments[0]}\n{result.stderr.decode("utf-8", "replace")}')
+        # A refused conversion names its cause in the receipt on stdout.
+        raise ValueError(f'Command failed: {arguments[0]}\n{(result.stdout + result.stderr).decode("utf-8", "replace")}')
     return result
 
 
@@ -227,9 +228,12 @@ def zip_xml_refusal_probe(arguments: list[str], work: Path, environment: dict) -
     return expected
 
 
-# Adobe collection, its map, equivalent Python codec and text: one line per script of the packed maps.
+# Adobe collection, its map, equivalent Python codec and text: a regional and a Unicode map per script.
+# No text repeats: the probe finds a text anywhere on the page, so a second one would hide a lost line.
 EAST_ASIAN_LINES = (('GB1', 'GBK-EUC-H', 'gbk', '中文字符'), ('CNS1', 'ETen-B5-H', 'big5', '繁體中文'),
-                    ('Japan1', '90ms-RKSJ-H', 'cp932', '日本語の'), ('Korea1', 'KSCms-UHC-H', 'cp949', '한국어문'))
+                    ('Japan1', '90ms-RKSJ-H', 'cp932', '日本語の'), ('Korea1', 'KSCms-UHC-H', 'cp949', '한국어문'),
+                    ('GB1', 'UniGB-UCS2-H', 'utf-16-be', '简体语言'), ('CNS1', 'UniCNS-UCS2-H', 'utf-16-be', '萬國漢語'),
+                    ('Japan1', 'UniJIS-UCS2-H', 'utf-16-be', 'かな書き'), ('Korea1', 'UniKS-UCS2-H', 'utf-16-be', '가나다라'))
 
 
 def east_asian_pdf() -> bytes:
@@ -258,7 +262,7 @@ def east_asian_probe(arguments: list[str], work: Path, environment: dict) -> Non
     source = work / 'east-asian.pdf'
     source.write_bytes(east_asian_pdf())
     converted = command([*arguments, str(source)], cwd=work, env=environment, timeout=60).stdout.decode('utf-8')
-    lost = [collection for collection, _encoding, _codec, text in EAST_ASIAN_LINES if text not in converted]
+    lost = [f'{collection} {encoding}' for collection, encoding, _codec, text in EAST_ASIAN_LINES if text not in converted]
     if lost:
         raise ValueError('Standalone character maps lost East Asian text: ' + ', '.join(lost))
 
@@ -955,6 +959,16 @@ def check_freeze(log: str, report: str) -> None:
         raise ValueError('Review the importers of excluded modules: ' + ', '.join(changed))
 
 
+def check_package_data(checkout: Path, root: Path, target: str) -> None:
+    """Refuse a frozen folder that lacks or changes a data file; only Windows carries the Windows engine."""
+    helper = verifier()
+    for name, record in helper.package_sources(checkout).items():
+        path = root / '_internal' / name
+        if (not name.endswith('.py') and (target == 'windows-x64' or name not in helper.WINDOWS_ENGINE)
+                and not (path.is_file() and digest(path) == record['sha256'])):
+            raise ValueError(f'Frozen folder lacks or changes a package file: {name}')
+
+
 def build(checkout: Path, bundle: Path, output: Path, target: str, *, smoke: bool = False) -> None:
     """Freeze the accepted wheel in an isolated managed interpreter and seal its oracle."""
     data = facts(checkout, target)
@@ -1038,11 +1052,8 @@ collection=COLLECT(executable,analysis.binaries,analysis.datas,strip={strip},upx
     if target == 'windows-x64':
         # Preserve the exact pinned PE image outside PyInstaller binary processing.
         for name in helper.WINDOWS_ENGINE:
-            original = entry.parent.parent / name
-            shipped = root / '_internal' / name
-            shutil.copyfile(original, shipped)
-            if digest(shipped) != digest(checkout / 'src' / name):
-                raise ValueError('Frozen Windows engine or notice differs from source')
+            shutil.copyfile(entry.parent.parent / name, root / '_internal' / name)
+    check_package_data(checkout, root, target)
     copy_notices(checkout, root / 'licenses/supplemental')
     for record in runtime_info.pop('licenses'):
         source = Path(record['path'])
