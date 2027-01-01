@@ -37,7 +37,6 @@ PACKAGE = "http://schemas.openxmlformats.org/package/2006/relationships"
 HEADING = '<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>%s</w:t></w:r></w:p>'
 CELL = "<w:tc>%s<w:p><w:r><w:t>%s</w:t></w:r></w:p></w:tc>"
 PDF_NOT_CARRIED = ["images, figures and the text drawn inside them",
-                   "a table that spans a page break",
                    "text rotated out of the horizontal reading order"]
 PDF_OMISSIONS = "\n".join("- " + item for item in PDF_NOT_CARRIED)
 NOT_APPLICABLE = {"formula": "not applicable", "formula_count": "not applicable",
