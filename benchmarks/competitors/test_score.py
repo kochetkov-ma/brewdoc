@@ -14,6 +14,7 @@ from types import SimpleNamespace
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import facts
 import run
 import score
 import tables
@@ -170,6 +171,23 @@ def live(folder: Path) -> dict:
     return scored(folder, "live", [("static", "s", "url"), ("script", "j", "url")], outputs)["live"]["totals"]
 
 
+def signs(_folder: Path) -> dict[str, bool]:
+    """Tell which facts a text holds whose raised and lowered signs are written otherwise than in the fact."""
+    rows = {
+        "lowered in the text": ("in Windsor; O2 affinity up", "in Windsor; O₂ affinity up"),
+        "raised in the text": ("10-6 cm and 5+", "10⁻⁶ cm and 5⁺"),
+        "raised long minus": ("10\u22126 cm", "10⁻⁶ cm"),
+        "one of two as in the page": ("m² of O2", "m² of O₂"),
+        "signs of a pattern": ("f(a.b) [O2]*", "f(a.b) [O₂]*"),
+        "raised only in the fact": ("10⁶ cells", "106 cells"),
+        "raised against lowered": ("x² here", "x₂ here"),
+        "other digit": ("in Windsor; O2 affinity", "in Windsor; O₃ affinity"),
+        "digit missing": ("in Windsor; O2 affinity", "in Windsor; O affinity"),
+        "long minus against hyphen": ("10\u22126 cm", "10-6 cm"),
+    }
+    return {name: facts.found([fact], facts.norm(text)) for name, (fact, text) in rows.items()}
+
+
 def licenses(_folder: Path) -> list[str]:
     """Return the license that the page names for BrewDoc before and after its change and for a tool with one."""
     used = [("brewdoc", "0.9.1"), ("brewdoc", "0.16.0"), ("brewdoc", "0.17.0"), ("brewdoc", "1.0.0"), ("anydoc", "0.2.5")]
@@ -320,6 +338,21 @@ CASES = {
         {
             "brewdoc@2": {"static": [1, 2], "mixed": [0, 0], "script": [1, 2], "script-only": [1, 1]},
             "anydoc": {"static": [2, 2], "mixed": [0, 0], "script": [0, 2], "script-only": [0, 1]},
+        },
+    ),
+    "raised and lowered signs in facts": (
+        signs,
+        {
+            "lowered in the text": True,
+            "raised in the text": True,
+            "raised long minus": True,
+            "one of two as in the page": True,
+            "signs of a pattern": True,
+            "raised only in the fact": False,
+            "raised against lowered": False,
+            "other digit": False,
+            "digit missing": False,
+            "long minus against hyphen": False,
         },
     ),
     "license by version": (licenses, ["MIT", "MIT", "PolyForm Shield 1.0.0", "PolyForm Shield 1.0.0", "MIT"]),
