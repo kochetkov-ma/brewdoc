@@ -117,6 +117,7 @@ def _render_pdf(path: Path, _sheets=None, *, preserve_unicode: bool = True) -> R
 
 ROUTE = Route("pdf", "page", (".pdf",), _render_pdf,
               ("images, figures and the text drawn inside them",
+               "a table that spans a page break",
                "text rotated out of the horizontal reading order"))
 
 
