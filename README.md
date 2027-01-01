@@ -15,7 +15,7 @@ Your script joins three lab reports and a limit from a web page into `results.cs
 
 ## Why BrewDoc
 
-- **One download, complete.** About 13 MB, no Python needed.
+- **One download, complete.** 17 to 18 MB, no Python needed.
 - **Nothing to buy.** No account, no service, no model weights, no GPU.
 - **Your files stay on your computer.** Only `--url` uses the network.
 - **Converting costs no tokens.** No AI model is called. Your agent only pays for what it reads.
