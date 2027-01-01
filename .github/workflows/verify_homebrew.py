@@ -24,7 +24,7 @@ TAP = "kochetkov-ma/brew"
 TAP_REPOSITORY = "kochetkov-ma/homebrew-brew"
 FORMULA = TAP + "/brewdoc"
 # The upgrade starts from this release; later releases can have more self-checks.
-BASELINE, BASELINE_CHECKS = "0.18.0", 39
+BASELINE, BASELINE_CHECKS = "0.19.0", 39
 
 
 def verify_inventory(libexec: Path, manifest: dict, output: Path) -> dict:
