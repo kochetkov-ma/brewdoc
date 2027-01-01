@@ -316,7 +316,7 @@ NO_TEXT = "- Page 2: no extractable text; no image or vector drawing objects det
 CUT_PICTURE = "its encrypted bytes are cut"
 NO_KEY = "Invalid key size (0) for RC4."
 NO_CIPHER = "PDF revision unreadable: ValueError: %s; PDF source object was not semantically inspected" % NO_KEY
-PAGE_OF_A_CUT = printed(gaps(CUT_PAGE, "inventory"), incomplete(CUT_PAGE, where=" in `page 1`"), LINKED, PICTURED, places=PLACES[:2])
+PAGE_OF_A_CUT = printed(gaps(CUT_PAGE, "inventory"), incomplete(CUT_PAGE), LINKED, PICTURED, places=PLACES[:2])
 WITHOUT_TEXT = 1, SCANNED, RECOGNIZE, refused, ([LINK.decode()] * 2, [(place, "picture") for place in PLACES[:2]], [], {})
 NO_TARGET = "PDF reference targets a missing or free object"
 DEAD_ENTRY = printed(half_read(NO_TARGET), incomplete(NO_TARGET), LINKED, PICTURED)

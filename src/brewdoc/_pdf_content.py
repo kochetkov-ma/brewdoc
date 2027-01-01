@@ -13,8 +13,7 @@ from binascii import unhexlify
 from brewdoc._vendor.pdfminer.ccitt import CCITTG4Parser
 from brewdoc._vendor.pdfminer.psparser import KWD, LIT, PSBaseParser, PSEOF, PSException, PSKeyword, PSLiteral, literal_name
 
-from brewdoc._inspection_common import InspectionLimit
-from brewdoc._pdf_filters import _early_change
+from brewdoc._pdf_filters import WrongParameter
 from brewdoc.common import BrewdocError
 
 
@@ -41,10 +40,6 @@ class ContentError(BrewdocError):
         self.segments = list(segments)
 
 
-class UndecodedError(ContentError):
-    """A framed inline image whose filters refuse it; nothing of its stream is replayed."""
-
-
 class _Cursor:
     """Read admitted segments as one logical source without copying the document."""
 
@@ -57,9 +52,9 @@ class _Cursor:
             total += len(segment["data"])
         self.length, self.pos, self.payload_start = total, 0, None
 
-    def fail(self, reason, start=None, kind=ContentError):
+    def fail(self, reason, start=None):
         start = self.pos if start is None else start
-        raise kind(reason, start, self.pos, segments=self.spans(start, self.pos, charged=kind is ContentError))
+        raise ContentError(reason, start, self.pos, segments=self.spans(start, self.pos))
 
     def byte(self, offset=0):
         position = self.pos + offset
@@ -85,14 +80,13 @@ class _Cursor:
         self.context.charge("decoded_bytes", count, self.location)
         self.pos += count
 
-    def spans(self, start, end, *, charged=True):
+    def spans(self, start, end):
         """Map a half-open logical extent to its original decoded source members."""
         result = []
         for index, segment in enumerate(self.segments):
             left, right = max(start, self.starts[index]), min(end, self.starts[index] + len(segment["data"]))
             if left < right:
-                if charged:
-                    self.context.charge("records", 1, self.location)
+                self.context.charge("records", 1, self.location)
                 result.append({"source": dict(segment["source"]), "segment_ordinal": index + 1,
                                "span": [left - self.starts[index], right - self.starts[index]]})
         return result
@@ -508,7 +502,9 @@ def _fax(cursor, parameter):
 
 def _lzw_extent(cursor, parameter):
     """Find the real LZW EOD using code widths, without allocating a string table."""
-    early = _early_change(parameter)
+    early = parameter.get("EarlyChange", 1)
+    if type(early) is not int or early not in (0, 1):
+        cursor.fail("invalid LZW EarlyChange")
     bits, width, size, previous = _Bits(cursor), 9, 258, False
     while True:
         code = bits.read(width)
@@ -536,19 +532,15 @@ def _filtered_extent(cursor, attrs):
         cursor.fail("JPX/JBIG2 filters are forbidden in inline images")
     if any(_name(item) in ("DCTDecode", "DCT", "CCITTFaxDecode", "CCF") for item in filters[:-1]):
         cursor.fail("an image codec must be the terminal inline filter")
-    parameters = attrs.get("DecodeParms", {})
-    parameters = parameters if isinstance(parameters, list) else [parameters] * len(filters)
-    if len(parameters) != len(filters):
-        cursor.fail("inline filter and parameter counts differ")
-    parameters = [item or {} for item in parameters]
-    for index, (name, parameter) in enumerate(zip(map(_name, filters), parameters)):
-        kind = UndecodedError if index else ContentError      # framing needs only the first
-        # Framing reads no parameter of a JPEG, so a wrong one costs no picture.
-        if not isinstance(parameter, dict) and name not in ("DCTDecode", "DCT"):
-            cursor.fail("invalid inline DecodeParms", kind=kind)
-        if name in ("LZWDecode", "LZW") and _early_change(parameter) is None:
-            cursor.fail("invalid LZW EarlyChange", kind=kind)
-    name, parameter = _name(filters[0]), parameters[0]
+    parameter = attrs.get("DecodeParms", {})
+    if isinstance(parameter, list):
+        if len(parameter) != len(filters):
+            cursor.fail("inline filter and parameter counts differ")
+        parameter = parameter[0]
+    parameter = {} if parameter is None else parameter
+    if not isinstance(parameter, dict):
+        cursor.fail("invalid inline DecodeParms")
+    name = _name(filters[0])
     if name in ("DCTDecode", "DCT"):
         _jpeg(cursor)
     elif name in ("CCITTFaxDecode", "CCF"):
@@ -621,10 +613,8 @@ def _inline(cursor, start, resolve_color, version, decode):
             cursor.fail("filtered inline data requires bounded decoder validation", start)
         try:
             decoded = decode(attrs, payload, cursor.context, cursor.location)
-        except InspectionLimit:
-            raise
-        except BrewdocError as exc:
-            cursor.fail(str(exc), start, UndecodedError)
+        except WrongParameter as exc:
+            cursor.fail(str(exc), start)
         if not isinstance(decoded, bytes):
             cursor.fail("bounded decoder must return validated bytes", start)
         terminal = _name(filters[-1])
@@ -634,8 +624,10 @@ def _inline(cursor, start, resolve_color, version, decode):
                 _jpeg(inner)
             else:
                 parameters = attrs.get("DecodeParms", {})
-                parameter = parameters[-1] if isinstance(parameters, list) else parameters
-                _fax(inner, parameter or {})
+                parameter = (parameters[-1] if isinstance(parameters, list) else parameters) or {}
+                if not isinstance(parameter, dict):
+                    cursor.fail("invalid inline DecodeParms", start)
+                _fax(inner, parameter)
             if inner.pos != inner.length:
                 cursor.fail("bytes follow terminal image codec", start)
         elif len(decoded) != size:
@@ -681,8 +673,7 @@ def iter_content(segments, context, location, *, resolve_color, version, decode)
                 record = _inline(cursor, start, resolve_color, version, decode)
             except ContentError as exc:
                 end = max(cursor.pos, exc.span[1])
-                segments = cursor.spans(start, end, charged=type(exc) is ContentError)
-                raise type(exc)(exc.reason, start, end, segments=segments) from exc
+                raise ContentError(exc.reason, start, end, segments=cursor.spans(start, end)) from exc
             cursor.location = location
         else:
             if value.name in (b"ID", b"EI", b"]", b">>", b"{", b"}") or not value.name.isascii():

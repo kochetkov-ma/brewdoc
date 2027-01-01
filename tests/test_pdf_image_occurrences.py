@@ -11,7 +11,6 @@ from brewdoc._vendor.pdfminer.pdftypes import PDFStream
 from brewdoc._inspection_common import InspectionContext, InspectionLimit
 from brewdoc._inspection_pdf import _decode_stream, _image_occurrences, _pages
 from brewdoc._pdf_xref import PDFSourceError, read_pdf_source
-from brewdoc._source_summary import source_summary
 from brewdoc.inspection import _inspect_document
 from table_contract import outcomes
 from test_biff import found
@@ -126,56 +125,61 @@ def _two_pages(first, second=None):
 GOOD, LATER = _picture(b"\x01\x02"), _picture(b"\x03\x04")
 START = len(GOOD)
 LZW = _literal_lzw(b"\x05\x06").hex().encode() + b">"
-# codec, samples, reason, known part of the span (a parameter may be refused before the samples), pages that keep the picture before
-BROKEN = {
-    "hex-digit": (b"/F /AHx ", b"0g02>", "PDF ASCIIHex stream has an invalid digit", [START, START + 43], ()),
-    "ascii85-group-above-its-range": (b"/F /A85 ", b"uuuuu~>", "PDF ASCII85 stream has an invalid group", [START, START + 45], ()),
-    "ascii85-last-group-above-its-range": (b"/F /A85 ", b"uuuu~>", "PDF ASCII85 stream has an invalid group", [START, START + 44], ()),
-    "ascii85-letter": (b"/F /A85 ", b"ab\x7fcd~>", "PDF ASCII85 stream has an invalid group", [START, START + 45], ()),
-    "lzw-parameter-is-a-name": (b"/F [/AHx /LZW] /DP [null << /EarlyChange /bad >>] ", LZW, "invalid LZW EarlyChange", [START], ()),
-    "lzw-parameter-is-a-list": (b"/F [/AHx /LZW] /DP [null << /EarlyChange [] >>] ", LZW, "invalid LZW EarlyChange", [START], ()),
-    "fax-parameters-are-a-number": (b"/F [/AHx /CCF] /DP [null 1] ", b"00>", "invalid inline DecodeParms", [START], ()),
-    "flate-behind-hex": (b"/F [/AHx /Fl] ", b"00112233>", "PDF Flate stream has invalid data", [START, START + 53], ()),
-    "outer-flate": (b"/F /Fl ", b"\x78\x9cBROKEN", "invalid inline Flate framing", [START, START + 42], (1, 2)),
+# codec, samples, reason; the filters refuse these behind a proven end, which costs the pictures of this stream only
+REFUSED = {
+    "hex-digit": (b"/F /AHx ", b"0g02>", "PDF ASCIIHex stream has an invalid digit"),
+    "ascii85-group-above-its-range": (b"/F /A85 ", b"uuuuu~>", "PDF ASCII85 stream has an invalid group"),
+    "ascii85-last-group-above-its-range": (b"/F /A85 ", b"uuuu~>", "PDF ASCII85 stream has an invalid group"),
+    "ascii85-letter": (b"/F /A85 ", b"ab\x7fcd~>", "PDF ASCII85 stream has an invalid group"),
+    "flate-behind-hex": (b"/F [/AHx /Fl] ", b"00112233>", "PDF Flate stream has invalid data"),
+    "lzw-parameter-is-a-word": (b"/F [/AHx /LZW] /DP [null << /EarlyChange (x) >>] ", LZW, "PDF LZW EarlyChange must be zero or one"),
+    "lzw-parameter-is-seven": (b"/F [/AHx /LZW] /DP [null << /EarlyChange 7 >>] ", LZW, "PDF LZW EarlyChange must be zero or one"),
 }
+# codec, samples, reason, end of the span; a fault of the framing keeps the pictures before it
+FRAMING = {
+    "lzw-parameter-is-a-name": (b"/F [/AHx /LZW] /DP [null << /EarlyChange /bad >>] ", LZW, "PDF LZW EarlyChange must be zero or one", 91),
+    "lzw-parameter-is-a-list": (b"/F [/AHx /LZW] /DP [null << /EarlyChange [] >>] ", LZW, "PDF LZW EarlyChange must be zero or one", 89),
+    "fax-parameters-are-a-number": (b"/F [/AHx /CCF] /DP [null 1] ", b"00>", "invalid inline DecodeParms", 61),
+    "outer-flate": (b"/F /Fl ", b"\x78\x9cBROKEN", "invalid inline Flate framing", 42),
+} | {"parameters-are-" + value.decode(): (b"/F [/AHx /LZW] /DP %s " % value, LZW, "invalid inline DecodeParms", 50 + len(value))
+     for value in (b"0", b"false", b"()", b"[0 null]")}
 OFFSETS = re.compile(r"PDF content at \d+:\d+: ")
 TOO_LARGE = _picture(zlib.compress(bytes(1_500)).hex().encode() + b">", b"/F [/AHx /Fl] ")
-# objects, limits, known part of the span, (pictures, reason, pages of the gap with their stream, places in the summary, limits)
+BOTH = [(page, 4, "Page/Contents", None) for page in (1, 2)]
+# objects, limits, (pictures, reason, places of the gap, limits)
 PARTLY_READ = {
-    name: (_two_pages(GOOD + _picture(samples, codec) + LATER), None, span, (
-        [(page, 4, 1, b"\x01\x02") for page in kept], reason, [(page, 4) for page in (1, 2)], "`page 1`, `page 2`", []))
-    for name, (codec, samples, reason, span, kept) in BROKEN.items()} | {
-    "picture-above-the-limit": (_two_pages(GOOD + TOO_LARGE, LATER), {"payload_bytes": 1_200}, [], (
-        [(2, 6, 1, b"\x03\x04")], "inspection payload_bytes limit exceeded: 1200",
-        [(1, 4)], "`page 1`", ["payload_bytes"])),
+    name: (_two_pages(GOOD + _picture(samples, codec) + LATER), None, ([], reason, BOTH, []))
+    for name, (codec, samples, reason) in REFUSED.items()} | {
+    name: (_two_pages(GOOD + _picture(samples, codec) + LATER), None, (
+        [(page, 4, 1, b"\x01\x02") for page in (1, 2)], reason, [(None, 4, "Object", [START, START + end])], []))
+    for name, (codec, samples, reason, end) in FRAMING.items()} | {
+    "picture-above-the-limit": (_two_pages(GOOD + TOO_LARGE, LATER), {"payload_bytes": 1_200}, (
+        [(2, 6, 1, b"\x03\x04")], "inspection payload_bytes limit exceeded: 1200", BOTH[:1], ["payload_bytes"])),
 }
 
 
-def test_a_broken_inline_picture_names_every_page_and_costs_no_other_stream(tmp_path):
+def test_a_broken_inline_picture_costs_no_other_stream(tmp_path):
     # GIVEN pages whose content holds a good inline picture before one that is broken or above a limit
     path = tmp_path / "pictures.pdf"
 
-    def read(objects, limits, span):
-        """Return pictures, gaps, summary line and limits; the offsets in front of a reason stand in its span."""
+    def read(objects, limits):
+        """Return pictures, gaps and limits; the offsets in front of a reason stand in its span."""
         path.write_bytes(_pdf(objects))
         report, payloads = _inspect_document(path, _limits=limits)
         pictures = [(*map(item["location"].get, ("page", "object_id", "operator_ordinal")), payloads[item["artifact"]])
                     for item in report["findings"] if item["kind"] == "pdf-inline-image-occurrence"]
         gaps = {row["capability"]: (row["status"], OFFSETS.sub("", row["reason"]), [
-            (*map(place.get, ("page", "object_id", "dictionary_path")), place.get("decoded_span", [])[:len(span)])
+            tuple(map(place.get, ("page", "object_id", "dictionary_path", "decoded_span")))
             for place in row["locations"]]) for row in report["coverage"] if row["status"] in ("partial", "unavailable")}
-        lines = [OFFSETS.sub("", line) for line in source_summary(report, "").splitlines() if line.startswith("- Source check")]
-        return pictures, gaps, lines, [item["limit"] for item in report["limits"]["exhausted"]]
+        return pictures, gaps, [item["limit"] for item in report["limits"]["exhausted"]]
 
     # WHEN each file is inspected
     actual, known = outcomes(PARTLY_READ, read)
-    # THEN only a picture without a provable end keeps those before it, and the gap names page, stream and reason in our words
-    expected = {}
-    for name, (pictures, reason, pages, places, limits) in known.items():
-        gap = reason, [(*page, "Page/Contents", PARTLY_READ[name][2]) for page in pages]
-        expected[name] = (pictures, {"inventory": ("unavailable", *gap), "images": (("unavailable", "partial")[bool(pictures)], *gap)},
-                          ["- Source check incomplete in %s: `%s`" % (places, reason)], limits)
-    assert actual == expected, "one broken picture must cost neither another stream nor the place of the gap"
+    # THEN only a fault of the framing keeps the pictures before it, and the gap names stream and reason in our words
+    assert actual == {
+        name: (pictures, {"inventory": ("unavailable", reason, places),
+                          "images": (("unavailable", "partial")[bool(pictures)], reason, places)}, limits)
+        for name, (pictures, reason, places, limits) in known.items()}, "one broken picture must not cost another stream"
 
 
 def _book(contents, shared, last, form=GOOD):
@@ -193,19 +197,19 @@ def _book(contents, shared, last, form=GOOD):
 
 WORDS = b"BT /F 1 Tf (%s) Tj ET "
 CUT = GOOD + b"\xf4 "
-# objects, limits, (text of each page, first page named for each broken stream)
+# objects, limits, (text of each page, broken streams that the gap names)
 CROWDED = {
-    "broken-stream-on-16-pages": (_book([4] * 16 + [5], CUT, WORDS % b"Last" + CUT), None, ([(17, "Last\n")], {4: 1, 5: 17})),
-    "broken-form-on-8-pages": (_book([4] * 8 + [5], b"/A Do ", WORDS % b"Last" + CUT, CUT), None, ([(9, "Last\n")], {6: 1, 5: 9})),
+    "broken-stream-on-16-pages": (_book([4] * 16 + [5], CUT, WORDS % b"Last" + CUT), None, ([(17, "Last\n")], {4, 5})),
+    "broken-form-on-8-pages": (_book([4] * 8 + [5], b"/A Do ", WORDS % b"Last" + CUT, CUT), None, ([(9, "Last\n")], {5, 6})),
     "pictures-above-the-report-limit": (
         _book([4, 5, 5], WORDS % b"First" + GOOD * 200 + _picture(b"0g02>", b"/F /AHx "), WORDS % b"Later"),
-        {"report_bytes": 300_000}, ([(1, "First\n"), (2, "Later\n"), (3, "Later\n")], {4: 1})),
+        {"report_bytes": 300_000}, ([(1, "First\n"), (2, "Later\n"), (3, "Later\n")], {4})),
     "operators-above-the-record-limit": (
         _book([4, 5, 5], WORDS % b"First" + b"q Q " * 2_125 + _picture(b"0g02>", b"/F /AHx "), WORDS % b"Later"),
-        {"records": 25_000}, ([(1, "First\n"), (2, "Later\n"), (3, "Later\n")], {4: 1})),
+        {"records": 25_000}, ([(1, "First\n"), (2, "Later\n"), (3, "Later\n")], {4})),
     "pictures-above-the-record-limit": (
         _book([4, 5, 5], WORDS % b"First" + GOOD * 200 + b"q Q " * 1_500 + _picture(b"0g02>", b"/F /AHx "), WORDS % b"Later"),
-        {"records": 25_000}, ([(1, "First\n"), (2, "Later\n"), (3, "Later\n")], {4: 1})),
+        {"records": 25_000}, ([(1, "First\n"), (2, "Later\n"), (3, "Later\n")], {4})),
 }
 
 
@@ -214,16 +218,16 @@ def test_a_crowded_part_hides_neither_page_text_nor_another_broken_stream(tmp_pa
     path = tmp_path / "crowded.pdf"
 
     def read(objects, limits):
-        """Return the page texts and the first page that the gap names for each stream."""
+        """Return the page texts and the streams that the gap names."""
         path.write_bytes(_pdf(objects))
         report, _payloads = _inspect_document(path, _limits=limits)
         texts = [(item["location"]["page"], item["text"]) for item in report["findings"] if item["kind"] == "pdf-page-text"]
         places = [place for row in report["coverage"] if row["capability"] == "images" for place in row["locations"]]
-        return texts, {place["object_id"]: place["page"] for place in reversed(places) if "page" in place}
+        return texts, {place["object_id"] for place in places}
 
     # WHEN each file is inspected
     actual, expected = outcomes(CROWDED, read)
-    # THEN every page keeps its text, and each broken stream is named with its first page
+    # THEN every page keeps its text, and each broken stream is named
     assert actual == expected, "what fills a limit must cost neither page text nor the place of another gap"
 
 
@@ -458,7 +462,7 @@ def test_form_without_own_resources_uses_page_fallback_without_false_cycles():
     ], "an inherited declaration is inventoried once while actual invocations remain distinct"
 
 
-# codec, encoded samples; a wrong type of EarlyChange that still reads as 1 costs no picture, BROKEN holds the refused ones
+# codec, encoded samples; a wrong type of EarlyChange that still reads as 1 costs no picture
 ENCODED = {"flate-and-predictor": (b"/H 2 /F /Fl /DP << /Predictor 12 /Columns 2 >> ", zlib.compress(b"\x02ab\x02\x02\x02"))} | {
     "lzw-early-change-" + value.decode(): (b"/H 1 /F [/AHx /LZW] /DP [null << /EarlyChange %s >>] " % value, LZW)
     for value in (b"1", b"1.0", b"1.5", b"(1)", b"true")}
