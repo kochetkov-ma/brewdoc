@@ -190,7 +190,7 @@ With `always` and a main section of 300 characters or more the scripted page win
 - a translation with the same numbers
 - up to 8 words without a number or table cell, if the page grew by ten times as much
 
-Else the loaded page wins, `partial`, also if a tab, filter or page number added text. Labels, unfilled `{{…}}` and mere demands for JavaScript never come back. Under 300 the scripted page wins unless empty or only an English label like `Loading…`. Default: [other rules](#when-scripts-run).
+Else the loaded page wins, `partial`, also if a tab, filter or page number added text. Labels, unfilled `{{…}}` and mere demands for JavaScript never come back. Under 300 the scripted page wins unless empty or only a label like `Loading…` or a program error. Default: [other rules](#when-scripts-run).
 
 ### Pages that start empty
 

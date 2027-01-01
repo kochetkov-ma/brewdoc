@@ -48,11 +48,23 @@ _ASKS_FOR_BROWSER = LatePattern(
 _DEMAND = 20
 # Labels beside unfilled templates count as at least so many words, else one new word would replace them.
 _LABELS = 5
-# The whole text of a page that failed or still loads, also as a heading. Any other word may be content.
+# The whole text of a page that failed or still loads, also as a heading. Any other word may be content. Never `WAITING`: that takes more words.
 _LABEL = LatePattern(r"(?:#+ )?(?:something went wrong|an error occurred|application error: a (?:client|server)-side exception has occurred"
                      r"(?: while loading [\w-]+(?:\.[\w-]+)+)?(?: \(see the (?:browser console|server logs) for more information\))?"
                      r"(?:\. digest: \d+(?:@e\d+)?)?"
-                     r"|loading|please wait) ?(?:\.{1,3}|\u2026)?", re.I)
+                     r"|loading|please wait|cargando|carregando|a carregar|wird geladen|bitte warten|chargement en cours|veuillez patienter"
+                     r"|por favor,? (?:espere|aguarde)|(?:espere|aguarde),? por favor|aguarde|загружается|(?:пожалуйста,? )?подождите"
+                     # These mean something else without the dots, such as a shop.
+                     r"|(?:laden|lade|lädt|chargement|загрузка)(?= ?(?:\.{3}|\u2026))) ?(?:\.{1,3}|\u2026)?", re.I)
+# One whole line in which a script engine names its own error. Anything beside it, such as a price, is content.
+_PROGRAM_ERROR = LatePattern(
+    r"(?:#+ )?(?:uncaught )?(?:(?:type|reference|syntax|range|internal)error: )(?:"
+    r"(?:[\w$.()\[\]'\"]{1,80} is (?:not (?:a function|a constructor|defined|iterable|an object)|undefined|null)"
+    r"|(?:cannot|can't) (?:read|set|access) propert(?:y|ies) (?:['\"][\w$]{1,80}['\"] )?of (?:undefined|null)"
+    r"|unexpected (?:token|identifier|end of (?:input|script|json input))(?: ['\"]?[^\s\w]['\"]?)?|invalid or unexpected token"
+    r"|maximum call stack size exceeded|too much recursion|failed to fetch|load failed)"
+    r"(?: \((?:reading|setting|evaluating) ['\"][\w$.()\[\]]{1,80}['\"]\))?"
+    r"(?: (?:in|at|on) (?:line \d+(?: of [\w./:?=-]{1,200})?|[\w./:?=-]{1,200}:\d+(?::\d+)?))?)[.!]?", re.I)
 _CODE = frozenset({"code", "pre"})
 # Beside an error message, a title or a part of the program is no content.
 _ASIDE = _CODE | {"h1", "h2", "h3", "h4", "h5", "h6"}
@@ -317,7 +329,8 @@ class View:
             blocks = self.content(page)[1]
         except BrewdocError:
             return False  # Printing meets the same limit and names it.
-        return bool(_LABEL.fullmatch(" ".join(str(line) for _kind, lines, _prefix in blocks for line in lines or ())))
+        lines = [str(line) for _kind, lines, _prefix in blocks for line in lines or ()]
+        return bool(_LABEL.fullmatch(" ".join(lines)) or len(lines) == 1 and _PROGRAM_ERROR.fullmatch(lines[0].replace("\\", "")))
 
 
 _DATA = re.compile("application|<noscript", re.I)
