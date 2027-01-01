@@ -74,18 +74,18 @@ def chart_rows(root: Element | None, added: _AddedCells, room: int, letters: int
     if any(plot.find(_COMPATIBILITY + "AlternateContent//{*}ser") is not None for plot in plots):
         raise ValueError("a series that only some programs read")
     series = [item for plot in plots for item in plot.iterfind("{*}ser")]
-    names, labels, values = [], {}, []
+    names, labels, values, width = [], {}, [], 0      # width: characters of the labels, measured once
     for item in series:                           # each text is counted before the next one is kept
         names.append(_series_name(item, letters))
         letters -= len(names[-1])
         values.append(_points(item.find("{*}val"), letters, date1904))
         letters -= _size(values[-1].values())
-        points = _points(item.find("{*}cat"), _size(labels.values()) if labels else letters, date1904, dates=False)
+        points = _points(item.find("{*}cat"), width if labels else letters, date1904, dates=False)
         if points and labels and points != labels:
             raise ValueError("series with different categories")
         if points and not labels:
-            labels = points
-            letters -= _size(labels.values())
+            labels, width = points, _size(points.values())
+            letters -= width
     if letters < 0 or not any(any(points.values()) for points in values):
         raise ValueError("too many characters, or no values")
     count = max(map(max, filter(None, (labels, *values)))) + 1

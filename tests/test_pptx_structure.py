@@ -232,6 +232,21 @@ def test_work_grows_with_pictures_and_not_with_their_square(tmp_path):
     assert growth == pytest.approx(2, abs=0.2), "a picture must not search all relationships of its slide"
 
 
+def test_work_grows_with_chart_series_and_not_with_their_square(tmp_path, monkeypatch):
+    # GIVEN charts of 150 and 300 categories with as many empty series, and sizes added up where steps are counted
+    monkeypatch.setattr(_ooxml_charts, "_size", lambda texts: sum([len(text) for text in texts]))
+
+    def read(count):
+        part = chart(dict.fromkeys(range(count), "Q"), ("Sales", {0: ""})).replace("</c:ser>", "</c:ser>" + "<c:ser/>" * count)
+        path = deck(tmp_path, charted(), relations=[TO_CHART], parts={CHART_PART: part})
+        return loop_steps(lambda: _render_presentation(path))
+
+    # WHEN both are rendered with counted loop steps
+    growth = read(300) / read(150)
+    # THEN twice the series and categories take twice the steps
+    assert growth == pytest.approx(2, abs=0.2), "a series must not measure all categories again"
+
+
 UNPRINTED, UNNAMED = "alternative text of shapes with text", "shapes without text or alternative text"
 ALT, FILL = 'name="N" descr="Alt text" title="Title"', "<p:spPr><a:blipFill/></p:spPr>"
 
