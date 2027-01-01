@@ -131,8 +131,9 @@ If something needs a person, the command writes nothing, ends with 1 and names i
 - pdfplumber needs another pdfminer.six: upgrade that one first, without a version. If it needs no exact one any more, change
   that check.
 - License, copyright or character maps are other ones: read them and change the notices.
-- The new version needs a newer Python than `requires-python` of BrewDoc: keep the old one. Dropping a Python version is a
-  decision of its own.
+- The new version states any Python range but one `>=X.Y`, or a higher one than BrewDoc: read the range yourself. If it excludes
+  a Python that BrewDoc supports, keep the old version: dropping one is a decision of its own. Otherwise change that check and
+  run the command again.
 
 If other modules, terms or maps are right, put the address and hash shown into the script and the notices, the version into the
 notices too, and run the script with `--write`. It writes the copy and ends with 1 and the hash of the new copy, which belongs into the script too.
@@ -340,25 +341,25 @@ uv run --no-project --python 3.12.16 python .github/workflows/release_guide.py h
 
 Commit the result to the tap as `Formula/brewdoc.rb`.
 
-The upgrade starts from the public 0.18.0, whose release, tag and formula commit must stay. Publish the
+The upgrade starts from the public 0.19.0, whose release, tag and formula commit must stay. Publish the
 formula of the current release after its native release passes admission. A fabricated old formula or
 relabelled archive is not an upgrade baseline. A new Python version, self-check or refusal receipt must
-keep 0.18.0 accepted in `verify_homebrew.py` and `build_standalone.py`.
+keep 0.19.0 accepted in `verify_homebrew.py` and `build_standalone.py`.
 
 After the formula commit is public, dispatch the two-host Homebrew consumer workflow
-on Ubuntu 26.04 x64 and macOS 15 ARM64 with exact tag/source/tap identities. Install 0.18.0,
+on Ubuntu 26.04 x64 and macOS 15 ARM64 with exact tag/source/tap identities. Install 0.19.0,
 perform a real upgrade to the current release, and compare installed file hashes, sizes, modes
 and internal links against admitted bundle inventories. Verify conversion, self-check, refusal preserving
 output, supported JS/child cleanup, unlink/relink and removal with an external user-file sentinel.
 Cleaning/rpath precautions alone do not prove byte parity. Mismatches stop acceptance.
 
 Dispatch the consumer workflow while the formula commit is still the head of the tap. The
-bootstrap commit installs 0.18.0:
+bootstrap commit installs 0.19.0:
 
 ```sh
 gh workflow run homebrew.yml -R kochetkov-ma/brewdoc --ref vX.Y.Z -f tag=vX.Y.Z \
   -f source_sha=<commit of the tag> -f tap_sha=<formula commit> \
-  -f bootstrap_tap_sha=04a1a1138ab13b384a85f0004f801f75f595e9d0
+  -f bootstrap_tap_sha=ff83b3f68e964122c15e964a0051e373217577ea
 ```
 
 Run the reviewed consumer tools from the dispatch commit. Check out the immutable release

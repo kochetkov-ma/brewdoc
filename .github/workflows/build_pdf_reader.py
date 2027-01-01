@@ -383,10 +383,10 @@ def released(project: str, version: str = "") -> dict:
     return json.loads(download(f"https://pypi.org/pypi/{project}/{version and version + '/'}json"))
 
 
-def lowest(python: str | None) -> list[int]:
-    """Return the lowest Python version that a `requires-python` allows, as three numbers."""
-    versions = re.findall(r"(?:>=?|~=|==)\s*(\d+(?:\.\d+)*)", python or "")
-    return max(([int(part) for part in f"{version}.0.0".split(".")[:3]] for version in versions), default=[])
+def lowest(python: str | None) -> tuple[int, ...]:
+    """Return the version of a `requires-python` that is one `>=X.Y`, 0.0 if it is absent; any other form counts as too high."""
+    bound = re.fullmatch(r">=(\d+)\.(\d+)", python or ">=0.0")
+    return tuple(map(int, bound.groups())) if bound else (sys.maxsize,)
 
 
 def upgrade(project: str, version: str = "") -> None:
@@ -415,7 +415,7 @@ def upgrade(project: str, version: str = "") -> None:
     if needed != miner:
         problems.append(f"pdfplumber {plumber['info']['version']} needs pdfminer.six {needed or 'in no exact version'}, not {miner}")
     python, promised = answer["info"]["requires_python"], tomllib.loads(PROJECT.read_text(encoding="utf-8"))["project"]["requires-python"]
-    if lowest(python) > lowest(promised):
+    if not lowest(python) <= lowest(promised) < (sys.maxsize,):
         problems.append(f"{project} {number} needs Python {python}, BrewDoc promises {promised}")
     title = f"{project} {package.version} -> {number}"
     if problems:
