@@ -90,9 +90,9 @@ The receipt of [calamine-inventory-table.xlsx](../tests/fixtures/xlsx/calamine-i
 
 | Field | Meaning |
 |---|---|
-| `capture_status` | `static`, `settled`, `partial`, `refused`, or `not_applied` for a document loaded with `--render-js always`, where `mode` says `javascript` though nothing ran |
+| `capture_status` | `static`, `settled`, `partial`, `refused`, or `not_applied` for a document loaded with `--render-js always` (`mode`: `javascript`, nothing ran) |
 | `snapshot.kind` | [What was converted](web-javascript.md#what-happens-when-something-fails) |
-| `first_cause`, `causes` | [Main cause](web-javascript.md#the-first-cause) or `null`, all known ones or `[]` |
+| `first_cause`, `causes` | [Main cause](web-javascript.md#the-first-cause) or `null`, all known or `[]` |
 | `errors`, `error_count` | Up to 16 problems with [kind](web-javascript.md#why-a-capture-is-partial) and address |
 | `pending` | Open requests, timers, promises |
 | `final_url`, `redirect_count`, `http_status` | Where it led, also an error |
@@ -165,7 +165,7 @@ The report lists every link, script, macro, form, formula, hidden sheet, attachm
 | Line for each page, sheet, chapter or slide | `## Sheet 1: "Q1"`, with a link target | `# Q1`. Made-up names such as `# Page 2` only when there are several |
 | The document | Yes | Yes |
 | Headings of the document | From `###` | One level below that line, or from `#` |
-| Source summary | If there is something to list | No |
+| [Source summary](#source-summary) | If there is something to list | No |
 
 `.md` and `.txt` files get no added parts and keep every byte.
 

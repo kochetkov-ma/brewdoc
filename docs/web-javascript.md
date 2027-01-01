@@ -69,7 +69,7 @@ With nothing left or failed, the capture is `settled`, else `partial`.
 
 **Page time** is a clock of its own: 100 ms for the start and each request, a little for script work. Idle, it jumps to the next timer. `Date` starts at the real date in your time zone.
 
-12 seconds after the call starts, or half of `--timeout` if less, plus up to a third of it for POSTs, BrewDoc takes the page as is.
+12 seconds after the start of the call, or half of `--timeout` if less, plus up to a third of it for POSTs, BrewDoc takes the page as it is.
 
 ## Why a capture is partial
 
@@ -188,7 +188,7 @@ With `always` and a main section of 300 characters or more the scripted page win
 - a translation with the same numbers
 - up to 8 words without a number or table cell, if the page grew by ten times as much
 
-Else the loaded page wins, `partial`, also if a tab, filter or page number added text. Labels, unfilled `{{…}}` and mere demands for JavaScript come back only if over 1,000 timers wait. Under 300 the scripted page wins unless empty or only a cookie notice, an error like `Something went wrong` or `Loading…`. Default: [other rules](#when-scripts-run).
+Else the loaded page wins, `partial`, also if a tab, filter or page number added text. Labels and unfilled `{{…}}` come back only if over 1,000 timers wait. Under 300 the scripted page wins unless empty or only a cookie notice, bare login, error or label like `Loading…`. Default: [other rules](#when-scripts-run).
 
 ### Pages that start empty
 
