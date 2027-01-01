@@ -177,7 +177,7 @@ def typed(top, lines, places):
 
 UNRULED = {
     "numbers in the middle": (typed(560, GAPPED, YEARS), (EMPTY_CELLS, GAPPED_LINES)),
-    "numbers below prose": (typed(560, GAPPED, YEARS) + typed(700, [[line] for line in LEFT], (60,)), (EMPTY_CELLS, [
+    "numbers below prose": (typed(560, GAPPED, YEARS) + typed(700, [[line] for line in LEFT], (60,)), ([], [
         *JOINED_LEFT, "```", "Country         2019          2020          2021", "Austria         10.1                        12.4",
         "Estonia         6.2           6.4           6.6", "```"])),
     "numbers at the top": (typed(750, GAPPED, YEARS), (EMPTY_CELLS, GAPPED_LINES)),
@@ -204,7 +204,7 @@ def test_empty_cells_of_a_table_without_lines_are_named_with_their_page(tmp_path
 
     # WHEN each page is converted as a file of its own
     actual, expected = outcomes(UNRULED, convert)
-    # THEN only an empty cell has a notice, and the text of every page stays as printed
+    # THEN only an empty cell whose place is not printed has a notice, and the text of every page stays as printed
     assert actual == expected, "a value beside an empty cell can be read under the wrong header"
 
 

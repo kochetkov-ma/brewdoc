@@ -10,13 +10,14 @@ import unicodedata
 from bisect import bisect_right
 from collections import Counter
 from itertools import pairwise, zip_longest
+from operator import attrgetter
 from typing import NamedTuple
 
 from brewdoc._vendor.pdfplumber.utils import extract_text, get_bbox_overlap
 
 from brewdoc._pdf_lines import MARK, SUBSCRIPT, WORD_GAP, _baseline, _line_chars, _lines, _tabular_run
 from brewdoc._pdf_tables import SNAP as RULE_SNAP
-from brewdoc._pdf_tables import Component, Resolved, _bold, _cell_text, _continues, _cuts_number, paired_component, resolve
+from brewdoc._pdf_tables import AMOUNT, Component, Resolved, _bold, _cell_text, _continues, _cuts_number, paired_component, resolve
 
 # Layout thresholds, measured on real documents.
 WIDE_TABLE = 0.60        # a ruled table this wide stands in no column of the page
@@ -36,6 +37,9 @@ CONTINUED_RE = re.compile(r"^\W*cont(?:inued|['\u2019]?d|\.)\W*(?:$|(?:on|from)\
 SAME_EDGE = 1.0          # in points: the parts of one table are drawn from the same measures
 MARGIN_LINES = 3         # a running head has fewer lines, a paragraph that starts in the margin this many
 PAGE_END = 0.2           # share of a page at its foot and its head where a table can run over the break
+ROW_PITCH = 3.0          # in em between two baselines: rows further apart belong to different tables
+ROWS_AROUND = 12         # so many rows above and below an empty cell are asked for its column
+WORD_COLUMN = 2.5        # in em on both sides of a column of words; columns of prose stand closer
 
 
 def _cell_texts(table) -> list[list[str | None]]:
@@ -835,3 +839,42 @@ def _rule_table(page, band, columns: tuple[list[float], float, float]):
     if not cells or gridded * GRID_ROW_SHARE < len(cells):
         return None
     return start, end, cells if _ink_of(cells) == _ink_of([[word["text"] for word in words]]) else []
+
+
+def _cell_between(rows, base, left, right, em):
+    """The nearest cell that stands between the columns of `left` and `right`, each filled in its row too."""
+    for row in rows:
+        if abs(row[0].base - base) > ROW_PITCH * em:
+            return None
+        base = row[0].base
+        for a, cell, b in zip(row, row[1:], row[2:]):
+            if a.x0 < left.x1 < cell.x0 and left.x0 < a.x1 and cell.x1 < right.x0 < b.x1 and b.x0 < right.x1:
+                return cell
+    return None
+
+
+def empty_cells(boxes, em):
+    """The neighbours (left, right) of each empty cell whose column has a cell in a row above and in one below."""
+    rows = []
+    for box in sorted((box for box in boxes if box.item is None and not box.rule and any(c["text"].isalnum() for c in box.chars)),
+                      key=attrgetter("base")):
+        if not rows or box.base - rows[-1][0].base > 0.25 * em:
+            rows.append([])
+        rows[-1].append(box)
+    rows = [sorted(row, key=attrgetter("x0")) for row in rows]
+    for at, row in enumerate(rows):
+        for left, right in pairwise(row):
+            if right.x0 - left.x1 < 2 * em:
+                continue
+            above = _cell_between(rows[max(0, at - ROWS_AROUND):at][::-1], row[0].base, left, right, em)
+            below = above and _cell_between(rows[at + 1:at + 1 + ROWS_AROUND], row[0].base, left, right, em)
+            if not below or above.x1 <= below.x0 or below.x1 <= above.x0:
+                continue
+            texts = ["".join(c["text"] for c in box.chars) for box in (left, right, below)]
+            if AMOUNT.fullmatch(texts[2]):
+                found = any(c.isdigit() for c in texts[0] + texts[1])
+            else:       # the second line of a wrapped cell starts small, and a column of prose stands close to the next
+                found = not any(text[0].islower() for text in texts) and min(
+                    min(above.x0, below.x0) - left.x1, right.x0 - max(above.x1, below.x1)) >= WORD_COLUMN * em
+            if found:
+                yield left, right
