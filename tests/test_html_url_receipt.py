@@ -63,6 +63,8 @@ ROWS = {
     "requests refused": ({"run": run(), "refused": True}, None, (), said("partial", REQUESTS)),
     "requests refused, check": ({"run": run(), "refused": True} | CHECK, None, (), said("partial", CLOUDFLARE, "cloudflare", then=(REQUESTS,))),
     "requests refused, script error, POST repeated": ({"run": FAILED, "refused": True, "repeated": True}, None, (), said("partial", REQUESTS, None, SCRIPT, then=(BROKEN, REPEATED))),
+    "check, another one asked by a script": ({"run": ENDED, "led_to": "hcaptcha", "withheld": "cloudflare"}, None, (),
+                                             said("partial", HCAPTCHA, "hcaptcha", then=(CLOUDFLARE,))),
     "engine at a limit, check": ({"run": run(HEAP)} | CHECK, None, (), said("partial", HEAP, "cloudflare", then=(CLOUDFLARE,))),
     "loading": ({"run": ENDED, "waits": True}, None, (), said("partial", LOADING)),
     "timers ignored": ({"run": FAILED, "picked": state("timers", FALLBACK)}, None, (), said("partial", TIMERS, None, SCRIPT, (FALLBACK, None), then=(BROKEN,))),

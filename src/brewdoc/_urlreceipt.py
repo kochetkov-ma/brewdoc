@@ -79,7 +79,7 @@ class Evidence:
     refused = False  # Whether a request was one too many.
     repeated = False  # Whether an answered POST was asked again.
     led_to: str | None = None  # The check that the page would have answered by leading on.
-    withheld: str | None = None  # The same of a request of its scripts, or of `led_to`.
+    withheld: str | None = None  # The same of a request of its scripts.
     picked: Choice | None = None  # Without its view, which holds all snapshots.
     waits = False  # Whether the chosen state still says that it loads.
     styled: bool | None = None  # Whether its style sheets were read. None: nobody asked, or it has none.
@@ -136,11 +136,11 @@ def verdict(known: Evidence, ending: Rescued | Failed | None = None, after: Iter
     shown = ending.challenge if ending else picked and picked.check.captcha
     dropped = picked and picked.dropped
     # Many pages with little text ask a check in the background.
-    asked = known.led_to or (None if kept or withdrawn and picked.check.thin else known.withheld)
+    asked = known.led_to, None if kept or withdrawn and picked.check.thin else known.withheld
     if isinstance(ending, Failed):  # It names only what refused it: the page that led here takes that for its own barrier.
-        dropped = asked = None
+        dropped, asked = None, ()
     # Where a login left nothing to choose, no check stood in the way.
-    met = [check for name in (dropped, None if shown == "login" and not picked else asked) if (check := _captcha(name))]
+    met = [check for name in (dropped, *(() if shown == "login" and not picked else asked)) if (check := _captcha(name))]
     # The first cause is the first of these: what the reader sees or can act on stands before what may follow from it.
     causes = (_captcha(shown),
               cause("limit", "timers") if picked and picked.ending == "timers" else None,
@@ -165,7 +165,7 @@ def verdict(known: Evidence, ending: Rescued | Failed | None = None, after: Iter
         status = "settled" if run else known.status
     errors, count = _listed(errors, count, lacks)
     return {"capture_status": "refused" if refused else status, "first_cause": causes[0] if causes else None, "causes": causes,
-            "challenge": shown or dropped or asked or None, "errors": errors, "error_count": count,
+            "challenge": shown or dropped or next(filter(None, asked), None), "errors": errors, "error_count": count,
             "unsupported_resources": [name for name in _UNSUPPORTED[known.scripted] if not (styled and name == "stylesheets")]}
 
 

@@ -647,7 +647,7 @@ def _choose_state(call: Call, loaded: Loaded, ran: Ran, followed: Followed, run:
             state["html"], loaded.url, state.get("route_url", loaded.url), loaded.styles, before=ran.check,
             strict=state is ran.capture and loaded.implicit and run.fallback in _GIVEN_BACK) for state in (ran.capture, ran.capture.get("fullest")))
     try:
-        picked = choose(page, last, fullest, run, stepped=followed.stepped, withheld=record.known.withheld,
+        picked = choose(page, last, fullest, run, stepped=followed.stepped, withheld=record.known.led_to or record.known.withheld,
                         late=lambda: time.monotonic() >= call.deadline)
     except BrewdocError:  # A state is above a limit: the captcha of the last one still counts.
         record.captcha = last.check.captcha if last else record.captcha
@@ -685,7 +685,7 @@ def _page_printable(call: Call, left: Left, loaded: Loaded, ran: Ran, followed: 
     if _lacks_text(snapshot):
         if ran.stopped:
             raise ran.stopped
-        if captcha := check.captcha or picked.dropped or known.withheld:
+        if captcha := check.captcha or picked.dropped or known.led_to or known.withheld:
             raise _captcha_refusal(captcha)
         raise followed.opened or _no_text_refusal(view.html, rendered=acquisition["engine"] is not None)
     if left.words and check.asks:  # A check takes the place of no words.
@@ -755,7 +755,7 @@ def _read_page(call: Call, arrival: Arrival) -> Outcome:
             other = followed.outcome or other
             if followed.outcome and _prints(followed.outcome):
                 return followed.outcome
-            known.led_to, known.withheld = followed.led_to, followed.led_to or ran.withheld
+            known.led_to, known.withheld = followed.led_to, ran.withheld
             run = _note_run(call, loaded, ran, record, acquisition) if ran.capture else None
             picked = _choose_state(call, loaded, ran, followed, run, record)
             if isinstance(picked, Refusal):

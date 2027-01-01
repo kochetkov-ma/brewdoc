@@ -278,9 +278,10 @@ def test_receipt_describes_the_page_that_is_printed_and_not_the_one_that_failed(
 def test_check_behind_a_page_with_text_is_named_as_the_cause(monkeypatch):
     # GIVEN pages with text that lead by markup or by a script to a bot check that answers 403
     check = dict(page_hop("<p>Verify</p>"), status=403, headers=(("Content-Type", "text/html"), ("cf-mitigated", "challenge")))
-    ways = {"markup": stub("0; url=next", STORY), "script": page_hop(
-        '<p>Please enable JavaScript</p><div id="root"></div><script>location.href="next"</script>')}
-    texts = {"markup": TEXT, "script": "Please enable JavaScript\n"}
+    shell, cloudflare = '<p>Please enable JavaScript</p><div id="root"></div><script>%slocation.href="next"</script>', captcha_cause("cloudflare")
+    ways = {"markup": (stub("0; url=next", STORY), TEXT, [cloudflare]), "script": (page_hop(shell % ""), "Please enable JavaScript\n", [cloudflare]),
+            "script that asked another check": (page_hop(shell % "fetch('/_sec/verify',{method:'POST',body:'x'}).catch(()=>0);"),
+                                                "Please enable JavaScript\n", [cloudflare, captcha_cause("akamai")])}
 
     def follow(first):
         """Return the printed text and what the receipt says about the check."""
@@ -288,13 +289,12 @@ def test_check_behind_a_page_with_text_is_named_as_the_cause(monkeypatch):
             wire(patch, {START: first, NEXT: check})
             code, receipt, markdown = htmlurl._run_url(START, render_js="always", body_only=True)
         acquisition = receipt["acquisition"]
-        return code, readable_markdown(markdown), acquisition["capture_status"], acquisition["challenge"], acquisition["first_cause"]
+        return code, readable_markdown(markdown), *(acquisition[name] for name in ("capture_status", "challenge", "first_cause", "causes"))
 
     # WHEN URL acquisition follows each
-    found = {name: follow(first) for name, first in ways.items()}
-    # THEN the text stays and the receipt names the check
-    assert found == {name: (0, text, "partial", "cloudflare", {
-        "kind": "captcha", "name": "cloudflare", "script_host": None, "script_line": None}) for name, text in texts.items()}, \
+    found = {name: follow(first) for name, (first, _, _) in ways.items()}
+    # THEN the text stays and the receipt names the check first, and after it the one that the scripts asked
+    assert found == {name: (0, text, "partial", "cloudflare", cloudflare, causes) for name, (_, text, causes) in ways.items()}, \
         "a check behind a page must not be told as a mere error status"
 
 
