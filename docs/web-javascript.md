@@ -96,7 +96,7 @@ With nothing left or failed, the capture is `settled`, else `partial`.
 - `resource_encoding_unsupported`: A loaded file is binary, or not UTF-8 without a header that names its encoding
 - `csp_policy_unsupported`: BrewDoc ignores the page's `Content-Security-Policy`
 - `ephemeral_storage_only`: Browser storage used
-- `browser_function_unavailable`: A script used a `Worker`, `indexedDB` or `FontFace`, not just tested for it. These always fail. `first_cause` names it if nothing else failed
+- `browser_function_unavailable`: A script used a `Worker`, `indexedDB` or `FontFace`, not just tested for it. These always fail
 - `inline_style_only`: Only an element's own styles are known
 - `page_redirect_not_followed`: A script opened an address and BrewDoc [stayed](web.md#redirects)
 - `scroll_loading_limited`: Endless list stopped after five more parts
@@ -116,7 +116,7 @@ Any other is the failed step, like `dns`.
 
 ## The first cause
 
-`acquisition.first_cause` names the first of: captcha on the page, limit that stopped the scripts, captcha asked by page or script, 300 requests, error, missing function or refused request, repeated POST, scripts not started, loading text.
+`acquisition.first_cause` names the first of: captcha on the page, limit that stopped the scripts, captcha asked by page or script, 300 requests, error, missing function or refused request, repeated POST, scripts not started, loading text. `causes` lists all known in this order, of scripts only the first.
 
 ```json
 {"kind": "browser_function", "name": "WebSocket", "script_host": "www.example.com", "script_line": 1}

@@ -31,7 +31,7 @@ def _acquisition(render_js: bool) -> dict:
             "snapshot": {"kind": None, "bytes": None, "sha256": None},
             "engine": ({"name": "quickjs-ng", "version": None,
                         "dom_name": "linkedom", "dom_version": None} if render_js else None),
-            "capture_status": "refused", "first_cause": None, "errors": [], "error_count": 0,
+            "capture_status": "refused", "first_cause": None, "causes": [], "errors": [], "error_count": 0,
             "pending": {"requests": None, "timers": None, "modules": None, "promises": None, "jobs": None},
             "counts": {"requests": 0, "promise_jobs": 0, "timer_callbacks": 0},
             "unsupported_resources": [*_UNSUPPORTED[render_js]],
@@ -150,6 +150,7 @@ def verdict(known: Evidence, ending: Rescued | Failed | None = None, after: Iter
               cause("limit", "repeated_post") if known.repeated else None,
               cause("scripts_not_started") if known.idle else None,
               cause("loading_text") if known.waits else None)
+    causes = [item for place, item in enumerate(causes) if item and item not in causes[:place]]
     if isinstance(ending, Failed):
         status, errors, count, lacks = "refused", [], 0, [(ending.stage, ending.address)]
     elif lacks or known.waits or met or _captcha(shown):
@@ -161,8 +162,8 @@ def verdict(known: Evidence, ending: Rescued | Failed | None = None, after: Iter
     else:
         status = "settled" if run else known.status
     errors, count = _listed(errors, count, lacks)
-    return {"capture_status": status, "first_cause": next(filter(None, causes), None), "challenge": shown or dropped or asked or None,
-            "errors": errors, "error_count": count,
+    return {"capture_status": status, "first_cause": causes[0] if causes else None, "causes": causes,
+            "challenge": shown or dropped or asked or None, "errors": errors, "error_count": count,
             "unsupported_resources": [name for name in _UNSUPPORTED[known.scripted] if not (styled and name == "stylesheets")]}
 
 
