@@ -11,23 +11,26 @@ Changes for users, newest first. Versions link to notes and downloads.
 
 **Changed:** The receipt of a web page can judge the same text in another way, see [below](#receipts-of-web-pages-in-0190).
 
-**Limit:** Encrypted PDFs take longer: one of 10 MB 0.7 to 0.8 seconds of processor time, before 0.14, one page with AES-256 0.36, before 0.11. Their [inspection report](docs/receipt.md#inspection-report) reads revisions with up to four different keys and names older ones as a gap.
+**Limit:** Encrypted PDFs take longer: one of 10 MB 0.7 to 0.8 seconds of processor time, before 0.14, one page with AES-256 0.3, before 0.1. Their [inspection report](docs/receipt.md#inspection-report) uses up to four different keys and, in a file with older versions, decrypts up to four times the file size. It reads the newest version first and names what it leaves out as a gap.
 
 **Limit:** A Python without the module `lzma` refuses some Chinese, Japanese and Korean PDFs that 0.18.0 read: `this Python has no lzma module to read the character map KSCms-UHC-H`. The programs for download have the module.
 
 **Added:**
 
-- Smaller: installed on a Mac with Apple Silicon 37.0 MB, now TODO:installed-size MB. The complete programs for download had 17 to 18 MB, now TODO:archive-sizes MB.
+- Smaller: installed on a Mac with Apple Silicon 37.0 MB, now TODO:installed-size MB. The complete programs for download had 17 to 18 MB, now about 13 MB.
 - Less work: PDF files need TODO:pdf-median processor instructions (median of TODO:pdf-number files), web pages that run scripts TODO:script-pages-median (TODO:script-pages-number recorded pages). [All numbers](docs/speed.md#0180-to-0190), also of files that got slower. How many seconds a live page saves is not measured.
 
 **Fixed:**
 
 - Web pages: with `--render-js always` a page whose scripts leave only a label such as `Loading…` or `Something went wrong` printed that label. Now it prints the text that it had, such as `Pear 8 EUR`, as `partial`.
 - Web pages: a page that holds its text only in data for search engines printed just its title if another part of that data was nested too deep. Now the rest is read.
-- Web pages: a UTF-8 page that names another charset in a `<template>` printed `CrΓ¨me`, now `Crème`.
+- Web pages, HTML files and mail: a charset named only in a `<template>` no longer overrides the page's own. `CrΓ¨me` is now `Crème`.
+- Web pages and HTML files: a Japanese page that names ISO-2022-JP only after its first 1,024 bytes printed codes such as `$BEl5`, now its text.
 - PDF: an encrypted file whose password entries are longer than the standard asks for (AES-256, revision 5) was refused with `no text layer`. Now it is read.
 - PDF: a damaged link in an encrypted file was reported as a damaged form value. Now the receipt says `Page 1: an annotation is damaged; if it is a form field, its value is missing.`
-- PDF: a file of 2 KB whose inline picture unpacks to 1 MB of the letter `E` took 18 seconds of processor time, now 0.5.
+- PDF: an encrypted file without a usable RC4 key was refused with `integer modulo by zero`, now with `Invalid key size (0) for RC4.`
+- PDF: garbage between the commands of a page was reported as a Python error, `'ascii' codec can't decode byte 0xf4`, now as `unexpected content operator` with its position.
+- PDF: a file of 2 KB whose inline picture unpacks to 1 MB of the letter `E` took 17 seconds of processor time, now 0.5.
 - Markdown and HTML files: 48 KB of unclosed tags in Markdown took 8 seconds of processor time, now 0.1. A word of 50,000 letters in an HTML file with a link took 4, now 0.1.
 
 ### Receipts of web pages in 0.19.0
@@ -36,6 +39,10 @@ Text and exit code stay the same in these cases:
 
 - A page with little text whose scripts show only a captcha or login is `partial`, before `static`.
 - `first_cause` names a captcha or bot check also if a script failed, a browser function was missing or the limit of 300 requests was reached. Before, it could name those.
+- If a page shows one captcha and its scripts ask for another, `first_cause` names the shown one, as `challenge` does. Before, it named the other one.
+- A captcha or bot check that only the scripts ask for is also named if the page shows nothing but a cookie notice.
+- `first_cause` can be `loading_text`, before `null`, for a page with little text that still says `Loading…`.
+- With `--render-js always` a page that holds only an error such as `Application error: a client-side exception has occurred` has `initial_html_content_fallback` in `errors`, also beside another note.
 - A login page that is printed with `--fetch-css` no longer lists `stylesheets` in `unsupported_resources`. If its style sheet could not be used, `errors` has `stylesheet_unavailable`.
 - `charset_guessed` stands only in the receipt of the page whose charset was guessed, not in that of a page to which it leads.
 

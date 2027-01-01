@@ -11,9 +11,11 @@ List a channel as available only after publication and consumer acceptance.
 The universal wheel carries the Windows x64 DLL (678,912 bytes) and license (7,417 bytes)
 so Windows can load the verified DLL directly from the installation. `verify_install.py` stops
 above these byte limits: wheel 2,240,000, sdist 2,150,000, JavaScript support (engine package,
-bundled scripts, DLL and license) 10,000,000, whole macOS ARM64 installation 17,300,000 without
+bundled scripts, DLL and license) 10,000,000, whole macOS ARM64 installation 17,340,000 without
 bytecode. The limits of wheel, sdist and whole installation follow one rule: the measured size plus 5 percent, rounded up
 to 10,000 bytes.
+Measure them in the same run of `ci` as the archives below: wheel and sdist in `ci-dist`, the installation in
+`ci-python-compat-macos-arm64-*`: `jq '[.installations[].probe.installed_bytes | add] | max' verification-darwin-*.json`.
 `build_standalone.py` stops above `archive_limit` in
 `.github/distribution.json`: the measured archive plus 5 percent, rounded up to 100,000 bytes. Take the
 sizes from a run of `ci`, which builds every target: `gh run download RUN -p 'ci-native-target-*' -D sizes`, then
