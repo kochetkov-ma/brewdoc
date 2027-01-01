@@ -35,7 +35,7 @@ The same table after `brewdoc federal-register-2020-17221.pdf --body-only`:
 - Pictures, figures and text that is part of a picture.
 - Rotated text such as a stamp in the margin. The receipt counts it: `Page 1: 34 rotated characters are not in the text.` Rotated column headers inside a table are kept.
 - Signatures, comments, and form fields that are hidden or hold a password.
-- The link between two parts of a table, paragraph or list item that runs over a page or column break. Each part stands alone.
+- The link between two parts of a table, paragraph or list item that runs over a page or column break. Each part stands alone. For a table with printed lines the receipt can name the pages: `Page 5: its last table continues on page 6.` It does so only if the columns match, no text stands between the parts, and the second part says "continued" or the table runs from the foot of one page to the head of the next with the same header or none.
 
 ## Limits
 
