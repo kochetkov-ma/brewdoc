@@ -26,7 +26,7 @@ Changes for users, newest first. Versions link to notes and downloads.
 - Web pages: a page that holds its text only in data for search engines printed just its title if another part of that data was nested too deep. Now the rest is read.
 - Web pages, HTML files and mail: a charset named only in a `<template>` no longer overrides the page's own. `CrΓ¨me` is now `Crème`.
 - Web pages, HTML files and mail: a Japanese page that names ISO-2022-JP only after its first 1,024 bytes printed codes such as `$BEl5`, now its text.
-- Web pages, HTML files and mail: a page that names ISO-2022-KR, ISO-2022-CN or HZ only in a `<template>` was refused, and with `--url` could print only its title. Mail could be refused if its header names no charset. Now the text is printed. Words really written in these charsets stay codes, such as `~{VP~}`.
+- Web pages and HTML files: a page that names ISO-2022-KR, ISO-2022-CN or HZ only in a `<template>` was refused, and with `--url` could print only its title. Some mail whose header names no charset was refused too. Now the text is printed. Words really written in these charsets stay codes, such as `~{VP~}`.
 - PDF: an encrypted file whose password entries are longer than the standard asks for (AES-256, revision 5) was refused with `no text layer`. Now it is read.
 - PDF: a file of 2 KB whose inline picture unpacks to 1 MB of the letter `E` took 17 seconds of processor time, now 0.5.
 - Markdown and HTML files: 48 KB of unclosed tags in Markdown took 8 seconds of processor time, now 0.1. A word of 50,000 letters in an HTML file with a link took 4, now 0.1.
@@ -43,7 +43,7 @@ Text and exit code stay the same in these cases:
 - A captcha or bot check that only the scripts ask for is also named if the page shows nothing but a cookie notice.
 - With `--render-js always` a page that holds only an error such as `Application error: a client-side exception has occurred` is `partial`, with `initial_html_content_fallback` in `errors`. Before, it was mostly `settled`.
 - A login page that is printed with `--fetch-css` no longer lists `stylesheets` in `unsupported_resources`. If its style sheet could not be used, `errors` has `stylesheet_unavailable`.
-- If a page leads to another whose address differs only in the values after the `?`, notes about the first page, such as `charset_guessed`, `page_cut` and `headers_contradict`, no longer stand in the receipt.
+- If a page is loaded again, or leads to an address that differs only in the values after the `?`, the receipt has only the notes about the page that is printed, such as `charset_guessed`, `page_cut` and `headers_contradict`. Before, it could also have those about the other one.
 
 ## [0.18.0](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.18.0) (2026-12-31)
 

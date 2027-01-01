@@ -29,7 +29,7 @@ DOCS, FORMATS = ROOT / "docs", ROOT / "docs/formats"
 REPOSITORY = re.compile(r"https://(?:github\.com/kochetkov-ma/brewdoc/blob|raw\.githubusercontent\.com/kochetkov-ma/brewdoc)"
                         r"/v\d+\.\d+\.\d+/(?!benchmarks/results/)([^)\s]+)")
 # Bytes each page may have beside the license lines, so that it stays readable in one sitting and cheap for a language model.
-SIZES = {"README.md": 9_300, "INSTALL.md": 9_500, "CHANGELOG.md": 20_000, "FORMATS.md": 3_100, "llms.txt": 3_300,
+SIZES = {"README.md": 9_300, "INSTALL.md": 9_400, "CHANGELOG.md": 20_000, "FORMATS.md": 3_100, "llms.txt": 3_300,
          "docs/pipelines.md": 6_800, "docs/cli.md": 9_200, "docs/receipt.md": 9_200, "docs/python-api.md": 5_000, "docs/web.md": 8_800,
          "docs/web-javascript.md": 17_800, "docs/web-script-reference.md": 10_800,
          "docs/limits.md": 6_700, "docs/benchmarks.md": 8_500, "docs/speed.md": 4_000,
