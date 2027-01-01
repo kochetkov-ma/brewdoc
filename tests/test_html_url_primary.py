@@ -448,20 +448,41 @@ def test_a_bare_notice_label_or_login_takes_no_place_of_a_loaded_text(monkeypatc
             "partial", "javascript_dom", ["captcha"], "Something went wrong\n\nPlease try again later.\n", "hcaptcha", asked)),
         "scripts must not run": (shell, label, False, {}, (0, "static", "partial", "static_html", None, None, ["content_not_confirmed"], PEAR))}
 
-    # AND words beside a demand for JavaScript or a template, and as controls mere demands in eight languages and bare templates
+    # AND demands for JavaScript or another browser, alone or beside words, words beside templates, and as controls bare templates
+    phone = "Your browser is outdated. Please use the phone line for tickets to Faro."
     words = {
         "words beside a demand": ("<p>Ferry cancelled today. Enable JavaScript to see the map.</p>",
                                   "Ferry cancelled today. Enable JavaScript to see the map.\n"),
+        "phone line beside a demand for another browser": ("<p>%s</p>" % phone, phone + "\n"),
+        "timetable beside a demand for another browser": (
+            "<p>This browser is not supported. Please download the timetable of the ferry.</p>",
+            "This browser is not supported. Please download the timetable of the ferry.\n"),
         "guide to JavaScript": ("<h1>How to enable JavaScript in Chrome</h1>", "# How to enable JavaScript in Chrome\n"),
         "words beside templates": ("<ul><li>Oats {{ a }}</li><li>Milk {{ b }}</li></ul>", "- Oats {{ a }}\n- Milk {{ b }}\n"),
         "more templates than words": ("<p>{{ a }} closed {{ b }} {{ c }}</p>", "{{ a }} closed {{ b }} {{ c }}\n")}
-    hollow = ("You need to enable JavaScript to run this app.", "Please turn on JavaScript", "Bitte aktivieren Sie JavaScript.",
-              "Veuillez activer JavaScript.", "Por favor, active JavaScript.", "Por favor, habilite o JavaScript.",
-              "Пожалуйста, включите JavaScript.", "JavaScriptを有効にしてください。", "请启用JavaScript", "{{ a }} / {{ b }}", "{{ price }} €")
+    browsers = ("Your browser is outdated. Please use Chrome, Firefox or Edge.",
+                "Your browser is out of date. Please upgrade your browser to the latest version.",
+                "Your browser version is unsupported. Please update for best experience.")
+    words |= {text: ("<p>%s</p>" % text, text + "\n") for text in (
+        "You need to enable JavaScript to run this app.", "Please turn on JavaScript", "Bitte aktivieren Sie JavaScript.",
+        "Veuillez activer JavaScript.", "Por favor, active JavaScript.", "Por favor, habilite o JavaScript.",
+        "Пожалуйста, включите JavaScript.", "JavaScriptを有効にしてください。", "请启用JavaScript", *browsers)}
+    hollow = "{{ a }} / {{ b }}", "{{ price }} €"
+    # AND in Auto a page so long that only a mere demand for another browser gives way to it
+    kettles = "<main>%s</main>" % ("<p>Kettle 25 EUR</p>" * 200)
+    table |= {"%s, long page in Auto" % text: ("<p>%s</p>" % text + boot, kettles, "auto", {}, new_text("\n\n".join(["Kettle 25 EUR"] * 200) + "\n"))
+              for text in browsers}
+    table["phone line beside a demand for another browser, long page in Auto"] = (
+        "<p>%s</p>" % phone + boot, kettles, "auto", {}, page_result("static", "static_html", [], phone + "\n"))
     for kind, after, result in (("label", label, waits), ("error", error, new_text("Something went wrong\n\nPlease try again later.\n"))):
         table |= {"%s, %s" % (name, kind): (body, after, "always", {}, page_result("partial", FALLBACK, [FALLBACK], text))
                   for name, (body, text) in words.items()}
         table |= {"%s, %s" % (text, kind): ("<p>%s</p>" % text, after, "always", {}, result) for text in hollow}
+        # AND a shell that asks for JavaScript, whose ignored timers are still the cause
+        table |= {"shell with a demand, %s, %s, %d timers ignored" % (kind, mode, ignored): (
+            "<p>Please turn on JavaScript</p>" + boot, after, mode, {"ignored_timers": ignored}, page_result(
+                "partial", FALLBACK, [FALLBACK], "Please turn on JavaScript\n", None, first))
+            for mode in ("auto", "always") for ignored, first in ((0, None), (1, cause("limit", "timers")))}
 
     def convert(body, after, mode, capture):
         """Return what the receipt says of one page, and its whole text."""
