@@ -25,12 +25,12 @@ brewdoc report.pdf --out report.md | jq '{file_ok, reason, hint, not_carried}'
 | `hint` | The next step after a refusal |
 | `source`, `out` | Name of the document, path of the Markdown file or `null` |
 | `route` | Reader: `pdf`, `doc`, `presentation`, `sheet`, `html`, `epub`, `text`, `eml`, `odt`, `odp` or `none` |
-| `unit_kind`, `units`, `unit_keys` | Pages, sheets, chapters or slides, their number and their keys such as `page/000001`. No keys after a refusal |
-| `tables`, `text_regions`, `columns_split` | Counters of the content |
-| `not_carried` | Known limits of the format, and losses that BrewDoc noticed |
+| `unit_kind`, `units`, `unit_keys` | Pages, sheets, chapters or slides, their number and keys such as `page/000001`. No keys after a refusal |
+| `tables`, `text_regions`, `columns_split` | Content counters |
+| `not_carried` | Known limits of the format, and losses BrewDoc noticed |
 | `dropped`, `broken_ligature_words` | Removed or repaired characters |
 | `artifacts`, `artifacts_total` | Files for `--artifact`, and the number of all. Missing when nothing could be opened or loaded |
-| `inspection` | Summary of the [inspection report](#inspection-report). Missing in the same cases |
+| `inspection` | Summary of the inspection report. Missing in the same cases |
 | `receipt_schema`, `markdown_schema` | Version of the receipt and of the Markdown layout. The second only after a conversion |
 | `selected_sheets` | Sheets chosen with `--sheet` |
 | `article_fallback` | `true` when `--article` used the whole page: it found nothing or less than half of the text, or [more long paragraphs](formats/html.md) stand outside the content than inside. Link lists, cards and forms are still left out |
@@ -90,9 +90,9 @@ The receipt of [calamine-inventory-table.xlsx](../tests/fixtures/xlsx/calamine-i
 
 | Field | Meaning |
 |---|---|
-| `capture_status` | `static`, `settled`, `partial`, `refused`, or `not_applied` for a document loaded with `--render-js always` |
+| `capture_status` | `static`, `settled`, `partial`, `refused`, or `not_applied` for a document loaded with `--render-js always`, where `mode` says `javascript` though nothing ran |
 | `snapshot.kind` | [What was converted](web-javascript.md#what-happens-when-something-fails) |
-| `first_cause`, `causes` | [Main cause](web-javascript.md#the-first-cause) or `null`, all known ones |
+| `first_cause`, `causes` | [Main cause](web-javascript.md#the-first-cause) or `null`, all known ones or `[]` |
 | `errors`, `error_count` | Up to 16 problems with [kind](web-javascript.md#why-a-capture-is-partial) and address |
 | `pending` | Open requests, timers, promises |
 | `final_url`, `redirect_count`, `http_status` | Where it led, also an error |
@@ -165,7 +165,7 @@ The report lists every link, script, macro, form, formula, hidden sheet, attachm
 | Line for each page, sheet, chapter or slide | `## Sheet 1: "Q1"`, with a link target | `# Q1`. Made-up names such as `# Page 2` only when there are several |
 | The document | Yes | Yes |
 | Headings of the document | From `###` | One level below that line, or from `#` |
-| [Source summary](#source-summary) | If there is something to list | No |
+| Source summary | If there is something to list | No |
 
 `.md` and `.txt` files get no added parts and keep every byte.
 
