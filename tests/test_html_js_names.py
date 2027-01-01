@@ -316,9 +316,9 @@ DOM_REPAIRS = {
          "b { }", "SyntaxError", 6]),
     # An Angular shop writes `width: 1px, height: 1px` before it starts. Browsers skip the declaration up to its semicolon.
     "style-rule-with-a-second-colon": ("const {sheet}=document.head.appendChild(document.createElement('style')),seen=[];for(const rule of ['i,b{width:1px, height:1px;margin:0}','a{margin:0;b:url(x) c:d}',"
-        "'a{filter:progid:DX.a(b=\";{\",c=1);margin:0}','a{b:\"c:d;e:f:g\";h:i:j}','@media print{a::before{b:c:d;margin:0}}','a:hover:focus{b:c:d}','a{b:c:d}}','a{b:c:d}b{}','>>{b:c:d}'])"
+        "'a{filter:progid:DX.a(b=\";{\",c=1);margin:0}','a{b:\"c:d;e:f:g\";h:i:j}','@media print{a::before{b:c:d;margin:0}}','a:hover:focus{b:c:d}','a{;x:url(it\\'s.png):y;d:e}','a{x:f(it\\'s) g:h;d:e}','a{x:url(\"q(1).png\"):y;d:e}','a{b:c:d}}','a{b:c:d}b{}','>>{b:c:d}'])"
         "try{sheet.insertRule(rule);seen.push(sheet.cssRules[0].cssText)}catch(e){seen.push(e.name)}out(seen)",
-        ["i, b { margin: 0; }", "a { margin: 0; }", "a { margin: 0; }", 'a { b: "c:d;e:f:g"; }', "@media print {\n  a::before { margin: 0; }\n}", "a:hover:focus { }", *["SyntaxError"] * 3]),
+        ["i, b { margin: 0; }", "a { margin: 0; }", "a { margin: 0; }", 'a { b: "c:d;e:f:g"; }', "@media print {\n  a::before { margin: 0; }\n}", "a:hover:focus { }", *["a { d: e; }"] * 3, *["SyntaxError"] * 3]),
     # Video players listen to the list, copy it and use the track that they add. hls.js asks by a timer if `onchange` is missing.
     "text-tracks": ("const seen=[],see=()=>{};for(const kind of ['video','audio']){const player=document.createElement(kind),{textTracks:list}=player;"
         "list.addEventListener('change',see);list.removeEventListener('change',see);const track=player.addTextTrack('subtitles','Text','en');track.mode='disabled';"

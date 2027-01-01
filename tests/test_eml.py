@@ -244,6 +244,10 @@ CHARSETS = {name: (raw, _fenced(text), 1, *found) for name, (raw, text, *found) 
     "html meta utf-8": ('Content-Type: text/html\n\n<meta charset="utf-8"><p>Café</p>'.encode(), "\nCafé\n", 1),
     "html meta koi8-r": ('Content-Type: text/html\n\n<meta charset="koi8-r"><p>Привет</p>'.encode("koi8_r"), "\nПривет\n", 1),
     "html meta iso-2022-jp": (b'Content-Type: text/html\n\n<meta charset="iso-2022-jp"><p>\x1b$BF|\x1b(B</p>', "\n日\n", 1),
+    "html iso-2022-jp meta in a template": (b'Content-Type: text/html\n\n<template><meta charset="iso-2022-jp"></template>'
+                                            b'<p>\x1b$BF|\x1b(B</p>', "\n日\n", 1),
+    "html iso-2022-kr meta in a template": (b'Content-Type: text/html\n\n<template><meta charset="iso-2022-kr"></template>'
+                                            b'<p>\x1b$)C\x0eGQ19\x0f</p>', "\n&#27;$)C&#14;GQ19&#15;\n", 1, _guess("UTF-8")),
     "html ascii ignores a refused meta": (b'Content-Type: text/html\n\n<meta charset="x-user-defined"><p>ascii</p>',
                                           "\nascii\n", 1),
     "html without a declaration": (b"Content-Type: text/html\n\n<p>caf\xc3\xa9</p>", "\ncafé\n", 1, _guess("UTF-8")),

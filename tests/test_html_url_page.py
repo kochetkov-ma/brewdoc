@@ -740,6 +740,7 @@ COVERED = {  # Body, and the body of its snapshot where that differs.
     "menu-beside-bare-text": (HIDDEN_MENU + "Hall 7" + COOKIES,),
     "menu-beside-empty-app": (HIDDEN_MENU + '<div id="root"></div>' + COOKIES,),
     "hidden-by-a-rule-too": ("<style>[aria-hidden=true]{display:none}</style>" + HALL + OFFER,),
+    "hidden-by-a-rule-for-everything": ("<style>*{visibility:hidden}</style>" + HALL + OFFER,),
     "hidden-by-its-class-too": ("<style>@media screen{p,.off{visibility:hidden}}</style>" + HALL.replace("<div", '<div class="off"', 1) + OFFER,),
     "hidden-by-opacity-too": (HALL.replace("<div", '<div style="opacity:0"', 1) + OFFER,),
     "hidden-by-a-rule-that-another-may-undo": ("<style>.x>.on{display:none}.on{opacity:1}</style>" + HALL.replace("<div", '<div class="on"', 1) + OFFER,),

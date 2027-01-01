@@ -206,7 +206,13 @@
     setMethod(prototype, 'insertRule', function insertRule(rule, index) {
       try { return insert(this, rule, index); } catch (reason) {
         const bad = /("[^"]*"|'[^']*'|url\([^"'()]*\))|([{;])\s*(?:(?:[\w-]+\s*:\s*)?;\s*|[\w-]+\s*:(?:"[^"]*"|'[^']*'|\((?:"[^"]*"|'[^']*'|[^()"'])*\)|[^;{}"'():])*:(?:"[^"]*"|'[^']*'|[^;{}"'])*(?:;\s*|(?=\})))+/g;
-        try { return insert(this, asString(rule).replace(bad, (all, text, start) => text ?? start), index); } catch { throw reason; }
+        const repair = pattern => insert(this, asString(rule).replace(pattern, (all, text, start) => text ?? start), index);
+        try { return repair(bad); } catch {}
+        // A lone quote in brackets, as in `url(it's.png)`, opens no string. This pattern needs quadratic time.
+        try {
+          if (asString(rule).length <= 2000) return repair(new RegExp(bad.source.replace(`(?:"[^"]*"|'[^']*'|[^()"'])*`, '[^()]*'), 'g'));
+        } catch {}
+        throw reason;
       }
     });
   }

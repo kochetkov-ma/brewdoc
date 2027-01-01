@@ -589,7 +589,7 @@ def test_output_hints_for_a_web_page_never_show_its_temporary_file_name(tmp_path
     (tmp_path / "url-0123456789abcdef.txt").write_bytes(b"text\n")
     (tmp_path / "folder").mkdir()
     # WHEN the URL route converts it
-    hints = [brewdoc.run("url-0123456789abcdef.txt", out, _inspection_source={"snapshot": {}})[1]["hint"]
+    hints = [service._run("url-0123456789abcdef.txt", out, _inspection_source={"snapshot": {}})[1]["hint"]
              for out in ("folder", "a.docx", "")]
     # THEN each suggestion has a neutral name
     assert hints == ["It is a folder. Use --out %s" % Path("folder/page.md"), "Use --out a.md", "Use --out page.md"], (

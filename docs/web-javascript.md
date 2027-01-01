@@ -165,7 +165,7 @@ A page without text is an [error](web.md#what-is-still-an-error). A caught error
 `acquisition.snapshot.kind` names what was converted:
 
 - `static_html`: The page as loaded
-- `javascript_dom`: The page after its scripts
+- `javascript_dom`: The page after scripts
 - `document`: A PDF, Office or other document
 - `embedded_data`: The [summary for search engines](#pages-that-start-empty)
 
@@ -184,12 +184,12 @@ The others mean the original page:
 
 With `always` and a main section of 300 characters or more the scripted page wins if it keeps every text, link, table cell and number, anywhere. No loss are:
 
-- new numbers, such as prices
+- new numbers, like prices
 - a new value in place of up to 8 words
 - a translation with the same numbers
 - up to 8 words without a number or table cell, if the page grew by ten times as much
 
-Else the loaded page wins, `partial`, also if a tab, filter or page number added text. Under 300 the scripted page wins, unless empty or only a label like `Something went wrong` or `Loading…`. Default: [other rules](#when-scripts-run).
+Else the loaded page wins, `partial`, also if a tab, filter or page number added text. Under 300 the scripted page wins unless empty or only an English label like `Something went wrong` or `Loading…`. Default: [other rules](#when-scripts-run).
 
 ### Pages that start empty
 

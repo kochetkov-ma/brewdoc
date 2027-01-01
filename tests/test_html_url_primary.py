@@ -207,6 +207,8 @@ def test_page_shows_what_its_scripts_left(monkeypatch):
         "program error of a host": (CATALOG, offer % crash.replace(" (see", " while loading shop-9.example.com (see"), {}, (
             0, "partial", FALLBACK, [FALLBACK], "Pear 8 EUR\n")),
         "server error with its number": (CATALOG, offer % server, {}, (0, "partial", FALLBACK, [FALLBACK], "Pear 8 EUR\n")),
+        "server error with a number and a code": (CATALOG, offer % server.replace("5610", "5610@E394"), {}, (
+            0, "partial", FALLBACK, [FALLBACK], "Pear 8 EUR\n")),
         "server error beside a price": (CATALOG, offer % (server + "<p>Fig 5 EUR</p>"), {}, (0, "settled", "javascript_dom", [], (
             "# Application error: a server-side exception has occurred while loading shop-9.example.com (see the server logs for more information).\n\n"
             "Digest: 2938475610\n\nFig 5 EUR\n"))),

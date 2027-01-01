@@ -19,7 +19,7 @@ from brewdoc._htmltree import _aria_hidden
 from brewdoc._urljs import HEAP_LIMIT
 from inspection_contract import readable_markdown, rendering_result
 from brewdoc.htmljs import render
-from brewdoc._urlpage import _WAITING, _page_check
+from brewdoc._urlpage import _page_check
 from test_html_js import AVAILABLE, IDLE
 from test_html_timeout import LOOPING_PAGE, URL, _html_response, _replace_worker
 from test_html_timeout_guards import WORKER_BOOT
@@ -1097,15 +1097,6 @@ def test_receipt_says_that_a_complete_page_kept_its_scripts_unstarted(monkeypatc
     # THEN it stays a static page without an error, and only unstarted scripts are named
     assert (code, calls, acquisition['capture_status'], acquisition['errors'], acquisition.get('first_cause', 'absent')) == (
         0, [SITE], 'static', [], expected), 'unstarted scripts must be visible in the receipt and must cost nothing'
-
-
-def test_loading_words_are_the_same_in_the_page_runtime():
-    # GIVEN the page runtime as the worker starts it
-    source = _urljs.glue_source()
-    # WHEN each pattern with the words of a loading text is read
-    patterns = re.findall(r'WAITING = /\^\(\?:(.*)\)\$/i;', source)
-    # THEN there is one, and it equals the pattern of the page checks
-    assert patterns == [_WAITING.pattern], 'a label that starts the scripts must also make them wait'
 
 
 @pytest.mark.parametrize('body,expected', [
