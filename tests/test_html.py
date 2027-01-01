@@ -291,14 +291,25 @@ def test_html_bytes_decode_by_mark_header_meta_and_measured_fallback():
         "charset precedence and the fallback rules must give the exact text")
 
 
-def test_a_loaded_page_with_a_stray_byte_keeps_the_codes_of_a_refused_charset_in_a_template():
-    # GIVEN a word in each charset that browsers refuse, named only in a template, plain words and a byte that is no UTF-8
+def test_a_loaded_page_with_a_stray_byte_and_a_refused_charset_in_a_template_is_printed():
+    # GIVEN a word in each charset that browsers refuse, named only in a template, with or without plain words, and a byte that is no UTF-8
     words = " and plain words" * 5
-    table = {label: (page(text + words, head=IN_TEMPLATE % label) + b"\xff", None,
+    table = {label: (page(text + words, head=IN_TEMPLATE % label) + b"\xff",
                      (IN_TEMPLATE % label + "<p>" + text + words + "</p>\ufffd", "UTF-8", "fallback", True)) for label, text in SEVEN_BITS.items()}
+    table["data with the same control characters"] = (b"\x0eGQ19\x0f\xb0\xa1", CHARSET_REFUSED)
+    for label in ("iso-2022-kr", "iso-2022-cn"):  # The codes of the third one hold no control characters.
+        codes = SEVEN_BITS[label] + " 8 EUR"
+        table[label + " without plain words"] = (page(codes, head=IN_TEMPLATE % label) + b"\xff",
+                                                 (IN_TEMPLATE % label + "<p>\ufffd 8 EUR</p>\ufffd", "UTF-8", "fallback", True))
     # WHEN the decoder of loaded pages reads them
-    actual, expected = outcomes(table, _html_encoding._decode_anyway)
-    # THEN the codes stay as they stand, and only the stray byte is replaced
+    def decoded(raw):
+        """Give the text, its charset, what decided and the doubt, or the refusal."""
+        try:
+            return _html_encoding._decode_anyway(raw, None)
+        except BrewdocError as refused:
+            return str(refused)
+    actual, expected = outcomes(table, decoded)
+    # THEN the codes stay as they stand, or give way to U+FFFD where they alone look like no text, and data stays refused
     assert actual == expected, "a label that is not the page's own must not cost it any text"
 
 
