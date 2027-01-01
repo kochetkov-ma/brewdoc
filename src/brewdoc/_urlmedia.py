@@ -20,7 +20,7 @@ from brewdoc._inspection_common import InspectionContext
 from brewdoc._ole import embedded_document_name
 from brewdoc._urlpolicy import _SCRIPT_TYPES, _error, _header
 from brewdoc._urlrefusal import media_name
-from brewdoc.common import BrewdocError
+from brewdoc.common import BrewdocError, LatePattern
 
 _PARAMETER = re.compile(r'(?:^|;)\s*([^\s=;"]*)(?:\s*=\s*(?:"((?:[^"\\]|\\.)*+)"|([^;]*)))?', re.S | re.ASCII)
 _NAME_KEY = re.compile(r"filename(?P<star>\*(?:(?P<part>\d+)\*?)?)?", re.ASCII)
@@ -64,18 +64,18 @@ _MAGIC = {".pdf": lambda body: body[:1024].lstrip(_BLANKS).startswith(b"%PDF-"),
           **dict.fromkeys((".ods", ".odt", ".odp", ".epub"),
                           lambda body: body.startswith(_ZIP) and body[30:38] == b"mimetype")}
 # The WHATWG tags that identify HTML without a label, after a byte order mark, blanks and comments. An XML line needs `html`.
-_HTML_START = re.compile(rb"(?:\xef\xbb\xbf)?(?:<\?xml\s[^>]*>(?=(?>\s+|<!--.*?-->)*+<(?:!doctype html|html)[\s>]))?+"
-                         rb"(?>\s+|<!--.*?-->)*+<(?:!doctype html|html|head|script|iframe|h1|div|font|"
-                         rb"table|a|style|title|b|body|br|p)[\s>]", re.I | re.S)
+_HTML_START = LatePattern(rb"(?:\xef\xbb\xbf)?(?:<\?xml\s[^>]*>(?=(?>\s+|<!--.*?-->)*+<(?:!doctype html|html)[\s>]))?+"
+                          rb"(?>\s+|<!--.*?-->)*+<(?:!doctype html|html|head|script|iframe|h1|div|font|"
+                          rb"table|a|style|title|b|body|br|p)[\s>]", re.I | re.S)
 # Commas outside quotes separate the parts of a header; a part is a media type only with a slash.
 _HEADER_PARTS = re.compile(r'(?:[^",]|"(?:[^"\\]|\\.)*"?)+', re.S)
 _MEDIA_TYPE = re.compile(r"[ \t]*[!#$%&'*+.^_`|~0-9A-Za-z-]+/[!#$%&'*+.^_`|~0-9A-Za-z-]+[ \t]*(?:;|$)")
 _VOID_ELEMENTS = frozenset("area base br col embed hr img input link meta param source track wbr".split())
 _ATTRIBUTES = r"""(?:[^<>"'/]|"[^"]*"|'[^']*'|/(?!>))*+"""
 # Comments, scripts and styles are matched to skip them; only CDATA and empty elements change.
-_XHTML = re.compile(r"<!--.*?(?:-->|\Z)|<(script|style)(?=[\s/>])" + _ATTRIBUTES + r">.*?(?:</\1\s*>|\Z)"
-                    r"|<!\[CDATA\[(?P<data>.*?)(?:\]\]>|\Z)"
-                    r"|<(?P<tag>[A-Za-z][\w:.-]*+)(?P<attributes>" + _ATTRIBUTES + ")/>", re.DOTALL)
+_XHTML = LatePattern(r"<!--.*?(?:-->|\Z)|<(script|style)(?=[\s/>])" + _ATTRIBUTES + r">.*?(?:</\1\s*>|\Z)"
+                     r"|<!\[CDATA\[(?P<data>.*?)(?:\]\]>|\Z)"
+                     r"|<(?P<tag>[A-Za-z][\w:.-]*+)(?P<attributes>" + _ATTRIBUTES + ")/>", re.DOTALL)
 
 
 def _media_type(headers: tuple[tuple[str, str], ...]) -> str:

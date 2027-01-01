@@ -7,6 +7,8 @@ from __future__ import annotations
 import re
 from urllib.parse import unquote, urlsplit
 
+from brewdoc.common import LatePattern
+
 # Marks in the scripts and addresses of a page that is a bot check. The check answers itself, so its scripts never run.
 _CHECK_CODE = {"/.well-known/ddos-guard/": "ddos-guard", "gokuprops": "aws-waf", "_cf_chl_opt": "cloudflare",
                "__cf_chl_f_tk": "cloudflare"}
@@ -37,8 +39,8 @@ _CHECK_ANSWERS = {
     "anubis": r"[^/]*/(?:.*/)?\.within\.website/x/cmd/anubis/api/.*",
     "fastly": r"[^/]*/_fs-ch-[^/]*/fst-post-back",
     "human": r"collector(?:-[^/]*)?\.perimeterx\.net\.?/api/.*"}
-_CHECK_HOST = re.compile("(?:" + "|".join("(%s)" % host for host in _CHECK_HOSTS.values()) + r")\.?")
-_CHECK_RESULTS = re.compile("(?:" + "|".join("(%s)" % place for place in _CHECK_ANSWERS.values()) + ")/*", re.DOTALL)
+_CHECK_HOST = LatePattern("(?:" + "|".join("(%s)" % host for host in _CHECK_HOSTS.values()) + r")\.?")
+_CHECK_RESULTS = LatePattern("(?:" + "|".join("(%s)" % place for place in _CHECK_ANSWERS.values()) + ")/*", re.DOTALL)
 _CHECK_SCRIPT = re.compile(r"[\w./-]+\.m?js", re.ASCII)
 # Cookies that prove a passed bot check: Cloudflare, AWS, DataDome, Fastly, Anubis, Akamai, Kasada, HUMAN, Imperva,
 # Sucuri, Yandex, Vercel.

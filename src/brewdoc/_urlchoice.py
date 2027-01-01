@@ -22,16 +22,16 @@ from brewdoc._urlnotice import (_AGREE, _AMOUNT, _CONSENT_NAMES, _COOKIES, _NOTI
 from brewdoc._urlpage import (_DIALOGS, _EMBEDDED_TEXT_LIMIT, _LETTERS, _OLD_BROWSER, _PARTS, _SPARSE_TEXT_LIMIT, _UNFILLED, _WORDS, PageCheck,
                               _count_words, _fallback_in_body, _inherited, _lacks_text, _main_area, _page_body, _page_check, _page_nodes,
                               _page_parts, _page_units, _says_little, _unscripted)
-from brewdoc.common import BrewdocError, new_tally
+from brewdoc.common import BrewdocError, LatePattern, new_tally
 
 _MARK = re.compile(r"<\w+>")
 # What JavaScript writes when a value is missing.
 _FAILED = re.compile(r"\b(?:NaN|undefined|null|Invalid Date|object Object)\b")
-_SIGN_IN = re.compile(r"\s*(?:please )?(?:(?:sign|log) ?in to |melden sie sich an, um |connectez-vous pour |inicia(?:r)? sesión para |"
-                      r"(?:entre|inicie sessão) para |войдите, чтобы )", re.I)
+_SIGN_IN = LatePattern(r"\s*(?:please )?(?:(?:sign|log) ?in to |melden sie sich an, um |connectez-vous pour |inicia(?:r)? sesión para |"
+                       r"(?:entre|inicie sessão) para |войдите, чтобы )", re.I)
 # A line that names one of these beside an error message speaks about the error.
-_TROUBLE = re.compile(r"\b(?:errors?|issues?|probl[eè]m\w*|support|connection|refresh|reload|try(?:ing)? again|fehler|erreurs?"
-                      r"|errores|erros?|ошибк\w*|проблем\w*)\b", re.I)
+_TROUBLE = LatePattern(r"\b(?:errors?|issues?|probl[eè]m\w*|support|connection|refresh|reload|try(?:ing)? again|fehler|erreurs?"
+                       r"|errores|erros?|ошибк\w*|проблем\w*)\b", re.I)
 # So many words may change in place. As many may go without a trace on a page that grows by ten times as much.
 _SHORT = 8
 _GROWTH = 10
@@ -42,10 +42,10 @@ _OUTGROWN, _BARRIER = 20, 400
 # Labels beside unfilled templates count as at least so many words, else one new word would replace them.
 _LABELS = 5
 # The whole text of a page that failed or still loads, also as a heading. Any other word may be content.
-_LABEL = re.compile(r"(?:#+ )?(?:something went wrong|an error occurred|application error: a (?:client|server)-side exception has occurred"
-                    r"(?: while loading [\w-]+(?:\.[\w-]+)+)?(?: \(see the (?:browser console|server logs) for more information\))?"
-                    r"(?:\. digest: \d+(?:@e\d+)?)?"
-                    r"|loading|please wait) ?(?:\.{1,3}|\u2026)?", re.I)
+_LABEL = LatePattern(r"(?:#+ )?(?:something went wrong|an error occurred|application error: a (?:client|server)-side exception has occurred"
+                     r"(?: while loading [\w-]+(?:\.[\w-]+)+)?(?: \(see the (?:browser console|server logs) for more information\))?"
+                     r"(?:\. digest: \d+(?:@e\d+)?)?"
+                     r"|loading|please wait) ?(?:\.{1,3}|\u2026)?", re.I)
 _CODE = frozenset({"code", "pre"})
 # Beside an error message, a title or a part of the program is no content.
 _ASIDE = _CODE | {"h1", "h2", "h3", "h4", "h5", "h6"}
@@ -305,7 +305,7 @@ class View:
 
 _DATA = re.compile("application|<noscript", re.I)
 # Without a match a page is only markup: text after a tag, or an element or attribute that may be a label.
-_WORDED = re.compile(r"(?:\A|>)\s*+(?:[^\s<]|<(?![a-z!?/]))|<(?:xmp|i?frame)|(?:value|placeholder|alt|label|title|srcdoc)[\"']?\s*+=|description", re.I)
+_WORDED = LatePattern(r"(?:\A|>)\s*+(?:[^\s<]|<(?![a-z!?/]))|<(?:xmp|i?frame)|(?:value|placeholder|alt|label|title|srcdoc)[\"']?\s*+=|description", re.I)
 
 
 def _shows_anything(state: State) -> bool:

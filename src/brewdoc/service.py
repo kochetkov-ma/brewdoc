@@ -16,7 +16,7 @@ from difflib import get_close_matches
 from importlib import import_module
 from pathlib import Path
 
-from brewdoc.common import (RECEIPT_SCHEMA, ArtifactRef, BrewdocError, Rendered, Route, _body_only, _ZipBudget,
+from brewdoc.common import (RECEIPT_SCHEMA, ArtifactRef, BrewdocError, LatePattern, Rendered, Route, _body_only, _ZipBudget,
                             new_tally)
 from brewdoc._source_summary import source_summary
 from brewdoc.inspection import _inspect_document, _supplement_separator, inspection_artifacts, inspection_summary
@@ -63,7 +63,7 @@ _EMBEDDED = ("BrewDoc does not read the embedded documents in this file. Open it
              "document and convert that.")
 _SAVE_AGAIN = "The file is damaged or has the wrong ending. Open it in its own program and save it again."
 # Next step for the reasons of the readers; the first pattern found wins.
-_HINTS = tuple((re.compile(pattern), hint) for pattern, hint in (
+_HINTS = tuple((LatePattern(pattern), hint) for pattern, hint in (
     # These reasons name a sheet or a part before any colon, so no later pattern may read them.
     (r"(?s)^sheet '.*' has a formula outside a row and without an address\Z", _SAVE_AGAIN),
     ("^sheet '", "The sheet is too large or too complex. Split it, or choose other sheets with --sheet."),

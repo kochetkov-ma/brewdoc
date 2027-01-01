@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import re
 
-from brewdoc.common import BrewdocError
+from brewdoc.common import BrewdocError, LatePattern
 
 _SAVE = "Open the page in a browser, save it as .html and convert that file."
 _DOWNLOAD = "Download the file and convert it from disk."
@@ -125,7 +125,7 @@ _ENGINE = {
 _CONVERSION = "URL snapshot conversion or output refused"
 _PLAIN = {"PDFPasswordIncorrect": "PDF document is password-protected"}  # The PDF library names only its exception.
 # Reader and output refusals worth naming; the rest may quote the document, a path or a system message.
-_CONVERSIONS = tuple((re.compile(pattern, re.S), hint) for pattern, hint in (
+_CONVERSIONS = tuple((LatePattern(pattern, re.S), hint) for pattern, hint in (
     (r"(no text layer: \d+ of \d+ pages carry zero characters)\b.*",
      "The pages are images. Run an OCR program on the file first, then convert its PDF."),
     (r"(no readable text)\b.*", "The document is empty or holds only images, drawings or hidden parts."),
