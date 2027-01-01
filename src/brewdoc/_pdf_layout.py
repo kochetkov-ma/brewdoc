@@ -789,7 +789,7 @@ def continued(first: Part, second: Part) -> Part | None:
         return None
     # Only the first part may mark its header; the second then starts with a record.
     same = second.header in (None, first.header) or first.headed and not second.headed
-    if not says and not (same and first.bottom >= 1 - PAGE_END and second.top <= PAGE_END):
+    if not same or not says and not (first.bottom >= 1 - PAGE_END and second.top <= PAGE_END):
         return None
     return second._replace(header=first.header or second.header, headed=first.headed or second.headed,
                            number=first.number or second.number)
