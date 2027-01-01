@@ -8,6 +8,7 @@ import re
 from brewdoc._vendor import pdfplumber
 
 from brewdoc import _pdf_columns, _pdf_layout, common, pdf, selfcheck, service
+from table_contract import outcomes
 from test_contract import PDF_NOT_CARRIED
 from test_inspect_pdf import _pdf
 from test_pdf_regressions import printed, rendered_pages, table
@@ -154,6 +155,57 @@ def test_level_lines_are_columns_only_when_sentences_run_on(tmp_path):
     folded = pdf.render_pdf(tmp_path / "pages.pdf")[0]
     assert selfcheck.chapter_lines(folded, "Page %d" % (list(LEVEL).index("table with raised marks below prose") + 1)) == [
         "```", *LEFT, *RAISED_ASCII, "```"], "a note mark may not become a digit of the value"
+
+
+EMPTY_CELLS = ["Page 1: a table without lines has empty cells; their columns are not certain."]
+YEARS = (62, 180, 280, 380)
+GAPPED = [FULL[0], ["Austria", "10.1", "", "12.4"], FULL[2]]
+GAPPED_LINES = ["Country 2019 2020 2021", "Austria 10.1 12.4", "Estonia 6.2 6.4 6.6"]
+VESSELS = [["Country of registration", "Route of vessel for delivery", "Licensed owner of vessel"],
+           ["Austrian Republic state", "", "European shipping corporation"],
+           ["Estonian Republic state", "Southern Europe deliveries", "American shipping corporation"],
+           ["British Royal Transport", "Baltic maritime delivery", "Irish shipping corporation"]]
+OFFICES = [["Harbour office", "Town hall", "Market office"], ["Upper quay 4", "Bridge road 2", "Lower yard 9"],
+           ["1010 Alder", "2020 Birch", "3030 Cedar"], ["Open on Monday", "Open on Friday"]]
+STEPS = [["1.", "Open the gate and read the sign"], ["", "that hangs beside the door."], ["2.", "Close the gate behind the boats."]]
+
+
+def typed(top, lines, places):
+    """Draw lines 14 pt apart from `top` down; an empty text leaves its place free."""
+    return "".join(selfcheck._text_op(x, top - 14 * at, text) for at, line in enumerate(lines) for x, text in zip(places, line) if text)
+
+
+UNRULED = {
+    "numbers in the middle": (typed(560, GAPPED, YEARS), (EMPTY_CELLS, GAPPED_LINES)),
+    "numbers below prose": (typed(560, GAPPED, YEARS) + typed(700, [[line] for line in LEFT], (60,)), (EMPTY_CELLS, [
+        *JOINED_LEFT, "```", "Country         2019          2020          2021", "Austria         10.1                        12.4",
+        "Estonia         6.2           6.4           6.6", "```"])),
+    "numbers at the top": (typed(750, GAPPED, YEARS), (EMPTY_CELLS, GAPPED_LINES)),
+    "numbers at the top above prose": (
+        typed(750, GAPPED, YEARS) + typed(600, [[line] for line in LEFT], (60,)), (EMPTY_CELLS, [*GAPPED_LINES, *JOINED_LEFT])),
+    "words, read column by column": (typed(560, VESSELS, (45, 235, 425)), (
+        EMPTY_CELLS, [text for column in zip(*VESSELS) for text in column if text])),
+    "no empty cell in the middle": (typed(560, FULL, YEARS), ([], [" ".join(line) for line in FULL])),
+    "no empty cell at the top": (typed(750, FULL, YEARS), ([], [" ".join(line) for line in FULL])),
+    "prose in one column": (typed(700, [[line] for line in LEFT], (60,)), ([], JOINED_LEFT)),
+    "prose in two columns": (rows(SIDES, (60, 300)), ([], [*JOINED_LEFT, *JOINED_RIGHT])),
+    "addresses, the last one shorter": (typed(750, OFFICES, (60, 230, 400)), ([], [" ".join(line) for line in OFFICES])),
+    "numbered list": (typed(700, STEPS, (60, 90)), ([], ["1. " + STEPS[0][1] + " " + STEPS[1][1], "2. " + STEPS[2][1]])),
+    "two lists, one longer": (typed(700, [["- Ropes", "- Lamps"], ["- Nails", "- Paint"], ["- Boards"], ["- Tar"]], (60, 300)), (
+        [], ["- Ropes - Lamps", "- Nails - Paint", "- Boards", "- Tar"])),
+}
+
+
+def test_empty_cells_of_a_table_without_lines_are_named_with_their_page(tmp_path):
+    # GIVEN tables without lines, some with an empty cell, and prose, addresses and lists that leave places free too
+    def convert(drawing):
+        _, receipt, lines = rendered_pages(tmp_path, {"page": drawing})
+        return [note for note in receipt["not_carried"] if note.startswith("Page")], lines["page"]
+
+    # WHEN each page is converted as a file of its own
+    actual, expected = outcomes(UNRULED, convert)
+    # THEN only an empty cell has a notice, and the text of every page stays as printed
+    assert actual == expected, "a value beside an empty cell can be read under the wrong header"
 
 
 FORMS = {
