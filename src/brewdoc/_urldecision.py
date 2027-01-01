@@ -67,7 +67,7 @@ def choose(page: View, last: View | None, fullest: View | None, run: Run | None,
 
     if run is None and not before.kind:
         return Choice(page, before, "static_html", "loaded")
-    new, check, kind, dropped, earlier, doubt, waited, plain = page, before, "static_html", None, False, False, False, False
+    new, check, kind, ending, dropped, earlier, doubt, waited, plain = page, before, "static_html", "scripts", None, False, False, False, False
     if run is not None:
         new = last
         if unseen:  # Row 1: a state that does not convert is nothing better.
@@ -147,6 +147,7 @@ def choose(page: View, last: View | None, fullest: View | None, run: Run | None,
             return as_loaded("restored", check.captcha or dropped)
         if not check.captcha and page.holds:  # As in row 8.
             doubt = doubt or plain and new.is_bare_notice
+            ending = "timers" if shell and run.timers_ignored and _urlpage._shows_loading(new.shown) else ending
     if waited:
         return as_loaded("timers", dropped)
     if plain and check.kind is None and not check.captcha and new.is_bare_notice:  # Row 10b
@@ -155,7 +156,7 @@ def choose(page: View, last: View | None, fullest: View | None, run: Run | None,
         if page.sound:
             return as_loaded("restored", None)
     if check.kind is None:
-        return Choice(new, check, kind, "scripts", earlier, doubt, dropped)
+        return Choice(new, check, kind, ending, earlier, doubt, dropped)
     if offer := offered():  # Row 11
         return Choice(_offered(offer[0], new), check, offer[1], "offer", dropped=dropped)
     challenge = check.captcha or withheld

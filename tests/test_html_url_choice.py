@@ -190,6 +190,7 @@ FIG = "<p>Fig 5 EUR</p>"
 WAITING = "<main><p>Loading\u2026</p></main>" + BOOT
 LOADING = "<main>Loading\u2026</main>" + BOOT
 GERMAN = "<main><p>Wird geladen\u2026</p></main>" + BOOT
+DEMAND = "<main><p>Please turn on JavaScript</p></main>" + BOOT
 FAULT = "<main><p>An error occurred</p></main>" + BOOT
 TYPE_ERROR = "<main><p>TypeError: undefined is not a function in line 5 of app.js</p></main>" + BOOT
 CRASH = "<main><p>Application error: a client-side exception has occurred (see the browser console for more information).</p></main>" + BOOT
@@ -309,6 +310,8 @@ ROWS = {
     "10a label after a program error": (THIN, WAITING, TYPE_ERROR, ENDED, {"always": True}, ("loaded", FALLBACK, "restored", False, False, None, None)),
     "10a label instead of a template": ("<p>{{ title }}</p>" + BOOT, WAITING, None, ENDED, {"always": True}, ("last", "javascript_dom", "scripts", False, False, None, None)),
     "10a program error instead of a template": (TEMPLATE, TYPE_ERROR, None, ENDED, {"always": True}, ("last", "javascript_dom", "scripts", False, False, None, None)),
+    "10a label instead of a demand, timers ignored": (DEMAND, WAITING, None, IGNORED, {"always": True}, ("last", "javascript_dom", "timers", False, False, None, None)),
+    "10a program error instead of a demand, timers ignored": (DEMAND, TYPE_ERROR, None, IGNORED, {"always": True}, ("last", "javascript_dom", "scripts", False, False, None, None)),
     "10a error label instead of a template": (TEMPLATE, FAULT, None, ENDED, {"always": True}, ("last", "javascript_dom", "scripts", False, True, None, None)),
     "10a label of an empty page, earlier text": ("<main></main>" + BOOT, WAITING, FIGS, ENDED, {"always": True}, ("fullest", "javascript_dom", "scripts", True, False, None, None)),
     "10a label instead of cookies, earlier text": (COOKIES + BOOT, WAITING, FIGS, ENDED, {"always": True}, ("fullest", "javascript_dom", "scripts", True, False, None, None)),
