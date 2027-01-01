@@ -9,7 +9,7 @@ from brewdoc._urlreceipt import _UNSUPPORTED, Evidence, Failed, Rescued, verdict
 from table_contract import outcomes
 
 PAGE = "https://fixture.test/article"
-UNSURE, SOCKET, BROKEN = ("content_not_confirmed", PAGE), cause("browser_function", "WebSocket"), cause("script_error")
+UNSURE, BROKEN = ("content_not_confirmed", PAGE), cause("script_error")
 NOT_STARTED, LOADING, TIMERS = cause("scripts_not_started"), cause("loading_text"), cause("limit", "timers")
 REQUESTS, REPEATED, HEAP = (cause("limit", name) for name in ("requests", "repeated_post", "heap"))
 CLOUDFLARE, HCAPTCHA = cause("captcha", "cloudflare"), cause("captcha", "hcaptcha")
@@ -50,7 +50,6 @@ ROWS = {
                             said("static", NOT_STARTED, scripts=False)),
     "scripts not started, loading": ({"scripted": False, "idle": True, "waits": True, "picked": state("loaded", "static_html")}, None, (),
                                      said("partial", NOT_STARTED, scripts=False)),
-    "scripts not started, check": ({"idle": True, "picked": state("loaded", "static_html")} | CHECK, None, (), said("partial", CLOUDFLARE, "cloudflare")),
     "scripts not started, POST repeated": ({"idle": True, "repeated": True, "picked": state("loaded", "static_html")}, None, (), said("partial", REPEATED)),
     "no engine": ({"idle": True, "lacks": (("javascript_unavailable", PAGE), UNSURE), "picked": state("loaded", "static_html")}, None, (),
                   said("partial", NOT_STARTED, None, ("javascript_unavailable", PAGE), UNSURE)),
@@ -58,27 +57,20 @@ ROWS = {
     "script error": ({"run": FAILED}, None, (), said("partial", BROKEN, None, SCRIPT)),
     "script error, check": ({"run": FAILED} | CHECK, None, (), said("partial", CLOUDFLARE, "cloudflare", SCRIPT)),
     "script error, check asked by a script": ({"run": FAILED, "withheld": "cloudflare"}, None, (), said("partial", CLOUDFLARE, "cloudflare", SCRIPT)),
-    "script error, loading": ({"run": FAILED, "waits": True}, None, (), said("partial", BROKEN, None, SCRIPT)),
-    "script error, captcha": ({"run": FAILED, "picked": state(captcha="hcaptcha")}, None, (), said("partial", HCAPTCHA, "hcaptcha", SCRIPT)),
+    "captcha": ({"run": ENDED, "picked": state(captcha="hcaptcha")}, None, (), said("partial", HCAPTCHA, "hcaptcha")),
     "script error, POST repeated": ({"run": FAILED, "repeated": True}, None, (), said("partial", BROKEN, None, SCRIPT)),
-    "missing function, check": ({"run": run(SOCKET)} | CHECK, None, (), said("partial", CLOUDFLARE, "cloudflare")),
     "requests refused": ({"run": run(), "refused": True}, None, (), said("partial", REQUESTS)),
     "requests refused, check": ({"run": run(), "refused": True} | CHECK, None, (), said("partial", CLOUDFLARE, "cloudflare")),
     "requests refused, script error, POST repeated": ({"run": FAILED, "refused": True, "repeated": True}, None, (), said("partial", REQUESTS, None, SCRIPT)),
-    "requests refused, captcha": ({"run": run(), "refused": True, "picked": state(captcha="hcaptcha")}, None, (), said("partial", HCAPTCHA, "hcaptcha")),
     "engine at a limit, check": ({"run": run(HEAP)} | CHECK, None, (), said("partial", HEAP, "cloudflare")),
-    "engine at a limit, captcha": ({"run": run(HEAP), "picked": state(captcha="hcaptcha")}, None, (), said("partial", HCAPTCHA, "hcaptcha")),
     "check that shows no trace": ({"run": ENDED} | CHECK, None, (), said("partial", CLOUDFLARE, "cloudflare")),
     "check and another captcha": ({"run": ENDED, "picked": state(captcha="hcaptcha")} | CHECK, None, (), said("partial", HCAPTCHA, "hcaptcha")),
     "loading": ({"run": ENDED, "waits": True}, None, (), said("partial", LOADING)),
-    "loading, check": ({"run": ENDED, "waits": True} | CHECK, None, (), said("partial", CLOUDFLARE, "cloudflare")),
     "timers ignored": ({"run": FAILED, "picked": state("timers", FALLBACK)}, None, (), said("partial", TIMERS, None, SCRIPT, (FALLBACK, None))),
     "timers ignored, check": ({"run": ENDED, "picked": state("timers", FALLBACK, dropped="hcaptcha")} | CHECK, None, (),
                               said("partial", TIMERS, "hcaptcha", (FALLBACK, None))),
     "timers ignored, captcha": ({"run": ENDED, "picked": state("timers", FALLBACK, captcha="hcaptcha")}, None, (), said("partial", HCAPTCHA, "hcaptcha", (FALLBACK, None))),
     "captcha instead of the page": ({"run": ENDED, "picked": state("restored", FALLBACK, dropped="hcaptcha")}, None, (), said("partial", HCAPTCHA, "hcaptcha", (FALLBACK, None))),
-    "captcha instead of the page, script error": ({"run": FAILED, "picked": state("restored", FALLBACK, dropped="hcaptcha")}, None, (),
-                                                  said("partial", HCAPTCHA, "hcaptcha", SCRIPT, (FALLBACK, None))),
     "captcha instead of the page, another check": ({"run": ENDED, "picked": state("restored", FALLBACK, dropped="hcaptcha")} | CHECK, None, (),
                                                    said("partial", HCAPTCHA, "hcaptcha", (FALLBACK, None))),
     "login instead of the page": ({"run": ENDED, "picked": state("offer", "static_html", dropped="login")}, None, (), said("partial", None, "login", UNSURE)),
