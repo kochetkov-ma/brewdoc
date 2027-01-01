@@ -959,6 +959,16 @@ def check_freeze(log: str, report: str) -> None:
         raise ValueError('Review the importers of excluded modules: ' + ', '.join(changed))
 
 
+def check_package_data(checkout: Path, root: Path, target: str) -> None:
+    """Refuse a frozen folder that lacks or changes a data file; only Windows carries the Windows engine."""
+    helper = verifier()
+    for name, record in helper.package_sources(checkout).items():
+        path = root / '_internal' / name
+        if (not name.endswith('.py') and (target == 'windows-x64' or name not in helper.WINDOWS_ENGINE)
+                and not (path.is_file() and digest(path) == record['sha256'])):
+            raise ValueError(f'Frozen folder lacks or changes a package file: {name}')
+
+
 def build(checkout: Path, bundle: Path, output: Path, target: str, *, smoke: bool = False) -> None:
     """Freeze the accepted wheel in an isolated managed interpreter and seal its oracle."""
     data = facts(checkout, target)
@@ -1042,11 +1052,8 @@ collection=COLLECT(executable,analysis.binaries,analysis.datas,strip={strip},upx
     if target == 'windows-x64':
         # Preserve the exact pinned PE image outside PyInstaller binary processing.
         for name in helper.WINDOWS_ENGINE:
-            original = entry.parent.parent / name
-            shipped = root / '_internal' / name
-            shutil.copyfile(original, shipped)
-            if digest(shipped) != digest(checkout / 'src' / name):
-                raise ValueError('Frozen Windows engine or notice differs from source')
+            shutil.copyfile(entry.parent.parent / name, root / '_internal' / name)
+    check_package_data(checkout, root, target)
     copy_notices(checkout, root / 'licenses/supplemental')
     for record in runtime_info.pop('licenses'):
         source = Path(record['path'])

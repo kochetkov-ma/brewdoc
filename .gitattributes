@@ -10,6 +10,8 @@ benchmarks/corpus.json text eol=lf
 .github/standalone-licenses/** -text
 .github/distribution.json text eol=lf
 src/brewdoc/**/*.py text eol=lf
+src/brewdoc/_urljs/glue/*.js text eol=lf
+src/brewdoc/_vendor/THIRD_PARTY_NOTICES.txt text eol=lf
 src/brewdoc/_vendor/linkedom-worker.js -text -whitespace
 src/brewdoc/_vendor/pdfminer/** -text -whitespace
 src/brewdoc/_vendor/pdfplumber/** -text -whitespace

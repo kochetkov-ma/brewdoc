@@ -24,8 +24,8 @@ from urllib.error import HTTPError
 import pytest
 
 from test_install_smoke import console
-from test_install_verification import (CHECKOUT, change_manifest, complete_inspection_packet, damage_fixture_authority, pack_script,
-                                       refusal, run_oracle, sealed_pair)
+from test_install_verification import (CHECKOUT, change_manifest, complete_inspection_packet, damage_fixture_authority, module_pair,
+                                       pack_script, refusal, run_oracle, sealed_pair)
 
 BUILDER = pack_script("build_standalone")
 VERIFIER = BUILDER.verifier()
@@ -209,6 +209,26 @@ multiprocessing.context (delayed)
     actual["new exclusion"] = refusal(BUILDER.check_freeze, "", report)
     # THEN a module that conversions could miss stops the build by name
     assert actual == {**{name: row[-1] for name, row in rows.items()}, "new exclusion": review + "msvcrt"}, "exclusions must stay harmless"
+
+
+def test_frozen_folder_holds_every_data_file_of_the_package(tmp_path):
+    # GIVEN a package with a map and the Windows engine, and the folder that a freeze leaves without its modules
+    checkout, _bundle, _modules = module_pair(tmp_path)
+    cmap, (dll, notice) = "brewdoc/cmap/japanese-unicode.xz", VERIFIER.WINDOWS_ENGINE
+    data = {cmap: b"map", dll: b"engine", notice: b"license"}
+    rows = {"macOS": ("macos-arm64", {cmap: b"map"}, "accepted"), "Windows": ("windows-x64", data, "accepted"),
+            "lost": ("macos-arm64", {}, cmap), "changed": ("macos-arm64", {cmap: b"MAP"}, cmap),
+            "no engine": ("windows-x64", {cmap: b"map", notice: b"license"}, dll)}
+    for folder, files in {checkout / "src": data, **{tmp_path / name / "_internal": row[1] for name, row in rows.items()}}.items():
+        for name, payload in files.items():
+            (folder / name).parent.mkdir(parents=True, exist_ok=True)
+            (folder / name).write_bytes(payload)
+    # WHEN the builder compares each folder with the checkout
+    actual = {name: refusal(BUILDER.check_package_data, checkout, tmp_path / name, row[0]) for name, row in rows.items()}
+    # THEN a lost or changed file stops the build by name, and only Windows needs its engine
+    message = "Frozen folder lacks or changes a package file: "
+    assert actual == {name: row[2] if row[2] == "accepted" else message + row[2] for name, row in rows.items()}, (
+        "an archive must carry the reviewed data files")
 
 
 def test_each_bundle_leaves_out_only_the_modules_of_other_systems():
