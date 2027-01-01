@@ -19,7 +19,7 @@ from brewdoc import _urlpage, htmltext
 from brewdoc._htmltree import _BREAKS
 from brewdoc._urlnotice import (_AGREE, _AMOUNT, _CONSENT_NAMES, _COOKIES, _NOTICE_WORDS, _far_from_cookies, _read_notice, _text_of,
                                  holds_content, leaves_only_notice, only_notice, says_only_login)
-from brewdoc._urlpage import (_ASKS_FOR_JAVASCRIPT, _DIALOGS, _EMBEDDED_TEXT_LIMIT, _LETTERS, _NO_JAVASCRIPT, _OLD_BROWSER, _PARTS,
+from brewdoc._urlpage import (_ASKS_FOR_JAVASCRIPT, _DIALOGS, _EMBEDDED_TEXT_LIMIT, _LETTERS, _OLD_BROWSER, _PARTS,
                               _SPARSE_TEXT_LIMIT, _UNFILLED, _WORDS, PageCheck, _count_words, _fallback_in_body, _inherited, _lacks_text,
                               _main_area, _page_body, _page_check, _page_nodes, _page_parts, _page_units, _says_little, _unscripted)
 from brewdoc.common import BrewdocError, LatePattern, new_tally
@@ -44,8 +44,6 @@ _ASKS_FOR_BROWSER = LatePattern(
     r"(?:(?:sorry|warning)[,:!.]? )?(?:your|this) (?:(?:web|current|internet) )*browser(?: version)? is "
     r"(?:unsupported|not supported|no longer supported|out of date|outdated|too old)[.!]?"
     r"(?: (?:please|to continue,?) (?:update|upgrade|switch|change|install|download|use|try) ?[^.!?\d]{0,80}[.!]?)?", re.I)
-# A text of up to so many words that holds one of the fixed phrases for it only demands JavaScript.
-_DEMAND = 20
 # Labels beside unfilled templates count as at least so many words, else one new word would replace them.
 _LABELS = 5
 # The whole text of a page that failed or still loads, also as a heading. Any other word may be content. Never `WAITING`: that takes more words.
@@ -475,11 +473,12 @@ def _unfilled(text: str) -> bool:
 
 
 def _says_nothing(text: str) -> bool:
-    """Tell an unfilled template or a whole demand for JavaScript or another browser from content."""
+    """Tell templates without a word beside them or a whole demand for JavaScript or another browser from content."""
     text = " ".join(text.split())
-    return bool(_unfilled(text) or _ASKS_FOR_BROWSER.fullmatch(text) or "javascript" in text.lower() and (
-        _ASKS_FOR_JAVASCRIPT.fullmatch(text) or _count_words(text) <= _DEMAND and not any(map(str.isdigit, text))
-        and any(demand in text.lower() for demand in _NO_JAVASCRIPT)))
+    # The pattern for demands leaves `enable` out, because other rules look for that phrase by itself.
+    return bool("{{" in text and not any(map(str.isalnum, _UNFILLED.sub(" ", text))) or _ASKS_FOR_BROWSER.fullmatch(text)
+                or "javascript" in text.lower() and _ASKS_FOR_JAVASCRIPT.fullmatch(
+                    text.lower().replace("enable javascript", "activate javascript")))
 
 
 def outgrown(old: View, new: View) -> bool:
