@@ -747,11 +747,11 @@ class Part(NamedTuple):
 
 
 def page_parts(page, blocks) -> tuple[Part | None, Part | None]:
-    """The first and the last table of a page, None for one without column edges."""
+    """The first and the last table of a page, None for one without column edges or on a page without height."""
     at = [index for index, (kind, _) in enumerate(blocks) if kind == "table"]
-    if not at:
-        return None, None
     _, head, _, foot = page.bbox
+    if not at or foot <= head:
+        return None, None
 
     def around(some):
         # A block that is no text stands between two tables like text, and so does a paragraph set into the margin.
