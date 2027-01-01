@@ -154,6 +154,10 @@ META = '<meta charset="%s">'
 LATE = META % "windows-1251"
 MIXED = RUSSIAN * 150 + " ad "
 CHARSET_REFUSED = "HTML charset declaration refused"
+IN_TEMPLATE = "<template>" + META + "</template>"
+OPEN_SCRIPT = '<script><!-- "<script>" </script>'  # Browsers find no end of this script.
+# One Chinese or Korean word in each charset of 7 bits that browsers refuse.
+SEVEN_BITS = {"iso-2022-kr": "\x1b$)C\x0eGQ19\x0f", "iso-2022-cn": "\x1b$)A\x0eVP\x0f", "hz-gb-2312": "~{VP~}"}
 UTF8_FAILED = "HTML UTF-8 decoding failed: 'utf-8' codec can't decode byte "
 
 
@@ -206,13 +210,27 @@ DECODED = {
         '<meta http-equiv="content-type" content="text/html; charset=">', '<meta name="a" content="charset=koi8-r">',
         '<template><meta charset="koi8-r"></template>', '<TEMPLATE id=a><template></template ><meta charset="koi8-r"></TEMPLATE>',
         '<script><!--<script></script><meta charset="koi8-r">--></script>', '<iframe srcdoc=\'<meta charset="koi8-r">\'></iframe>',
-        '<b a"b=1><!-- "<meta charset="koi8-r"> -->')},
+        '<b a"b=1><!-- "<meta charset="koi8-r"> -->', OPEN_SCRIPT + '<meta charset="koi8-r">')},
     "own late meta beats one in a template": (page("Привет", "koi8_r", "<template>" + LATE + "</template>" + " " * 1100 + META % "koi8-r"),
                                               None, "Привет", "KOI8-R", "meta"),
     "template beats statistics": (page("Καλημέρα", "iso8859_7", "<template>" + META % "iso-8859-7" + "</template>"), None, "Καλημέρα",
                                   "ISO-8859-7", "meta"),
     **{"own meta behind " + head: (page("Привет", "koi8_r", head + META % "koi8-r" + META % "utf-8"), None, "Привет", "KOI8-R", "meta") for head in (
         "</template>", '<b title="x"" id=\'y\'\'>', "<b a=x=\"y>", "<!x '>", "<template><template></template></template>", "<script><!--></script>", "<script><!-- <script> --></script>")},
+    "meta behind an open script beats statistics": (page("Příliš žluťoučký kůň", "cp1250", OPEN_SCRIPT + META % "windows-1250"), None,
+                                                    "Příliš žluťoučký kůň", "windows-1250", "meta"),
+    **{"iso-2022-jp " + name: (page("日本語", "iso2022_jp", head), None, "日本語", "ISO-2022-JP", "meta") for name, head in {
+        "in a template": IN_TEMPLATE % "iso-2022-jp", "behind an open script": OPEN_SCRIPT + META % "iso-2022-jp",
+        "in a template before a late utf-8 meta": IN_TEMPLATE % "iso-2022-jp" + " " * 1100 + META % "utf-8",
+        "in a late meta": " " * 1100 + META % "csiso2022jp"}.items()},
+    **{"utf-8 despite " + name: (page(text, head=head), None, text, "UTF-8", "default") for name, head, text in (
+        *((label + place, head % label, text) for label, text in SEVEN_BITS.items() for place, head in (
+            (" in a template", IN_TEMPLATE), (" behind an open script", OPEN_SCRIPT + META))),
+        ("hz in a late meta", " " * 1100 + META % "hz-gb-2312", "~{VP~}"), ("japanese in a late meta on colors", " " * 1100 + META % "iso-2022-jp", "\x1b[31mred"),
+        ("japanese in a late meta on letters beyond its tables", " " * 1100 + META % "iso-2022-jp", "Text \x1b$B-j\x1b(B"),
+        ("japanese in a template on utf-8", IN_TEMPLATE % "iso-2022-jp", "日本語 \x1b$B"))},
+    **{"statistics despite " + label + " behind an open script": (page(WESTERN, "cp1252", OPEN_SCRIPT + META % label), None, WESTERN, "windows-1252",
+                                                                  "fallback") for label in ("x-user-defined", "shift_jis")},
     "windows-1251 by its case": (page(RUSSIAN, "cp1251"), None, RUSSIAN, "windows-1251", "fallback"),
     "koi8-r by its case": (page(RUSSIAN, "koi8_r"), None, RUSSIAN, "KOI8-R", "fallback"),
     "equal halves prefer windows-1251": (page("аА" * 20, "cp1251"), None, "аА" * 20, "windows-1251", "fallback"),
@@ -241,6 +259,7 @@ DECODED = {
                           ("EUC-KR", "한국어"))},
     "replacement label": (page("x", head=META % "iso-2022-kr"), None, CHARSET_REFUSED),
     "x-user-defined": (page("x", head=META % "x-user-defined"), None, CHARSET_REFUSED),
+    "late replacement label on latin bytes": (page(WESTERN, "cp1252", " " * 1100 + META % "iso-2022-kr"), None, CHARSET_REFUSED),
     "shift_jis without text": (b'<meta charset="shift_jis"><p>\x81</p>', None,
                                "HTML Shift_JIS encoding refused: invalid bytes"),
     "cut utf-16le": (b"\xff\xfe" + page("x", "utf-16-le") + b"\x00", None, "HTML UTF-16LE encoding refused: invalid bytes"),
@@ -270,6 +289,17 @@ def test_html_bytes_decode_by_mark_header_meta_and_measured_fallback():
     # THEN text, WHATWG charset name and its source are exact, or the bytes are refused by name
     assert results == {name: tuple(expected) for name, (_raw, _header, *expected) in DECODED.items()}, (
         "charset precedence and the fallback rules must give the exact text")
+
+
+def test_a_loaded_page_with_a_stray_byte_keeps_the_codes_of_a_refused_charset_in_a_template():
+    # GIVEN a word in each charset that browsers refuse, named only in a template, plain words and a byte that is no UTF-8
+    words = " and plain words" * 5
+    table = {label: (page(text + words, head=IN_TEMPLATE % label) + b"\xff", None,
+                     (IN_TEMPLATE % label + "<p>" + text + words + "</p>\ufffd", "UTF-8", "fallback", True)) for label, text in SEVEN_BITS.items()}
+    # WHEN the decoder of loaded pages reads them
+    actual, expected = outcomes(table, _html_encoding._decode_anyway)
+    # THEN the codes stay as they stand, and only the stray byte is replaced
+    assert actual == expected, "a label that is not the page's own must not cost it any text"
 
 
 def test_text_snapshots_refuse_the_damaged_bytes_that_html_repairs():

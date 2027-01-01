@@ -238,12 +238,10 @@ def _append_summary(markdown: str, summary: str) -> str:
 
 
 def run(path, out=None, *, sheets=None, artifact_outputs=None, article: bool = False,
-        body_only: bool = False, links: bool = True,
-        _inspection_source: dict | None = None) -> tuple[int, dict, str]:
+        body_only: bool = False, links: bool = True) -> tuple[int, dict, str]:
     """(exit code, receipt, Markdown); every path returns a receipt, a refusal names what and where.
     Body-only derives its Markdown from the full rendering, so limits and receipts stay the same."""
-    return _run(path, out, sheets=sheets, artifact_outputs=artifact_outputs, article=article, body_only=body_only, links=links,
-                _inspection_source=_inspection_source)
+    return _run(path, out, sheets=sheets, artifact_outputs=artifact_outputs, article=article, body_only=body_only, links=links)
 
 
 def _run(path, out=None, *, sheets=None, artifact_outputs=None, article: bool = False, body_only: bool = False, links: bool = True,

@@ -129,7 +129,7 @@ def choose(page: View, last: View | None, fullest: View | None, run: Run | None,
             return Choice(fullest, replace(fullest.check, captcha=fullest.check.captcha or check.captcha), "javascript_dom",
                           "timers" if waited else "scripts", True, dropped=dropped)
         if page.holds:
-            return as_loaded("timers" if waited else "restored", check.captcha)
+            return as_loaded("timers" if waited else "restored", check.captcha or dropped)
     if waited:
         return as_loaded("timers", dropped)
     if check.kind is None:
