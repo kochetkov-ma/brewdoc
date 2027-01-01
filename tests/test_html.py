@@ -228,7 +228,11 @@ DECODED = {
         ("hz in a template on a perl pattern", IN_TEMPLATE % "hz-gb-2312", "$x =~{ab}"), ("korean in a template on hz", IN_TEMPLATE % "iso-2022-kr", "~{VP~}"),
         ("hz in a late meta", " " * 1100 + META % "hz-gb-2312", "~{VP~}"), ("japanese in a late meta on colors", " " * 1100 + META % "iso-2022-jp", "\x1b[31mred"),
         ("japanese in a late meta on letters beyond its tables", " " * 1100 + META % "iso-2022-jp", "Text \x1b$B-j\x1b(B"),
-        ("japanese in a template on utf-8", IN_TEMPLATE % "iso-2022-jp", "日本語 \x1b$B"))},
+        ("japanese in a template on utf-8", IN_TEMPLATE % "iso-2022-jp", "日本語 \x1b$B"), ("windows-1252 in a template on korean", IN_TEMPLATE % "windows-1252", SEVEN_BITS["iso-2022-kr"]),
+        ("korean in a template on a mark without a shift", IN_TEMPLATE % "iso-2022-kr", "\x1b$)C Words"),
+        *((label + " in a template on a lone shift", IN_TEMPLATE % label, "Order a\x0eb word") for label in ("x-user-defined", "iso-2022-kr")))},
+    **{"statistics despite " + label + " behind an open script": (page(WESTERN, "cp1252", OPEN_SCRIPT + META % label), None, WESTERN, "windows-1252",
+                                                                  "fallback") for label in ("x-user-defined", "shift_jis")},
     "windows-1251 by its case": (page(RUSSIAN, "cp1251"), None, RUSSIAN, "windows-1251", "fallback"),
     "koi8-r by its case": (page(RUSSIAN, "koi8_r"), None, RUSSIAN, "KOI8-R", "fallback"),
     "equal halves prefer windows-1251": (page("аА" * 20, "cp1251"), None, "аА" * 20, "windows-1251", "fallback"),
@@ -257,6 +261,7 @@ DECODED = {
                           ("EUC-KR", "한국어"))},
     "replacement label": (page("x", head=META % "iso-2022-kr"), None, CHARSET_REFUSED),
     "x-user-defined": (page("x", head=META % "x-user-defined"), None, CHARSET_REFUSED),
+    "late replacement label on latin bytes": (page(WESTERN, "cp1252", " " * 1100 + META % "iso-2022-kr"), None, CHARSET_REFUSED),
     "shift_jis without text": (b'<meta charset="shift_jis"><p>\x81</p>', None,
                                "HTML Shift_JIS encoding refused: invalid bytes"),
     "cut utf-16le": (b"\xff\xfe" + page("x", "utf-16-le") + b"\x00", None, "HTML UTF-16LE encoding refused: invalid bytes"),
@@ -288,15 +293,18 @@ def test_html_bytes_decode_by_mark_header_meta_and_measured_fallback():
         "charset precedence and the fallback rules must give the exact text")
 
 
-def test_a_loaded_page_never_prints_the_escapes_of_a_charset_that_browsers_refuse():
-    # GIVEN a word in each such charset, named only in a template, and the two with control characters before a stray byte
-    table = {label + name: (page(SEVEN_BITS[label], head=IN_TEMPLATE % label) + end, None,
-                            (IN_TEMPLATE % label + "<p>\ufffd</p>" + "\ufffd" * len(end), "UTF-8", "fallback", True))
-             for name, end, labels in (("", b"", SEVEN_BITS), (" and a stray byte", b"\xff", ("iso-2022-kr", "iso-2022-cn"))) for label in labels}
+def test_a_loaded_page_loses_the_escapes_of_a_charset_that_browsers_refuse_and_no_other_text():
+    # GIVEN a word in each such charset, named only in a template, alone and before a stray byte, and text that only resembles one
+    shown = {label + name: (label, text, end, "\ufffd") for label, text in SEVEN_BITS.items() for name, end in (("", b""), (" and a stray byte", b"\xff"))}
+    shown |= {name: (label, text, b"\xff", text) for name, label, text in (
+        ("perl pattern", "hz-gb-2312", "$x =~{ab} and y"), ("lone shift", "iso-2022-kr", "Order a\x0eb word"))}
+    table = {name: (page(text, head=IN_TEMPLATE % label) + end, None,
+                    (IN_TEMPLATE % label + "<p>" + seen + "</p>" + "\ufffd" * len(end), "UTF-8", "fallback", True))
+             for name, (label, text, end, seen) in shown.items()}
     # WHEN the decoder of loaded pages reads them, which refuses none
     actual, expected = outcomes(table, _html_encoding._decode_anyway)
-    # THEN a replacement character stands for the word and the charset counts as uncertain
-    assert actual == expected, "raw escapes must neither pass for the text of a page nor refuse it"
+    # THEN a replacement character stands for the word, other text stays and the charset counts as uncertain
+    assert actual == expected, "raw escapes must neither pass for the text of a page nor take other text with them"
 
 
 def test_text_snapshots_refuse_the_damaged_bytes_that_html_repairs():

@@ -41,8 +41,8 @@ def _raw_end(name: str, html: str, position: int) -> re.Match | None:
 
 
 def _meta_attributes(prefix: str):
-    """Yield real meta start tags within the prefix, excluding comments and raw text, and whether they are not the page's own:
-    a template holds them, or they follow a script without an end."""
+    """Yield real meta start tags within the prefix, excluding comments and raw text, and their place:
+    `own` to the page, in a `template`, or anywhere after a script without an end (`open script`)."""
     position, templates, unsure = 0, 0, False
     while (start := prefix.find("<", position)) >= 0:
         if prefix.startswith("<!--", start):
@@ -74,7 +74,7 @@ def _meta_attributes(prefix: str):
         elif name == "template":
             templates += 1
         elif name == "meta":
-            yield prefix[match.end():position - 1], templates > 0 or unsure
+            yield prefix[match.end():position - 1], "open script" if unsure else "template" if templates else "own"
         elif name == "plaintext":
             return
         elif name in ("script", "style", "xmp", "iframe", "noembed", "noframes", "textarea", "title"):
@@ -293,25 +293,35 @@ def _meta_charset(source_attributes: str) -> str | None:
     return declared.group(1) if declared else None
 
 
-def _meta_labels(prefix: bytes, foreign: bool = False):
-    """Yield WHATWG labels declared by metas in source order; others are ignored, as browsers do.
-    The `foreign` ones stand in templates or behind a script without an end, so they are not the page's own."""
-    labels = (_label(_meta_charset(attributes) or "") for attributes, other in _meta_attributes(prefix.decode("latin1"))
-              if other == foreign)
+def _meta_labels(prefix: bytes, *places: str):
+    """Yield WHATWG labels declared by metas in these places in source order; others are ignored, as browsers do."""
+    labels = (_label(_meta_charset(attributes) or "") for attributes, place in _meta_attributes(prefix.decode("latin1"))
+              if place in places)
     return (label for label in labels if label in _ENCODINGS or label in _REFUSED_LABELS)
+
+
+def _foreign_label(raw: bytes) -> str | None:
+    """Return the first label in 1024 bytes that is not the page's own."""
+    return next(_meta_labels(raw[:1024], "template", "open script"), None)
+
+
+def _refused_codes(raw: bytes, label: str | None) -> bool:
+    """Tell whether bytes hold the codes of the refused charset that a foreign `label` names. A lone shift or open `~{` is other text."""
+    if label == "hz-gb-2312":
+        return re.search(rb"~\{(?:[!-}]{2})++~\}", raw) is not None
+    return label in _REFUSED_LABELS and b"\x0e" in raw and re.search(rb"\x1b\$[)*+][A-Z]", raw) is not None
 
 
 def _page_label(raw: bytes) -> str | None:
     """Return the label of the page's own meta in 1024 bytes. ASCII bytes with the escapes of a 7-bit charset would pass for UTF-8,
     so there a foreign one names it too, and ISO-2022-JP also an own one in 16 KiB."""
-    label = next(_meta_labels(raw[:1024]), None)
+    label = next(_meta_labels(raw[:1024], "own"), None)
     if label or not raw.isascii():
         return label
-    near = next(_meta_labels(raw[:1024], True), None)
-    if near in _REFUSED_LABELS and any(shift.endswith("~}") if near == "hz-gb-2312" else shift[0] != "~"
-                                       for shift in _SHIFTED.findall(raw.decode("ascii"))):
+    near = _foreign_label(raw)
+    if _refused_codes(raw, near):
         return near
-    if b"\x1b$" in raw and not {near, next(_meta_labels(raw[:16384]), None)}.isdisjoint(("csiso2022jp", "iso-2022-jp")):
+    if b"\x1b$" in raw and not {near, next(_meta_labels(raw[:16384], "own"), None)}.isdisjoint(("csiso2022jp", "iso-2022-jp")):
         try:
             _decode_declared(raw, *_codec("iso-2022-jp"), "meta")
             return "iso-2022-jp"
@@ -409,7 +419,7 @@ def _decode_anyway(raw: bytes, label: str | None, *, meta: bool = True) -> tuple
         lost = text.count("\ufffd") > raw.count("\ufffd".encode()) or _shifted(text, label)
         return text, name, source, lost or source == "fallback" and name != "UTF-8" or declared != (label or None)
     text = raw.decode("utf-8", "replace")
-    if refused or meta and b"\x0e" in raw and next(_meta_labels(raw[:1024], True), None) in _REFUSED_LABELS:
+    if refused or meta and _refused_codes(raw, _foreign_label(raw)):
         text = _SHIFTED.sub("\ufffd", text)
     if (controls := len(_CONTROL.findall(text))) >= 2 and 50 * controls > len(text):
         raise BrewdocError("HTML charset declaration refused")  # Not text at all.
@@ -435,10 +445,15 @@ def _decode_html(raw: bytes, header_charset: str | None = None, *, meta: bool = 
     except BrewdocError:
         if codec != "utf-8":
             raise
-    late = next((declared for foreign in (False, True) for label in _meta_labels(raw[:16384], foreign)
-                 if (declared := _codec(label))[0] not in ("UTF-8", "UTF-16BE", "UTF-16LE")), None) if meta else None
-    if late:
-        return _decode_declared(raw, *late, "meta")
+    for place in ("own", "template", "open script") if meta else ():
+        try:
+            late = next((declared for label in _meta_labels(raw[:16384], place)
+                         if (declared := _codec(label))[0] not in ("UTF-8", "UTF-16BE", "UTF-16LE")), None)
+            if late:
+                return _decode_declared(raw, *late, "meta")
+        except BrewdocError:
+            if place != "open script":  # Browsers never see that one, so it is no reason to refuse.
+                raise
     if not guess:
         raise BrewdocError("HTML charset declaration refused")
     name = _shared_charset(raw, shared) if shared is not None else _legacy_charset(raw[:65536])

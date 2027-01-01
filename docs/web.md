@@ -97,10 +97,10 @@ BrewDoc never solves a captcha or logs in. It knows captchas by [fixed marks](we
 - No passwords, browser cookies or proxy settings of your system.
 - [Cookies](web-script-reference.md#cookies) that a page sets go back only to its own site, also with `--no-render-js`. They end with the call and never reach the disk.
 - `--no-allow-post` stops only POST: GET and HEAD can still send data.
-- Your system's trust store checks certificates. macOS and Windows may fetch a missing intermediate one outside the address checks. `--insecure` (`-k`) skips this for the whole call: others can read and change all data. Only for known sites.
+- Your system's trust store checks certificates. macOS and Windows may fetch a missing intermediate one outside the address checks. `--insecure` (`-k`) skips the certificate check for the whole call: others can read and change all data. Only for known sites.
 - A failed request is not repeated. [Limits](limits.md#web-addresses).
 - Pictures, fonts and videos are not loaded, style sheets only with `--fetch-css`, from the same site.
-- Scripts cannot reach your files or programs. The engine's own process limits time and memory, but is no full sandbox: QuickJS-ng 0.18.0 has known memory errors, repaired in 0.19.0, which has no Python package yet. A page that reaches one loses its script text, `partial`. `--no-render-js` keeps distrusted scripts off.
+- Scripts cannot reach your files or programs. The engine's own process limits time and memory, but is no full sandbox: QuickJS-ng 0.18.0 has known memory errors, repaired in 0.19.0, which has no Python package yet. A crash loses the script text, `partial`. `--no-render-js` keeps distrusted scripts off.
 
 ### The name that sites see
 
