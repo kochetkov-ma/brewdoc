@@ -178,6 +178,49 @@ def test_a_broken_inline_picture_keeps_those_before_it_and_names_every_page(tmp_
     assert actual == expected, "one broken picture must cost neither the pictures before it nor the place of the gap"
 
 
+def _book(contents, shared, last, form=GOOD):
+    """Pages that show content stream 4 or 5 in the given order; both may draw form 6 as /A."""
+    pages = range(7, 7 + len(contents))
+    page = (b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Contents %d 0 R"
+            b" /Resources << /Font << /F 3 0 R >> /XObject << /A 6 0 R >> >> >>")
+    return {
+        1: b"<< /Type /Catalog /Pages 2 0 R >>",
+        2: b"<< /Type /Pages /Kids [%s] /Count %d >>" % (b" ".join(b"%d 0 R" % number for number in pages), len(pages)),
+        3: b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        4: _stream(shared), 5: _stream(last), 6: _stream(form, BARE_FORM),
+    } | {number: page % content for number, content in zip(pages, contents)}
+
+
+WORDS = b"BT /F 1 Tf (%s) Tj ET "
+CUT = GOOD + b"\xf4 "
+# objects, limits, (text of each page, first page named for each broken stream)
+CROWDED = {
+    "broken-stream-on-16-pages": (_book([4] * 16 + [5], CUT, WORDS % b"Last" + CUT), None, ([(17, "Last\n")], {4: 1, 5: 17})),
+    "broken-form-on-8-pages": (_book([4] * 8 + [5], b"/A Do ", WORDS % b"Last" + CUT, CUT), None, ([(9, "Last\n")], {6: 1, 5: 9})),
+    "pictures-above-the-report-limit": (
+        _book([4, 5, 5], WORDS % b"First" + GOOD * 200 + _picture(b"0g02>", b"/F /AHx "), WORDS % b"Later"),
+        {"report_bytes": 300_000}, ([(1, "First\n"), (2, "Later\n"), (3, "Later\n")], {4: 1})),
+}
+
+
+def test_a_crowded_part_hides_neither_page_text_nor_another_broken_stream(tmp_path):
+    # GIVEN a broken stream on many pages before another one, and a page with more pictures than the report holds
+    path = tmp_path / "crowded.pdf"
+
+    def read(objects, limits):
+        """Return the page texts and the first page that the gap names for each stream."""
+        path.write_bytes(_pdf(objects))
+        report, _payloads = _inspect_document(path, _limits=limits)
+        texts = [(item["location"]["page"], item["text"]) for item in report["findings"] if item["kind"] == "pdf-page-text"]
+        places = [place for row in report["coverage"] if row["capability"] == "images" for place in row["locations"]]
+        return texts, {place["object_id"]: place["page"] for place in reversed(places) if "page" in place}
+
+    # WHEN each file is inspected
+    actual, expected = outcomes(CROWDED, read)
+    # THEN every page keeps its text, and each broken stream is named with its first page
+    assert actual == expected, "what fills a limit must cost neither page text nor the place of another gap"
+
+
 UNPROVED = {
     "missing-resource": (_changed(b"/Missing Do"), "missing XObject"),
     "garbage": (_changed(b"\xf4"), "PDF content at 0:1: unexpected content operator"),
