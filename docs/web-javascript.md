@@ -33,7 +33,7 @@ By default and with `--render-js auto` one of these is enough:
 On the last two kinds scripts can only add text. New text of a short page replaces its `<noscript>` text, a page with little text keeps it, unless it names JavaScript without a number or mail address. Known trackers get no request from these pages, except on their own site. If a script's server does not answer, both kinds wait up to [12 seconds](#when-the-capture-ends). `--no-render-js` avoids this.
 
 - A short page is kept as loaded if words, links, table cells or numbers disappear, unless it had under ten words, no number, and gets 20 times as many: `partial`. Unfilled `{{…}}` does not count as words, but then at least 100 must come. If nothing changes or still loads, it is `static`.
-- A page with little text changes only if all words stay, each number in its paragraph or row, and new text comes, not just a button, login, error or cookie notice. Else it is `static`, also if a script leads away and BrewDoc [stays](web.md#redirects), but `partial` after a captcha or login. `errors` or `first_cause` says why.
+- A page with little text changes only if all words stay, each number in its paragraph or row, and new text comes, not just a button, login, error or cookie notice. Else it is `static`, also if a script leads away and BrewDoc [stays](web.md#redirects), but `partial` if it still loads or after a captcha or login.
 
 A captcha page is read: `partial`, named in `challenge`. The captcha stays, but never replaces earlier text.
 
@@ -70,11 +70,11 @@ With nothing left or failed, the capture is `settled`, else `partial`.
 
 **Page time** is a clock of its own: 100 ms for the start and each request, a little for script work. When idle it jumps to the next timer, so a busy computer does not decide which timers run. `Date` starts at the real date in your time zone.
 
-12 seconds after the start of the call, or half of `--timeout` if less, plus up to a third of it for POSTs, BrewDoc takes the page as it is: `partial`, or `static` with little text and nothing new.
+12 seconds after the start of the call, or half of `--timeout` if less, plus up to a third of it for POSTs, BrewDoc takes the page as it is.
 
 ## Why a capture is partial
 
-`partial` warns, but proves no loss. A page with little text that gets nothing new is `static`, unless it still loads. Else, once scripts ran, one problem in `errors` or one of these is enough:
+`partial` warns, but proves no loss. A page with little text that gets nothing new [can stay `static`](#when-scripts-run). Else, once scripts ran, one problem in `errors` or one of these is enough:
 
 - A script opens a `WebSocket` or `EventSource`. Mere tests for them do not count.
 - A page sent the same POST again after its answer.
@@ -132,14 +132,14 @@ Any other is the failed step, like `dns`.
 | `limit` | A [limit](limits.md#scripts) stopped the scripts or a request, or a POST was repeated | `cpu_step`, `time`, `heap`, `timers`, `jobs`, `storage`, `script_size`, `requests`, `bytes`, `dom` or `repeated_post` |
 | `scripts_not_started` | The page has scripts, but looked complete without them. `null` with scripts off | `other` |
 | `loading_text` | The page still shows loading text | `other` |
-| `captcha` | The page shows or asked a captcha or bot check | As `challenge` |
+| `captcha` | The page shows or asked a captcha or bot check | As `challenge`, unless that is `login` |
 
 - Names outside BrewDoc's lists are `other`.
 - `script_line` counts from the start of the script. Host and line are `null` if unknown. An error counts from where it was made.
 - `requests` and `repeated_post` stop no script. A repeated POST [gets the first answer](web-script-reference.md#post-requests).
 - If a limit brings back the original page or an earlier state, it is the cause.
 - A caught error printed with `console.error` counts only if the capture is incomplete without another cause.
-- `null`: none seen. The page can still be `partial`: see `errors` and `pending`.
+- `null`: none seen, or a check was asked behind little text or a login. The page can still be `partial`: see `errors` and `pending`.
 
 ## What happens when something fails
 
