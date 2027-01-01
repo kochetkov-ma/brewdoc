@@ -200,6 +200,9 @@ CROWDED = {
     "pictures-above-the-report-limit": (
         _book([4, 5, 5], WORDS % b"First" + GOOD * 200 + _picture(b"0g02>", b"/F /AHx "), WORDS % b"Later"),
         {"report_bytes": 300_000}, ([(1, "First\n"), (2, "Later\n"), (3, "Later\n")], {4: 1})),
+    "one-image-drawn-above-the-report-limit": (
+        _book([4, 5, 5], WORDS % b"First" + b"/A Do " * 200, WORDS % b"Later") | {6: _stream(b"\x01", PIXEL)},
+        {"report_bytes": 300_000}, ([(1, "First\n"), (2, "Later\n"), (3, "Later\n")], {4: 1})),
 }
 
 
