@@ -18,7 +18,7 @@ from typing import NamedTuple
 from brewdoc import _urlpage, htmltext
 from brewdoc._htmltree import _BREAKS
 from brewdoc._urlnotice import (_AGREE, _AMOUNT, _CONSENT_NAMES, _COOKIES, _NOTICE_WORDS, _far_from_cookies, _read_notice, _text_of,
-                                 holds_content)
+                                 holds_content, leaves_only_notice, only_notice)
 from brewdoc._urlpage import (_ASKS_FOR_JAVASCRIPT, _DIALOGS, _EMBEDDED_TEXT_LIMIT, _LETTERS, _NO_JAVASCRIPT, _OLD_BROWSER, _PARTS, _SPARSE_TEXT_LIMIT, _UNFILLED, _WORDS,
                               PageCheck, _count_words, _fallback_in_body, _inherited, _lacks_text, _main_area, _page_body, _page_check, _page_nodes,
                               _page_parts, _page_units, _says_little, _unscripted)
@@ -319,6 +319,20 @@ class View:
             return False
         return not _lacks_text(self.shown)
 
+    def _lines(self, snapshot: bytes) -> list[str]:
+        """Return the lines that conversion prints for a snapshot of this state."""
+        return [str(line) for _kind, lines, _prefix in self.content(snapshot)[1] for line in lines or ()]
+
+    @cached_property
+    def is_bare_notice(self) -> bool:
+        """Tell whether all that it prints, also from below a dialog, says that something failed or asks for cookies."""
+        try:
+            page = self.snapshot(uncover=True)[0]
+            return (only_notice(self.shown, self.route) is not None and only_notice(page, self.route) is not None
+                    and leaves_only_notice(page, self._lines(page)))
+        except BrewdocError:
+            return False  # Printing meets the same limit and names it.
+
     @cached_property
     def is_label(self) -> bool:
         """Tell whether all that it prints is a fixed label."""
@@ -326,10 +340,9 @@ class View:
             page = self.snapshot(uncover=True)[0]
             if len(readable_words(page)) > _BARRIER:  # Spares long pages the conversion.
                 return False
-            blocks = self.content(page)[1]
+            lines = self._lines(page)
         except BrewdocError:
             return False  # Printing meets the same limit and names it.
-        lines = [str(line) for _kind, lines, _prefix in blocks for line in lines or ()]
         return bool(_LABEL.fullmatch(" ".join(lines)) or len(lines) == 1 and _PROGRAM_ERROR.fullmatch(lines[0].replace("\\", "")))
 
 

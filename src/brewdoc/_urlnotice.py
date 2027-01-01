@@ -58,6 +58,8 @@ _SHARE_NAMES = frozenset({"addtoany", "share", "sharedaddy", "sharing", "social"
 _PATH_NAMES = frozenset({"breadcrumb", "breadcrumbs", "pagination"})
 _CONTROLS, _HEADINGS = "button, [role=button], input", "h1, h2, h3, h4, h5, h6"
 _SENTENCE_END = re.compile(r"[\n.!?\u2026:]+")
+# A link as conversion prints it.
+_LINK = re.compile(r"\[([^\[\]]*)\]\([^()\s]*\)")
 # A page with more text than this is more than a notice, which also bounds the work.
 _TEXT_LIMIT = 20_000
 
@@ -341,6 +343,25 @@ def _read_notice(snapshot: bytes, url: str) -> tuple[str | None, list | None, se
 def only_notice(snapshot: bytes, url: str) -> str | None:
     """Name what stands in place of the content of a page, or return None if one text may be content."""
     return _read_notice(snapshot, url)[0]
+
+
+def _plain(line: str) -> str:
+    """Return the words of a printed line without its Markdown marks and the addresses of links."""
+    return re.sub(r"[\\*_#`]", "", _LINK.sub(r"\1", line)).strip()
+
+
+def leaves_only_notice(snapshot: bytes, lines: list[str]) -> bool:
+    """Tell whether each printed line of a mere notice says only that something failed or speaks of cookies in the cookie notice.
+    Another line of that notice, such as `Ferry cancelled`, is content."""
+    page = _Page(_page_body(snapshot))
+    notices = [" %s " % " ".join(re.findall(r"\w+", page.text(node).lower()))
+               for node in page.root.css("[class], [id], [role]") if _named_kind(page, node) == _CONSENT]
+    for line in filter(None, map(_plain, lines)):
+        words = " ".join(re.findall(r"\w+", line.lower()))
+        if words and not _says_failure(line) and not (any(part.search(line) for part in (_COOKIES, _AGREE, _LEGAL))
+                                                      and any(" %s " % words in notice for notice in notices)):
+            return False
+    return True
 
 
 def holds_content(snapshot: bytes, url: str) -> bool:

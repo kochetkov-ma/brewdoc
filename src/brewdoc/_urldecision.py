@@ -67,7 +67,7 @@ def choose(page: View, last: View | None, fullest: View | None, run: Run | None,
 
     if run is None and not before.kind:
         return Choice(page, before, "static_html", "loaded")
-    new, check, kind, dropped, earlier, doubt, waited = page, before, "static_html", None, False, False, False
+    new, check, kind, dropped, earlier, doubt, waited, plain = page, before, "static_html", None, False, False, False, False
     if run is not None:
         new = last
         if unseen:  # Row 1: a state that does not convert is nothing better.
@@ -117,6 +117,8 @@ def choose(page: View, last: View | None, fullest: View | None, run: Run | None,
                           or not _stands_for(new.shown, new.route, offer[0], settled)):  # Row 9
                 return Choice(_offered(offer[0], new), before, offer[1], "offer", earlier, dropped=check.captcha)
             if notice and only_notice(new.snapshot(uncover=True)[0], new.route):  # Row 10. What a dialog covers will be printed too.
+                if not check.captcha and new.is_bare_notice and page.sound:
+                    return as_loaded("restored", dropped)
                 return Refusal(check, check.captcha, notice)
 
     def offered() -> tuple[str, str] | None:
@@ -134,6 +136,11 @@ def choose(page: View, last: View | None, fullest: View | None, run: Run | None,
                           "scripts", True, dropped=dropped)
         if page.sound:
             return as_loaded("restored", check.captcha or dropped)
+    if plain and check.kind is None and not check.captcha and new.is_bare_notice:  # Row 10b
+        if fullest and stands(fullest) and fullest.sound:
+            return Choice(fullest, fullest.check, "javascript_dom", "scripts", True)
+        if page.sound:
+            return as_loaded("restored", None)
     if check.kind is None:
         return Choice(new, check, kind, "scripts", earlier, doubt, dropped)
     if offer := offered():  # Row 11
