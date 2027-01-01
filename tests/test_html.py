@@ -291,8 +291,8 @@ def test_html_bytes_decode_by_mark_header_meta_and_measured_fallback():
         "charset precedence and the fallback rules must give the exact text")
 
 
-def test_a_loaded_page_with_a_stray_byte_and_a_refused_charset_in_a_template_is_printed():
-    # GIVEN a word in each charset that browsers refuse, named only in a template, with or without plain words, and a byte that is no UTF-8
+def test_a_loaded_page_with_bad_bytes_and_a_refused_charset_that_does_not_count_is_printed():
+    # GIVEN words in charsets that browsers refuse, named in a template, an open script or too late, with or without plain words, and bad bytes
     words = " and plain words" * 5
     table = {label: (page(text + words, head=IN_TEMPLATE % label) + b"\xff",
                      (IN_TEMPLATE % label + "<p>" + text + words + "</p>\ufffd", "UTF-8", "fallback", True)) for label, text in SEVEN_BITS.items()}
@@ -301,6 +301,10 @@ def test_a_loaded_page_with_a_stray_byte_and_a_refused_charset_in_a_template_is_
         codes = SEVEN_BITS[label] + " 8 EUR"
         table[label + " without plain words"] = (page(codes, head=IN_TEMPLATE % label) + b"\xff",
                                                  (IN_TEMPLATE % label + "<p>\ufffd 8 EUR</p>\ufffd", "UTF-8", "fallback", True))
+    for place, head in (("an open script", OPEN_SCRIPT + META), ("an own meta", META)):
+        head = " " * 1100 + head % "iso-2022-kr"
+        table["late in " + place] = (page(SEVEN_BITS["iso-2022-kr"] * 20, head=head) + b"\xb0\xa1",
+                                     (head + "<p>" + "\ufffd" * 20 + "</p>\ufffd\ufffd", "UTF-8", "fallback", True))
     # WHEN the decoder of loaded pages reads them
     def decoded(raw):
         """Give the text, its charset, what decided and the doubt, or the refusal."""

@@ -411,7 +411,7 @@ def _decode_anyway(raw: bytes, label: str | None, *, meta: bool = True) -> tuple
         lost = text.count("\ufffd") > raw.count("\ufffd".encode()) or _shifted(text, label)
         return text, name, source, lost or source == "fallback" and name != "UTF-8" or declared != (label or None)
     text = raw.decode("utf-8", "replace")
-    # Codes of a charset look like data. Any meta that names it proves a page.
+    # Codes of a refused charset look like data, but a meta anywhere that names one proves a page.
     if refused or meta and _mostly_data(text) and not _REFUSED_LABELS.isdisjoint(
             _meta_labels(raw[:16384], "own", "template", "open script")):
         text = _SHIFTED.sub("\ufffd", text)
