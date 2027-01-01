@@ -354,6 +354,11 @@ def _display_url(url: str) -> str:
         return "[invalid URL]"
 
 
+def _inside(host: str, above: str) -> bool:
+    """Tell whether a host is the other one or below it."""
+    return host == above or host.endswith("." + above)
+
+
 def _own_host(host: str, own: frozenset) -> bool:
     """Tell whether a host is one of the page's own or below one of them."""
-    return any(host == name or host.endswith("." + name) for name in own)
+    return any(_inside(host, name) for name in own)

@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 
 from brewdoc._urlcheck import _PROOF
 from brewdoc._urljs import COOKIE_BYTES, COOKIE_LIMIT, TRACKER_COOKIES
-from brewdoc._urlpolicy import _request_target
+from brewdoc._urlpolicy import _inside, _request_target
 
 # Credentials mode by kind of request, as in browsers. Data requests of scripts name their own.
 MODES = {"html": "include", "script": "include", "module": "same-origin", "css": "same-origin"}
@@ -150,10 +150,6 @@ def _path(url: str) -> str:
 
 def _covers(folder: str, path: str) -> bool:
     return path == folder or path.startswith(folder.removesuffix("/") + "/")
-
-
-def _inside(host: str, above: str) -> bool:
-    return host == above or host.endswith("." + above)
 
 
 def _site(host: str) -> str:

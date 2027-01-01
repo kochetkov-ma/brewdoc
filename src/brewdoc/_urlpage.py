@@ -22,7 +22,7 @@ from brewdoc._urlcss import apply_display, not_hidden_by_style
 from brewdoc._urljs import WAITING
 from brewdoc._urlmedia import _ATTRIBUTES
 from brewdoc._urlpolicy import (_BODY_LIMIT, _CONTENT_TAGS, _REDIRECTS, _WRITES, URLPolicyError, URLResourceError,
-                                _error, _own_host, _request_key, _script_kind, _stored_writes, _validate_url)
+                                _error, _inside, _own_host, _request_key, _script_kind, _stored_writes, _validate_url)
 from brewdoc.common import BrewdocError, _joined_url, new_tally
 
 # Weak challenge markers and shell evidence count only below this visible text length.
@@ -864,7 +864,7 @@ def _captcha_service(source: str) -> str | None:
     place = re.match(r"\s*(?:https?:)?//([^?#]*)", source.lower())
     host, slash, path = place[1].partition("/") if place else ("", "", "")
     return next((name for known, name in _CAPTCHA_SERVICES if path.startswith(known.partition("/")[2])
-                 and ("." + host).endswith("." + known.partition("/")[0])), None) if slash else None
+                 and _inside(host, known.partition("/")[0])), None) if slash else None
 
 
 def _whole_check(parser, title: str, code: str, lowered, fields: set, path: str, blocked: int) -> str | None:
