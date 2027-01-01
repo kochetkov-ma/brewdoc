@@ -455,7 +455,8 @@ class _ImageOccurrences:
         self.pdf, self.pages, self.objects, self.sources = pdf, pages, objects, sources
         self.context, self.document, self.version = context, document, version
         self.decode_stream, self.cache, self.replays = decode_stream, cache, replays
-        self.parsed, self.interpretations, self.content_seen, self.annotations_seen = {}, set(), set(), set()
+        self.parsed, self.failed = {}, {}
+        self.interpretations, self.content_seen, self.annotations_seen = set(), set(), set()
         self.active_fonts, self.active_declarations = set(), set()
         location = {"kind": "pdf", "dictionary_path": "Images/AlternateRoots"}
         context.charge("records", len(roots), location)
@@ -655,6 +656,8 @@ class _ImageOccurrences:
             segments.append({"source": identity, "data": self.decode_stream(stream, self.context, source["location"])})
             identities.append((identity["encoded_artifact"], identity["decoded_artifact"]))
         key = tuple(identities), interpretation, self.version
+        if key in self.failed:
+            raise BrewdocError(self.failed[key])
         if key not in self.parsed:
             # Only inline images read colours or the exact version, so plain programs fit every supported revision.
             program = self.version > (0, 0), *(segment["data"] for segment in segments)
@@ -674,6 +677,12 @@ class _ImageOccurrences:
                 origin = exc.segments[0]["source"] if exc.segments else location
                 self.problem(str(exc), self.location(origin, decoded_span=exc.span, source_segments=exc.segments))
                 program = None
+            except InspectionLimit:
+                raise
+            except BrewdocError as exc:
+                # Only the words: a kept exception would hold its frames and the content.
+                self.failed[key] = str(exc)
+                raise
             self.context.charge("records", 1, location)
             self.parsed[key] = records, None
             # Past half the record limit another whole revision rarely fits, so storing would mostly hold memory.
