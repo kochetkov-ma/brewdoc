@@ -223,14 +223,12 @@ DECODED = {
         "in a template": IN_TEMPLATE % "iso-2022-jp", "behind an open script": OPEN_SCRIPT + META % "iso-2022-jp",
         "in a template before a late utf-8 meta": IN_TEMPLATE % "iso-2022-jp" + " " * 1100 + META % "utf-8",
         "in a late meta": " " * 1100 + META % "csiso2022jp"}.items()},
-    **{label + " in a template": (page(text, head=IN_TEMPLATE % label), None, CHARSET_REFUSED) for label, text in SEVEN_BITS.items()},
     **{"utf-8 despite " + name: (page(text, head=head), None, text, "UTF-8", "default") for name, head, text in (
-        ("hz in a template on a perl pattern", IN_TEMPLATE % "hz-gb-2312", "$x =~{ab}"), ("korean in a template on hz", IN_TEMPLATE % "iso-2022-kr", "~{VP~}"),
+        *((label + place, head % label, text) for label, text in SEVEN_BITS.items() for place, head in (
+            (" in a template", IN_TEMPLATE), (" behind an open script", OPEN_SCRIPT + META))),
         ("hz in a late meta", " " * 1100 + META % "hz-gb-2312", "~{VP~}"), ("japanese in a late meta on colors", " " * 1100 + META % "iso-2022-jp", "\x1b[31mred"),
         ("japanese in a late meta on letters beyond its tables", " " * 1100 + META % "iso-2022-jp", "Text \x1b$B-j\x1b(B"),
-        ("japanese in a template on utf-8", IN_TEMPLATE % "iso-2022-jp", "日本語 \x1b$B"), ("windows-1252 in a template on korean", IN_TEMPLATE % "windows-1252", SEVEN_BITS["iso-2022-kr"]),
-        ("korean in a template on a mark without a shift", IN_TEMPLATE % "iso-2022-kr", "\x1b$)C Words"),
-        *((label + " in a template on a lone shift", IN_TEMPLATE % label, "Order a\x0eb word") for label in ("x-user-defined", "iso-2022-kr")))},
+        ("japanese in a template on utf-8", IN_TEMPLATE % "iso-2022-jp", "日本語 \x1b$B"))},
     **{"statistics despite " + label + " behind an open script": (page(WESTERN, "cp1252", OPEN_SCRIPT + META % label), None, WESTERN, "windows-1252",
                                                                   "fallback") for label in ("x-user-defined", "shift_jis")},
     "windows-1251 by its case": (page(RUSSIAN, "cp1251"), None, RUSSIAN, "windows-1251", "fallback"),
@@ -293,18 +291,15 @@ def test_html_bytes_decode_by_mark_header_meta_and_measured_fallback():
         "charset precedence and the fallback rules must give the exact text")
 
 
-def test_a_loaded_page_loses_the_escapes_of_a_charset_that_browsers_refuse_and_no_other_text():
-    # GIVEN a word in each such charset, named only in a template, alone and before a stray byte, and text that only resembles one
-    shown = {label + name: (label, text, end, "\ufffd") for label, text in SEVEN_BITS.items() for name, end in (("", b""), (" and a stray byte", b"\xff"))}
-    shown |= {name: (label, text, b"\xff", text) for name, label, text in (
-        ("perl pattern", "hz-gb-2312", "$x =~{ab} and y"), ("lone shift", "iso-2022-kr", "Order a\x0eb word"))}
-    table = {name: (page(text, head=IN_TEMPLATE % label) + end, None,
-                    (IN_TEMPLATE % label + "<p>" + seen + "</p>" + "\ufffd" * len(end), "UTF-8", "fallback", True))
-             for name, (label, text, end, seen) in shown.items()}
-    # WHEN the decoder of loaded pages reads them, which refuses none
+def test_a_loaded_page_with_a_stray_byte_keeps_the_codes_of_a_refused_charset_in_a_template():
+    # GIVEN a word in each charset that browsers refuse, named only in a template, plain words and a byte that is no UTF-8
+    words = " and plain words" * 5
+    table = {label: (page(text + words, head=IN_TEMPLATE % label) + b"\xff", None,
+                     (IN_TEMPLATE % label + "<p>" + text + words + "</p>\ufffd", "UTF-8", "fallback", True)) for label, text in SEVEN_BITS.items()}
+    # WHEN the decoder of loaded pages reads them
     actual, expected = outcomes(table, _html_encoding._decode_anyway)
-    # THEN a replacement character stands for the word, other text stays and the charset counts as uncertain
-    assert actual == expected, "raw escapes must neither pass for the text of a page nor take other text with them"
+    # THEN the codes stay as they stand, and only the stray byte is replaced
+    assert actual == expected, "a label that is not the page's own must not cost it any text"
 
 
 def test_text_snapshots_refuse_the_damaged_bytes_that_html_repairs():

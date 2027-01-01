@@ -300,28 +300,14 @@ def _meta_labels(prefix: bytes, *places: str):
     return (label for label in labels if label in _ENCODINGS or label in _REFUSED_LABELS)
 
 
-def _foreign_label(raw: bytes) -> str | None:
-    """Return the first label in 1024 bytes that is not the page's own."""
-    return next(_meta_labels(raw[:1024], "template", "open script"), None)
-
-
-def _refused_codes(raw: bytes, label: str | None) -> bool:
-    """Tell whether bytes hold the codes of the refused charset that a foreign `label` names. A lone shift or open `~{` is other text."""
-    if label == "hz-gb-2312":
-        return re.search(rb"~\{(?:[!-}]{2})++~\}", raw) is not None
-    return label in _REFUSED_LABELS and b"\x0e" in raw and re.search(rb"\x1b\$[)*+][A-Z]", raw) is not None
-
-
 def _page_label(raw: bytes) -> str | None:
-    """Return the label of the page's own meta in 1024 bytes. ASCII bytes with the escapes of a 7-bit charset would pass for UTF-8,
-    so there a foreign one names it too, and ISO-2022-JP also an own one in 16 KiB."""
+    """Return the label of the page's own meta in 1024 bytes. ASCII bytes with the escapes of ISO-2022-JP would pass for UTF-8,
+    so there a foreign one names it too, or an own one in 16 KiB."""
     label = next(_meta_labels(raw[:1024], "own"), None)
-    if label or not raw.isascii():
+    if label or b"\x1b$" not in raw or not raw.isascii():
         return label
-    near = _foreign_label(raw)
-    if _refused_codes(raw, near):
-        return near
-    if b"\x1b$" in raw and not {near, next(_meta_labels(raw[:16384], "own"), None)}.isdisjoint(("csiso2022jp", "iso-2022-jp")):
+    foreign = next(_meta_labels(raw[:1024], "template", "open script"), None)
+    if not {foreign, next(_meta_labels(raw[:16384], "own"), None)}.isdisjoint(("csiso2022jp", "iso-2022-jp")):
         try:
             _decode_declared(raw, *_codec("iso-2022-jp"), "meta")
             return "iso-2022-jp"
@@ -419,7 +405,7 @@ def _decode_anyway(raw: bytes, label: str | None, *, meta: bool = True) -> tuple
         lost = text.count("\ufffd") > raw.count("\ufffd".encode()) or _shifted(text, label)
         return text, name, source, lost or source == "fallback" and name != "UTF-8" or declared != (label or None)
     text = raw.decode("utf-8", "replace")
-    if refused or meta and _refused_codes(raw, _foreign_label(raw)):
+    if refused:
         text = _SHIFTED.sub("\ufffd", text)
     if (controls := len(_CONTROL.findall(text))) >= 2 and 50 * controls > len(text):
         raise BrewdocError("HTML charset declaration refused")  # Not text at all.
