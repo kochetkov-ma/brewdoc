@@ -51,6 +51,7 @@ def wrapped(tag: str, part: str, alternative=ALTERNATIVE) -> str:
 TWO_SERIES = chart(QUARTERS, ("Sales", {0: "7", 1: "8"}), ("Costs", {0: "3", 1: "4"}))
 SECOND = TWO_SERIES.partition("</c:ser>")[2].partition("<c:axId")[0]
 POINT = '<c:pt idx="1"><c:v>8</c:v></c:pt>'
+NAME_POINT, CATEGORY_POINT = '<c:pt idx="0"><c:v>Sales</c:v></c:pt>', '<c:pt idx="1"><c:v>Q2</c:v></c:pt>'
 LABELS = "<c:dLbls><c:dLbl><c:tx><c:strRef>%s</c:strRef></c:tx></c:dLbl></c:dLbls>" % cache("str", {0: "Best"})
 # name: (chart part, its table).
 TABLES = {
@@ -94,6 +95,8 @@ WITHOUT_TABLE = {
     "values-in-alternative-content": TWO_SERIES.replace(SECOND, wrapped("val", SECOND)),
     "values-in-nested-alternative-content": TWO_SERIES.replace(SECOND, wrapped("val", SECOND, ALTERNATIVE % ALTERNATIVE)),
     "point-in-alternative-content": SIMPLE.replace(POINT, ALTERNATIVE % POINT),
+    "point-of-a-name-in-alternative-content": SIMPLE.replace(NAME_POINT, ALTERNATIVE % NAME_POINT),
+    "point-of-a-category-in-alternative-content": SIMPLE.replace(CATEGORY_POINT, ALTERNATIVE % CATEGORY_POINT),
     "index-used-twice": SIMPLE.replace('idx="1"', 'idx="0"'),
     "negative-index": SIMPLE.replace('idx="1"', 'idx="-1"'),
     "index-with-an-underscore": SIMPLE.replace('idx="1"', 'idx="1_0"'),

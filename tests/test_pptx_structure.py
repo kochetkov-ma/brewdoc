@@ -640,8 +640,10 @@ def test_pptx_charts_take_only_the_empty_cells_that_tables_leave(tmp_path, monke
     # Values with their gaps: two, three and two.
     ("FILE_CHART_CELLS", 4, chart({0: "Q1", 2: "Q3"}, ("Sales", {0: "7", 2: "9"}))),
     # Characters of names, categories and formatted values, 7 as `7 m`: eleven, twelve and eleven.
+    # The first chart passes the limit with its categories, the other one with its second name after them.
     ("FILE_CHART_TEXT", 22, chart(QUARTERS, ("Sales", {0: "7"}, '0" m"'))),
-], ids=["values", "characters"])
+    ("FILE_CHART_TEXT", 22, chart(QUARTERS, ("Sal", {0: "7"}, '0" m"'), ("es", {0: ""}))),
+], ids=["values", "characters", "characters-after-the-categories"])
 def test_pptx_charts_share_the_limits_of_printed_cells(tmp_path, monkeypatch, limit, room, second):
     # GIVEN room for the first and the third chart of a file, and a second one that needs one more
     monkeypatch.setattr(_ooxml_charts, limit, room, raising=False)
