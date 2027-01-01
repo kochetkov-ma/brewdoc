@@ -15,7 +15,7 @@ Scripts run in QuickJS-NG, LinkeDOM builds the page. No download, browser, layou
 | Standalone, npm and Homebrew | Yes |
 | Intel Mac, 32-bit or free-threaded Python | Not supported |
 
-Without the engine the default mode converts what the page holds, as `partial`, or `static` if it has [little text](#when-scripts-run). `--render-js auto` and `always` give an error without it.
+Without the engine the default mode converts what the page holds, as `partial`, or `static` if it has [little text](#when-scripts-run). `--render-js auto` and `always` give an error.
 
 ## When scripts run
 
@@ -47,12 +47,12 @@ The default runs no scripts on a page that looks complete: the [first cause](#th
 
 ## Files loaded ahead
 
-While a page waits for a script file or data, BrewDoc loads in parallel: script files found together, static module imports, requests of scripts, and files of `modulepreload` or `preload` links. Scripts still run in order.
+While a page waits for a script file or data, BrewDoc loads in parallel: script files found together, static module imports, script requests, and `modulepreload` or `preload` links. Scripts still run in order.
 
 - At most 12 load at once, 6 per scheme and host, plus the one a script waits for. Up to 32 wait until a script asks, at most 24 of them imports or links, 16 links. At 32 MiB of answers this pauses.
 - Up to 300 files no script asks for come on top of the [300 requests](limits.md#web-addresses). A POST sent ahead counts in `sent` of the [receipt](receipt.md#web-addresses).
 - As in browsers, requests sent ahead lack cookies set later.
-- Requests of scripts to other `.local` hosts fail without a lookup.
+- Script requests to other `.local` hosts fail without a lookup.
 - `import()` and style sheets load one by one.
 
 ## When the capture ends
@@ -139,7 +139,7 @@ Any other is the failed step, like `dns`.
 - `requests` and `repeated_post` stop no script. A repeated POST [gets the first answer](web-script-reference.md#post-requests).
 - If a limit brings back the original page or an earlier state, it is the cause.
 - A caught error printed with `console.error` counts only if the capture is incomplete without another cause.
-- `null`: none seen, or a check was asked behind little text or a login. The page can still be `partial`: see `errors` and `pending`.
+- `null`: none seen, or only the scripts of a page with little text asked a check, or a login stood in the way. The page can still be `partial`: see `errors` and `pending`.
 
 ## What happens when something fails
 
@@ -182,7 +182,7 @@ The others mean the original page:
 
 ### Which page wins
 
-With `always` and a main section of 300 characters or more the scripted page wins if it keeps every text, link, table cell and number, at any place. No loss are:
+With `always` and a main section of 300 characters or more the scripted page wins if it keeps every text, link, table cell and number, anywhere. No loss are:
 
 - new numbers, such as prices
 - a new value in place of up to 8 words
@@ -222,7 +222,7 @@ If scripts show only this, the summary wins:
 ## Known problems
 
 - A script that breaks a safety rule, then blocks the engine, gives `partial` without naming the rule.
-- A short page that asks to enable cookies can be marked as a bot check by mistake.
+- A short page that asks to enable cookies can be mistaken for a bot check.
 - The order of `async` and `defer` scripts is only close to a browser's.
 - A script that waits in a loop stops after 2 seconds of work: `partial`.
 
