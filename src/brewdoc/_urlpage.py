@@ -36,6 +36,22 @@ _SCORE_FRAME = re.compile(r"[^?#]*/recaptcha/(?:api2|enterprise)/anchor\?(?:[^#]
 # An empty app root is shell evidence only below this visible text length.
 _SHELL_TEXT_LIMIT = 200
 _NO_JAVASCRIPT = ("enable javascript", "javascript enabled", "включите javascript", "отключен javascript")
+# Such words alone are a demand for JavaScript, not a title about it. They count only as the whole text of a page.
+_ASKS_FOR_JAVASCRIPT = LatePattern(r"""(?:(?:
+    (?:please\ |you\ (?:need|have)\ to\ )?(?:turn\ on|switch\ on|activate|allow)\ (?:your\ )?javascript
+    |(?:your\ )?javascript\ (?:is|seems\ to\ be|appears\ to\ be)\ (?:disabled|turned\ off|switched\ off|not\ enabled|required)
+    |(?:your\ )?javascript\ (?:must|has\ to|needs\ to)\ be\ (?:enabled|turned\ on)
+    |(?:this|our)\ (?:web\ ?)?(?:site|page|app|application)\ (?:requires|needs)\ javascript
+    |(?:bitte\ )?(?:aktivieren\ sie|aktiviere)\ (?:bitte\ )?javascript|javascript\ ist\ (?:deaktiviert|ausgeschaltet|erforderlich)
+    |(?:veuillez\ |merci\ d['\u2019])activer\ (?:le\ )?javascript|javascript\ est\ (?:désactivé|requis)
+    |(?:por\ favor,?\ )?(?:active|activa|habilite|habilita|ative)\ (?:el\ |o\ )?javascript
+    |javascript\ (?:está|esta)\ (?:desactivado|deshabilitado|desativado|desabilitado)
+    |(?:пожалуйста,?\ )?включите\ (?:поддержку\ )?javascript|javascript\ (?:отключ[её]н|выключен)
+    |javascript\ ?(?:を|が)(?:有効|オン|無効)(?:に(?:して(?:ください|下さい)|なっています|設定(?:して(?:ください|下さい)|されています))|です)
+    |请(?:启用|开启|打开)\ ?javascript)
+    (?:\ (?:in|dans|en|no|в)\ (?:your|the|ihrem|deinem|votre|su|tu|seu)?\ ?(?:web\ )?(?:browser|navigateur|navegador|браузере)(?:\ settings)?)?
+    (?:\ (?:to|and)\ (?:continue|proceed|(?:use|view|see|visit|run|reload|refresh)\ (?:this|the|our)\ (?:web\ ?)?(?:site|page|app|application|content)))?
+    (?:\ ?[.!。！])?+\ ?+)++""", re.I | re.X)
 _APP_ROOTS = "#root, #app, #__next, #__nuxt"
 # A main area with this much text and no JavaScript notice is complete; the notice belongs to the footer.
 _NOTICE_TEXT_LIMIT = 300
@@ -252,6 +268,13 @@ def _page_body(page: str | bytes):
 def _asks_for_scripts(text: str) -> bool:
     """Tell a mere demand for JavaScript, in any language, from a text that also holds a number or a mail address."""
     return "javascript" in text.lower() and "@" not in text and not any(map(str.isdigit, text))
+
+
+def _only_demand(body, fallback: str, pictured: bool) -> str | None:
+    """Return all that a page prints without scripts, `<noscript>` and picture names too, if it only demands JavaScript."""
+    texts = [node.text() if node.tag == "-text" else node.attributes.get("alt") or "" for node in _page_nodes(body) if node.tag in ("-text", "img")]
+    text = " ".join(" ".join((*texts, fallback)).split())
+    return text.lower() if not pictured and _ASKS_FOR_JAVASCRIPT.fullmatch(text) else None
 
 
 def _page_units(area, base: str = "", skip=lambda text: False) -> tuple[list[tuple[str, ...]], bool]:
@@ -1017,6 +1040,8 @@ def _decide_page(html: str, url: str, headers: tuple[tuple[str, str], ...], *, b
                        and not (message == "enable javascript" and shown and _javascript_guide(body, notices))), None)
         if notice and shown and _footer_notice(body, (title + "\n" + fallback).lower()):
             notice = None
+        if notice is None and "javascript" in notices and shown:
+            notice = _only_demand(body, fallback, pictured)
         # Beside real content only a heading can say that the page is not for this browser.
         old_browser = _OLD_BROWSER.search(text if visible < _SHELL_TEXT_LIMIT else "\n".join(
             node.text(separator=" ") for node in body.css("h1, h2")[:_NODE_LIMIT])) is not None
