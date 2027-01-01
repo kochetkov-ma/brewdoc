@@ -345,16 +345,21 @@ def test_embedded_and_external_picture_placeholders_use_only_ooxml_metadata(tmp_
 
 
 @pytest.mark.corpus
-def test_a_real_presentation_keeps_its_tables_pictures_and_notes():
+def test_a_real_pptx_keeps_its_tables_chart_pictures_and_notes():
     # GIVEN the public presentation with every feature that the other fixtures lack
     path = Path(__file__).parent / "fixtures" / "pptx" / "tika-testPPT_various2.pptx"
 
     # WHEN it is rendered
     markdown, tally = render_presentation(path)
 
-    # THEN no slide, table, picture or notes block is lost
-    assert (tally["slides"], tally["tables"], markdown.count("Image: "), markdown.count("Speaker notes:")) == (
-        10, 1, 2, 2), "a real file must keep its slides, tables, pictures and notes"
+    # THEN no slide, table, picture or notes block is lost, and the chart of slide 3 shows its stored values
+    third = markdown.partition('## Slide 3: "Slide3Header"\n\n')[2].partition('\n\n<a id="brewdoc-slide-000004">')[0]
+    assert (tally["slides"], tally["tables"], markdown.count("Image: "), markdown.count("Speaker notes:"), third) == (
+        10, 2, 2, 2, 'Chart: name="Content Placeholder 8"\n\n'
+        "|  | Series 1 | Series 2 | Series 3 |\n| --- | --- | --- | --- |\n| Category 1 | 4.3 | 2.4 | 2 |\n"
+        "| Category 2 | 2.5 | 4.4 | 2 |\n| Category 3 | 3.5 | 1.8 | 3 |\n| Category 4 | 4.5 | 2.8 | 5 |\n\n"
+        "This is some WordART\n\nSpeaker notes:\n\nNotes for slide3"
+    ), "a real file must keep its slides, tables, chart values, pictures and notes"
 
 
 def test_api_cli_receipt_out_and_workbook_option_contracts_are_exact(tmp_path, capsys):

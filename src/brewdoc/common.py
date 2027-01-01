@@ -12,6 +12,7 @@ import re
 import unicodedata
 import xml.etree.ElementTree as ET
 import zipfile
+from collections import Counter
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field, replace
 from itertools import accumulate, chain, groupby
@@ -352,6 +353,18 @@ def _relationship_part(part: str) -> str:
     """Return the OPC relationship part paired with one package part."""
     directory, name = posixpath.split(part)
     return posixpath.join(directory, "_rels", name + ".rels")
+
+
+def _chart_parts(relationships: Iterable[ET.Element], source: str) -> dict[str | None, str]:
+    """Map relationship ids of a part to charts; an ambiguous, external or escaping one is left out."""
+    parts, uses = {}, Counter(item.get("Id") for item in relationships)
+    for item in relationships:
+        key = item.get("Id")
+        if (item.get("Type", "").rpartition("/")[2] == "chart" and item.get("TargetMode") != "External"
+                and uses[key] == 1):
+            with contextlib.suppress(BrewdocError):
+                parts[key] = _resolve_ooxml_part(source, item.get("Target", ""))
+    return parts
 
 
 def _opc_main_part(package: zipfile.ZipFile, budget: _ZipBudget | None = None) -> str:
@@ -1179,6 +1192,8 @@ def _plain_line(text: str, tally: dict, preserve_unicode: bool) -> str:
 # Word, PowerPoint and OpenDocument name the same content alike; OOXML drawings by the last part of their URI.
 OBJECT_KINDS = {"chart": "Chart", "chartex": "Chart", "diagram": "Diagram"}
 OBJECT_OMISSION = "images, charts, diagrams and embedded objects - only names and alternative text"
+CHART_OMISSION = ("images, diagrams and embedded objects - only names and alternative text; "
+                  "charts - only names, alternative text and the values in their tables")
 STYLE_OMISSION = "text styling other than bold, italic, strikethrough, superscript and subscript"
 PLACEHOLDER_OMISSION = "date, footer and slide number placeholders"
 LAYOUT_OMISSION = "animations, transitions, visual positioning, layout and master text"
@@ -1187,6 +1202,12 @@ CONTENTS = "contents and figure lists, which repeat headings and captions"
 UNPRINTED = "alternative text of shapes with text"
 UNNAMED = "shapes without text or alternative text"
 UNDESCRIBED = "pictures without alternative text"
+
+
+def _carried(not_carried: tuple[str, ...], tally: dict) -> tuple[str, ...]:
+    """Return the omissions of a format, with charts apart once a file has printed values of one."""
+    return (tuple(CHART_OMISSION if item == OBJECT_OMISSION else item for item in not_carried)
+            if "chart_tables" in tally else not_carried)
 
 
 def _object_line(kind: str, **fields: str | None) -> str:
@@ -1590,7 +1611,7 @@ def _assemble(path: Path, route: str, unit_kind: str, source_units: int,
     size += sum(len(line) + 1 for line in section) if bounded else 0
     _check_markdown_size(size, envelope_maximum)
     out += section
-    for item in (*not_carried, *found):
+    for item in (*_carried(not_carried, tally), *found):
         text = _escape_line_start(_escape_markdown_text(
             item, preserve_unicode=preserve_unicode,
             max_markdown_bytes=_remaining_markdown_bytes(envelope_maximum, size + 3)))

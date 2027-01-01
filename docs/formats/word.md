@@ -37,13 +37,14 @@ Subject is here
 | Merged cells | The text once, the covered cells empty |
 | Check box | &#9746; when ticked, &#9744; when empty |
 | Picture, chart, diagram | One line, such as `Image: alt="Sales chart by region"` |
+| Chart in the main text | Also a table of its values by category and series, unless the file holds a picture or text in its place for older programs |
 | Tracked changes | The text as if every change was accepted |
 
 Text in a text box follows the paragraph that holds the box.
 
 ## What is lost
 
-- Pictures, charts, diagrams and embedded objects. Only the name and the alternative text stay. Where one stood in the line, numbers and words stay apart: `2`, a picture and `10` print `2 10`. Punctuation stays attached, as in `4%` or `3,5`, except a point before a digit, as in `3 .5`, and a price whose sign stands right behind its digits stays apart from a number or word: `19 €`, a picture and `10` print `19 € 10`, but `19,- €` or `5 Mio. €` joins what follows. A `$`, `£` or `¥` with a space before it keeps the number after it. A raised or lowered text stays attached to what is before it, as in `10⁶`, but not to what follows: `10² 3`. A floating object leaves nothing.
+- Pictures, diagrams and embedded objects, and values of charts with other axes (scatter, dates, several levels) or in lists, cells, boxes and notes. Only the name and the alternative text stay, and nothing of a chart in a drawing group. Where one stood in the line, numbers and words stay apart: `2`, a picture and `10` print `2 10`. Punctuation stays attached, as in `4%` or `3,5`, except a point before a digit, as in `3 .5`, and a price whose sign stands right behind its digits stays apart from a number or word: `19 €`, a picture and `10` print `19 € 10`, but `19,- €` or `5 Mio. €` joins what follows. A `$`, `£` or `¥` with a space before it keeps the number after it. A raised or lowered text stays attached to what is before it, as in `10⁶`, but not to what follows: `10² 3`. A floating object leaves nothing.
 - Deleted text, comments, page headers and page footers.
 - Fonts, colors, underlines and the look of tables.
 - Tables of contents, because they repeat the headings.
