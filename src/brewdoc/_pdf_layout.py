@@ -1221,7 +1221,7 @@ def _ink_of(rows) -> Counter:
 
 
 def _rule_table(page, band, columns: tuple[list[float], float, float]):
-    """Read bands adjoining a rule grid, preserving merged words and source-word bounds; no cells if its rows tear a line."""
+    """Read bands adjoining a rule grid, preserving merged words and source-word bounds; no cells if they tear a line or lose a glyph."""
     # Must adjoin the ruling: short prose lines fit any grid. Outer boundaries come from the
     # words, since pdfplumber drops a column whose boundary lies beyond the last word.
     grid, opening, closing = columns
@@ -1251,9 +1251,9 @@ def _rule_table(page, band, columns: tuple[list[float], float, float]):
     # A real table fills three or more columns on roughly half its rows; prose beside a rule
     # reaches a few percent and belongs in a fixed-width block.
     gridded = sum(1 for row in cells if sum(1 for cell in row if cell.strip()) >= GRID_ROW_COLUMNS)
-    if not cells or gridded * GRID_ROW_SHARE < len(cells) or _ink_of(cells) != _ink_of([[word["text"] for word in words]]):
+    if not cells or gridded * GRID_ROW_SHARE < len(cells):
         return None
-    return start, end, cells
+    return start, end, cells if _ink_of(cells) == _ink_of([[word["text"] for word in words]]) else []
 
 
 def _local_caption(page, bbox):
