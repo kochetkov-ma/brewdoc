@@ -211,6 +211,9 @@ TO_THE_FOOT = ruled([PORT, *PORTS[:36]])
 INVOICE = ruled([PORT, *PORTS[:20]], top=736)
 FOOTED = [stacked(ruled([PORT, *PORTS[a:b]], title="ESTIMATED COSTS" + more), (text_op(60, 30, "Frm 0000%d" % at), ["Frm 0000%d" % at]))
           for at, (a, b, more) in enumerate(((0, 34, ""), (34, 40, "-Continued")), 5)]
+# Facing pages have two running heads by turns; a head used three times is printed only once.
+BOOK = [stacked((text_op(60, 748, head), [head][at // 2:]), body) for at, (head, body) in enumerate(zip(
+    ["Harbour board", "Ports and their trade"] * 3, [told(700), TO_THE_FOOT, rest(), *[told(700)] * 3]))]
 BREAKS = {
     "footer and a continued title between the parts": (FOOTED, [GOES_ON]),
     "rows go on without a header": ([TO_THE_FOOT, rest()], [GOES_ON]),
@@ -225,6 +228,14 @@ BREAKS = {
     "one edge 1.5 pt away": ([TO_THE_FOOT, rest(xs=(60, 201.5, 340, 480))], []),
     "next table starts at half height": ([TO_THE_FOOT, ruled([PORT, *PORTS[36:]], top=400)], []),
     "no tables": ([told(700), told(500)], []),
+    "same running head": ([ruled([PORT, *PORTS[:36]], title="Port register"), ruled([PORT, *PORTS[36:]], title="Port register")], [GOES_ON]),
+    "running heads of facing pages": (BOOK, ["Page 2: its last table continues on page 3."]),
+    "another month in the top margin": ([ruled([PORT, *PORTS[:36]], title="Sales in %s" % month) for month in ("January", "February")], []),
+    "another annex in the top margin": ([ruled([PORT, *PORTS[:36]], title="Annex " + letter) for letter in "AB"], []),
+    "title says continued, the next part has no header": (
+        [ruled([PORT, *PORTS[:36]], title="Table 1. Ports"), rest(top=600, title="Table 1. Ports (continued)")], [GOES_ON]),
+    "chapter says continued, its table has another header": (
+        [TO_THE_FOOT, ruled(["Ship/Crew/Tons", *PORTS[:8]], top=600, title="3. Results (continued)")], []),
 }
 
 
@@ -241,6 +252,23 @@ def test_table_that_goes_on_over_a_page_break_is_named_with_both_pages(tmp_path)
     # THEN only the first kind has a notice, and the text of every page stays as printed
     assert actual == {name: (0, [*PDF_NOT_CARRIED, *notices[name]], [lines for _, lines in pages])
                       for name, (pages, _) in BREAKS.items()}, "a reader must learn which table goes on, and only that"
+
+
+def test_page_box_without_height_keeps_every_page(tmp_path):
+    # GIVEN a ruled table on a page whose box has no height, between two pages of prose
+    pages = [told(700), ruled([PORT, *PORTS[:3]]), told(500)]
+    whole = selfcheck.synthetic_pdf([drawing for drawing, _ in pages])
+    second = b"4 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 "
+    assert whole.count(second + b"792]") == 1, "the box of the second page must be found"
+    path = tmp_path / "sample.pdf"
+    path.write_bytes(whole.replace(second + b"792]", second + b"000]"))
+    # WHEN the file is converted
+    actual = rendering_result(service.run(path))
+    # THEN the whole document is there, with the table and without a notice
+    prose = "\n\n".join(COUNCIL) + "\n"
+    bodies = [prose, "\n".join(pages[1][1]) + "\n", prose]
+    body = "\n".join(page_heading(at) + "\n" + text for at, text in enumerate(bodies, 1))
+    assert actual == expected_pdf(path, body, pages=3, tables=1, regions=2), "a faulty page box may not cost the document"
 
 
 @pytest.mark.heavy
