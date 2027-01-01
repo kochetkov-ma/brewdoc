@@ -644,7 +644,7 @@ def _choose_state(call: Call, loaded: Loaded, ran: Ran, followed: Followed, run:
             state["html"], loaded.url, state.get("route_url", loaded.url), loaded.styles, before=ran.check,
             strict=state is ran.capture and loaded.implicit and run.fallback in _GIVEN_BACK) for state in (ran.capture, ran.capture.get("fullest")))
     try:
-        picked = choose(page, last, fullest, run, stepped=followed.stepped, withheld=record.known.withheld, always=loaded.render_js == "always",
+        picked = choose(page, last, fullest, run, stepped=followed.stepped, withheld=record.known.withheld,
                         late=lambda: time.monotonic() >= call.deadline)
     except BrewdocError:  # A state is above a limit: the captcha of the last one still counts.
         record.captcha = last.check.captcha if last else record.captcha

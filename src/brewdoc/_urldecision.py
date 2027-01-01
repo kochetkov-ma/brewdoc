@@ -48,7 +48,7 @@ class Refusal(NamedTuple):
 
 
 def choose(page: View, last: View | None, fullest: View | None, run: Run | None, *, stepped: bool, withheld: str | None,
-           always: bool, late: Callable[[], bool]) -> Choice | Refusal:
+           late: Callable[[], bool]) -> Choice | Refusal:
     """Choose between a page as loaded, its fullest and its last state: the first row that matches decides. `stepped`: the page that it
     led to failed, `withheld`: the check that it would have answered, `late` tells whether the time is over."""
     before = page.check
