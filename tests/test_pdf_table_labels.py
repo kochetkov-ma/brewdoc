@@ -12,7 +12,7 @@ from test_contract import zero_tally
 from test_pdf_cells import compared, grid, line
 from test_pdf_regressions import cell_ownership, printed, rule, source_lines, table, text_op  # noqa: F401 - pytest finds the fixture here
 
-from brewdoc import _pdf_layout, _pdf_page, _pdf_tables, common, selfcheck, service
+from brewdoc import _pdf_layout, _pdf_open_tables, _pdf_page, _pdf_tables, common, selfcheck, service
 
 FIXTURES = Path(__file__).parent / "fixtures" / "pdf"
 
@@ -35,7 +35,7 @@ FIELDS = {
 
 def test_text_field_is_found_once_by_its_left_edge_or_its_centre():
     # GIVEN six records of two text fields and three numbers WHEN the columns are looked for
-    actual = {name: _pdf_layout._body_columns(body_words(spans), (90, -1, 350, 120), [90, 350]) for name, (spans, _) in FIELDS.items()}
+    actual = {name: _pdf_open_tables._body_columns(body_words(spans), (90, -1, 350, 120), [90, 350]) for name, (spans, _) in FIELDS.items()}
     # THEN a centred field gets its column, and one field never gets two
     assert actual == {name: expected for name, (_, expected) in FIELDS.items()}, "every text field needs exactly one column"
 
@@ -233,7 +233,7 @@ def test_reviewed_pairs_of_a_real_paper_keep_each_response_with_its_prompt():
         # WHEN the page is laid out and its tables are claimed
         (kind, rows), (_, caption), *_ = printed(_pdf_layout.render_page(page, tally, preserve_unicode=True)[0])
         prepared = _pdf_page._pdf_page(page)
-        claims = _pdf_layout._page_tables(prepared, _pdf_tables.components(prepared), ())
+        claims = _pdf_open_tables._page_tables(prepared, _pdf_tables.components(prepared), ())
     # THEN every glyph belongs to one cell, each response stands beside its prompt, and the caption follows
     assert [(ids, found.owned, found.ambiguous) for _, ids, found in claims] == [(frozenset(range(2025)), owned, False)], "every glyph needs exactly one cell"
     assert (kind, [response for _, response in rows], [prompt[:28] for prompt, _ in rows], caption[0][:29], tally) == (

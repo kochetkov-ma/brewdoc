@@ -10,7 +10,7 @@ from operator import itemgetter
 from brewdoc._vendor import pdfplumber
 import pytest
 
-from brewdoc import _pdf_layout, _pdf_page, _pdf_tables, common, pdf, selfcheck, service
+from brewdoc import _pdf_open_tables, _pdf_page, _pdf_tables, common, pdf, selfcheck, service
 from brewdoc._pdf_fonts import PDF_FONT_GLYPHS, type1_encoding
 
 FONT_NAME = "BDTEST+CMEX10"
@@ -164,7 +164,7 @@ def font_identity_pdf(fonts, encoding, char_code):
 def cell_ownership(monkeypatch):
     """Observe final cell glyph identities while retaining real extraction and folding."""
     observations = []
-    logical_rows, fold_subscripts, cell_text = _pdf_layout._logical_rows, _pdf_layout._fold_subscripts, _pdf_tables._cell_text
+    logical_rows, fold_subscripts, cell_text = _pdf_open_tables._logical_rows, _pdf_open_tables._fold_subscripts, _pdf_tables._cell_text
 
     def observe_rows(page, bbox, xs, table=None):
         """Compare each table's assigned glyph objects with its source-owned spans."""
@@ -185,13 +185,13 @@ def cell_ownership(monkeypatch):
                           and bbox[0] <= (char["x0"] + char["x1"]) / 2 < bbox[2]
                           and bbox[1] <= (char["top"] + char["bottom"]) / 2 < bbox[3])
         with monkeypatch.context() as patch:
-            patch.setattr(_pdf_layout, "_fold_subscripts", observe_folding)
+            patch.setattr(_pdf_open_tables, "_fold_subscripts", observe_folding)
             patch.setattr(_pdf_tables, "_cell_text", observe_text)
             cells = logical_rows(page, bbox, xs, table)
         observations.append((sorted(assigned), expected))
         return cells
 
-    monkeypatch.setattr(_pdf_layout, "_logical_rows", observe_rows)
+    monkeypatch.setattr(_pdf_open_tables, "_logical_rows", observe_rows)
     return observations
 
 

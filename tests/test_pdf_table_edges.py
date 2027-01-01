@@ -8,7 +8,7 @@ import pytest
 from test_pdf_cells import compared, grid, line
 from test_pdf_regressions import rendered_pages, rule, sized, source_lines, table, text_op, with_font
 
-from brewdoc import _pdf_layout, _pdf_tables, selfcheck, service
+from brewdoc import _pdf_layout, _pdf_open_tables, _pdf_tables, selfcheck, service
 
 BOLD = b"/Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold"
 XS, YS = (60, 160, 260, 360), (700, 680, 660, 640)
@@ -361,6 +361,6 @@ def test_cell_texts_are_those_of_the_table_reader_also_at_shared_edges(tmp_path)
         on_edge = [text for text, x, y in centres if x == 140.25 or y == 131.75]
         assert (on_edge, found.rows[2].cells[0]) == (["x", "o", "n"], (60.25, 131.75, 140.25, 151.75)), "the fixture needs both edges"
         # WHEN its cells are read with one centre for each glyph
-        actual = _pdf_layout._cell_texts(found)
+        actual = _pdf_open_tables._cell_texts(found)
         # THEN texts, empty and missing cells are those of the copied reader
         assert (actual, found.extract()) == (([["Tray x", "xx"], ["Blue green", ""], ["on\nRed", None]],) * 2), "no glyph changes its cell"
