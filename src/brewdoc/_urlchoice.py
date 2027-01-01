@@ -436,12 +436,11 @@ def outgrown(old: View, new: View) -> bool:
 def enriched(loaded: View, scripted: View) -> bool:
     """Tell whether scripts kept all text of a thin page and added some that is no notice, error, login, dialog or button."""
     # Style sheets may ask for scripts, so both views of the static page count: `first` with them, `old` without.
-    first = loaded.snapshot()
     if not scripted.converts:
         return False
-    last, route_url = scripted.snapshot(), scripted.route
-    page, old = last[0], loaded.snapshot(scripting=False)[0]
-    if (_lost(*(_page_units(_page_body(state), base.partition("#")[0])[0] for state, base in (first, last)))
+    (first, start), (page, base), route_url = loaded.snapshot(), scripted.snapshot(), scripted.route
+    first, page, old = map(_without_covered_mail, (first, page, loaded.snapshot(scripting=False)[0]))
+    if (_lost(*(_page_units(_page_body(state), at.partition("#")[0])[0] for state, at in ((first, start), (page, base))))
             or _loses_value(_page_body(old), _page_body(page))):
         return False
     before, after = (_words(_page_units(_page_body(state))[0]) for state in (old, page))
@@ -456,6 +455,16 @@ def enriched(loaded: View, scripted: View) -> bool:
         shown &= {word.lower() for node in _far_from_cookies(rest, errors) if not _inherited(node, memo, _in_dialog)
                   for word in _PARTS.findall(_text_of(node))}
     return any(word.isalnum() for word in shown - held)
+
+
+def _without_covered_mail(page: bytes) -> bytes:
+    """Return a snapshot without the links that stand for a mail address until a script writes it."""
+    if b"data-cfemail" not in page:
+        return page
+    parser = htmltext.LexborHTMLParser(page)
+    for link in parser.css('a[data-cfemail][href*="/cdn-cgi/l/email-protection"]'):
+        link.decompose()
+    return parser.html.encode("utf-8")
 
 
 def _loses_value(old, new) -> bool:
