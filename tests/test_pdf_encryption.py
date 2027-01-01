@@ -36,8 +36,7 @@ def _padded(key, data, number):
 
 def md5_security(method=None, bits=128, stated=None, user=b"", metadata=True, rest=b""):
     """Revision 3 with RC4 or 4 with the method of a crypt filter: the cipher and its dictionary, whose `Length` may be `stated`.
-    The owner password is empty; only a file with a `user` password needs it. `metadata` says whether that is encrypted
-    too, and `rest` stands behind the owner entry."""
+    The owner password is empty, `metadata` says whether that is encrypted too, and `rest` stands behind the owner entry."""
     size, owner = bits // 8, hashlib.md5(PADDING).digest()
     for _ in range(50):
         owner = hashlib.md5(owner).digest()
