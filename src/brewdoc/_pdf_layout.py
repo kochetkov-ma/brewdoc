@@ -28,8 +28,8 @@ from brewdoc._pdf_columns import RULE, charts, page_boxes, reading_order
 from brewdoc._pdf_content import ContentError, iter_content
 from brewdoc._pdf_fonts import PDF_FONT_GLYPHS, type1_encoding
 from brewdoc._pdf_forms import add_form_values
-from brewdoc._pdf_lines import (MARK, SUBSCRIPT, WORD_GAP, _baseline_lines, _clean, _line_chars, _lines, _prose_runs, _script_units,
-                                _scripts, _spaced, _split_runs, _tabular_run, is_tabular, margin_band, space_unit)
+from brewdoc._pdf_lines import (MARK, SUBSCRIPT, WORD_GAP, _baseline, _baseline_lines, _clean, _line_chars, _lines, _prose_runs,
+                                _script_units, _scripts, _spaced, _split_runs, _tabular_run, is_tabular, margin_band, space_unit)
 from brewdoc._pdf_structure import Line, one_line, styled_line
 from brewdoc._pdf_tables import SNAP as RULE_SNAP
 from brewdoc._pdf_tables import (AMOUNT, YEAR, Component, Resolved, _bold, _cell_text, _continues, _cuts_number, components, paired_component,
@@ -45,6 +45,7 @@ MIN_REGION = 4.0         # a band thinner than this holds no line
 MIN_RULE_COLUMNS = 4     # a rule cut into fewer pieces is an underline, not a column grid
 GRID_ROW_COLUMNS = 3     # a row filling this many columns is using the grid
 GRID_ROW_SHARE = 3       # and one row in this many must, or the band is prose beside a rule
+LABEL_GAP = 0.35         # in sizes of the smaller sign: a narrower gap over the edge of an empty column is inside a text
 MAX_RISE = 2 / 3         # in sizes of the larger sign: small text further over or under it is a label
 TABLE_CAPTION_RE = re.compile(r"^\s*table\s+\d+", re.I)
 MATH_FONT_RE = re.compile(r"(?:CMMI|CMSY|CMEX)B?\d*|Symbol(?:MT)?")
@@ -148,11 +149,21 @@ def _with_scripts(chars, band, *, preserve_unicode: bool) -> list:
     return [dict(c, **written.get(c["_source_index"], {})) for c in chars if c["_source_index"] in written or c["_source_index"] not in gone]
 
 
-def _layout_block(page, band, tally: dict, *, preserve_unicode: bool, scripts: bool = False) -> list[str]:
-    """Print a band with its places kept; `scripts` is for lines of `_baseline_lines`, whose glyphs share one baseline."""
+def _spread(chars, band) -> list:
+    """Glyphs of these lines at one height per line: print of several sizes reaches into the lines beside it."""
+    spaces = {c["_source_index"]: c for c in chars if c["text"].isspace()}
+    places = {c["_source_index"]: {"top": 20 * at, "doctop": 20 * at, "bottom": 20 * at + 10}
+              for at, line in enumerate(band) for c in _spaced(line["chars"], spaces)}
+    return [dict(c, **places[c["_source_index"]]) for c in chars if c["_source_index"] in places]
+
+
+def _layout_block(page, band, tally: dict, *, preserve_unicode: bool, scripts: bool = False, apart: bool = False) -> list[str]:
+    """Print a band with its places kept; `scripts` is for lines of `_baseline_lines`, `apart` also keeps lines that overlap."""
     crop = _line_crop(page, band)
     if scripts and crop:
         crop.objects["char"] = _with_scripts(crop.chars, band, preserve_unicode=preserve_unicode)
+    if apart and crop:
+        crop.objects["char"] = _spread(crop.chars, band)
     text = _clean((crop or page).extract_text(layout=True, **WORD_GAP) or "", tally,
                   keep_layout=True, preserve_unicode=preserve_unicode)
     rows = [row for row in text.split("\n") if row.strip()]
@@ -251,14 +262,14 @@ def _band_blocks(page, band, flags: list[bool], tally: dict, margins: list,
     elif end - start >= MIN_TABULAR_LINES:
         # A caption table that left out a glyph or tore a line becomes a block: the rule grid would cut its headers.
         ruled = _rule_table(page, band, columns) if columns and grid is None else None
-        if ruled:
+        if ruled and ruled[2]:
             first, last, cells = ruled
             blocks += [("text", lines(band[:first])),
                        ("table", _clean_rows(cells, tally, preserve_unicode=preserve_unicode)),
                        ("text", lines(band[last:]))]
             tally["tables"] += 1
         else:
-            blocks.append(("block", _layout_block(page, band, tally, preserve_unicode=preserve_unicode, scripts=True)))
+            blocks.append(("block", _layout_block(page, band, tally, preserve_unicode=preserve_unicode, scripts=True, apart=bool(ruled))))
     else:
         blocks.append(("text", lines(band)))
     return [block for block in blocks if block[1]]
@@ -904,6 +915,33 @@ def _unmerge(words, xs: list[float], cells: list[str], unused: set[int]) -> list
     return out
 
 
+def _join_labels(table, rows, xs: list[float]) -> bool:
+    """Join the cells under a text that alone reaches into a column; False if a row edge parts one baseline."""
+    tops, runs, filled = [row.bbox[1] for row in table.rows], [], Counter()
+    for line in rows:
+        home, run = {}, []
+        for char in _line_chars(line):
+            row = bisect_right(tops, (char["top"] + char["bottom"]) / 2) - 1
+            if home.setdefault(round(_baseline(char), 1), row) != row:
+                return False
+            column = bisect_right(xs, (char["x0"] + char["x1"]) / 2, 1, len(xs) - 1) - 1
+            filled[column] += 1
+            if not run or char["x0"] - run[-1][0]["x1"] > LABEL_GAP * min(char["size"], run[-1][0]["size"]):
+                runs.append(run := [])
+            run.append((char, row, column))
+    for run in runs:
+        own, places = Counter(column for _, _, column in run), {row for _, row, _ in run}
+        first, last = min(own), max(own)
+        if first == last or len(places) > 1 or any(filled[column] != own[column] for column in range(first + 1, last + 1)):
+            continue
+        top = tops[max(0, *places)]
+        parts = [cell for cell in table.cells if cell[1] == top and xs[first] <= (cell[0] + cell[2]) / 2 < xs[last + 1]]
+        if len(parts) > 1:
+            box = min(cell[0] for cell in parts), top, max(cell[2] for cell in parts), parts[0][3]
+            table.cells = [cell for cell in table.cells if cell not in parts] + [box]
+    return True
+
+
 def _table_cells(source, table, xs, words) -> list[list[str]]:
     """Rebuild crossing words in the segmented-rule fallback."""
     lines = source.extract_text_lines()
@@ -1183,7 +1221,7 @@ def _ink_of(rows) -> Counter:
 
 
 def _rule_table(page, band, columns: tuple[list[float], float, float]):
-    """Read bands adjoining a rule grid, preserving merged words and source-word bounds."""
+    """Read bands adjoining a rule grid, preserving merged words and source-word bounds; no cells if its rows tear a line."""
     # Must adjoin the ruling: short prose lines fit any grid. Outer boundaries come from the
     # words, since pdfplumber drops a column whose boundary lies beyond the last word.
     grid, opening, closing = columns
@@ -1207,6 +1245,8 @@ def _rule_table(page, band, columns: tuple[list[float], float, float]):
                               "explicit_vertical_lines": xs})
     if not found:
         return None
+    if not _join_labels(found[0], rows, xs):
+        return start, end, []
     cells = _trim(_table_cells(crop, found[0], xs, words))
     # A real table fills three or more columns on roughly half its rows; prose beside a rule
     # reaches a few percent and belongs in a fixed-width block.
