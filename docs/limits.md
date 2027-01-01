@@ -47,7 +47,7 @@ For `.docx`, `.pptx`, `.odt`, `.odp` and the parts of a workbook with names, for
 | Levels of nested elements | 16,384 |
 | Empty cells added to tables of one `.docx` or `.pptx` | 4,194,304 |
 
-A `.docx` or `.pptx` chart above 20,000 values (200,000 per file) or what these limits leave prints no table.
+A `.docx` or `.pptx` chart above what 200,000 values per file or these limits leave prints no table.
 
 Tables in `.odt` and `.odp`:
 

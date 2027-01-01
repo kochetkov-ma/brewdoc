@@ -262,18 +262,14 @@ class _Document:
             fields = {"name": "" if kind == "Image" else properties.get("name"), "alt": alt or title,
                       "caption": title if alt else ""}
             line = _object_line(kind, **{key: self._plain(value) for key, value in fields.items()})
-            part = self._chart_part(content) if kind == "Chart" else None
+            part = self.charts.get(next((value for item in content for name, value in item.items()
+                                         if name.endswith("}id")), "")) if kind == "Chart" else None
             return [("text", [line]), *([("chart", part)] if part else ())]
         if kind == "Image":
             self._count(UNDESCRIBED)
         elif not text and drawing.tag != VML + "group":      # the shapes of a VML group count on their own
             self._count(UNNAMED)
         return []
-
-    def _chart_part(self, content: Element) -> str | None:
-        """Return the part that the chart inside `a:graphicData` names."""
-        return next((self.charts.get(value) for item in content for name, value in item.items()
-                     if name.endswith("}id")), None)
 
     def _cite(self, kind: str, key: str | None) -> int:
         """Number a note at its first reference; return 0 when its text is missing."""

@@ -11,8 +11,7 @@ from xml.etree.ElementTree import Element
 from brewdoc._number_format import format_number, parse_format
 from brewdoc.common import BrewdocError, _AddedCells, _local_name, _optional_xml_part, _ZipBudget
 
-CHART_CELLS = 20_000                          # values of one chart: its last index times its series
-FILE_CHART_CELLS = 200_000                    # the same for all printed charts of a file
+FILE_CHART_CELLS = 200_000    # all printed charts of a file: the last index of each times its series
 # Every series of these has one value for each category.
 CATEGORY_PLOTS = {name + "Chart" for name in """
     bar bar3D line line3D area area3D pie pie3D ofPie doughnut radar stock surface surface3D""".split()}
@@ -47,15 +46,16 @@ def _points(source: Element | None, date1904: bool = False, *, dates: bool = Tru
 
 def _series_name(series: Element) -> str:
     """Return the stored name of a series, or "" without one."""
-    name = series.find("{*}tx")
-    if name is None or name.find("{*}strRef/{*}strCache") is None:
-        return "" if name is None else name.findtext("{*}v") or ""
-    return " ".join(text for _index, text in sorted(_points(name).items()))
+    if series.find("{*}tx/{*}strRef/{*}strCache") is None:
+        return series.findtext("{*}tx/{*}v") or ""
+    return " ".join(text for _index, text in sorted(_points(series.find("{*}tx")).items()))
 
 
-def chart_rows(root: Element, added: _AddedCells, room: int = CHART_CELLS) -> list[list[str]]:
+def chart_rows(root: Element | None, added: _AddedCells, room: int) -> list[list[str]]:
     """Return a header with the series and a row for each category; count at most `room` cells before building them.
-    Raise ValueError for a chart whose stored values do not fit one such table."""
+    Raise ValueError for a missing chart and for one whose stored values do not fit one such table."""
+    if root is None:
+        raise ValueError("no readable chart part")
     area = root.find("{*}chart/{*}plotArea")
     plots = [] if area is None else [part for part in area if _local_name(part.tag) not in BESIDE_PLOTS]
     if any(_local_name(plot.tag) not in CATEGORY_PLOTS for plot in plots):
@@ -69,7 +69,7 @@ def chart_rows(root: Element, added: _AddedCells, room: int = CHART_CELLS) -> li
         raise ValueError("no values, or series with different categories")
     labels = categories[0] if categories else {}
     count = max(map(max, filter(None, (labels, *values)))) + 1
-    if count * len(series) > min(room, CHART_CELLS):
+    if count * len(series) > room:
         raise ValueError("too many cells")
     added.charge(count * len(series))
     return [["", *map(_series_name, series)],
@@ -82,19 +82,16 @@ def fill_charts(units: list[tuple[int, str, list[tuple]]], package: zipfile.ZipF
     Call it after every other part is read and every other table is charged; `write` cleans and escapes a cell."""
     room = FILE_CHART_CELLS
     for _ordinal, _label, blocks in units:
-        finished = []
-        for block in blocks:
+        pending, blocks[:] = blocks[:], []
+        for block in pending:
             if block[0] == "chart":
                 root = _optional_xml_part(package, block[1], budget)
                 try:
-                    rows = [] if root is None else chart_rows(root, added, room)
+                    rows = chart_rows(root, added, room)
                 except (BrewdocError, ValueError):    # the line of the chart stands before this block
-                    rows = []
-                if not rows:
                     continue
                 room -= (len(rows) - 1) * (len(rows[0]) - 1)
                 tally["tables"] += 1
                 tally["chart_tables"] = tally.get("chart_tables", 0) + 1
-                block = ("table", [[write(text) if text else "" for text in row] for row in rows], *block[2:])
-            finished.append(block)
-        blocks[:] = finished
+                block = ("table", [[write(text) for text in row] for row in rows], *block[2:])
+            blocks.append(block)
