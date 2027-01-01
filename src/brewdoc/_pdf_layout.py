@@ -17,12 +17,12 @@ from brewdoc._pdf_columns import RULE, charts, page_boxes, reading_order
 from brewdoc._pdf_lines import (SUBSCRIPT, WORD_GAP, _baseline_lines, _clean, _line_chars, _lines, _prose_runs, _script_units, _scripts,
                                 _spaced, _split_runs, _tabular_run, is_tabular, margin_band, space_unit)
 from brewdoc._pdf_open_tables import (BLANK_BAND, MIN_TABULAR_LINES, TABLE_CAPTION_RE, TEXT_TABLE, WIDE_TABLE, _cell_texts, _ink_of,
-                                      _inside, _line_crop, _marked, _page_tables, _rule_columns, _rule_table, empty_cells, page_parts)
+                                      _inside, _line_crop, _marked, _page_tables, _rule_columns, _rule_table, page_parts)
 from brewdoc._pdf_page import _math_font, _math_glyph, _pdf_page, _structural_page
 from brewdoc._pdf_structure import Line, one_line, styled_line
 from brewdoc._pdf_tables import SNAP as RULE_SNAP
 from brewdoc._pdf_tables import AMOUNT, YEAR, _cuts_number, components
-from brewdoc.common import _ascii_notation, new_tally
+from brewdoc.common import _ascii_notation
 
 # Layout thresholds, measured on real documents.
 MAX_RISE = 2 / 3         # in sizes of the larger sign: small text further over or under it is a label
@@ -634,8 +634,7 @@ def render_page(page, tally: dict, *, preserve_unicode: bool = False,
              if edge["width"] > RULE * em and not any(
                  box[0] <= edge["x1"] and edge["x0"] <= box[2] and box[1] - 1 <= edge["top"] <= box[3] + 1 for box, _, _ in regions)]
     boxes = page_boxes(free, objects, rules)
-    boxes = charts(boxes, em)
-    leaves, cuts = reading_order(boxes, em)
+    leaves, cuts = reading_order(charts(boxes, em), em)
     tally["columns_split"] += cuts or 0
     if cuts is None:
         found.append("Page %d: too many pieces of text to look for columns; its lines are read across the page." % page.page_number)
@@ -654,8 +653,6 @@ def render_page(page, tally: dict, *, preserve_unicode: bool = False,
         tally["text_regions"] += 1
         blocks.append(("text", _clean(extract_text(remaining, **WORD_GAP), tally,
                                       preserve_unicode=preserve_unicode).splitlines()))
-    if _hidden_gap(boxes, em, blocks, preserve_unicode=preserve_unicode):
-        found.append("Page %d: a table without lines has empty cells; their columns are not certain." % page.page_number)
     turned = sum(not char["upright"] and bool(char["text"].strip()) and char["_source_index"] not in counted
                  for char in page.chars)
     if turned:
@@ -668,18 +665,6 @@ def render_page(page, tally: dict, *, preserve_unicode: bool = False,
         page.close()                    # else copies of the glyphs of several pages wait for the garbage collector
         page = page.parent_page
     return blocks, margins
-
-
-def _hidden_gap(boxes, em, blocks, *, preserve_unicode: bool) -> bool:
-    """Whether an empty cell of a table without lines is lost; a code block or a table keeps its place."""
-    shown = None
-    for cells in empty_cells(boxes, em):
-        if shown is None:
-            shown = "\n".join("".join("".join(line).split()) for kind, lines in blocks if kind != "text" for line in lines)
-        text = "".join(char["text"] for cell in cells for char in cell.chars)
-        if "".join(_clean(text, new_tally(), preserve_unicode=preserve_unicode).split()) not in shown:
-            return True
-    return False
 
 
 def _near(lines, place, limit):
