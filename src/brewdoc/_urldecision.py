@@ -113,8 +113,11 @@ def choose(page: View, last: View | None, fullest: View | None, run: Run | None,
                     or check.kind is None and _failed_startup(run.partial, run.errors, before, check))):  # Row 7
             return as_loaded("restored", check.captcha or dropped, earlier, doubt)
         if rendered and plain and (not before.captcha and check.captcha and not enriched(page, new)
-                                   or _scripts_lost_text(page, new)) and page.sound:  # Row 8
-            return as_loaded("restored", check.captcha)
+                                   or _scripts_lost_text(page, new)):  # Row 8
+            if page.sound:
+                return as_loaded("restored", check.captcha)
+            # Neither state says anything, so the last one stays. The receipt names `Loading…` by itself.
+            doubt = doubt or not check.captcha and (new.is_bare_notice or new.is_label and not _urlpage._shows_loading(new.shown))
         if shell and check.kind is None:
             notice, offer = only_notice(new.shown, new.route), data()
             if not offer and (check.asks or withheld):
@@ -142,6 +145,8 @@ def choose(page: View, last: View | None, fullest: View | None, run: Run | None,
                           "timers" if waited else "scripts", True, dropped=dropped)
         if page.sound:
             return as_loaded("restored", check.captcha or dropped)
+        if not check.captcha and page.holds:  # As in row 8.
+            doubt = doubt or plain and new.is_bare_notice
     if waited:
         return as_loaded("timers", dropped)
     if plain and check.kind is None and not check.captcha and new.is_bare_notice:  # Row 10b

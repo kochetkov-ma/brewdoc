@@ -94,14 +94,14 @@ With nothing left or failed, the capture is `settled`, else `partial`.
 - `request_options_unsupported`: A method, body or option is [not allowed](web-script-reference.md#requests-of-scripts), like POST with `--no-allow-post`
 - `request_headers_unsupported`: A request had a refused header
 - `resource_encoding_unsupported`: A loaded file is binary, or not UTF-8 without a header that names its encoding
-- `csp_policy_unsupported`: BrewDoc ignores the page's `Content-Security-Policy`
+- `csp_policy_unsupported`: BrewDoc ignores `Content-Security-Policy`
 - `ephemeral_storage_only`: Browser storage used
 - `browser_function_unavailable`: A script used a `Worker`, `indexedDB` or `FontFace`, not just tested for it. These always fail
 - `inline_style_only`: Only an element's own styles are known
 - `page_redirect_not_followed`: A script opened an address and BrewDoc [stayed](web.md#redirects)
 - `scroll_loading_limited`: Endless list stopped after five more parts
 - `format_language_unsupported`, `format_time_zone_unsupported`, `format_option_unsupported`: BrewDoc lacks [a format](web-script-reference.md#other-languages) that a script used
-- `content_not_confirmed`: May be the wrong text. Scripts of a short page failed or removed text, a part of it is still `aria-busy`, a captcha or login followed little text, all text is for screen readers, or an empty page lost its text again. Or the page was nested too deeply, [replaced readable words](web.md#redirects), or led to a worse one
+- `content_not_confirmed`: May be the wrong text. Scripts of a short page failed or removed text, a part is still `aria-busy`, a captcha or login followed little text, all text is for screen readers, only a notice is left, or an empty page lost its text again. Or it was nested too deeply, [replaced readable words](web.md#redirects), or led to a worse one
 - `capture_timeout`: Timeout
 - `page_cut`: Broken off, too large, or long `data:` addresses cut
 - `stylesheet_unavailable`: `--fetch-css` failed
