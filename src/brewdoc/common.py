@@ -12,6 +12,7 @@ import re
 import unicodedata
 import xml.etree.ElementTree as ET
 import zipfile
+from collections import Counter
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field, replace
 from itertools import accumulate, chain, groupby
@@ -352,6 +353,18 @@ def _relationship_part(part: str) -> str:
     """Return the OPC relationship part paired with one package part."""
     directory, name = posixpath.split(part)
     return posixpath.join(directory, "_rels", name + ".rels")
+
+
+def _chart_parts(relationships: Iterable[ET.Element], source: str) -> dict[str | None, str]:
+    """Map relationship ids of a part to charts; an ambiguous, external or escaping one is left out."""
+    parts, uses = {}, Counter(item.get("Id") for item in relationships)
+    for item in relationships:
+        key = item.get("Id")
+        if (item.get("Type", "").rpartition("/")[2] == "chart" and item.get("TargetMode") != "External"
+                and uses[key] == 1):
+            with contextlib.suppress(BrewdocError):
+                parts[key] = _resolve_ooxml_part(source, item.get("Target", ""))
+    return parts
 
 
 def _opc_main_part(package: zipfile.ZipFile, budget: _ZipBudget | None = None) -> str:

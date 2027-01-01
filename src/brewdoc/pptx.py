@@ -9,7 +9,6 @@ import xml.etree.ElementTree as ET
 import zipfile
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator
-from contextlib import suppress
 from dataclasses import replace
 from functools import partial
 from itertools import groupby
@@ -22,10 +21,10 @@ from brewdoc._pptx_layouts import (BULLET, FURNITURE, LEVELS, TITLES, Layouts, L
 from brewdoc._symbols import symbol_text
 from brewdoc.common import (LAYOUT_OMISSION, OBJECT_KINDS, OBJECT_OMISSION, PLACEHOLDER_OMISSION, STYLE_OMISSION,
                             UNNAMED, UNPRINTED, BrewdocError, Rendered, Route, TextRun, _AddedCells,
-                            _alternate_branches, _ascii_integer, _assemble, _check_zip_members, _escape_markdown_text,
-                            _flat_list, _link_target, _list_marker, _local_name, _object_line, _plain_line,
-                            _relationship_part, _resolve_ooxml_part, _run_label, _run_text, _source_lines, _xml_part,
-                            _zip_member_size, _ZipBudget, new_tally, reading)
+                            _alternate_branches, _ascii_integer, _assemble, _chart_parts, _check_zip_members,
+                            _escape_markdown_text, _flat_list, _link_target, _list_marker, _local_name, _object_line,
+                            _plain_line, _relationship_part, _resolve_ooxml_part, _run_label, _run_text, _source_lines,
+                            _xml_part, _zip_member_size, _ZipBudget, new_tally, reading)
 
 TRANSITIONAL_REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 STRICT_REL = "http://purl.oclc.org/ooxml/officeDocument/relationships"
@@ -34,7 +33,6 @@ OFFICE_DOCUMENT_TYPES = {TRANSITIONAL_REL + "/officeDocument",
 SLIDE_TYPES = {TRANSITIONAL_REL + "/slide", STRICT_REL + "/slide"}
 NOTES_TYPES = {TRANSITIONAL_REL + "/notesSlide", STRICT_REL + "/notesSlide"}
 IMAGE_TYPES = {TRANSITIONAL_REL + "/image", STRICT_REL + "/image"}
-CHART_TYPES = {TRANSITIONAL_REL + "/chart", STRICT_REL + "/chart"}
 RELATIONSHIP_NAMESPACES = {TRANSITIONAL_REL, STRICT_REL}
 
 TRUE_VALUES = {"1", "on", "true"}
@@ -166,19 +164,6 @@ def _link_targets(relationships: Iterable[ET.Element]) -> Targets:
                     and item.get("TargetMode") == "External" and not target.startswith("#"))
         targets[key] = _link_target(target)[1] if external else None
     return targets
-
-
-def _chart_parts(relationships: Iterable[ET.Element], slide_part: str) -> Targets:
-    """Map relationship ids to chart parts; an ambiguous, external or escaping one keeps only the line of its chart."""
-    parts = {}
-    for item in relationships:
-        key = item.get("Id")
-        usable = key not in parts and item.get("Type") in CHART_TYPES and item.get("TargetMode") != "External"
-        parts[key] = None
-        if usable:
-            with suppress(BrewdocError):
-                parts[key] = _resolve_ooxml_part(slide_part, item.get("Target", ""))
-    return parts
 
 
 def _linked(runs: Iterable[TextRun], targets: Targets) -> list[TextRun]:
@@ -392,7 +377,7 @@ def _notes_text(package: zipfile.ZipFile, slide_part: str, relationships: tuple[
 
 
 def _slide_blocks(shapes: Iterable[tuple[ET.Element, bool]], read: Reader, picture: Callable[..., str],
-                  charts: Targets, tally: dict, found: Counter[str],
+                  charts: dict[str | None, str], tally: dict, found: Counter[str],
                   clean: Callable[[str], str], write: Writer, added: _AddedCells) -> Iterator[Pending]:
     """Yield text, tables, pictures and other drawings in XML order. What needs optional parts waits."""
     for shape, offered in shapes:

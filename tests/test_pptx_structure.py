@@ -529,6 +529,7 @@ CHARTS = {
     **{name: (part, [TO_CHART], [LINE, table], 1) for name, (part, table) in TABLES.items()},
     **{name: (part, [TO_CHART], [LINE], 0) for name, part in WITHOUT_TABLE.items()},
     "external-target": (SIMPLE, [relationship("rChart", "chart", "../charts/one.xml", "External")], [LINE], 0),
+    "relationship-id-used-twice": (SIMPLE, [TO_CHART, TO_CHART], [LINE], 0),
     "missing-relationship": (SIMPLE, [], [LINE], 0),
 }
 

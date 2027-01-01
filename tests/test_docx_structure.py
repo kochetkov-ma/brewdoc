@@ -588,6 +588,8 @@ CHARTS = {
     **{name: (*beside(part), ["Before", LINE, table, "After"], 1, 3) for name, (part, table) in TABLES.items()},
     **{name: (*beside(part), ["Before", LINE, "After"], 0, 3) for name, part in WITHOUT_TABLE.items()},
     "external-target": (*beside(SIMPLE, "External"), ["Before", LINE, "After"], 0, 3),
+    "relationship-id-used-twice": (
+        par(charted()), {"charts": [("rChart", SIMPLE, "Internal"), ("rChart", None, "Internal")]}, [LINE], 0, 1),
     "missing-relationship": (par("Before") + par(charted("rNone")), beside(SIMPLE)[1], ["Before", LINE], 0, 2),
     "between-words-of-a-paragraph": (
         par(run("Before ") + charted() + run("after")), beside(SIMPLE)[1], ["Before after", LINE, SIMPLE_TABLE], 1, 2),
