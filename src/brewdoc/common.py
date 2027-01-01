@@ -74,13 +74,16 @@ class BrewdocError(Exception):
 
 
 class LatePattern:
-    """A regular expression that compiles at its first use: few files need it, and compiling slows every start."""
+    """A regular expression that compiles at its first use, because compiling slows every start.
+    For patterns that an ordinary file or page does without."""
 
     def __init__(self, pattern: str | bytes, flags: int = 0) -> None:
         self.pattern, self._flags = pattern, flags
 
     def __getattr__(self, name: str):
-        """Keep each method of the compiled pattern, so that only its first use passes here."""
+        """Keep each public name of the compiled pattern, so that only its first use passes here."""
+        if name.startswith("_"):                  # copy and pickle ask for theirs before `pattern` is set
+            raise AttributeError(name)
         found = getattr(re.compile(self.pattern, self._flags), name)
         setattr(self, name, found)
         return found
