@@ -174,6 +174,7 @@ STORY = ('<script type="application/ld+json">{"@type":"Article","headline":"Ferr
 OUT_OF_SIGHT = '<div id="app"><div style="position:absolute;width:1px;height:1px;overflow:hidden"><h1>Station</h1></div></div>' + BOOT
 SPARSE = '<main><p>Pear 8 EUR</p><div id="x"></div></main>' + BOOT
 CRUMB = '<main><p>Home page</p><div id="x"></div></main>' + BOOT
+UNFILLED = '<img src="/a.png" alt="{{%s}}">' % " ".join("a" * 240)  # Its text counts as words only after the scripts.
 THIN = "<main><p>Pear 8 EUR each</p></main>" + BOOT
 WHOLE = "<main>%s</main>" % FARES + BOOT
 WAITING = "<main><p>Loading\u2026</p></main>" + BOOT
@@ -230,6 +231,7 @@ ROWS = {
     "6 login instead of text out of sight": (OUT_OF_SIGHT, SIGN_IN + "<p>Members only</p>", None, ENDED, {}, ("loaded", "static_html", "offer", False, False, None, "login")),
     "7 old browser": (THIN, "<h1>Your browser is unsupported</h1>", None, ENDED, {"always": True}, ("loaded", FALLBACK, "restored", False, False, None, None)),
     "7 main section emptied": (WHOLE, "<main></main>" + BOOT, None, ENDED, {}, ("loaded", FALLBACK, "restored", False, False, None, None)),
+    "7 main section of few words emptied": (UNFILLED + CRUMB, UNFILLED + "<main></main>" + BOOT, None, ENDED, {}, ("loaded", FALLBACK, "restored", False, True, None, None)),
     "7 failed start beside a link": (LINKED, LINKED, None, BROKEN, {"always": True}, ("loaded", FALLBACK, "restored", False, False, None, None)),
     "7 the same at another address": (LINKED, LINKED, None, BROKEN, {"always": True, "route": URL + "/deep"}, ("loaded", "javascript_dom", "scripts", False, False, None, None)),
     "7 page given back": (LINKED, LINKED, None, BROKEN._replace(fallback=CUT.fallback), {"always": True}, ("loaded", CUT.fallback, "scripts", False, False, None, None)),

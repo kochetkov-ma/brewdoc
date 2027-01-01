@@ -102,7 +102,7 @@ def choose(page: View, last: View | None, fullest: View | None, run: Run | None,
                     before.kind is None and check.old_browser and not before.old_browser
                     or _primary_collapsed(before, check, page.html, new.html)
                     or check.kind is None and _failed_startup(run.partial, run.errors, before, check))):  # Row 7
-            return as_loaded("restored", check.captcha, earlier)
+            return as_loaded("restored", check.captcha, earlier, doubt)
         if rendered and plain and (not before.captcha and check.captcha and not enriched(page, new) or _scripts_lost_text(page, new)):  # Row 8
             return as_loaded("restored", check.captcha)
         if shell and check.kind is None:
