@@ -5,6 +5,7 @@
 import pytest
 
 from brewdoc import _urlnet, _urlpage, htmljs, htmlurl
+from brewdoc._urljs.causes import cause
 from brewdoc._urlpolicy import QUOTA_LABELS, URLPolicyError, URLQuotaError, URLResourceError, URLTimeoutError, _error
 from brewdoc.common import BrewdocError
 from inspection_contract import readable_markdown
@@ -27,6 +28,8 @@ UNSURE = "content_not_confirmed"
 SHELF = "<main><h1>Contact</h1><p>Rua Augusta 12, Lisbon.</p>%s</main>"
 BUSY = "<section aria-busy=true aria-hidden=true>Cargando</section>"
 OUTDATED = "<h1>Your browser is unsupported, sorry.</h1><p>Use a recent version of Firefox.</p>"
+WARNING = "Your browser version is unsupported. Please update for best experience."
+WARNED = "<p><svg><title>Warning</title></svg> %s <button><svg><title>Dismiss</title></svg></button></p>" % WARNING
 KEPT, DOUBT = ("static", "static_html", [], CONTACT_TEXT), ("partial", "static_html", [UNSURE], CONTACT_TEXT)
 
 
@@ -93,6 +96,17 @@ def test_short_page_never_ends_worse_than_without_its_scripts(monkeypatch):
         "label under a text": (CONTACT, FILLED.replace("</p></div>", "</p><p>Loading...</p></div>"), {}, (
             "partial", "javascript_dom", [UNSURE], CONTACT_TEXT + PRICE + "\n\nLoading...")),
         "old browser": (CONTACT, OUTDATED, {}, DOUBT),
+        "warning about the browser outgrown": (WARNED, "<main>%s</main>" % ("<p>Kettle 25 EUR</p>" * 200), {}, (
+            "settled", "javascript_dom", [], (PRICE * 200).strip())),
+        "warning about the browser after a failure": (WARNED, WARNED, {"errors": ["script_execution_failed"]}, (
+            "static", "static_html", ["script_execution_failed"], "Warning " + WARNING)),
+        **{name + " beside many words": (body, "<main>%s</main>" % ("<p>Kettle 25 EUR</p>" * 200), {}, ("static", "static_html", [], text))
+           for name, (body, text) in {
+               "price": ("<p>25 EUR</p>", "25 EUR"),
+               "warning and a price in two texts": ("<p>%s</p><p>Pear</p><p>8 EUR</p>" % WARNING, WARNING + "\n\nPear\n\n8 EUR"),
+               "article about browsers": (
+                   "<h1>Your browser is unsupported</h1><p>What this message means and how to get rid of it.</p>",
+                   "# Your browser is unsupported\n\nWhat this message means and how to get rid of it.")}.items()},
         "few words outgrown": (few, "<main><p>Loja</p>%s</main>" % ("<p>Kettle 25 EUR</p>" * 40), {}, (
             "partial", "javascript_dom", [UNSURE], "Loja" + PRICE * 40)),
         **{name: (few, "<main>%s</main>" % text, {}, ("partial", "static_html", [UNSURE], "Museum closed until spring")) for name, text in {
@@ -122,6 +136,40 @@ def test_short_page_never_ends_worse_than_without_its_scripts(monkeypatch):
     found, expected = outcomes(table, run_page)
     # THEN scripts may add text, but every static line stays, and doubt is named
     assert found == {name: ((0, *result), []) for name, result in expected.items()}, "a short page must keep the text it had"
+
+
+def test_demand_for_scripts_gives_way_to_what_they_bring(monkeypatch):
+    # GIVEN pages with a demand for JavaScript, alone or beside other text, and what their scripts made of them
+    turn, japanese = "Please turn on your JavaScript", "JavaScript\u3092\u6709\u52b9\u306b\u3057\u3066\u304f\u3060\u3055\u3044"
+    demand, price, failed = "<p>%s</p>" % turn, "<p>Pear 8 EUR</p>", cause("script_error", "TypeError", "site.test", 1)
+    brought, inline = ("settled", "javascript_dom", [], "Pear 8 EUR", None), "<script>fill()</script>"
+    table = {
+        "English": (demand, SCRIPT, price, {}, brought),
+        "Japanese": ("<p>%s</p>" % japanese, SCRIPT, price, {}, brought),
+        "Japanese without scripts": ("<noscript>%s</noscript>" % japanese, SCRIPT, price, {}, brought),
+        "Japanese without scripts, no script file": ("<noscript>%s</noscript>" % japanese, inline, price, {}, brought),
+        "scripts fail": (demand, SCRIPT, demand, {"errors": ["script_execution_failed"], "first_cause": failed}, (
+            "partial", "static_html", ["script_execution_failed", UNSURE], turn, failed)),
+        **{name: (body, SCRIPT, after, {}, ("static", "static_html", [], text, None)) for name, (body, after, text) in {
+            "title about JavaScript": ("<p>Why JavaScript matters</p>", price, "Why JavaScript matters"),
+            "title of a guide": ("<p>How to turn on your JavaScript</p>", price, "How to turn on your JavaScript"),
+            "beside a price": (demand + "<p>Pear 7 EUR</p>", price, turn + "\n\nPear 7 EUR"),
+            "beside a picture with a price": (demand + "<img alt='Pear 7 EUR'>", price, turn + "\n\nPear 7 EUR"),
+            "beside a picture, scripts bring a menu": (demand + "<img alt='Pear 8 EUR'>", "<p>Menu</p>", turn + "\n\nPear 8 EUR")}.items()}}
+
+    def run_page(body, script, after, options):
+        """Return state, snapshot, errors, text and first cause of what Auto publishes."""
+        played(monkeypatch, document(after + script), **options)
+        serve(htmlurl, monkeypatch, {PAGE: ok((HTML_TYPE,), document(body + script).encode())})
+        code, receipt, markdown = htmlurl._run_url(PAGE, render_js="implicit", body_only=True)
+        acquisition = receipt["acquisition"]
+        return (code, acquisition["capture_status"], acquisition["snapshot"]["kind"], [error["category"] for error in acquisition["errors"]],
+                readable_markdown(markdown).strip() or receipt["reason"], acquisition["first_cause"])
+
+    # WHEN Auto converts each
+    found, expected = outcomes(table, run_page)
+    # THEN only a page that says nothing else is a shell, and the demand stands in doubt if its scripts fail
+    assert found == {name: (0, *result) for name, result in expected.items()}, "a mere demand for JavaScript must not hide what the scripts bring"
 
 
 def lines(size, gaps=0, script=SCRIPT):
@@ -160,6 +208,8 @@ def test_page_with_little_text_runs_its_scripts(monkeypatch):
 ARTICLE = "<p>Call 555 0100</p><main><h1>Opening</h1><p>The museum opens in May. Entry is free.</p></main>"
 TALKS = "<p>Ken: 10 talks on schools</p>"
 ARTICLE_TEXT = "Call 555 0100\n\n# Opening\n\nThe museum opens in May. Entry is free."
+COVERED = '<a href="/cdn-cgi/l/email-protection" class="__cf_email__" data-cfemail="0a636c654a">[email&#160;protected]</a>'
+COVERED_TEXT = "[\\[email\xa0protected\\]](https://site.test/cdn-cgi/l/email-protection)"
 
 
 def test_page_with_little_text_never_gets_worse(monkeypatch):
@@ -181,6 +231,14 @@ def test_page_with_little_text_never_gets_worse(monkeypatch):
         """Return new text once the time of the whole call is over."""
         monkeypatch.setattr(htmlurl.time, "monotonic", lambda: deadline)
         return htmljs._initial_capture(added("<p>Kettle 25 EUR</p>"), 0.0) | {"snapshot_kind": "javascript_dom"}
+
+    def reached(contact):
+        """Return the page with a contact below its phone number."""
+        return ARTICLE.replace("<main>", "<p>%s</p><main>" % contact)
+
+    def reached_text(contact):
+        """Return the text of that page."""
+        return ARTICLE_TEXT.replace("\n\n", "\n\n%s\n\n" % contact, 1)
 
     limits = {name: ended(URLQuotaError("limit", name)) for name in QUOTA_LABELS}
     limits |= {"time": ended(_error("URL deadline exceeded", "timeout", URLTimeoutError)),
@@ -260,6 +318,16 @@ def test_page_with_little_text_never_gets_worse(monkeypatch):
         "number of a picture changed": (
             added("<img src=/a.jpg alt='Harbour 555'>"), added("<img src=/a.jpg alt='Harbour 556'><p>Kettle</p>"), (
                 *kept[:2], ARTICLE_TEXT + "\n\n![Harbour 555](https://site.test/a.jpg)")),
+        **{"covered mail address shown beside " + name: (
+            reached(COVERED), reached("info@museum.test").replace("</main>", "<p>Kettle 25 EUR</p>" * count + "</main>"), (
+                "settled", "javascript_dom", reached_text("info@museum.test") + PRICE * count))
+           for name, count in {"a new text": 1, "many new texts": 20}.items()},
+        "words of a covered mail address without its mark gone": (
+            reached(COVERED.replace(' data-cfemail="0a636c654a"', "")),
+            reached("info@museum.test").replace("</main>", "<p>Kettle 25 EUR</p>" * 20 + "</main>"), (*kept[:2], reached_text(COVERED_TEXT))),
+        "link beside a covered mail address gone": (
+            reached(COVERED + " <a href=/contact>Contact</a>"), reached("info@museum.test Contact").replace("</main>", "<p>Kettle 25 EUR</p></main>"), (
+                *kept[:2], reached_text(COVERED_TEXT + " [Contact](https://site.test/contact)"))),
         "value that a script failed to fill in": (ARTICLE, added("<p>Old price NaN EUR</p>"), kept),
         "cookie banner": (ARTICLE, added("<div class=cookie-banner><p>We use cookies to improve this site.</p>"
                                          "<button>Accept</button></div>"), kept),
