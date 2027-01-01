@@ -20,8 +20,9 @@ CATEGORY_PLOTS = {name + "Chart" for name in """
 BESIDE_PLOTS = {"layout", "catAx", "valAx", "serAx", "dTable", "spPr", "extLst"}
 
 
-def _points(source: Element | None, date1904: bool = False) -> dict[int, str]:
-    """Return the stored texts or formatted numbers of a `c:cat`, `c:val` or `c:tx` by index."""
+def _points(source: Element | None, date1904: bool = False, *, dates: bool = True) -> dict[int, str]:
+    """Return the stored texts or formatted numbers of a `c:cat`, `c:val` or `c:tx` by index.
+    Without `dates` a number with a date format raises ValueError."""
     data = next(iter(() if source is None else source), None)
     if data is None:
         return {}
@@ -35,8 +36,12 @@ def _points(source: Element | None, date1904: bool = False) -> dict[int, str]:
         index, text = int(point.get("idx", "")), point.findtext("{*}v") or ""
         if index < 0 or index in found:
             raise ValueError("damaged index of a point")
-        found[index] = text if kind.startswith("str") else format_number(
-            text, parse_format(point.get("formatCode") or shared), date1904)
+        if kind.startswith("num"):
+            code = parse_format(point.get("formatCode") or shared)
+            if not dates and code.kind in ("date", "datetime"):
+                raise ValueError("dates as categories")
+            text = format_number(text, code, date1904)
+        found[index] = text
     return found
 
 
@@ -59,7 +64,7 @@ def chart_rows(root: Element, added: _AddedCells, room: int = CHART_CELLS) -> li
     date1904 = system is not None and system.get("val", "1") in ("1", "true")
     series = [item for plot in plots for item in plot.iterfind("{*}ser")]
     values = [_points(item.find("{*}val"), date1904) for item in series]
-    categories = [points for item in series if (points := _points(item.find("{*}cat"), date1904))]
+    categories = [points for item in series if (points := _points(item.find("{*}cat"), date1904, dates=False))]
     if not any(any(points.values()) for points in values) or any(points != categories[0] for points in categories):
         raise ValueError("no values, or series with different categories")
     labels = categories[0] if categories else {}

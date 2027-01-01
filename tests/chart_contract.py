@@ -19,12 +19,12 @@ def cache(kind: str, points: dict[int, str], code="General") -> str:
         "".join('<c:pt idx="%d"><c:v>%s</c:v></c:pt>' % (index, escape(text)) for index, text in points.items()), kind)
 
 
-def chart(categories: dict[int, str], *series: tuple, kind="str", axis="catAx") -> str:
-    """Write a bar chart; a series is a name, its points and optionally their number format."""
+def chart(categories: dict[int, str], *series: tuple, kind="str", axis="catAx", names="General") -> str:
+    """Write a bar chart, `names` formats its categories; a series is a name, its points and optionally their number format."""
     written = "".join(
         '<c:ser><c:idx val="%d"/><c:order val="%d"/><c:tx><c:strRef><c:f>S!B1</c:f>%s</c:strRef></c:tx>'
         "<c:cat><c:%sRef><c:f>S!A2</c:f>%s</c:%sRef></c:cat><c:val><c:numRef><c:f>S!B2</c:f>%s</c:numRef></c:val></c:ser>"
-        % (order, order, cache("str", {0: name}), kind, cache(kind, categories), kind, cache("num", points, *code))
+        % (order, order, cache("str", {0: name}), kind, cache(kind, categories, names), kind, cache("num", points, *code))
         for order, (name, points, *code) in enumerate(series))
     return ('<c:chartSpace xmlns:c="%s"><c:chart><c:plotArea><c:barChart>%s<c:axId val="1"/><c:axId val="2"/></c:barChart>'
             '<c:%s><c:axId val="1"/></c:%s><c:valAx><c:axId val="2"/></c:valAx></c:plotArea></c:chart></c:chartSpace>'
@@ -60,6 +60,7 @@ WITHOUT_TABLE = {
     "missing-part": None,
     "part-over-a-limit": "<a>" * 20000 + "</a>" * 20000,
     "date-axis": chart({0: "46000", 1: "46001"}, ("Sales", {0: "7", 1: "8"}), kind="num", axis="dateAx"),
+    "dates-without-a-date-axis": chart({0: "45366", 1: "45397"}, ("Sales", {0: "7", 1: "8"}), kind="num", names="m/d/yyyy"),
     "points-0-and-1000000": chart({0: "Q1", 1_000_000: "Q2"}, ("Sales", {0: "7", 1_000_000: "8"})),
 }
 ASCII_CHART = chart({0: "10⁶ m²"}, ("Café", {0: "5"}, '0 "€"'))
