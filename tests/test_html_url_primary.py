@@ -448,6 +448,21 @@ def test_a_bare_notice_label_or_login_takes_no_place_of_a_loaded_text(monkeypatc
             "partial", "javascript_dom", ["captcha"], "Something went wrong\n\nPlease try again later.\n", "hcaptcha", asked)),
         "scripts must not run": (shell, label, False, {}, (0, "static", "partial", "static_html", None, None, ["content_not_confirmed"], PEAR))}
 
+    # AND words beside a demand for JavaScript or a template, and as controls mere demands in eight languages and bare templates
+    words = {
+        "words beside a demand": ("<p>Ferry cancelled today. Enable JavaScript to see the map.</p>",
+                                  "Ferry cancelled today. Enable JavaScript to see the map.\n"),
+        "guide to JavaScript": ("<h1>How to enable JavaScript in Chrome</h1>", "# How to enable JavaScript in Chrome\n"),
+        "words beside templates": ("<ul><li>Oats {{ a }}</li><li>Milk {{ b }}</li></ul>", "- Oats {{ a }}\n- Milk {{ b }}\n"),
+        "more templates than words": ("<p>{{ a }} closed {{ b }} {{ c }}</p>", "{{ a }} closed {{ b }} {{ c }}\n")}
+    hollow = ("You need to enable JavaScript to run this app.", "Please turn on JavaScript", "Bitte aktivieren Sie JavaScript.",
+              "Veuillez activer JavaScript.", "Por favor, active JavaScript.", "Por favor, habilite o JavaScript.",
+              "Пожалуйста, включите JavaScript.", "JavaScriptを有効にしてください。", "请启用JavaScript", "{{ a }} / {{ b }}", "{{ price }} €")
+    for kind, after, result in (("label", label, waits), ("error", error, new_text("Something went wrong\n\nPlease try again later.\n"))):
+        table |= {"%s, %s" % (name, kind): (body, after, "always", {}, page_result("partial", FALLBACK, [FALLBACK], text))
+                  for name, (body, text) in words.items()}
+        table |= {"%s, %s" % (text, kind): ("<p>%s</p>" % text, after, "always", {}, result) for text in hollow}
+
     def convert(body, after, mode, capture):
         """Return what the receipt says of one page, and its whole text."""
         calls = serve(htmlurl, monkeypatch, {URL: page_hop(body)})
