@@ -70,6 +70,8 @@ ROWS = {
     "captcha instead of the page, another check": ({"run": ENDED, "picked": state("restored", FALLBACK, dropped="hcaptcha")} | CHECK, None, (),
                                                    said("partial", HCAPTCHA, "hcaptcha", (FALLBACK, None))),
     "login instead of the page": ({"run": ENDED, "picked": state("offer", "static_html", dropped="login")}, None, (), said("partial", None, "login", UNSURE)),
+    "login instead of the page, check asked by a script": (
+        {"run": ENDED, "picked": state("offer", "static_html", dropped="login"), "withheld": "cloudflare"}, None, (), said("partial", CLOUDFLARE, "login", UNSURE)),
     "data of a shell": ({"run": ENDED, "picked": state("offer", "embedded_data")}, None, (), said("partial", None, None, ("javascript_required", PAGE))),
     "label after a wait for a timer": ({"run": ENDED, "picked": state("timers", earlier=True)}, None, (), said("partial", TIMERS, None, UNSURE)),
     "short page kept": ({"run": run(None, ("ephemeral_storage_only", None)), "picked": KEPT}, None, (), said("static")),
