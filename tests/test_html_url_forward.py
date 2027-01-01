@@ -1381,7 +1381,8 @@ def test_note_about_an_address_loaded_twice_belongs_to_the_answer_that_is_printe
     wrong, page = "Content-Encoding: utf8", START + "?lang=pt"
     guessed = answer('<meta http-equiv=refresh content="0; url=next"><p>Bilhete a 25 €</p>'.encode("cp1252"), SEEN).replace(b"text/plain", b"text/html", 1)
     back, long = markup('<meta http-equiv=refresh content="0; url=/docs/">'), "The ferry leaves at 9. " * 20
-    guard = GUARDED % ("<p>%s</p>" % long)
+    guard, reload = GUARDED % ("<p>%s</p>" % long), "<html><body><script>location.reload()</script></body></html>"
+    played(monkeypatch, reload, left=START)  # The engine runs only this page.
     table = {
         "step back to it, which is never taken": (START, {START: guessed, NEXT: back}, (
             "partial", ["redirect_stopped", "charset_guessed"], "Bilhete a 25 €\n")),
@@ -1389,7 +1390,8 @@ def test_note_about_an_address_loaded_twice_belongs_to_the_answer_that_is_printe
         "cookie of a page with text": (page, {page: markup(guard, SETS.replace("gate", "tongue"), wrong), (page, "tongue=open7; gate=open7"): markup(
             "<p>%s</p>" % long)}, ("static", [], long.strip() + "\n")),
         "cookie of a page with text, worse answer": (page, {page: markup(guard, SETS.replace("gate", "tongue")), (
-            page, "tongue=open7; gate=open7"): markup("<p>Back soon</p>", wrong)}, ("partial", ["content_not_confirmed"], long.strip() + "\n"))}
+            page, "tongue=open7; gate=open7"): markup("<p>Back soon</p>", wrong)}, ("partial", ["content_not_confirmed"], long.strip() + "\n")),
+        "script that loads its page again": (START, {START: markup(reload, SETS, wrong), (START, COOKIE): markup("<p>Tea 5 €</p>")}, ("static", [], "Tea 5 €\n"))}
 
     def noted(start, answers):
         """Return state, categories and text of one page."""
