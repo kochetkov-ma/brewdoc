@@ -17,8 +17,8 @@ Changes for users, newest first. Versions link to notes and downloads.
 
 **Added:**
 
-- Smaller: installed on a Mac with Apple Silicon 37.0 MB, now TODO:installed-size MB. The complete programs for download had 17 to 18 MB, now about 13 MB.
-- Less work: PDF files need TODO:pdf-median processor instructions (median of TODO:pdf-number files), web pages that run scripts TODO:script-pages-median (TODO:script-pages-number recorded pages). [All numbers](docs/speed.md#0180-to-0190), also of files that got slower. How many seconds a live page saves is not measured.
+- Smaller: installed on a Mac with Apple Silicon 37.0 MB, now 16.5. The complete programs for download had 17 to 18 MB, now about 13.
+- Less work, counted in processor instructions (medians): PDF files TODO:pdf-median (TODO:pdf-number files), web pages whose scripts run -11.6% (108 recorded pages), other web pages -4.3% (45). [All numbers](docs/speed.md#0180-to-0190), also of files that got slower. How many seconds a live page saves is not measured.
 
 **Fixed:**
 
@@ -26,12 +26,11 @@ Changes for users, newest first. Versions link to notes and downloads.
 - Web pages: a page that holds its text only in data for search engines printed just its title if another part of that data was nested too deep. Now the rest is read.
 - Web pages, HTML files and mail: a charset named only in a `<template>` no longer overrides the page's own. `CrΓ¨me` is now `Crème`.
 - Web pages and HTML files: a Japanese page that names ISO-2022-JP only after its first 1,024 bytes printed codes such as `$BEl5`, now its text.
+- Web pages, HTML files and mail: a page that names ISO-2022-KR, ISO-2022-CN or HZ only in a `<template>` was refused, and with `--url` could print only its title. Now its text is printed. Words really written in these charsets stay codes, such as `~{VP~}`.
 - PDF: an encrypted file whose password entries are longer than the standard asks for (AES-256, revision 5) was refused with `no text layer`. Now it is read.
-- PDF: a damaged link in an encrypted file was reported as a damaged form value. Now the receipt says `Page 1: an annotation is damaged; if it is a form field, its value is missing.`
-- PDF: an encrypted file without a usable RC4 key was refused with `integer modulo by zero`, now with `Invalid key size (0) for RC4.`
-- PDF: garbage between the commands of a page was reported as a Python error, `'ascii' codec can't decode byte 0xf4`, now as `unexpected content operator` with its position.
 - PDF: a file of 2 KB whose inline picture unpacks to 1 MB of the letter `E` took 17 seconds of processor time, now 0.5.
 - Markdown and HTML files: 48 KB of unclosed tags in Markdown took 8 seconds of processor time, now 0.1. A word of 50,000 letters in an HTML file with a link took 4, now 0.1.
+- PDF: messages about damaged files name the fault. A damaged link in an encrypted file was called a damaged form value, now `an annotation is damaged`. An RC4 key without bytes gave `integer modulo by zero`, now `Invalid key size (0) for RC4.` Garbage between the commands of a page gave `'ascii' codec can't decode byte 0xf4`, now `unexpected content operator` with its position.
 
 ### Receipts of web pages in 0.19.0
 

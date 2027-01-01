@@ -5,17 +5,19 @@ What BrewDoc costs against its earlier versions and other tools, also where it g
 
 ## 0.18.0 to 0.19.0
 
-Processor instructions of whole conversions, on a Mac with Apple Silicon. Web pages are recorded and ran without a network:
+We count processor instructions, not seconds: those of BrewDoc, from the start of Python to the result, and of its script process. Median of three runs per version on a Mac with M4 Max. Web pages are recorded and ran with plain `--url`, without a network:
 
 | Files or pages | Number | Median change | From, to |
 |---|---:|---:|---:|
-| Web pages that run scripts | TODO:script-pages-number | TODO:script-pages-median | TODO:script-pages-range |
-| Web pages without scripts | TODO:static-pages-number | TODO:static-pages-median | TODO:static-pages-range |
+| Web pages whose scripts run | 108 | -11.6% | -28 to -2% |
+| Web pages whose scripts stay off | 45 | -4.3% | -13 to +0.2% |
 | PDF files | TODO:pdf-number | TODO:pdf-median | TODO:pdf-range |
 
 - **Encrypted PDFs got slower**, because BrewDoc now decrypts them in Python. A file of 10 MB took 0.14 seconds of processor time, now 0.7 to 0.8.
+- With `--render-js always` the two medians of web pages are -12.3% and -19.3%. Counted twice, none of the four moved by more than 0.2 points.
+- Five of the 158 recorded pages are left out, because time limits or random keys change their work from run to run. With three of them the first median is -11.2%.
 - These numbers say nothing about the seconds that a live page takes.
-- Installed with Python packages on that Mac: 37.0 MB, now TODO:installed-size MB.
+- Installed with Python packages on that Mac: 37.0 MB, now 16.5.
 
 ## Web pages, 0.12.1 to 0.13.0
 
