@@ -861,7 +861,10 @@ def test_upgrade_of_a_copy_writes_everything_or_names_what_needs_a_person(tmp_pa
              "pdfminer/part.py": '"""\nfrom pdfminer import part\n"""\n# Copyright A\n',
              "pdfminer/cmap/README.txt": "Adobe", "pdfminer/cmap/H.json.gz": "{}"}
 
-    def publish(version, changes, needed="==2", kind="sdist", yanked=False, python="<5,>=3.9"):
+    # Clauses of each form that exclude no Python of BrewDoc.
+    fits = "==3.*, ~=3.9,>3.11,>=3.12.0,!=3.9.7,!=3.11.*,<3.16,<=4"
+
+    def publish(version, changes, needed="==2", kind="sdist", yanked=False, python=fits):
         """Serve one version, not as the newest, and a pdfplumber that needs the given one; return address and hash of the source."""
         stream, address = io.BytesIO(), f"https://example.invalid/pdfminer_six-{version}.tar.gz"
         with tarfile.open(fileobj=stream, mode="w:gz") as packed:
@@ -912,9 +915,9 @@ def test_upgrade_of_a_copy_writes_everything_or_names_what_needs_a_person(tmp_pa
                           ["pdfminer imports other modules: brewdoc._vendor.pdfminer fresh, brewdoc._vendor.pdfminer part, codec"]),
         "pdfplumber that needs another version": ({}, {"needed": "==1"}, ["pdfplumber 9 needs pdfminer.six 1, not 2"]),
         "pdfplumber that needs no exact version": ({}, {"needed": "<3,>=1"}, ["pdfplumber 9 needs pdfminer.six in no exact version, not 2"]),
-        "Python that is newer than the promised one": (
-            {}, {"python": "<5,>=3.100"}, [f"pdfminer.six 2 needs Python <5,>=3.100, BrewDoc promises {promised}"]),
-        "the same in another form": ({}, {"python": "~=3.100"}, [f"pdfminer.six 2 needs Python ~=3.100, BrewDoc promises {promised}"]),
+        **{f"Python {python}": ({}, {"python": python}, [f"pdfminer.six 2 needs Python {python}, BrewDoc promises {promised}"])
+           for python in ("<5,>=3.100", "~=3.100", ">3.12", ">=3.9,!=3.12.*", ">=3.9, !=3.14.1", "<3.15,>=3.9", "<=3.15", "~=3.12.0", "==3.12.*",
+                          ">=3.9,!=3.13.0rc1")},
         "files that are gone": (
             dict.fromkeys(("LICENSE", "pdfminer/cmap/README.txt", "pdfminer/part.py")), {},
             ["LICENSE is not in the source", "pdfminer/part.py is not in the source", "pdfminer/cmap/README.txt is not in the source",

@@ -131,8 +131,8 @@ If something needs a person, the command writes nothing, ends with 1 and names i
 - pdfplumber needs another pdfminer.six: upgrade that one first, without a version. If it needs no exact one any more, change
   that check.
 - License, copyright or character maps are other ones: read them and change the notices.
-- The new version needs a newer Python than `requires-python` of BrewDoc: keep the old one. Dropping a Python version is a
-  decision of its own.
+- The new version excludes a Python that BrewDoc supports by `requires-python` and the classifiers in `pyproject.toml`, even
+  one patch release: keep the old one. Dropping a Python version is a decision of its own.
 
 If other modules, terms or maps are right, put the address and hash shown into the script and the notices, the version into the
 notices too, and run the script with `--write`. It writes the copy and ends with 1 and the hash of the new copy, which belongs into the script too.
