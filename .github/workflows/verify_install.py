@@ -40,10 +40,10 @@ WINDOWS_ENGINE = {
 }
 SDIST_MARKDOWN = {"FORMATS.md", "INSTALL.md", "README.md"}
 # Reviewed byte limits: downloads by suffix, what --url adds to an installation, and a whole macOS ARM64 installation.
-PACKAGE_LIMITS = {".whl": 2_220_000, ".gz": 2_130_000}
+PACKAGE_LIMITS = {".whl": 2_240_000, ".gz": 2_150_000}
 # Checks of `brewdoc --self-check`: every installer compares this exact count.
 SELF_CHECKS = 39
-URL_RUNTIME_LIMIT, INSTALLED_LIMIT = 10_000_000, 17_260_000
+URL_RUNTIME_LIMIT, INSTALLED_LIMIT = 10_000_000, 17_300_000
 UNICODE_ROUTES = {"html", "epub", "sheet", "text", "odt", "odp", "eml"}
 EPUB_INPUTS = {"tests/fixtures/epub/epubcheck-minimal.epub",
                "tests/fixtures/epub/standardebooks-herland.epub"}

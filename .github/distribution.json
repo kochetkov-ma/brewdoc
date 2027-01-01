@@ -32,7 +32,7 @@
       "machine": "arm64",
       "archive": "tar.gz",
       "label": "macOS ARM64",
-      "archive_limit": 13900000,
+      "archive_limit": 14000000,
       "verification_floor": "macOS 15 on Apple Silicon",
       "render_js": true
     },
@@ -42,7 +42,7 @@
       "machine": "aarch64",
       "archive": "tar.gz",
       "label": "Linux ARM64/glibc",
-      "archive_limit": 14100000,
+      "archive_limit": 14200000,
       "verification_floor": "AlmaLinux 8, glibc 2.28",
       "libc": "glibc",
       "minimum_libc": "2.28",
