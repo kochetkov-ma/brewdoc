@@ -252,7 +252,7 @@
     pageDocument.write = (...parts) => {
       if (!currentScript) throw new Error('document.write outside initial classic script unsupported');
       for (let index = 0; index < parts.length; index++) writeBuffer += asString(parts[index] ?? '');
-      if (writeBuffer.length > 8 * 1048576) { violation = true; throw new RangeError('document.write byte bound'); }
+      if (writeBuffer.length > _BODY_LIMIT) { violation = true; throw new RangeError('document.write byte bound'); }
     };
     pageDocument.writeln = (...parts) => pageDocument.write(...parts, '\n');
     globalThis.fetch = (input, options) => fetch(input, options);

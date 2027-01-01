@@ -15,7 +15,7 @@ from brewdoc.common import BrewdocError
 
 # Every request names this client, and page scripts read it from `navigator.userAgent`.
 _USER_AGENT = "Mozilla/5.0 (compatible; BrewDoc/%s)" % __version__.rpartition(".")[0]
-_BODY_LIMIT = 8 * 1048576
+_BODY_LIMIT = 8 * 1048576  # Bytes of a page, loaded or after its scripts, and of one answer with data.
 _DEFAULT_TIMEOUT = 30.0
 # Ports of other services that browsers never open: "port blocking" of the Fetch Standard.
 _BLOCKED_PORTS = frozenset(map(int, (

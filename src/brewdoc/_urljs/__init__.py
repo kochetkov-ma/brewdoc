@@ -56,9 +56,10 @@ GLUE_FILES = tuple(Path(__file__).with_name("glue") / name for name in (
 
 def glue_source() -> str:
     """Join the browser layer into the one function that its files share."""
+    from .._urlpolicy import _BODY_LIMIT  # Only here, because CI runs this file without the package.
     names = ("STORAGE_LIMIT", "WAITING_TIMER_LIMIT", "POST_BODY_LIMIT",
              "COOKIE_LIMIT", "COOKIE_BYTES", "COOKIE_WRITES", "COOKIE_WRITE_BYTES")
-    limits = "  const " + ", ".join("%s = %d" % (name, globals()[name]) for name in names) + ";\n"
+    limits = "  const " + ", ".join("%s = %d" % (name, globals()[name]) for name in names) + ", _BODY_LIMIT = %d;\n" % _BODY_LIMIT
     trackers = "  const TRACKER_COOKIES = /^(?:%s)$/;\n" % TRACKER_COOKIES
     return "(function () {\n" + limits + trackers + "\n".join(
         path.read_text(encoding="utf-8") for path in GLUE_FILES) + "})();\n"
