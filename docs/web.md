@@ -25,7 +25,7 @@ brewdoc --url https://example.com/ --insecure --out page.md          # any certi
 | `--no-render-js` | Never runs them |
 | `--no-allow-post` | Scripts send no POST. Content can be missing |
 
-**Scripts may [send data by POST](web-script-reference.md#post-requests).** They can change something on a server, such as an order or a vote, and send data to any public site, trackers too. Two runs send twice.
+**Scripts may [send data by POST](web-script-reference.md#post-requests).** They can change something on a server, like an order or vote, and send data to any public site, trackers too. Two runs send twice.
 
 `--timeout SECONDS` limits the total wait, 30 by default. Scripts get the first 12 seconds of it, or half if less, plus up to a third for POSTs.
 
@@ -79,7 +79,7 @@ BrewDoc prints every page that shows something. A login, captcha, error status, 
 |---|---|---|
 | `URL scheme refused` | `https://` is missing | Add it |
 | `URL DNS resolution failed`, `URL connect failed`, `URL port refused` | No such host, no connection, or a blocked port | Check the address |
-| `URL private` | Inside your network | Type this address and add `--allow-private` |
+| `URL private` | Inside your network | Type it, add `--allow-private` |
 | `URL deadline exceeded` | No answer in time | Raise `--timeout` |
 | `URL TLS certificate refused` | Expired or unknown | Check the address, or `--insecure` |
 | `URL HTTP status refused: 404`, `URL content type refused`, `URL document format` | Error without text, or binary data | Check the address |
@@ -96,11 +96,11 @@ BrewDoc never solves a captcha or logs in. It knows captchas by [fixed marks](we
 - Only public addresses, on ports that browsers open. Each lookup and connection is checked. `--allow-private` adds the host you type. A public script on a typed `localhost` page can ask its other ports.
 - No passwords, browser cookies or proxy settings of your system.
 - [Cookies](web-script-reference.md#cookies) that a page sets go back only to its own site, also with `--no-render-js`. They end with the call and never reach the disk.
-- `--no-allow-post` stops only POST: scripts can still send data to any public site by GET and HEAD.
-- Your system's trust store checks certificates. macOS and Windows may fetch a missing intermediate one outside BrewDoc's address checks. `--insecure` (`-k`) skips the check for the whole call: others on the way can read and change all data. Only for known sites.
-- A failed request is not repeated. [Limits](limits.md#web-addresses): 300 requests and 32 MiB, for POST 75 and 32 MiB more. Unused files loaded ahead come on top.
-- Pictures, fonts and videos are not loaded. Style sheets only with `--fetch-css`, from the same site.
-- Scripts cannot reach your files or programs. The engine has its own process with time and memory limits, but is no full sandbox against its flaws.
+- `--no-allow-post` stops only POST: GET and HEAD can still send data.
+- Your system's trust store checks certificates. macOS and Windows may fetch a missing intermediate one outside the address checks. `--insecure` (`-k`) skips this for the whole call: others can read and change all data. Only for known sites.
+- A failed request is not repeated. [Limits](limits.md#web-addresses).
+- Pictures, fonts and videos are not loaded, style sheets only with `--fetch-css`, from the same site.
+- Scripts cannot reach your files or programs. The engine's own process limits time and memory, but is no full sandbox: QuickJS-ng 0.18.0 has known memory errors, repaired in 0.19.0, which has no Python package yet. A page that reaches one loses its script text, `partial`. `--no-render-js` keeps distrusted scripts off.
 
 ### The name that sites see
 
@@ -109,8 +109,8 @@ Requests and page scripts use `User-Agent: Mozilla/5.0 (compatible; BrewDoc/X.Y)
 ## Known problems
 
 - Pages that need layout, a login or a video player stay incomplete.
-- Text loaded after a click is missing. An endless list loads at most five more parts.
-- Pages change, so results can differ.
+- Text behind a click is missing. An endless list loads at most five more parts.
+- Pages change, so do results.
 - A wrong label can print a file as unreadable text if its first bytes hide it.
 - `--sheet` and `--artifact` need a local file.
 
