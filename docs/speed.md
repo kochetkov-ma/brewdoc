@@ -11,9 +11,9 @@ We count processor instructions, not seconds: those of BrewDoc, from the start o
 |---|---:|---:|---:|
 | Web pages whose scripts run | 108 | -11.6% | -28 to -2% |
 | Web pages whose scripts stay off | 45 | -4.3% | -13 to +0.2% |
-| PDF files | TODO:pdf-number | TODO:pdf-median | TODO:pdf-range |
+| PDF files | 39 | -16.7% | -31 to +13% |
 
-- **Encrypted PDFs got slower**, because BrewDoc now decrypts them in Python. A file of 10 MB took 0.14 seconds of processor time, now 0.7 to 0.8.
+- **Encrypted PDFs got slower**, because BrewDoc now decrypts them in Python. A file of 10 MB took 0.14 seconds of processor time, now 0.7 to 0.8. Of the 39 files only one needs more work, an encrypted one.
 - With `--render-js always` the two medians of web pages are -12.3% and -19.3%. Counted twice, none of the four moved by more than 0.2 points.
 - Five of the 158 recorded pages are left out, because time limits or random keys change their work from run to run. With three of them the first median is -11.2%.
 - These numbers say nothing about the seconds that a live page takes.

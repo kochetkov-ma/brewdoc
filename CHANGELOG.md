@@ -18,7 +18,7 @@ Changes for users, newest first. Versions link to notes and downloads.
 **Added:**
 
 - Smaller: installed on a Mac with Apple Silicon 37.0 MB, now 16.5. The complete programs for download had 17 to 18 MB, now about 13.
-- Less work, counted in processor instructions (medians): PDF files TODO:pdf-median (TODO:pdf-number files), web pages whose scripts run -11.6% (108 recorded pages), other web pages -4.3% (45). [All numbers](docs/speed.md#0180-to-0190), also of files that got slower. How many seconds a live page saves is not measured.
+- Less work, counted in processor instructions (medians): PDF files -16.7% (39 files), web pages whose scripts run -11.6% (108 recorded pages), other web pages -4.3% (45). [All numbers](docs/speed.md#0180-to-0190), also of files that got slower. How many seconds a live page saves is not measured.
 
 **Fixed:**
 

@@ -108,7 +108,7 @@
     "**Limit:** Encrypted PDFs take longer, one of 10 MB 0.7 to 0.8 seconds of processor time, before 0.14. Their inspection report names a gap if older versions in the file need more than four keys or four times the file size to decrypt.",
     "**Limit:** A Python without the module `lzma` refuses some Chinese, Japanese and Korean PDFs that 0.18.0 read.",
     "Smaller: installed on a Mac with Apple Silicon 37.0 MB, now 16.5, as a complete program for download 17 to 18 MB, now about 13.",
-    "Less work, counted in processor instructions (medians): PDF files TODO:pdf-median (TODO:pdf-number files), web pages whose scripts run -11.6% (108 recorded pages), other web pages -4.3% (45). [All numbers](https://github.com/kochetkov-ma/brewdoc/blob/v0.19.0/docs/speed.md#0180-to-0190), also of files that got slower."
+    "Less work, counted in processor instructions (medians): PDF files -16.7% (39 files), web pages whose scripts run -11.6% (108 recorded pages), other web pages -4.3% (45). [All numbers](https://github.com/kochetkov-ma/brewdoc/blob/v0.19.0/docs/speed.md#0180-to-0190), also of files that got slower."
   ],
   "release_fixes": [
     "Web pages: with `--render-js always` a page whose scripts leave only a label such as `Loading…` or `Something went wrong` printed that label. Now it prints the text that it had, such as `Pear 8 EUR`, as `partial`.",
