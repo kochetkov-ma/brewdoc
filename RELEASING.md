@@ -97,11 +97,13 @@ packages read from `THIRD_PARTY_NOTICES.txt`. It does not ask about the data cop
 
 OSV can answer for an unknown version as for one without reports, and it can miss a security repair: it had no report on
 QuickJS-ng 0.18.0 after 0.19.0 repaired memory errors. So the run also compares LinkeDOM with npm and `quickjs-ng` with PyPI,
-and its second job tries the newest PDF reader. Three things are still not named: a QuickJS-ng release without a wheel on
-PyPI, a newer version of another runtime package, and a repair in a package of the LinkeDOM bundle that OSV does not know.
+and its second job tries the newest PDF reader. Four things are still not named: a QuickJS-ng release without a wheel on
+PyPI, a newer version of another runtime package, a repair in a package of the LinkeDOM bundle that OSV does not know, and
+a report on the Python or OpenSSL inside the archives.
 
 The run fails for each report and newer version that is not in `REVIEWED` of `check_advisories.py`, for an incomplete answer,
-and for an entry of `REVIEWED` that is gone. To ask at any time: `gh workflow run upstream.yml -R kochetkov-ma/brewdoc`.
+and for an entry of `REVIEWED` that is gone. If OSV, npm or PyPI does not answer, start the run again. To ask at any time:
+`gh workflow run upstream.yml -R kochetkov-ma/brewdoc`.
 
 - **Report:** read it and try it with a page or file. If BrewDoc can be harmed, make a patch release, otherwise add its ID
   with the reason.
@@ -147,18 +149,19 @@ LinkeDOM:
 3. Check every internal name of the bundle that `src/brewdoc/_urljs/glue/` uses, such as `Parser$1` or `libExports`. The next
    bundle can give such a name to something else.
 4. In `THIRD_PARTY_NOTICES.txt` change version, address and hashes, and list the packages of the new `package-lock.json` that
-   are in the bundle, with their licenses. The weekly run reads them there.
+   are in the bundle, with their licenses. The weekly run reads them there. Delete the LinkeDOM entry from `REVIEWED`.
 
 QuickJS-ng, only when PyPI has wheels for every target except Windows:
 
 1. Change the pin in `pyproject.toml`, run `uv lock --upgrade-package quickjs-ng`, and change `QUICKJS_PACKAGE` and
    `QUICKJS_ENGINE` in `src/brewdoc/_urljs/__init__.py`. Compare the new `quickjs.h` with the calls in `native.py`.
 2. Build the Windows DLL from the same engine version: put the address and SHA-256 of its `quickjs-amalgam.zip` into
-   `build_quickjs.py`. The script only compares and deletes what it built, so run its compiler command with the ziglang version of
-   its docstring in a folder of your own and copy the DLL to `_vendor`.
-3. Put the hash of the DLL into `build_quickjs.py`, `verify_install.py` (with the size) and `WINDOWS_DLL_SHA256`, then run
-   `build_quickjs.py`: it must build the same bytes.
-4. Change the license file beside the DLL, `THIRD_PARTY_NOTICES.txt` and `.github/standalone-licenses/`.
+   `build_quickjs.py`. The script only compares and deletes what it built. So put `quickjs-amalgam.c` and an `exports.h` with
+   one line `#pragma comment(linker, "/EXPORT:NAME")` per name of `EXPORTS` into a folder of your own, run the compiler
+   command of the script there with the ziglang version of its docstring, and copy the DLL to `_vendor`.
+3. Change the license file beside the DLL. Put size and hash of both files into `verify_install.py` and the hash of the DLL
+   into `build_quickjs.py` and `WINDOWS_DLL_SHA256`, then run `build_quickjs.py`: it must build the same bytes.
+4. Change `THIRD_PARTY_NOTICES.txt` and `.github/standalone-licenses/`.
 
 After either one change the versions that the tests expect, run the checks under [Validation](#validation) and compare recorded
 pages with the released version.
