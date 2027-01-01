@@ -98,8 +98,8 @@ Every Monday the workflow `upstream` asks [OSV](https://osv.dev/) for reports on
 packages read from `THIRD_PARTY_NOTICES.txt`. It does not ask about the data copied from other projects, such as character maps.
 
 OSV can answer for an unknown version as for one without reports, and it can miss a security repair: it had no report on
-QuickJS-ng 0.18.0 after 0.19.0 repaired memory errors. So the run also compares LinkeDOM with npm and `quickjs-ng` with PyPI,
-and its second job tries the newest PDF reader. Four things are still not named: a QuickJS-ng release without a wheel on
+QuickJS-ng 0.18.0 after QuickJS-ng 0.19.0 repaired memory errors. So the run also compares LinkeDOM with npm and
+`quickjs-ng` with PyPI, and its second job tries the newest PDF reader. Four things are still not named: a QuickJS-ng release without a wheel on
 PyPI, a newer version of another runtime package, a repair in a package of the LinkeDOM bundle that OSV does not know, and
 a report on the Python or OpenSSL inside the archives.
 
