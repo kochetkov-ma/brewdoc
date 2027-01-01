@@ -583,11 +583,16 @@ def beside(content, mode="Internal"):
     return par("Before") + par(charted()) + par("After"), {"charts": [("rChart", content, mode)]}
 
 
-def newer(fallback):
-    """Return a run with a newer chart and what older programs show instead."""
-    choice = charted().replace(CHART, NEWER)
-    return "<w:r><mc:AlternateContent><mc:Choice>%s</mc:Choice><mc:Fallback>%s</mc:Fallback></mc:AlternateContent></w:r>" % (
-        choice.removeprefix("<w:r>").removesuffix("</w:r>"), fallback)
+def either(*runs):
+    """Return a run with the object of the first run and what older programs show instead."""
+    return "<w:r><mc:AlternateContent><mc:Choice>%s</mc:Choice><mc:Fallback>%s</mc:Fallback></mc:AlternateContent></w:r>" % tuple(
+        item.removeprefix("<w:r>").removesuffix("</w:r>") for item in runs)
+
+
+NEWER_CHART = charted().replace(CHART, NEWER)
+GROUPED = drawing("wordprocessingGroup", 'name="Group"', (
+    '<wpg:wgp xmlns:wpg="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup"><wpg:graphicFrame>'
+    '<a:graphic><a:graphicData uri="%s"/></a:graphic></wpg:graphicFrame></wpg:wgp>') % NEWER)
 
 
 # name: (source, parts, blocks, tables, text regions).
@@ -596,8 +601,9 @@ CHARTS = {
     **{name: (*beside(part), ["Before", LINE, "After"], 0, 3) for name, part in WITHOUT_TABLE.items()},
     "external-target": (*beside(SIMPLE, "External"), ["Before", LINE, "After"], 0, 3),
     "newer-charts-with-a-picture-and-a-notice": (
-        par(newer(drawing("picture", "", picture("")).removeprefix("<w:r>").removesuffix("</w:r>"))) + par(newer("<w:t>Old</w:t>")),
-        {}, [LINE, LINE], 0, 2),
+        par(either(NEWER_CHART, drawing("picture", 'descr="Old"', picture("")))) + par(either(NEWER_CHART, run("Notice"))),
+        {}, ['Image: alt="Old"', "Notice"], 0, 2),
+    "newer-chart-in-a-group-with-a-notice": (par(either(GROUPED, box(par("Notice")))), {}, ["Notice"], 0, 1),
     "relationship-id-used-twice": (
         par(charted()), {"charts": [("rChart", SIMPLE, "Internal"), ("rChart", None, "Internal")]}, [LINE], 0, 1),
     "missing-relationship": (par("Before") + par(charted("rNone")), beside(SIMPLE)[1], ["Before", LINE], 0, 2),

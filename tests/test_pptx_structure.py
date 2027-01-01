@@ -10,7 +10,7 @@ import brewdoc
 from brewdoc import BrewdocError, _ooxml_charts, common
 from brewdoc.pptx import ROUTE, _render_presentation, render_presentation
 from chart_contract import (ASCII_CHART, ASCII_TABLE, CHART, LINE, NEWER, OMITTED, OMITTED_BESIDE_TABLES, OTHER, OTHER_TABLE, SIMPLE,
-                            SIMPLE_TABLE, TABLES, WITHOUT_TABLE, chart, omissions)
+                            QUARTERS, SIMPLE_TABLE, TABLES, WITHOUT_TABLE, chart, omissions)
 from inspection_contract import rendering_result
 from table_contract import outcomes, refusal
 from test_merge_index import loop_steps
@@ -21,6 +21,7 @@ MC = "http://schemas.openxmlformats.org/markup-compatibility/2006"
 MATH = ('<m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><m:f><m:num><m:r><m:t>a+b</m:t>'
         '</m:r></m:num><m:den><m:r><m:t>2</m:t></m:r></m:den></m:f></m:oMath>')
 IMAGE = 'Image: name="Photo"; size=120x80 EMU; alt="Alt"; caption="Caption"; '
+MISSING_IMAGE = IMAGE + "source=missing; bytes=unknown\n"
 SITE = "https://example.org/policy"
 LINKS = (relationship("rWeb", "hyperlink", SITE, "External"), relationship("rSlide", "slide", "two.xml"),
          relationship("rInside", "hyperlink", "two.xml"),
@@ -94,7 +95,7 @@ def text_of(rendered):
     return body(rendered[0]).split("\n", 3)[3]
 
 
-MISSING = IMAGE + "source=missing; bytes=unknown\n\nBody\n"
+MISSING = MISSING_IMAGE + "\nBody\n"
 UNUSABLE = {
     "no-blip": (picture("rPic").replace('<a:blip r:embed="rPic"/>', ""), (), MISSING),
     "blank-id": (picture(""), (), MISSING),
@@ -201,9 +202,11 @@ CONTENT = {
          table([[("H", {})], [("CELL", {})]]).replace(paragraph("CELL"), par(" ", bullet=auto("arabicParenR")))],
         "2. a\n\n| H |\n| --- |\n|  |\n"),
     "newer-charts-with-a-picture-and-a-notice": (
-        [alternative(NEWER_CHART, picture("rNone")), alternative(NEWER_CHART, shape("Note", par("Old")))], LINE + "\n\n" + LINE + "\n"),
+        [alternative(NEWER_CHART, picture("rNone")), alternative(NEWER_CHART, shape("Note", par("Old")))], MISSING_IMAGE + "\nOld\n"),
+    "text-outside-an-inner-newer-chart": (
+        [alternative(alternative(NEWER_CHART, picture("rNone")), shape("Note", par("Real text")))], "Real text\n"),
     "ink-with-a-picture-fallback": ([alternative(picture("rNone", name="Choice"), picture("rNone"))],
-        IMAGE + "source=missing; bytes=unknown\n"),
+        MISSING_IMAGE),
 }
 
 
@@ -618,18 +621,23 @@ def test_pptx_charts_take_only_the_empty_cells_that_tables_leave(tmp_path, monke
                       "%s\n\n%s\n" % (LINE, filled)], "a chart must not make a presentation refuse"
 
 
-def test_pptx_charts_share_one_limit_of_printed_cells(tmp_path, monkeypatch):
-    # GIVEN room for four chart cells in a file whose charts need two, three and two
-    monkeypatch.setattr(_ooxml_charts, "FILE_CHART_CELLS", 4)
-    gap = chart({0: "Q1", 2: "Q3"}, ("Sales", {0: "7", 2: "9"}))
+@pytest.mark.parametrize("limit, room, second", [
+    # Values with their gaps: two, three and two.
+    ("FILE_CHART_CELLS", 4, chart({0: "Q1", 2: "Q3"}, ("Sales", {0: "7", 2: "9"}))),
+    # Characters of names, categories and formatted values, 7 as `7 m`: eleven, twelve and eleven.
+    ("FILE_CHART_TEXT", 22, chart(QUARTERS, ("Sales", {0: "7"}, '0" m"'))),
+], ids=["values", "characters"])
+def test_pptx_charts_share_the_limits_of_printed_cells(tmp_path, monkeypatch, limit, room, second):
+    # GIVEN room for the first and the third chart of a file, and a second one that needs one more
+    monkeypatch.setattr(_ooxml_charts, limit, room, raising=False)
     names = ("one", "two", "three")
     path = deck(tmp_path, *map(charted, names), relations=[relationship(name, "chart", "../charts/%s.xml" % name) for name in names],
-                parts=dict(zip(("deck/charts/%s.xml" % name for name in names), (SIMPLE, gap, OTHER))))
+                parts=dict(zip(("deck/charts/%s.xml" % name for name in names), (SIMPLE, second, OTHER))))
     # WHEN the presentation is rendered
     rendered = _render_presentation(path)
     # THEN the chart that passes the limit keeps its line, and a later one may still use what is left
     assert (text_of(rendered), rendered[1]["tables"]) == (
-        "\n\n".join([LINE, SIMPLE_TABLE, LINE, LINE, OTHER_TABLE]) + "\n", 2), "the limit must be exact and count gaps"
+        "\n\n".join([LINE, SIMPLE_TABLE, LINE, LINE, OTHER_TABLE]) + "\n", 2), "the limit must be exact and count gaps and formats"
 
 
 def test_pptx_chart_table_has_ascii_text_in_the_ascii_output(tmp_path):
