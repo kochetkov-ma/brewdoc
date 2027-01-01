@@ -310,6 +310,9 @@ PRINTED = {
         "html", [], "Crème 25"),
     "refused charset in a template": ((typed("text/html; charset=utf-8"),), markup(
         "<template><meta charset=hz-gb-2312></template>$x =~{abcd~} costs 25"), "html", [], "$x =\\~{abcd\\~} costs 25"),
+    "refused charset in a template on codes and a bad byte": ((HTML_TYPE,), plain(
+        b"<title>x</title><template><meta charset=iso-2022-kr></template><p>" + "요금".encode("iso2022_kr") + b" 25 EUR \xff</p>"), "html", GUESSED,
+        "\ufffd 25 EUR \ufffd"),
     "another charset in a type with blanks": ((typed("text/html; charset=utf-8"),), markup(
         '<meta http-equiv=" content-type " content="text/html; charset=iso-8859-7">Crème 25'), "html", [], "Crème 25"),
     "a list of types": ((typed("text/html, text/html"),), plain(HTML), "html", [], TEXT),

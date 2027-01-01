@@ -387,6 +387,12 @@ def _shifted(text: str, label: str | None) -> bool:
     return label == "" and ("\x1b$" in text or _SHIFTED.search(text) is not None)
 
 
+def _mostly_data(text: str) -> bool:
+    """Tell whether control characters make up over a fiftieth of this text, as in binary data."""
+    controls = len(_CONTROL.findall(text))
+    return controls >= 2 and 50 * controls > len(text)
+
+
 def _decode_anyway(raw: bytes, label: str | None, *, meta: bool = True) -> tuple[str, str, str, bool]:
     """Decode a page or, without `meta`, a text from the web by `_decode_html`. What it refuses gets U+FFFD.
     The last value tells whether the charset is uncertain. The label is "" if no browser knows it."""
@@ -405,10 +411,12 @@ def _decode_anyway(raw: bytes, label: str | None, *, meta: bool = True) -> tuple
         lost = text.count("\ufffd") > raw.count("\ufffd".encode()) or _shifted(text, label)
         return text, name, source, lost or source == "fallback" and name != "UTF-8" or declared != (label or None)
     text = raw.decode("utf-8", "replace")
-    if refused:
+    # Codes of a refused charset look like data, but a meta anywhere that names one proves a page.
+    if refused or meta and _mostly_data(text) and not _REFUSED_LABELS.isdisjoint(
+            _meta_labels(raw[:16384], "own", "template", "open script")):
         text = _SHIFTED.sub("\ufffd", text)
-    if (controls := len(_CONTROL.findall(text))) >= 2 and 50 * controls > len(text):
-        raise BrewdocError("HTML charset declaration refused")  # Not text at all.
+    if _mostly_data(text):
+        raise BrewdocError("HTML charset declaration refused")
     return text, "UTF-8", "fallback", True
 
 
