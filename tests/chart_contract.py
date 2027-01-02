@@ -89,6 +89,9 @@ TABLES = {
     "general-format-of-another-language": (
         chart(QUARTERS, ("Sales", {0: "7", 1: "8"}, "Standard"), ("Costs", {0: "3", 1: "4"}, "Général")),
         "|  | Sales | Costs |\n| --- | --- | --- |\n| Q1 | 7 | 3 |\n| Q2 | 8 | 4 |"),
+    "general-format-of-another-language-beside-more": (
+        chart(QUARTERS, ("Sales", {0: "7", 1: "0.25"}, "Standard;-Standard"), ("Weight", {0: "45000.25", 1: "4"}, 'Standard" kg"')),
+        "|  | Sales | Weight |\n| --- | --- | --- |\n| Q1 | 7 | 45000.25 |\n| Q2 | 0.25 | 4 |"),
     "format-of-one-point": (
         SIMPLE.replace('<c:pt idx="1"><c:v>8<', '<c:pt idx="1" formatCode="0%"><c:v>8<'),
         "|  | Sales |\n| --- | --- |\n| Q1 | 7 |\n| Q2 | 800% |"),

@@ -4,7 +4,7 @@
 
 import pytest
 
-from brewdoc import _urlnet, _urlpage, htmljs, htmlurl
+from brewdoc import _urlchoice, _urlnet, _urlpage, htmljs, htmlurl
 from brewdoc._urljs.causes import cause
 from brewdoc._urlpolicy import QUOTA_LABELS, URLPolicyError, URLQuotaError, URLResourceError, URLTimeoutError, _error
 from brewdoc.common import BrewdocError
@@ -330,7 +330,9 @@ def test_page_with_little_text_never_gets_worse(monkeypatch):
         **{"covered mail address and " + name: (
             reached(COVERED.replace("</a>", more + "</a>")), reached(after).replace("</main>", "<p>Kettle 25 EUR</p>" * 20 + "</main>"), (
                 *kept[:2], reached_text(COVERED_TEXT.replace("](", more + "]("))))
-           for name, more, after in (("the number in its link gone", " (ext. 708)", "info@museum.test"), ("no address in its place", "", "Contact desk"))},
+           for name, more, after in (
+               ("the number in its link gone", " (ext. 708)", "info@museum.test"), ("no address in its place", "", "Contact desk"),
+               ("only its words in its place", "", "info desk, museum test"), ("a longer address in its place", "", "info@museum.test.example"))},
         "link beside a covered mail address gone": (
             reached(COVERED + " <a href=/contact>Contact</a>"), reached("info@museum.test Contact").replace("</main>", "<p>Kettle 25 EUR</p></main>"), (
                 *kept[:2], reached_text(COVERED_TEXT + " [Contact](https://site.test/contact)"))),
@@ -373,6 +375,28 @@ def test_page_with_little_text_never_gets_worse(monkeypatch):
     found, expected = outcomes(table, run_page)
     # THEN only new content changes the page, and only a captcha, a login or a loading text makes it uncertain
     assert found == expected, "scripts must not cost a readable page its text or its certainty"
+
+
+def test_covered_mail_addresses_take_one_look_at_the_later_page():
+    # GIVEN 300 links that stand for mail addresses, and a later page that shows all but the last and counts its searches
+    class Page(bytes):
+        """A page that notes each search for a part of it."""
+        searches = 0
+
+        def __contains__(self, part):
+            """Look for the part."""
+            Page.searches += 1
+            return super().__contains__(part)
+
+    names = ["desk%d@museum.test" % number for number in range(300)]
+    link = '<a href="/cdn-cgi/l/email-protection" data-cfemail="00%s">[email&#160;protected]</a>'
+    links = [link % name.encode().hex() for name in names]
+    later = Page(document("<p>Write to %s.</p>" % ", ".join(names[:-1])).encode())
+    # WHEN the addresses that it shows take the place of their links
+    page = _urlchoice._with_shown_mail(document("<br>".join(links)).encode(), later).decode()
+    # THEN each does, without a search of the whole page for each
+    shown = page.partition("<body>")[2].partition("</body>")[0].replace("\xa0", "&#160;").replace("&nbsp;", "&#160;")
+    assert (shown, Page.searches) == ("<br>".join([*names[:-1], links[-1]]), 0), "the work must not grow with links times page"
 
 
 def test_nested_noscript_is_read_once():
