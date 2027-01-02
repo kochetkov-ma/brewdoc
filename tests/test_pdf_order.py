@@ -218,7 +218,6 @@ MARGINS = {
     "pairs on one page": (heads([PAIRS], [[" ".join(pair) for pair in PAIRS]]), (0, 0)),
     "unit on every page": (heads([[("Unit", "(%)")]] * 3, [["Unit (%)"]] * 3), (0, 0)),
     "values that grow with the page": (heads([[("Total", "101")], [("Total", "102")], [("Total", "103")]], [["Total 101"], ["Total 102"], ["Total 103"]]), (0, 0)),
-    "number longer than Python reads": (tiny(["7" * 4301]), (0, 0)),
     "more numbers than a head has": (tiny(["7-" * 50 + str(at) for at in (1, 2, 3)]), (0, 0)),
     "page number behind 49 others": ((tiny(["7-" * 49 + str(at) for at in (1, 2, 3)])[0], [[PLAN]] * 3), (3, 0)),
     "page number before the head": (heads([[(str(at), "Harbour report")] for at in (3, 4, 5)], REPORT_ONCE), (2, 3)),
@@ -234,6 +233,16 @@ def test_only_margin_lines_that_repeat_or_count_pages_are_dropped(tmp_path):
         actual[name] = list(found.values()), (receipt["dropped"]["running_heads"], receipt["dropped"]["page_numbers"])
     # THEN the values stay, and the receipt counts every dropped line
     assert actual == {name: (expected, dropped) for name, ((_, expected), dropped) in MARGINS.items()}, "a value must not go with the page number"
+
+
+def test_margin_number_that_python_refuses_to_read_stays_text(tmp_path):
+    # GIVEN a page whose margin holds one number of 4,301 digits
+    (drawings, lines), path = tiny(["7" * 4301]), tmp_path / "long.pdf"
+    path.write_bytes(selfcheck.synthetic_pdf(drawings))
+    # WHEN the file is rendered
+    code, _, markdown = service.run(path)
+    # THEN its text is there
+    assert (code, [row for row in (markdown or "").splitlines() if row in lines[0]]) == (0, lines[0]), "one number may not refuse the file"
 
 
 def boxes_of(*texts):

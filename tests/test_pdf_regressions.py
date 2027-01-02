@@ -606,7 +606,7 @@ def test_file_saved_twice_keeps_the_pages_of_its_first_table(tmp_path, before):
     assert actual == dict.fromkeys(SAVED, (0, ["hello"])), "the first table holds all objects"
 
 
-LOST = ["The page tree is damaged: pages may be missing."]
+LOST = ["- The page tree is damaged: pages may be missing."]
 LIST, BOX, ROOT = b"/Kids [3 0 R]", b"/MediaBox [0 0 612 792]", b"/Pages 2 0 R"
 TREES = {
     "whole": ([], []), "fewer pages than counted": ([(b"/Count 1", b"/Count 2")], LOST), "no tree": ([(ROOT, b"/Pages 9 0 R")], LOST),
@@ -638,10 +638,10 @@ def test_pages_that_the_tree_does_not_reach_are_named(tmp_path):
             source = source.replace(old, new)
         path.write_bytes(with_offsets(source))
         # WHEN it is rendered
-        rendered = pdf._render_pdf(path)
-        actual[name] = selfcheck.chapter_lines(rendered[0], "Page 1"), list(rendered.found)
+        code, _, markdown = service.run(path)
+        actual[name] = code, [row for row in (markdown or "").splitlines() if row in (*LOST, "hello")]
     # THEN its page is there and a possible loss has a name
-    assert actual == {name: (["hello"], notes) for name, (_, notes) in TREES.items()}, "no silent loss of pages"
+    assert actual == {name: (0, [*notes, "hello"]) for name, (_, notes) in TREES.items()}, "no silent loss of pages"
 
 
 def test_copied_glyphs_equal_the_ones_of_pdfplumber(tmp_path):
