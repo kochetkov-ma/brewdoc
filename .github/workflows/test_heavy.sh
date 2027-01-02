@@ -50,7 +50,7 @@ finish() {
 }
 # shellcheck disable=SC2329  # start() calls it.
 heavy_here() {
-  cd "$work/suite"
+  cd "$work/host"
   # The Debian suite uses four processors at the same time.
   local processors
   processors=$(getconf _NPROCESSORS_ONLN)
@@ -79,6 +79,8 @@ if [ "$container" = aarch64 ]; then
   start install-alpine-arm64 install_script alpine-arm64
 fi
 finish
+# A copy for the heavy tests, because they create a Python environment in it while the Debian suite packs its own.
+git clone -q "$work/suite" "$work/host"
 # macOS and the Docker machine have separate memory, so these two cannot change each other's worker limits.
 start heavy-host heavy_here
 start debian-suite debian_suite -n 4 -m ""

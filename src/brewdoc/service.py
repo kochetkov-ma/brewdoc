@@ -16,8 +16,8 @@ from difflib import get_close_matches
 from importlib import import_module
 from pathlib import Path
 
-from brewdoc.common import (RECEIPT_SCHEMA, ArtifactRef, BrewdocError, LatePattern, Rendered, Route, _body_only, _ZipBudget,
-                            new_tally)
+from brewdoc.common import (RECEIPT_SCHEMA, ArtifactRef, BrewdocError, LatePattern, Rendered, Route, _body_only, _carried,
+                            _ZipBudget, new_tally)
 from brewdoc._source_summary import source_summary
 from brewdoc.inspection import _inspect_document, _supplement_separator, inspection_artifacts, inspection_summary
 from brewdoc.output import _output_targets, _write_outputs
@@ -119,7 +119,7 @@ def _line(route: Route, file_ok: bool, reason: str, path, tally: dict | None = N
             "text_regions": tally["text_regions"], "columns_split": tally["columns_split"],
             "dropped": dict(tally["dropped"]),
             "broken_ligature_words": tally["broken_ligature_words"],
-            "not_carried": [*route.not_carried, *found]}
+            "not_carried": [*_carried(route.not_carried, tally), *found]}
     if file_ok:
         line.update({"artifacts": list(artifacts), "markdown_schema": route.markdown_schema,
                      "unit_keys": list(unit_keys)})

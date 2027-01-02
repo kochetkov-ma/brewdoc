@@ -21,10 +21,10 @@ from brewdoc._pptx_layouts import (BULLET, FURNITURE, LEVELS, TITLES, Layouts, L
 from brewdoc._symbols import symbol_text
 from brewdoc.common import (LAYOUT_OMISSION, OBJECT_KINDS, OBJECT_OMISSION, PLACEHOLDER_OMISSION, STYLE_OMISSION,
                             UNNAMED, UNPRINTED, BrewdocError, Rendered, Route, TextRun, _AddedCells,
-                            _alternate_branches, _ascii_integer, _assemble, _check_zip_members, _escape_markdown_text,
-                            _flat_list, _link_target, _list_marker, _local_name, _object_line, _plain_line,
-                            _relationship_part, _resolve_ooxml_part, _run_label, _run_text, _source_lines, _xml_part,
-                            _zip_member_size, _ZipBudget, new_tally, reading)
+                            _alternate_branches, _ascii_integer, _assemble, _chart_parts, _check_zip_members,
+                            _escape_markdown_text, _flat_list, _link_target, _list_marker, _local_name, _object_line,
+                            _plain_line, _relationship_part, _resolve_ooxml_part, _run_label, _run_text, _source_lines,
+                            _xml_part, _zip_member_size, _ZipBudget, new_tally, reading)
 
 TRANSITIONAL_REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 STRICT_REL = "http://purl.oclc.org/ooxml/officeDocument/relationships"
@@ -123,7 +123,7 @@ def _presentation_part(package: zipfile.ZipFile, budget: _ZipBudget) -> str:
     return _resolve_ooxml_part("", relationship.attrib.get("Target", ""))
 
 
-def _required_target(relationships: tuple[ET.Element, ...], relation_id: str,
+def _required_target(relationships: Iterable[ET.Element], relation_id: str,
                      allowed_types: set[str], source_part: str, noun: str,
                      *, external: bool = False) -> tuple[str, ET.Element]:
     """Resolve one exact typed relationship after rejecting ambiguity and unsafe targets."""
@@ -318,15 +318,16 @@ def _described(shape: ET.Element, text: str = "") -> bool:
 
 
 def _picture_source(picture: ET.Element, package: zipfile.ZipFile, slide_part: str,
-                    relationships: tuple[ET.Element, ...], budget: _ZipBudget) -> tuple[str, str]:
+                    relationships: dict[str | None, list[ET.Element]], budget: _ZipBudget) -> tuple[str, str]:
     """Say where the data of a picture is and count its bytes; an ambiguous, mistyped or escaping link refuses."""
     blip = next((item for item in picture.iter() if _local_name(item.tag) == "blip"), None)
     relation_id = None
     if blip is not None:
         relation_id = (_relationship_attribute(blip, "embed")
                        or _relationship_attribute(blip, "link"))
-    if relation_id and any(item.get("Id") == relation_id and item.get("Target") for item in relationships):
-        target, relationship = _required_target(relationships, relation_id, IMAGE_TYPES, slide_part,
+    same_id = relationships.get(relation_id, ()) if relation_id else ()
+    if any(item.get("Target") for item in same_id):
+        target, relationship = _required_target(same_id, relation_id, IMAGE_TYPES, slide_part,
                                                 "picture relationship", external=True)
         if relationship.get("TargetMode") == "External":
             return "external", "unknown"
@@ -335,7 +336,7 @@ def _picture_source(picture: ET.Element, package: zipfile.ZipFile, slide_part: s
     return "missing", "unknown"
 
 
-def _picture_line(package: zipfile.ZipFile, slide_part: str, relationships: tuple[ET.Element, ...],
+def _picture_line(package: zipfile.ZipFile, slide_part: str, relationships: dict[str | None, list[ET.Element]],
                   budget: _ZipBudget, clean: Callable[[str], str], picture: ET.Element,
                   *, offered: bool = False) -> str:
     """Describe one picture from OOXML metadata without decoding or fetching pixels."""
@@ -377,8 +378,8 @@ def _notes_text(package: zipfile.ZipFile, slide_part: str, relationships: tuple[
 
 
 def _slide_blocks(shapes: Iterable[tuple[ET.Element, bool]], read: Reader, picture: Callable[..., str],
-                  tally: dict, found: Counter[str], clean: Callable[[str], str], write: Writer,
-                  added: _AddedCells) -> Iterator[Pending]:
+                  charts: dict[str | None, str], tally: dict, found: Counter[str],
+                  clean: Callable[[str], str], write: Writer, added: _AddedCells) -> Iterator[Pending]:
     """Yield text, tables, pictures and other drawings in XML order. What needs optional parts waits."""
     for shape, offered in shapes:
         name, key = _local_name(shape.tag), placeholder(shape)
@@ -395,6 +396,7 @@ def _slide_blocks(shapes: Iterable[tuple[ET.Element, bool]], read: Reader, pictu
                 tally["text_regions"] += 1
                 yield text
                 continue
+        part = None
         if name == "pic":
             line = "" if offered else picture(shape)
         elif name == "graphicFrame":
@@ -406,6 +408,7 @@ def _slide_blocks(shapes: Iterable[tuple[ET.Element, bool]], read: Reader, pictu
                 continue
             uri = content.get("graphicData", {}).get("uri", "")
             line = _object_line(OBJECT_KINDS.get(uri.rpartition("/")[2], "Object"), **_attributes(shape, clean))
+            part = charts.get(_relationship_attribute(content["chart"], "id")) if "chart" in content else None
         elif _described(shape):
             line = _object_line("Shape", **_attributes(shape, clean))
         else:                                     # a group shows only its shapes, an empty placeholder nothing
@@ -413,6 +416,8 @@ def _slide_blocks(shapes: Iterable[tuple[ET.Element, bool]], read: Reader, pictu
             continue
         tally["text_regions"] += 1
         yield ("text", [line], "") if line else partial(picture, shape, offered=True)
+        if part:
+            yield "chart", part, ""
 
 
 def _finished_blocks(pending: list[Pending], layout: str | None, layouts: Layouts,
@@ -494,14 +499,22 @@ def _render_presentation(path: Path, _sheets=None, *, preserve_unicode: bool = T
             background = child(child(child(slide, "cSld"), "bg"), "bgPr")
             found["picture backgrounds"] += child(background, "blipFill") is not None
             shapes = (item for item in _shape_nodes(tree, branches) if item[0] is not title_shape)
-            picture = partial(_picture_line, package, slide_part, slide_relationships, budget, clean)
-            blocks = [*_slide_blocks(shapes, read, picture, tally, found, clean, partial(write, targets), added),
+            by_id: dict[str | None, list[ET.Element]] = {}
+            for item in slide_relationships:
+                by_id.setdefault(item.get("Id"), []).append(item)
+            picture = partial(_picture_line, package, slide_part, by_id, budget, clean)
+            charts = _chart_parts(slide_relationships, slide_part)
+            blocks = [*_slide_blocks(shapes, read, picture, charts, tally, found, clean, partial(write, targets), added),
                       *_notes_text(package, slide_part, slide_relationships, budget, ascii_tally)]
             slides.append((ordinal, label + hidden, heading, blocks, targets,
                            related_part(slide_relationships, slide_part, "slideLayout")))
         layouts = Layouts(package, budget)
         units = [(ordinal, label, heading + _finished_blocks(blocks, layout, layouts, write, targets, tally))
                  for ordinal, label, heading, blocks, targets, layout in slides]
+        if any(block[0] == "chart" for _ordinal, _label, blocks in units for block in blocks):
+            from brewdoc._ooxml_charts import fill_charts     # last, so that no chart costs a slide or a cell
+
+            fill_charts(units, package, budget, added, tally, lambda text: write({}, [TextRun(text)]))
     return _assemble(path, ROUTE.name, ROUTE.unit_kind, len(declarations), units, tally,
                      not_carried=ROUTE.not_carried, preserve_unicode=preserve_unicode, escaped=True,
                      found=["unreadable part: " + part for part in layouts.unreadable]

@@ -503,8 +503,8 @@ class PDFSource:
             self._linearization()
             self._revisions(start)
         except Exception as exc:
-            where = context.exhausted[-1]["location"] if isinstance(exc, InspectionLimit) and context.exhausted else {"kind": "pdf"}
-            self.problem(str(exc), getattr(exc, "location", where))
+            self.accounting_stopped = isinstance(exc, InspectionLimit)
+            self.problem(str(exc), exc.reached["location"] if self.accounting_stopped else getattr(exc, "location", {"kind": "pdf"}))
 
     def getobj(self, object_id, generation=None):
         raise PDFSourceError("PDF bootstrap metadata cannot use an unresolved indirect object", {
@@ -885,14 +885,16 @@ class PDFSource:
             return stream.data
         if identity in self.refused:
             # Unpacking it again for every revision would cost time that no counter sees.
-            kind, stream._inspection_decode_error = self.refused[identity]
-            raise kind(stream._inspection_decode_error)
+            kind, *words = self.refused[identity]
+            stream._inspection_decode_error = words[0]
+            raise kind(*words)
         self.retain(("raw-stream", span), "pdf-stream", location, stream.rawdata or b"")
         stream.attrs = original | metadata
         try:
             decoded = self.decoder(stream, self.context, location)
         except (BrewdocError, ValueError, zlib.error) as exc:
-            self.refused[identity] = InspectionLimit if isinstance(exc, InspectionLimit) else BrewdocError, str(exc)
+            limited = isinstance(exc, InspectionLimit)
+            self.refused[identity] = (InspectionLimit, str(exc), exc.reached) if limited else (BrewdocError, str(exc))
             raise
         finally:
             stream.attrs = original
@@ -908,8 +910,7 @@ class PDFSource:
             return self._account_regions()
         except InspectionLimit as exc:
             self.accounting_stopped = True
-            location = self.context.exhausted[-1]["location"] if self.context.exhausted else {"kind": "pdf"}
-            self.problem(str(exc), location)
+            self.problem(str(exc), exc.reached["location"])
             return tuple(self.regions)
 
     def _account_regions(self):

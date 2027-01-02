@@ -6,9 +6,9 @@ from brewdoc._vendor import pdfplumber
 import pytest
 
 from test_pdf_cells import compared, grid, line
-from test_pdf_regressions import rendered_pages, rule, source_lines, table, with_font
+from test_pdf_regressions import rendered_pages, rule, sized, source_lines, table, text_op, with_font
 
-from brewdoc import _pdf_layout, _pdf_tables, selfcheck, service
+from brewdoc import _pdf_layout, _pdf_open_tables, _pdf_tables, selfcheck, service
 
 BOLD = b"/Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold"
 XS, YS = (60, 160, 260, 360), (700, 680, 660, 640)
@@ -100,6 +100,22 @@ def test_bold_first_row_is_a_header(tmp_path):
     assert result == (0, 1, joined(*PRICES)), "bold type marks a header"
 
 
+PORTS = [("Port", "2020", "2021", "2022"), ("Alder", "11", "12", "13"), ("Boats note 2022", "21", "22", "23"),
+         ("Cedar", "31", "32", "33"), ("Birch", "41", "42", "43")]
+LETTERS = ["The council opened on 7 June and heard two letters about it", "from the old harbour, and the first lists the price of timber.",
+           "The other one thanks nine sailors for their help in the storm."]
+
+
+def harbour(small, big, shift=0, *, rows=PORTS, xs=(62, 212, 312, 412), note=""):
+    """One rule in five pieces over records 13 pt apart, the third with a small label beside a larger number, then prose."""
+    parts = segments((60, 110, 210, 310, 410, 510), (600,)) + note
+    for at, row in enumerate(rows):
+        sizes = (small, big, 9, 9) if at == 2 else (9,) * 4
+        parts += "".join(sized(x, 586 - 13 * at, value, size) for x, value, size in zip((xs[0] + shift, *xs[1:]), row, sizes))
+    return parts + "".join(text_op(60, 495 - 12 * at, value) for at, value in enumerate(LETTERS))
+
+
+CHICAGO = ("Port of Chicago", "21", "22", "23")
 VALUES = {
     "empty cell in a column of two fields": (
         grid((60, 160, 360), (700, 680, 660, 640, 620, 600)) + body([("Goods", "Price"), *PRICES], xs=XS),
@@ -133,6 +149,11 @@ VALUES = {
     "records above the first rule": (
         segments(XS, (680, 660, 640, 620)) + line(725, (60, "Dry goods")) + body([*PRICES, ("Peas", "0.70", "0.75"), ("Corn", "0.90", "0.95")], top=705),
         ["Dry goods", *joined(EMPTY_HEAD, *PRICES, ("Peas", "0.70", "0.75"), ("Corn", "0.90", "0.95"))]),
+    "small number beside a small label": (
+        harbour(6, 10, rows=[*PORTS[:2], CHICAGO, *PORTS[3:]], note=sized(109, 560, "31", 6)),
+        [*joined(*((row[0], "31" if row is CHICAGO else "", *row[1:]) for row in (*PORTS[:2], CHICAGO, *PORTS[3:]))), " ".join(LETTERS)]),
+    "small label over an edge inside its year": (harbour(7, 10, 7), [*joined(*PORTS), " ".join(LETTERS)]),
+    "small label over an edge between its words": (harbour(9, 10, 3), [*joined(*PORTS), " ".join(LETTERS)]),
 }
 
 
@@ -143,6 +164,7 @@ def test_every_value_keeps_its_own_record_and_column(tmp_path):
     assert actual == expected, "a value may not leave its label or header"
 
 
+HARBOUR_BLOCK = ["```", *(" ".join(row) for row in PORTS), "```", " ".join(LETTERS)]
 DRAWINGS = {
     "edge inside a number": (segments((60, 160, 243, 360), (700, 680, 640)) + body([("Measure", "Last year"), ("Births", "1 080"), ("Deaths", "1 064")], xs=(60, 228)),
                              ["Measure Last year", "Births 1 080", "Deaths 1 064"]),
@@ -159,15 +181,18 @@ DRAWINGS = {
         "".join(f"{x} {y} 38 18 re S\n" for x in (60, 99) for y in (680, 660)) + line(685, (66, "CLS"), (106, "E1"))
         + line(665, (66, "Tok"), (106, "one")),
         ["CLS E1", "Tok one"]),
+    "larger number close behind a small label": (harbour(7, 14, xs=(62, 119, 312, 412)), HARBOUR_BLOCK),
+    "larger number that reaches the record above": (harbour(7, 22), HARBOUR_BLOCK),
+    "larger number between two records": (harbour(6, 21), HARBOUR_BLOCK),
 }
 
 
 def test_drawing_stays_text_with_whole_words(tmp_path):
-    # GIVEN rules that belong to a chart or a diagram, or that would cut a number set with a space
+    # GIVEN rules that belong to a chart or a diagram, or whose columns or rows would tear a number or a record
     _, receipt, actual = rendered_pages(tmp_path, {name: drawing for name, (drawing, _) in DRAWINGS.items()})
     # WHEN the file is rendered THEN the text stays text with whole words
-    assert (receipt["tables"], {name: [" ".join(row.split()) for row in found if row != "```"] for name, found in actual.items()}) == (
-        0, {name: expected for name, (_, expected) in DRAWINGS.items()}), "a drawing is no table"
+    assert (receipt["tables"], {name: [" ".join(row.split()) for row in found] for name, found in actual.items()}) == (
+        0, {name: expected for name, (_, expected) in DRAWINGS.items()}), "rules that fit no record make no table"
 
 
 APART = {
@@ -336,6 +361,6 @@ def test_cell_texts_are_those_of_the_table_reader_also_at_shared_edges(tmp_path)
         on_edge = [text for text, x, y in centres if x == 140.25 or y == 131.75]
         assert (on_edge, found.rows[2].cells[0]) == (["x", "o", "n"], (60.25, 131.75, 140.25, 151.75)), "the fixture needs both edges"
         # WHEN its cells are read with one centre for each glyph
-        actual = _pdf_layout._cell_texts(found)
+        actual = _pdf_open_tables._cell_texts(found)
         # THEN texts, empty and missing cells are those of the copied reader
         assert (actual, found.extract()) == (([["Tray x", "xx"], ["Blue green", ""], ["on\nRed", None]],) * 2), "no glyph changes its cell"

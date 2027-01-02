@@ -12,8 +12,8 @@ from inspection_contract import rendering_result
 
 from brewdoc import selfcheck, service
 from test_contract import NOT_APPLICABLE, PDF_NOT_CARRIED, refused_receipt, schema_two, zero_tally
-from test_pdf_cells import compared
-from test_pdf_regressions import rule, table, text_op
+from test_pdf_cells import compared, grid
+from test_pdf_regressions import cells, rule, table, text_op
 
 
 IMAGE = "q 20 0 0 20 100 100 cm BI /W 1 /H 1 /BPC 8 /CS /RGB /F /AHx ID ff0000> EI Q\n"
@@ -173,3 +173,26 @@ def test_caption_outside_the_lane_of_a_table_follows_the_flow_of_the_page(tmp_pa
     actual, expected = compared(tmp_path, NONLOCAL)
     # THEN neither text moves to the table
     assert actual == expected, "only a caption in the lane of its table belongs to it"
+
+
+COUNCIL = ["The council opened on 7 June and heard two letters about it.", "The first one lists the price of timber in the old harbour.",
+           "The other one thanks nine sailors for their help in the storm."]
+PORTS = ["Name/Count/Share", "Alder/0/0.5", "Alder/1/1.5", "Alder/2/2.5"]
+
+
+def test_page_box_without_height_keeps_every_page(tmp_path):
+    # GIVEN a ruled table on a page whose box has no height, between two pages of prose
+    letters = "".join(text_op(60, y, text) for y, text in zip((700, 688, 676), COUNCIL))
+    ports = grid((60, 200, 340, 480), (740, 722, 704, 686, 668)) + cells((64, 204, 344), *zip((727, 709, 691, 673), PORTS))
+    whole = selfcheck.synthetic_pdf([letters, ports, letters])
+    second = b"4 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 "
+    assert whole.count(second + b"792]") == 1, "the box of the second page must be found"
+    path = tmp_path / "sample.pdf"
+    path.write_bytes(whole.replace(second + b"792]", second + b"000]"))
+    # WHEN the file is converted
+    actual = rendering_result(service.run(path))
+    # THEN the whole document is there, with the table
+    prose = "\n\n".join(COUNCIL) + "\n"
+    bodies = [prose, "\n".join(table(*PORTS)) + "\n", prose]
+    body = "\n".join(page_heading(at) + "\n" + text for at, text in enumerate(bodies, 1))
+    assert actual == expected_pdf(path, body, pages=3, tables=1, regions=2), "a faulty page box may not cost the document"
