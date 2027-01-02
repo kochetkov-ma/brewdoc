@@ -1136,6 +1136,32 @@ def _page_check(html: str, url: str, headers: tuple[tuple[str, str], ...], *, pa
     return replace(check, unseen=True) if blank else printed
 
 
+def _without_fallback_style(html: str) -> str:
+    """Return a page without each `<noscript>` that holds a style, which hides nothing where scripts run."""
+    if not re.search("<noscript", html, re.I):
+        return html
+    parser = htmltext.LexborHTMLParser(html)
+    styled = [node for node in reversed(parser.css("noscript")) if node.css_first("style, link") is not None]
+    for node in styled:
+        node.decompose()
+    return parser.html if styled else html
+
+
+def _covers_check(html: str, url: str) -> bool:
+    """Tell whether a page holds a login, or the words or the box of a check, however it hides them."""
+    parser = htmltext.LexborHTMLParser(html)
+    parser.strip_tags(["style"])
+    for node in parser.css("[hidden], [aria-hidden], [style]"):
+        for name in {"hidden", "aria-hidden", "style"} & node.attributes.keys():
+            del node.attrs[name]
+    check = _page_check(parser.html, url, ())
+    if check.captcha or check.asks or check.kind == "login" or _loaded_captcha(parser, html.lower)[1]:
+        return True
+    parser.strip_tags(["script", "template"])
+    said = " ".join(parser.root.text(separator=" ").split()).lower()
+    return any(words in said for words in (*_CHECKING, *_ASKING)) or _ROBOT_QUESTION.search(said) is not None
+
+
 def _plain(text: str) -> str:
     """Return the visible text of an HTML fragment on one line."""
     htmltext._check_depth(text)

@@ -20,6 +20,8 @@ pytestmark = supported_html
 BOOT = "https://fixture.test/boot.js"
 CATALOG = "<main><p>Pear 8 EUR</p></main>"
 FALLBACK = "initial_html_content_fallback"
+HIDE = "<style>%s{display:none}</style>"
+HIDDEN = "<noscript>%s</noscript><p>Pear 8 EUR</p>" % HIDE
 FAILED = {"errors": ["unhandled_promise_rejection"]}
 
 
@@ -54,8 +56,12 @@ def shown(monkeypatch, body, after, mode="always", sheets=(), **capture):
      'document.querySelector("app-root").setAttribute("aria-hidden","true");'
      'document.body.insertAdjacentHTML("beforeend","<p role=dialog>We use cookies on this site. Accept all</p>")</script>',
      "Station 9\n\nWe use cookies on this site. Accept all\n"),
+    *((top + '<p>Pear 8 EUR</p><script>document.body.style.display="block";'
+       'document.querySelector("p").append(" today")</script>', "Pear 8 EUR today\n") for top in (
+           "<noscript>%s</noscript>" % HIDE % "body", "<noscript>%s</noscript>" % HIDE % "html", HIDE % "body")),
 ], ids=["module-fills-a-mount", "late-write-over-a-label", "page-without-text", "late-text-over-a-russian-label", "text-for-screen-readers", "text-behind-a-dialog",
-        "text-behind-a-dialog-without-marks", "text-behind-a-cookie-dialog"])
+        "text-behind-a-dialog-without-marks", "text-behind-a-cookie-dialog",
+        "body-hidden-in-noscript", "document-hidden-in-noscript", "body-hidden-by-a-style"])
 def test_auto_runs_the_scripts_of_a_page_without_its_record(monkeypatch, body, text):
     # GIVEN a page whose only record comes from its script
     boot = ok((("Content-Type", "text/javascript"),), b'document.querySelector("app-root").textContent="Station 9"')
@@ -448,6 +454,14 @@ def test_a_bare_notice_label_or_login_takes_no_place_of_a_loaded_text(monkeypatc
         "error and captcha on a page": (CATALOG, error + CAPTCHA, "always", {}, page_result("partial", FALLBACK, [FALLBACK], PEAR, "hcaptcha", asked)),
         "error and captcha in a shell": (shell, error + CAPTCHA, "auto", {}, page_result(
             "partial", "javascript_dom", ["captcha"], "Something went wrong\n\nPlease try again later.\n", "hcaptcha", asked)),
+        "price on a page with a hidden body": ("<html><body hidden><p>Pear 8 EUR</p>%s</body></html>" % boot, "<main><p>Pear 9 EUR</p></main>",
+                                               "auto", {}, new_text("Pear 9 EUR\n")),
+        "label on a page that hides its text without scripts": (HIDDEN % "body" + boot, label, "auto", {}, BACK),
+        "nothing on a page that hides its text without scripts": (HIDDEN % "body" + boot, "", "always", {}, DOUBT),
+        "captcha on a page that hides its text without scripts": (HIDDEN % "body" + boot, CAPTCHA, "auto", {}, page_result(
+            "partial", "static_html", ["captcha"], PEAR, "hcaptcha", asked)),
+        "scripts must not run on a page that hides its text without them": (HIDDEN % "body" + boot, label, False, {}, (
+            0, "static", "partial", "static_html", None, None, ["content_not_confirmed"], PEAR)),
         "scripts must not run": (shell, label, False, {}, (0, "static", "partial", "static_html", None, None, ["content_not_confirmed"], PEAR))}
 
     # AND demands for JavaScript or another browser, alone or beside words, words beside templates, and as controls bare templates
@@ -528,6 +542,43 @@ def test_a_bare_notice_label_or_login_takes_no_place_of_a_loaded_text(monkeypatc
     found, expected = outcomes(table, convert)
     # THEN the text stands for a mere notice, label or login, and every new word or number beside one still counts
     assert found == expected, "a page that says nothing must not hide the text that was there, and no new text may be lost for it"
+
+
+def test_scripts_of_a_page_that_hides_itself_run_only_if_nothing_else_can_be_printed(monkeypatch):
+    # GIVEN pages that hide their text, with a check, a label, data, an error status or a title, and scripts that would leave a price
+    boot, check = '<script src="/boot.js"></script>', "<h1>Checking your browser</h1>"
+    data = '<script type="application/ld+json">{"@type":"Article","articleBody":"Pear 8 EUR"}</script>'
+    guide = "<main><p>Our guide to Checking your browser</p>%s</main>"
+    empty = "URL page has no readable text without its scripts"
+    nothing = (1, empty, "scripts_not_started", False)
+    table = {
+        "frames": ("<html><head>%s</head><frameset><frame src=/a><frame src=/b></frameset></html>" % boot, "auto", 200, (
+            0, "https://fixture.test/a\n\nhttps://fixture.test/b\n", "scripts_not_started", False)),
+        "data": (HIDE % "body" + data + "<p>Fig 5 EUR</p>" + boot, "auto", 200, (0, PEAR, "scripts_not_started", False)),
+        "data behind a check in noscript": ("<noscript>%s</noscript>" % HIDE % "body" + data + check + boot, "auto", 200, (
+            0, PEAR, "scripts_not_started", False)),
+        "title": ("<title>Shop</title>" + HIDDEN % "body" + boot, "auto", 200, (0, "Shop\n", "scripts_not_started", False)),
+        "error status": (HIDDEN % "body" + boot, "auto", 403, (1, "URL HTTP status refused: 403", "scripts_not_started", False)),
+        "captcha": (HIDE % "body" + CAPTCHA + boot, "auto", 200, (
+            1, "URL page has no readable text, only a captcha or bot check: hcaptcha", "captcha", False)),
+        "scripts must not run": (HIDE % "body" + "<p>Pear 8 EUR</p>" + boot, False, 200, (1, empty, None, False)),
+        "guide that scripts show": (HIDE % "body" + guide % "" + boot, "always", 200, (0, "Pear 9 EUR\n", None, True)),
+        **{"%s behind %s" % (words, name): (top + "<p>%s</p>" % words + boot, "auto", 200, nothing)
+           for words in ("Checking your browser", "Are you a robot", "Verify you are human")
+           for name, top in (("noscript", "<noscript>%s</noscript>" % HIDE % "body"), ("a style", HIDE % "html"), ("an attribute", "<body hidden>"))}}
+
+    def convert(body, mode, status):
+        """Return exit code, text or reason, first cause and whether the scripts ran."""
+        serve(htmlurl, monkeypatch, {URL: page_hop(body) | {"status": status}})
+        played(monkeypatch, "<main><p>Pear 9 EUR</p></main>")
+        code, receipt, markdown = rendering_result(htmlurl._run_url(URL, render_js=mode, body_only=True))
+        acquisition = receipt["acquisition"]
+        return code, markdown or receipt["reason"], (acquisition["first_cause"] or {}).get("kind"), acquisition["engine"] is not None
+
+    # WHEN each is converted
+    found, expected = outcomes(table, convert)
+    # THEN what can be printed stands as before, and no check is answered
+    assert found == expected, "only a page without anything to print may run its scripts for that, and never those of a check"
 
 
 @native_supported

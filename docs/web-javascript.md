@@ -84,15 +84,15 @@ With nothing left or failed, the capture is `settled`, else `partial`.
 
 `errors` names each problem as `category`:
 
-- `script_execution_failed`: A script stopped with an error
+- `script_execution_failed`: A script failed
 - `javascript_callback_failed`: So did a timer or event function
-- `unhandled_promise_rejection`: A promise failed, unhandled
+- `unhandled_promise_rejection`: A promise failed
 - `promise_completion_unobservable`: A page with its own `Promise` still waits, or a request failed or added no text, and nothing else is known
 - `script_resource_failed`: A script file did not load
 - `ancillary_transport_failed`: A request failed or its answer was refused
 - `cors_denied`: Another site forbids the request
 - `request_options_unsupported`: A method, body or option is [not allowed](web-script-reference.md#requests-of-scripts), like POST with `--no-allow-post`
-- `request_headers_unsupported`: A header was refused
+- `request_headers_unsupported`: Header refused
 - `resource_encoding_unsupported`: A loaded file is binary, or not UTF-8 without a header that names its encoding
 - `csp_policy_unsupported`: BrewDoc ignores `Content-Security-Policy`
 - `ephemeral_storage_only`: Browser storage used
@@ -214,9 +214,9 @@ If scripts show only this, the summary wins:
 ## Hidden text and style sheets
 
 - Text hidden by `style`, `hidden` or `aria-hidden` is left out, except `slick` and `tiny-slider` slides and what an open dialog covers, even the rest of the page if that has text beside links and buttons (with `--article` only behind a notice or a few words).
-- `display` rules in `<style>` blocks count at 1,280 pixels width.
-- `--fetch-css` loads up to four linked sheets of the same site, 64 KiB together. If not all can be used: `partial`.
-- `<noscript>` is left out after scripts ran. Closed `<details>` are printed.
+- `display` rules in `<style>` blocks count at 1,280 pixels.
+- `--fetch-css` loads up to four sheets of its site, 64 KiB together, else `partial`.
+- `<noscript>` is left out after scripts ran. Text that only its style hides is printed if nothing else is: `partial`. Closed `<details>` are printed.
 
 ## Known problems
 
