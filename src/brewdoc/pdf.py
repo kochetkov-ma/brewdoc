@@ -26,10 +26,9 @@ def _from_header(path: Path):
 
 def _outline(document) -> list[tuple[int, str]]:
     """The bookmark list as (level, title) from level 1; pdfminer's own walk recurses once per entry."""
-    from brewdoc._vendor.pdfminer.pdftypes import PDFObjRef
+    from brewdoc._vendor.pdfminer.pdftypes import PDFObjRef, resolve1
     from brewdoc._vendor.pdfminer.psexceptions import PSException
     from brewdoc._vendor.pdfminer.utils import decode_text
-    from brewdoc._pdf_forms import _resolved
 
     waiting, seen, found = [(document.catalog.get("Outlines"), 0)], set(), []
     while waiting:
@@ -39,8 +38,8 @@ def _outline(document) -> list[tuple[int, str]]:
                 continue
             seen.add(item.objid)
         try:
-            entry = _resolved(item)
-            title = _resolved(entry.get("Title")) if isinstance(entry, dict) else None
+            entry = resolve1(item)
+            title = resolve1(entry.get("Title")) if isinstance(entry, dict) else None
         except PSException:
             continue                # a damaged entry is no evidence; the text itself is read without it
         if isinstance(title, bytes) and level:
@@ -53,19 +52,18 @@ def _outline(document) -> list[tuple[int, str]]:
 def _sound_tree(document) -> bool:
     """Take out of the page list what ends the copied reader: entries without a reference, boxes without numbers.
     False if it held one."""
-    from brewdoc._vendor.pdfminer.pdftypes import PDFObjRef
+    from brewdoc._vendor.pdfminer.pdftypes import PDFObjRef, resolve1
     from brewdoc._vendor.pdfminer.psparser import LIT
-    from brewdoc._pdf_forms import _resolved
 
     catalog, whole, nodes = document.catalog, True, {}
     top = {"Kids": [catalog.pop("Pages", None)]}
     waiting = [top]
     while waiting:
-        node = _resolved(waiting.pop())
+        node = resolve1(waiting.pop())
         if not isinstance(node, dict) or id(node) in nodes:
             continue
         nodes[id(node)] = node
-        kids = _resolved(node.get("Kids"))
+        kids = resolve1(node.get("Kids"))
         if isinstance(kids, list):
             whole = whole and all(isinstance(kid, PDFObjRef) for kid in kids)
             # The copied reader takes a bare number for the object of that number.
@@ -74,12 +72,12 @@ def _sound_tree(document) -> bool:
     catalog.update(zip(["Pages"], top["Kids"]))
     pages = [catalog]
     if not any(node.get("Type") is LIT("Page") for node in nodes.values()):     # then the reader takes every page object
-        objects = (_resolved(PDFObjRef(document, number)) for table in document.xrefs for number in table.get_objids())
+        objects = (resolve1(PDFObjRef(document, number)) for table in document.xrefs for number in table.get_objids())
         pages += [node for node in objects if isinstance(node, dict) and node.get("Type") is LIT("Page")]
     for node in [*nodes.values(), *pages]:
         for key, size in PAGE_SHAPE.items():
-            value = _resolved(node.get(key))
-            numbers = [_resolved(number) for number in (value if size > 1 and isinstance(value, list) else [value])]
+            value = resolve1(node.get(key))
+            numbers = [resolve1(number) for number in (value if size > 1 and isinstance(value, list) else [value])]
             if key in node and (len(numbers) < size or not all(isinstance(number, (int, float)) for number in numbers)):
                 whole = whole and value is None         # an entry without a value is as good as none
                 del node[key]

@@ -7,7 +7,7 @@ from __future__ import annotations
 import unicodedata
 from collections import defaultdict
 
-from brewdoc._vendor.pdfminer.pdftypes import PDFObjRef, PDFStream
+from brewdoc._vendor.pdfminer.pdftypes import PDFStream, resolve1
 from brewdoc._vendor.pdfminer.psexceptions import PSException
 from brewdoc._vendor.pdfminer.psparser import PSLiteral
 from brewdoc._vendor.pdfminer.utils import apply_matrix_pt, decode_text
@@ -56,23 +56,14 @@ class _Printed:
         return found
 
 
-def _resolved(value):
-    """The object behind a reference; None when references lead to each other instead of an object."""
-    for _ in range(8):
-        if not isinstance(value, PDFObjRef):
-            return value
-        value = value.resolve()
-    return None
-
-
 def _number(value) -> float:
-    value = _resolved(value)
+    value = resolve1(value)
     return value if isinstance(value, (int, float)) else 0
 
 
 def _text(value, printed: _Printed) -> str:
     """Decode a text string; a name prints as written."""
-    value = _resolved(value)
+    value = resolve1(value)
     if isinstance(value, PDFStream):
         raise ValueError("a value in a stream could unpack to any size")
     if isinstance(value, bytes):
@@ -87,8 +78,8 @@ def _field(widget: dict) -> dict:
     for _ in range(MAX_PARENTS):
         for key in ("FT", "V", "Ff", "Opt", "I"):
             if key in item:
-                found.setdefault(key, _resolved(item[key]))
-        item = _resolved(item.get("Parent"))
+                found.setdefault(key, resolve1(item[key]))
+        item = resolve1(item.get("Parent"))
         if not isinstance(item, dict):
             break
     return found
@@ -100,7 +91,7 @@ def _shown(field: dict, values: list[str], printed: _Printed) -> list[str]:
     if not isinstance(choices, list):
         return values
     if id(choices) not in options:
-        pairs = [item if isinstance(item, list) and len(item) == 2 else [item, item] for item in map(_resolved, choices[:MAX_FIELDS])]
+        pairs = [item if isinstance(item, list) and len(item) == 2 else [item, item] for item in map(resolve1, choices[:MAX_FIELDS])]
         # The list is kept with its texts, so that no other object can get its identity.
         options[id(choices)] = choices, [(_text(stored, printed), _text(shown, printed)) for stored, shown in pairs]
     pairs = options[id(choices)][1]
@@ -132,7 +123,7 @@ def _value(widget: dict, printed: _Printed) -> str:
 
 def _box(page, turn, rect) -> tuple[float, float, float, float] | None:
     """The rectangle of a widget from the page top; None without an area on the page."""
-    rect = _resolved(rect)
+    rect = resolve1(rect)
     if not isinstance(rect, list) or len(rect) != 4:
         return None
     points = [page.point2coord(apply_matrix_pt(turn, point)) for point in
@@ -214,7 +205,7 @@ def add_form_values(page, found: list[str], tables) -> None:
     damaged = "Page %d: a form value is damaged or stored as a stream; it is missing." % page.page_number
     unread = "Page %d: an annotation is damaged; if it is a form field, its value is missing." % page.page_number
     # `page.annots` resolves the whole object graph and never ends on tagged files.
-    entries = _resolved(page.page_obj.annots)
+    entries = resolve1(page.page_obj.annots)
     if not isinstance(entries, list):
         return
     left, low, right, high = page.page_obj.mediabox
@@ -225,8 +216,8 @@ def add_form_values(page, found: list[str], tables) -> None:
     for entry in entries[:MAX_ANNOTATIONS]:
         notice = unread             # links, notes and fields share this list; an unreadable entry does not tell its kind
         try:
-            widget = _resolved(entry)
-            if not isinstance(widget, dict) or getattr(_resolved(widget.get("Subtype")), "name", "") != "Widget":
+            widget = resolve1(entry)
+            if not isinstance(widget, dict) or getattr(resolve1(widget.get("Subtype")), "name", "") != "Widget":
                 continue
             notice = damaged
             if int(_number(widget.get("F"))) & (INVISIBLE | HIDDEN | NO_VIEW):
