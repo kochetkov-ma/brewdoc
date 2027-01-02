@@ -19,7 +19,7 @@ brewdoc --version
 brewdoc --self-check
 ```
 
-In the commands below replace `X.Y.Z` with the version you want. All versions: [changes](https://github.com/kochetkov-ma/brewdoc/blob/v0.19.0/CHANGELOG.md).
+In the commands below replace `X.Y.Z` with the version you want. All versions: [changes](https://github.com/kochetkov-ma/brewdoc/blob/v0.20.0/CHANGELOG.md).
 
 ## pip
 
@@ -27,7 +27,7 @@ macOS and Linux, in a folder of its own:
 
 ```sh
 python3.12 -m venv brewdoc-env
-brewdoc-env/bin/python -m pip install "brewdoc==0.19.0"
+brewdoc-env/bin/python -m pip install "brewdoc==0.20.0"
 brewdoc-env/bin/brewdoc report.pdf --out report.md
 ```
 
@@ -35,14 +35,14 @@ Windows PowerShell:
 
 ```powershell
 py -3.12 -m venv brewdoc-env
-.\brewdoc-env\Scripts\python.exe -m pip install "brewdoc==0.19.0"
+.\brewdoc-env\Scripts\python.exe -m pip install "brewdoc==0.20.0"
 .\brewdoc-env\Scripts\brewdoc.exe report.pdf --out report.md
 ```
 
 - **Update:** the same install command with `"brewdoc==X.Y.Z"`.
 - **Remove:** delete the folder `brewdoc-env`.
 - **`externally-managed-environment`:** the Python of your system refuses packages. Use the commands above or [uv](#uv).
-- **Container:** `RUN pip install brewdoc==0.19.0` in an image with Python 3.12.
+- **Container:** `RUN pip install brewdoc==0.20.0` in an image with Python 3.12.
 - `python -m brewdoc` works like `brewdoc`. Old commands with `brewdoc[render-js]` still work, the addition changes nothing.
 
 ## uv
@@ -52,13 +52,13 @@ Needs [uv](https://docs.astral.sh/uv/getting-started/installation/), which also 
 Run it once without installing:
 
 ```sh
-uvx --python 3.12 --from "brewdoc==0.19.0" brewdoc report.pdf --out report.md
+uvx --python 3.12 --from "brewdoc==0.20.0" brewdoc report.pdf --out report.md
 ```
 
 Install it as a command:
 
 ```sh
-uv tool install --python 3.12 "brewdoc==0.19.0"
+uv tool install --python 3.12 "brewdoc==0.20.0"
 uv tool update-shell
 ```
 
@@ -73,7 +73,7 @@ Open a new terminal, so that it finds the command.
 Needs [pipx](https://pipx.pypa.io/stable/how-to/install-pipx.html) and Python 3.12.
 
 ```sh
-pipx install --python 3.12 "brewdoc==0.19.0"
+pipx install --python 3.12 "brewdoc==0.20.0"
 pipx ensurepath
 ```
 
@@ -87,13 +87,13 @@ Open a new terminal, so that it finds the command.
 Needs Node.js 24.21 to 26. The package brings its own Python. Keep optional packages switched on, because the program is in one of them.
 
 ```sh
-npm install --global brewdoc@0.19.0
+npm install --global brewdoc@0.20.0
 ```
 
 Run it once without installing:
 
 ```sh
-npx --yes --package brewdoc@0.19.0 brewdoc report.pdf --out report.md
+npx --yes --package brewdoc@0.20.0 brewdoc report.pdf --out report.md
 ```
 
 - **Update:** `npm install --global brewdoc@X.Y.Z`
@@ -116,20 +116,20 @@ Download the archive for your system, check it and unpack it. Keep the whole fol
 macOS with Apple Silicon:
 
 ```sh
-curl -fLO "https://github.com/kochetkov-ma/brewdoc/releases/download/v0.19.0/brewdoc-0.19.0-macos-arm64.tar.gz"
-curl -fLO "https://github.com/kochetkov-ma/brewdoc/releases/download/v0.19.0/SHA256SUMS"
+curl -fLO "https://github.com/kochetkov-ma/brewdoc/releases/download/v0.20.0/brewdoc-0.20.0-macos-arm64.tar.gz"
+curl -fLO "https://github.com/kochetkov-ma/brewdoc/releases/download/v0.20.0/SHA256SUMS"
 shasum -a 256 --ignore-missing -c SHA256SUMS
-tar -xzf brewdoc-0.19.0-macos-arm64.tar.gz
+tar -xzf brewdoc-0.20.0-macos-arm64.tar.gz
 ./brewdoc/brewdoc report.pdf --out report.md
 ```
 
 Linux x64:
 
 ```sh
-curl -fLO "https://github.com/kochetkov-ma/brewdoc/releases/download/v0.19.0/brewdoc-0.19.0-linux-x64.tar.gz"
-curl -fLO "https://github.com/kochetkov-ma/brewdoc/releases/download/v0.19.0/SHA256SUMS"
+curl -fLO "https://github.com/kochetkov-ma/brewdoc/releases/download/v0.20.0/brewdoc-0.20.0-linux-x64.tar.gz"
+curl -fLO "https://github.com/kochetkov-ma/brewdoc/releases/download/v0.20.0/SHA256SUMS"
 sha256sum --ignore-missing -c SHA256SUMS
-tar -xzf brewdoc-0.19.0-linux-x64.tar.gz
+tar -xzf brewdoc-0.20.0-linux-x64.tar.gz
 ./brewdoc/brewdoc report.pdf --out report.md
 ```
 
@@ -138,8 +138,8 @@ Go on only if the check prints `OK` behind the archive name.
 Windows PowerShell:
 
 ```powershell
-$base = "https://github.com/kochetkov-ma/brewdoc/releases/download/v0.19.0"
-Invoke-WebRequest "$base/brewdoc-0.19.0-windows-x64.zip" -OutFile brewdoc.zip
+$base = "https://github.com/kochetkov-ma/brewdoc/releases/download/v0.20.0"
+Invoke-WebRequest "$base/brewdoc-0.20.0-windows-x64.zip" -OutFile brewdoc.zip
 Invoke-WebRequest "$base/SHA256SUMS" -OutFile SHA256SUMS
 (Get-FileHash brewdoc.zip).Hash.ToLower()
 Select-String "windows-x64.zip" SHA256SUMS
@@ -156,7 +156,7 @@ Go on only if the two long values are equal.
 
 ## Containers
 
-Every release has the file `install.sh`. It downloads the standalone program for the system, checks its SHA-256, runs its self-check and installs it. Copy the line for your image. Replace `X.Y.Z`, for example by `0.19.0`:
+Every release has the file `install.sh`. It downloads the standalone program for the system, checks its SHA-256, runs its self-check and installs it. Copy the line for your image. Replace `X.Y.Z`, for example by `0.20.0`:
 
 ```dockerfile
 # Debian and Ubuntu
@@ -213,4 +213,4 @@ DO NOT copy, port, translate or rewrite its code or algorithms. This is the rule
 
 The [LICENSE](LICENSE), PolyForm Shield 1.0.0, defines the legal rights and holds the exact terms.
 
-Up: [BrewDoc](README.md) · Next: [Command line](https://github.com/kochetkov-ma/brewdoc/blob/v0.19.0/docs/cli.md) · [Websites](https://github.com/kochetkov-ma/brewdoc/blob/v0.19.0/docs/web.md)
+Up: [BrewDoc](README.md) · Next: [Command line](https://github.com/kochetkov-ma/brewdoc/blob/v0.20.0/docs/cli.md) · [Websites](https://github.com/kochetkov-ma/brewdoc/blob/v0.20.0/docs/web.md)
