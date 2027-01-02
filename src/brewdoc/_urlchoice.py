@@ -346,7 +346,8 @@ class View:
     def is_bare_login(self) -> bool:
         """Tell whether this login page prints only the labels of its form, at least one."""
         try:
-            return says_only_login(self.html, self._lines(self.snapshot(uncover=True)[0]))
+            page = self.snapshot(uncover=True)[0]
+            return says_only_login(self.html, page, self._lines(page))
         except BrewdocError:
             return False  # Printing meets the same limit and names it.
 

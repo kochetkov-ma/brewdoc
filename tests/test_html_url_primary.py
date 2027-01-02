@@ -417,12 +417,17 @@ def test_a_bare_notice_label_or_login_takes_no_place_of_a_loaded_text(monkeypatc
         **{"label " + label: ("<main><p>%s</p></main>" % label, BACK, BACK) for label in (
             "Loading…", "Wird geladen…", "Wird geladen", "Bitte warten", "Cargando…", "Carregando...", "Chargement en cours…",
             "Загружается…", "Подождите")}}
-    members, ferry, password = (login_text(text + "\n") for text in ("Members only", "Ferry cancelled", "Password"))
+    members, ferry, password, closed = (login_text(text + "\n") for text in ("Members only", "Ferry cancelled", "Password", "# Closed"))
     logins = {
         "login without a word": (SIGN_IN % "", no_word, no_word),
         "login with a label": (SIGN_IN % "<label>Password</label>", BACK_LOGIN, BACK_LOGIN),
         "login with a text": (SIGN_IN % "" + "<p>Members only</p>", members, members),
         "login with a choice": (SIGN_IN % "<label><input type=radio>Ferry cancelled</label>", ferry, ferry),
+        "login with a label and its button": (
+            SIGN_IN.replace("</form>", "<button>Log in</button></form></main>").replace("<form>", "<main><form>") % "<label>Password</label>",
+            BACK_LOGIN, BACK_LOGIN),
+        **{"login with %s button of the same word" % kind: (SIGN_IN % "<h1>Closed</h1><button%s>Closed</button>" % state, closed, closed)
+           for kind, state in {"a hidden": " hidden", "a shown": ""}.items()},
         "login with a label and a captcha": (SIGN_IN % "<label>Password</label>" + CAPTCHA, password, password)}
     boot, shell = '<script src="/boot.js"></script>', "<p>Pear 8 EUR</p>" + ROOT
     table = {"%s, %s" % (name, kind): (body, after, mode, {}, expected)

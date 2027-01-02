@@ -7,7 +7,6 @@ from __future__ import annotations
 import re
 from bisect import bisect_left
 from collections import Counter
-from collections.abc import Iterator
 from functools import cache
 from urllib.parse import urlsplit
 
@@ -383,35 +382,43 @@ def leaves_only_notice(snapshot: bytes, lines: list[str]) -> bool:
     return True
 
 
-def _field_labels(body) -> Iterator[str]:
-    """Yield what a login form says about itself: the short names of its text fields and submit buttons, and its title."""
-    named = {node.attributes["id"]: node for node in body.css("input[id]")}
-    for label in body.css("label"):
-        name, field = label.attributes.get("for"), label.css_first("input, select, textarea")
-        if name:
-            field = named.get(name)
-        elif field is None:
-            field = label.next
-            while field is not None and field.tag == "-text" and not field.text().strip():
-                field = field.next
-        if field is not None and field.tag == "input" and (field.attributes.get("type") or "text").lower() in _TYPED:
-            yield label.text(separator=" ")
-    for button in body.css("form button, form input[type=submit i]"):
-        if button.tag == "input" or (button.attributes.get("type") or "submit").lower() == "submit":
-            yield button.text(separator=" ") or button.attributes.get("value") or ""
-    yield from (text for title in body.css("form legend, " + ", ".join("form h%d" % level for level in range(1, 7)))
-                if " ".join((text := title.text(separator=" ")).lower().split()) in _LOGIN_TITLES)
+def _login_names(body) -> dict[int, bool]:
+    """Return the `mem_id` of each element that names a login form: True for the label of a shown text field, False for a title."""
+    fields, ids, hidden, names = set(), set(), {}, {}
+    for field in body.css("form input"):
+        if (field.attributes.get("type") or "text").lower() in _TYPED and not _inherited(
+                field, hidden, lambda node: htmltext._hidden(node) or None):
+            fields.add(field.mem_id)
+            ids.add(field.attributes.get("id"))
+    for label in body.css("form label"):
+        name, field = label.attributes.get("for"), label.css_first("input, select, textarea") or label.next
+        while field is not None and field.tag == "-text" and not field.text().strip():
+            field = field.next
+        if name in ids if name else field is not None and field.mem_id in fields:
+            names[label.mem_id] = True
+    return names | {title.mem_id: False for title in body.css("form legend, " + ", ".join("form h%d" % level for level in range(1, 7)))}
 
 
-def says_only_login(html: str, lines: list[str]) -> bool:
-    """Tell whether a login page without a captcha prints a word and nothing but the labels of its form."""
+def says_only_login(html: str, snapshot: bytes, lines: list[str]) -> bool:
+    """Tell whether a login page without a captcha prints a word and nothing but the labels, title and login button of its form."""
     if any(_loaded_captcha(htmltext.LexborHTMLParser(html), html.lower)):
         return False
-    body = _page_body(html)
-    if len(body.text()) > _TEXT_LIMIT:  # Each of many nested labels would read all of it.
+    body = _page_body(snapshot)
+    if body is None or len(body.text()) > _TEXT_LIMIT:
         return False
-    words = Counter(re.findall(r"\w+", " ".join(map(_plain, lines)).lower()))
-    labels = Counter(word for text in _field_labels(body) if _is_label(text) for word in re.findall(r"\w+", text.lower()))
+    names, said, contexts, hidden = _login_names(body), {}, {}, {}
+    for button in body.css("form button"):
+        if htmltext._contextual_button(button, contexts) and not _inherited(button.parent, hidden, lambda node: htmltext._hidden(node) or None):
+            names[button.mem_id], said[button.mem_id] = False, button.text(separator=" ")  # Other buttons are not printed.
+    for node in _page_nodes(body):
+        if node.tag == "-text" and any(map(str.isalnum, text := node.text())):
+            home = next((parent.mem_id for parent in htmltext._ancestors(node) if parent.mem_id in names), None)
+            said[home] = said.get(home, "") + " " + text
+    if not all(home in names and (_is_label(text) if names[home] else " ".join(text.lower().split()) in _LOGIN_TITLES)
+               for home, text in said.items()):
+        return False
+    # A printed word of anything else, such as the name of a picture, is content.
+    words, labels = (Counter(re.findall(r"\w+", " ".join(texts).lower())) for texts in (map(_plain, lines), said.values()))
     return bool(words) and words <= labels
 
 
