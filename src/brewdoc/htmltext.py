@@ -10,7 +10,7 @@ from pathlib import Path
 from urllib.parse import unquote
 
 from brewdoc._formula import formula_tex, linear_formula
-from brewdoc._html_encoding import _decode_html
+from brewdoc._html_encoding import _decode_file, _decode_html
 from brewdoc._htmldepth import _DEPTH_LIMIT, _ELEMENT_LIMIT, _check_depth
 from brewdoc._html_runtime import LexborHTMLParser, _PARSER_ERROR, _SUPPORTED_RUNTIME
 from brewdoc._htmltree import (_BLOCK_DISPLAYS, _BLOCKS, _BREAKS, _CONTROLS, _EXCLUDED, _HEADINGS, _LANDMARK_ROLES,
@@ -1394,6 +1394,12 @@ def _html_content(decoded_text: str, tally: dict, *, article: bool = False,
     return title, blocks
 
 
+def _mostly_replaced(blocks: list) -> bool:
+    """Tell whether U+FFFD make up at least as much of the printed text as letters and digits. Link targets do not count."""
+    shown = re.sub(r"\]\([^()]*+\)", "", "".join("".join(line) for _kind, lines, _prefix in blocks for line in lines or ()))
+    return shown.count("\ufffd") >= sum(map(str.isalnum, shown))
+
+
 def _render_html(path: Path, _sheets=None, *, article: bool = False, links: bool = True, _content: tuple | None = None) -> Rendered:
     """Render one static chapter, or explicitly refuse an unavailable HTML prerequisite."""
     tally = new_tally()
@@ -1402,7 +1408,7 @@ def _render_html(path: Path, _sheets=None, *, article: bool = False, links: bool
             raw = source.read(_INPUT_BYTE_LIMIT + 1)
         if len(raw) > _INPUT_BYTE_LIMIT:
             raise BrewdocError("HTML input byte limit exceeded: %d" % _INPUT_BYTE_LIMIT)
-        text, charset, source = _decode_html(raw)
+        text, charset, source = _decode_file(raw)
         if source == "fallback":
             tally["charset_fallback"] = charset
         if _content:
@@ -1410,6 +1416,8 @@ def _render_html(path: Path, _sheets=None, *, article: bool = False, links: bool
             tally.update(counted)
         else:
             title, blocks = _html_content(text, tally, article=article, links=links)
+        if "\ufffd" in text and _mostly_replaced(blocks):
+            _decode_html(raw)  # Refuses with its own reason what only `_decode_file` let pass.
     selected = article and "article_fallback" not in tally
     omissions = ((ARTICLE_OMISSION,) if selected else ()) + (() if links else (LINKS_OMISSION,))
     rendered = _assemble(path, ROUTE.name, ROUTE.unit_kind, 1, [(1, title, blocks)], tally,

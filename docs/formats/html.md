@@ -119,9 +119,9 @@ The first rule that fits decides:
 4. In a page of ASCII bytes with the escape codes of ISO-2022-JP: a `<meta>` there that names this set in a `<template>` or behind a script without an end, or a later `<meta>` in the first 16 KiB.
 5. UTF-8.
 
-Like browsers, BrewDoc does not read ISO-2022-KR, ISO-2022-CN and HZ. If rule 2 or 3 finds one of them, it refuses the page, or with `--url` prints that text as `�`. Anywhere else such a label does not count if the bytes are valid UTF-8: the codes print as they are.
+As in browsers, ISO-2022-KR, ISO-2022-CN and HZ are not read. The codes print as `�` if rule 2 or 3 finds one. If no rule fits and control characters pass 2%, a `<meta>` for one in the first 16 KiB or the Korean `ESC $ ) C` is enough. Such a file without codes or with no more letters and digits than `�` is refused. In other UTF-8 the codes print unchanged.
 
-A label for a single-byte character set gives way when the text is valid UTF-8. When UTF-8 does not fit either, BrewDoc looks for a later `<meta>` in the first 16 KiB, then for one in a `<template>` or, if it fits, behind such a script, and then guesses between Windows-1252, Windows-1251 and KOI8-R from the bytes. A guess stands in the receipt as `charset_fallback`. If the server names an unknown character set, BrewDoc does not guess. Text that fits no rule is refused, but [printed with `�`](../web.md) with `--url`.
+A label for a single-byte character set gives way when the text is valid UTF-8. If UTF-8 does not fit, BrewDoc looks for a later `<meta>` in the first 16 KiB, then for one in a `<template>` or, if it fits, behind such a script, then guesses between Windows-1252, Windows-1251 and KOI8-R. A guess stands in the receipt as `charset_fallback`. If the server names an unknown set, nothing is guessed. Text that fits no rule is refused, but [printed with `�`](../web.md) with `--url`.
 
 ### Escaping
 
