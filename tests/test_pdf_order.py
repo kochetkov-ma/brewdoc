@@ -200,6 +200,15 @@ def heads(pages, kept):
              + selfcheck._text_op(72, 500, "Body") for pairs in pages], [[*lines, "Body"] for lines in kept])
 
 
+PLAN = "The harvest plan names every field, its crop and the week in which it is cut."
+
+
+def tiny(texts):
+    """Pages with one long line each in the top margin, set small enough to fit, and their expected lines."""
+    return (["BT /F1 0.2 Tf 1 0 0 1 60 760 Tm (%s) Tj ET\n" % text + selfcheck._text_op(60, 500, PLAN) for text in texts],
+            [[text, PLAN] for text in texts])
+
+
 REPORT_ONCE = [["Harbour report"], [], []]
 MARGINS = {
     "page numbers": (feet(["1", "2", "3"], [[], [], []]), (0, 3)),
@@ -209,6 +218,9 @@ MARGINS = {
     "pairs on one page": (heads([PAIRS], [[" ".join(pair) for pair in PAIRS]]), (0, 0)),
     "unit on every page": (heads([[("Unit", "(%)")]] * 3, [["Unit (%)"]] * 3), (0, 0)),
     "values that grow with the page": (heads([[("Total", "101")], [("Total", "102")], [("Total", "103")]], [["Total 101"], ["Total 102"], ["Total 103"]]), (0, 0)),
+    "number longer than Python reads": (tiny(["7" * 4301]), (0, 0)),
+    "more numbers than a head has": (tiny(["7-" * 50 + str(at) for at in (1, 2, 3)]), (0, 0)),
+    "page number behind 49 others": ((tiny(["7-" * 49 + str(at) for at in (1, 2, 3)])[0], [[PLAN]] * 3), (3, 0)),
     "page number before the head": (heads([[(str(at), "Harbour report")] for at in (3, 4, 5)], REPORT_ONCE), (2, 3)),
     "page number behind the head": (heads([[("Harbour report", "%d / 12" % at)] for at in (1, 2, 3)], REPORT_ONCE), (2, 3)),
 }

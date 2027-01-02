@@ -28,6 +28,7 @@ from brewdoc.common import _ascii_notation
 MAX_RISE = 2 / 3         # in sizes of the larger sign: small text further over or under it is a label
 PAGE_NUMBER_RE = re.compile(r"^(?:page\s+)?\d+(?:\s*(?:of|/)\s*\d+)?$", re.I)
 COUNTED_RE = re.compile(r"(?!(?:pages?|p|pp|seite|s)\b)\b[^\W\d]+[.:]?\s*$", re.I)  # `No. 1001` numbers a document, `Page 7` a page
+MAX_COUNTERS = 50        # each number of a margin line costs a copy of the line; a line of more stays text
 REPEATS_AS_HEAD = 3      # a first/last line this many pages share is furniture, not content
 
 
@@ -678,7 +679,8 @@ def furniture(margins: list[list[Line]]) -> tuple[set[int], set[int]]:
             found.add(id(line))
         if any(map(str.isalpha, text)):
             groups[text, None].append(line)
-        for number in re.finditer(r"\d+", text):
+        numbers = list(re.finditer(r"(?<!\d)\d{1,99}(?!\d)", text))      # Python refuses to read one of 4,301 digits
+        for number in numbers if len(numbers) <= MAX_COUNTERS else ():
             before = text[:number.start()]
             if not COUNTED_RE.search(before):
                 groups[before + "#" + text[number.end():], int(number[0]) - line.page].append(line)
