@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import base64
 import gc
-import io
 import logging
 import re
 import zlib
@@ -15,8 +14,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 
 from brewdoc._vendor.pdfminer.ascii85 import asciihexdecode, end_re, start_re
-from brewdoc._vendor.pdfminer.lzw import LZWDecoder
-from brewdoc._vendor.pdfminer.pdftypes import PDFObjRef, PDFStream, int_value
+from brewdoc._vendor.pdfminer.pdftypes import PDFObjRef, PDFStream, int_value, resolve1
 from brewdoc._vendor.pdfminer.psparser import PSKeyword, PSLiteral
 from brewdoc._vendor.pdfminer.utils import apply_png_predictor, apply_tiff_predictor
 
@@ -67,8 +65,8 @@ def _bounded_runlength(data: bytes, limit: int) -> bytes:
     raise BrewdocError("PDF RunLength stream has no end marker")
 
 
-def _bounded_lzw(data: bytes, limit: int, early_change) -> bytes:
-    """Decode PDF LZW with a bounded table and output, requiring its end marker; EarlyChange may be `1.5` or `(1)`."""
+def _bounded_lzw(data: bytes, limit: int, early_change, *, whole: bool = True) -> bytes:
+    """Decode PDF LZW with a bounded table and output; `whole` requires its end marker. EarlyChange may be `1.5` or `(1)`."""
     try:
         early_change = int(early_change)
     except (TypeError, ValueError, OverflowError):
@@ -91,6 +89,8 @@ def _bounded_lzw(data: bytes, limit: int, early_change) -> bytes:
             item = table[code]
         elif code == len(table) and previous:
             item = previous + previous[:1]
+        elif previous and not whole:
+            return bytes(output)
         else:
             raise BrewdocError("PDF LZW stream has an invalid code")
         if len(output) + len(item) > limit:
@@ -101,7 +101,9 @@ def _bounded_lzw(data: bytes, limit: int, early_change) -> bytes:
             if width < 12 and len(table) == (1 << width) - early_change:
                 width += 1
         previous = item
-    raise BrewdocError("PDF LZW stream has no end marker")
+    if whole:
+        raise BrewdocError("PDF LZW stream has no end marker")
+    return bytes(output)
 
 
 def _bounded_ascii85(data: bytes, limit: int) -> bytes:
@@ -306,17 +308,6 @@ def _admit_stream(stream, context, location):
     return data
 
 
-def _page_lzw(data: bytes, limit: int) -> bytes:
-    """Decode LZW as pdfminer does, but stop at the limit and at the largest table that a code can reach."""
-    decoder, output = LZWDecoder(io.BytesIO(data)), bytearray()
-    for item in decoder.run():
-        output += item
-        if len(output) > limit:
-            raise _StreamLimit("PDF decoded stream exceeds its remaining byte allowance")
-        del decoder.table[4096:]
-    return bytes(output)
-
-
 def _page_flate(data: bytes, limit: int) -> bytes:
     """Inflate as pdfminer does: damage in the last three bytes loses only what follows, other damage loses all."""
     try:
@@ -374,7 +365,8 @@ def _page_step(data: bytes, name, parameter: dict, limit: int) -> bytes:
     if kind in ("FlateDecode", "Fl"):
         return _page_flate(data, limit)
     if kind in ("LZWDecode", "LZW"):
-        return _page_lzw(data, limit)
+        # pdfminer needs no end marker; an unreadable EarlyChange counts as its default.
+        return _bounded_lzw(data, limit, int(resolve1(parameter.get("EarlyChange", 1)) != 0), whole=False)
     if kind in ("RunLengthDecode", "RL"):
         return _bounded_runlength(data + b"\x80", limit)       # pdfminer needs no end marker
     if kind in ("ASCII85Decode", "A85"):

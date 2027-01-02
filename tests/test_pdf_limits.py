@@ -226,12 +226,20 @@ def test_page_data_within_the_limit_still_converts(tmp_path, monkeypatch):
 
 CIRCLE = b"7 0 R"                                  # object 7 of these files holds only this reference to itself
 PLAN = (0, "pdf rendered: 1 pages, 0 tables, 1 text regions, 0 column splits", "Harvest plan\n")
+USD = b"BT /F1 12 Tf 72 700 Td (Total USD 1) Tj ".ljust(255) + b"(00) Tj ET\n"      # the end needs codes of ten bits
+LATE = b"BT /F1 12 Tf 72 600 Td (Balance 900 EUR) Tj ET\n"
+EARLY = b"/Filter /LZWDecode /DecodeParms << /EarlyChange %s >>"
 ODD = {
     "unused-form-is-a-circle": (document(b"/XObject << /X 7 0 R >>", o7=CIRCLE), PLAN),
     "unused-form-is-a-circle-of-two": (document(b"/XObject << /X 7 0 R >>", o7=b"8 0 R", o8=CIRCLE), PLAN),
     "drawn-form-is-a-circle": (document(b"/XObject << /X 7 0 R >>", o4=_stream(TEXT + b"/X Do\n"), o7=CIRCLE), PLAN),
     "unused-color-space-is-a-circle": (document(b"/ColorSpace << /C 7 0 R >>", o7=CIRCLE), PLAN),
     "font-encoding-is-a-circle": (document(o5=HELVETICA % b"/Encoding 7 0 R", o7=CIRCLE), PLAN),
+    "lzw-early-change-0": (document(o4=_stream(lzw([256, *USD, 257], 0), EARLY % b"0")), (*PLAN[:2], "Total USD 100\n")),
+    "lzw-early-change-1": (document(o4=_stream(lzw([256, *USD, 257]), EARLY % b"1")), (*PLAN[:2], "Total USD 100\n")),
+    "lzw-early-change-is-a-word": (document(o4=_stream(lzw([256, *USD, 257]), EARLY % b"/bad")), (*PLAN[:2], "Total USD 100\n")),
+    "lzw-codes-behind-the-end": (document(o4=_stream(lzw([256, *TEXT, 257, 256, *LATE, 257]), b"/Filter /LZWDecode")), PLAN),
+    "lzw-starts-with-an-unknown-code": (document(o4=_stream(b"\xff\xff", b"/Filter /LZWDecode")), (1, "PDF LZW stream has an invalid code", "")),
 }
 
 
