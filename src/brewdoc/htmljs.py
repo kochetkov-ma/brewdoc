@@ -385,9 +385,12 @@ def _host_response(request, fetch, document_url, base_url, allow_post=True):
             try:
                 body = _decode_bytes(body, named[1] if named else None)
             except BrewdocError:
-                from ._urlmedia import _holds_binary  # The worker, which starts for each page, never needs it.
+                from ._urlmedia import _CONTROL, _holds_binary  # The worker, which starts for each page, never needs it.
                 # Binary data keeps its bytes. What may be text is refused, because a script would show wrong letters.
-                if kind != 'api' or _TEXT_TYPE.search(media) or not _holds_binary(body):
+                # Messages can be short: under a binary label one byte that no text has is enough.
+                labelled = not named and re.match(r'(?i)application/octet-stream\s*(?:;|$)', media)
+                binary = _holds_binary(body) or labelled and _CONTROL.search(body.decode('latin1'))
+                if kind != 'api' or _TEXT_TYPE.search(media) or not binary:
                     return {'error': 'resource_encoding_unsupported'}
                 body, letters = '', base64.b64encode(body).decode('ascii')
     if not isinstance(body, str) or len(body.encode('utf-8')) > (_BODY_LIMIT if kind == 'api' else SCRIPT_LIMIT):

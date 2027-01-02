@@ -263,12 +263,15 @@ def test_request_gives_its_answer_in_the_type_that_the_page_asked_for():
 
 OTHER = "https://other.test/"
 NO_TEXT = "application/octet-stream", b"\0\0\0\0\2\xff\xe9"
+SHORT = b"\x08\x96\x01ok"  # A message of a chat. Only its label and two control bytes show that it is no text.
 MENU = '{"name":"Café","price":"1 €"}'.encode("cp1252")
 DATA = {  # address: (content type, body, other headers)
     SITE + "binary": NO_TEXT, OTHER + "closed": NO_TEXT,
     OTHER + "open": (*NO_TEXT, ("Access-Control-Allow-Origin", "*"), ("X-Own", "1")),
     SITE + "zero": ("text/plain", "a\0é".encode()), SITE + "marked": ("text/plain", b"\xef\xbb\xbfA"),
     SITE + "latin": ("text/plain; charset=windows-1252", b"\xe9\x00"), SITE + "wide": ("text/plain", b"\xff\xfeA\x00"),
+    SITE + "short": ("Application/Octet-Stream ;v=1", SHORT), SITE + "short-named": ("application/octet-stream; charset=utf-8", SHORT),
+    SITE + "short-other": ("application/octet-stream-v2", SHORT), SITE + "short-bare": ("", SHORT),
     SITE + "menu": ("application/json", MENU), SITE + "gbk": ("text/plain; charset=gbk", "中文".encode("gbk")),
 }
 READERS = """const list=data=>String([...new Uint8Array(data)]),give=work=>work().then(out,()=>out('error')),
@@ -291,12 +294,15 @@ BYTES = {  # name: (code, what it gets)
     "stream-after-a-read": ("give(async()=>{const read=s=>s.getReader().read().then(part=>list(part.value),e=>e.name),seen=[];for(const early of [false,true])for(const make of [()=>fetch('/binary'),()=>new Response('ab')]){"
                             "const a=await make(),b=a.clone(),body=early&&a.body;seen.push(list(await a.bytes()),await read(body||a.body),await read(b.body),await b.bytes().catch(e=>e.name))}return seen})",
                             ["0,0,0,0,2,255,233", "TypeError", "0,0,0,0,2,255,233", "TypeError", "97,98", "TypeError", "97,98", "TypeError"] * 2),
+    "short-message": (AS_BYTES.replace("binary", "short"), "8,150,1,111,107"),
     "xhr-arraybuffer": ("ask('arraybuffer',list)", "0,0,0,0,2,255,233"),
     "xhr-blob": ("ask('blob',b=>[b.size,b.type])", [7, "application/octet-stream"]),
     "other-site": ("give(async()=>{const a=await fetch('https://other.test/open');return[list(await a.arrayBuffer()),a.headers.get('x-own')]})",
                    ["0,0,0,0,2,255,233", None]),
 }
 UNCHANGED = {
+    "short-messages-as-text-or-under-other-labels": ("give(()=>Promise.all([fetch('/short').then(a=>a.text()),...['-named','-other','-bare'].map(name=>fetch('/short'+name).then(a=>a.arrayBuffer()))]"
+                                                     ".map(read=>read.then(list,()=>'refused'))))", ["refused"] * 4),
     "text": (AS_TEXT, "error"), "json": ("give(async()=>(await fetch('/binary')).json())", "error"),
     "text-in-an-unnamed-encoding": ("give(()=>Promise.all([a=>a.arrayBuffer().then(b=>new TextDecoder().decode(b)),a=>a.blob().then(b=>b.text()),"
                                     "a=>new Response(a.body).json(),a=>a.text()].map(read=>fetch('/menu').then(read).catch(()=>'refused'))))", ["refused"] * 4),
