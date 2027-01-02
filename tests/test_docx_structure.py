@@ -646,6 +646,19 @@ def test_docx_chart_values_become_a_table_only_in_body_paragraphs(tmp_path, name
     assert actual == results, "chart values must stand under their own series or not at all"
 
 
+@pytest.mark.parametrize("member", ["word/charts/rChart.xml", "word/_rels/document.xml.rels"])
+def test_docx_chart_with_two_members_of_one_name_keeps_its_line(tmp_path, member):
+    # GIVEN a document that holds the part or the relationships of its chart a second time
+    path = word(tmp_path / "sample.docx", par(charted()), charts=[("rChart", SIMPLE, "Internal")])
+    with zipfile.ZipFile(path, "a") as package, pytest.warns(UserWarning, match="Duplicate name"):
+        package.writestr(member, package.read(member))
+    # WHEN it is rendered
+    markdown, tally = docx._render_doc(path)[:2]
+    # THEN neither copy counts as the chart
+    assert (markdown[markdown.index('<a id="brewdoc-chapter-000001"></a>'):], tally["tables"]) == (
+        expected([LINE])[0], 0), "a chart with two candidates must not show the values of one"
+
+
 def test_docx_resolves_only_the_charts_that_a_drawing_shows(tmp_path, monkeypatch):
     # GIVEN a document with one shown and two unused charts
     resolved, resolve = [], common._resolve_ooxml_part

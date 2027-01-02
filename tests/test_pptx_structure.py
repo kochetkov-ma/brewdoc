@@ -600,6 +600,17 @@ def test_pptx_chart_values_become_a_table(tmp_path):
     assert actual == results, "chart values must stand under their own series or not at all"
 
 
+def test_pptx_chart_with_two_members_of_one_name_keeps_its_line(tmp_path):
+    # GIVEN a presentation that holds the part of its chart twice, with different values
+    path = deck(tmp_path, charted(), relations=[TO_CHART], parts={CHART_PART: SIMPLE})
+    with zipfile.ZipFile(path, "a") as package, pytest.warns(UserWarning, match="Duplicate name"):
+        package.writestr(CHART_PART, OTHER)
+    # WHEN it is rendered
+    rendered = _render_presentation(path)
+    # THEN neither copy counts as the chart
+    assert (text_of(rendered), rendered[1]["tables"]) == (LINE + "\n", 0), "two candidates must not show the values of one"
+
+
 @pytest.mark.parametrize("limit", ["consumed_bytes", "total_elements", "total_characters"])
 def test_pptx_charts_never_use_up_the_limits_of_later_slides(tmp_path, monkeypatch, limit):
     # GIVEN two slides with a chart each under the same relationship id, and a layout that numbers their text

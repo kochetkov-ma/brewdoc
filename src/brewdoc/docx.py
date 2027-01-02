@@ -19,7 +19,7 @@ from brewdoc._symbols import symbol_text
 from brewdoc.common import (CONTENTS, OBJECT_KINDS, OBJECT_OMISSION, STYLE_OMISSION, UNDESCRIBED, UNNAMED, UNPRINTED,
                             BrewdocError, Rendered, Route, TextRun, _AddedCells, _alternate_branches, _assemble,
                             _chart_targets, _check_zip_members, _flat_list, _link_tokens, _list_marker,
-                            _local_name, _note_blocks, _object_line, _opc_main_part, _optional_xml_part,
+                            _local_name, _member_count, _note_blocks, _object_line, _opc_main_part, _optional_xml_part,
                             _part_at_objects, _plain_line, _relationship_part, _resolve_ooxml_part, _run_label,
                             _run_text, _source_lines, _xml_part, _ZipBudget, new_tally, reading)
 
@@ -154,7 +154,8 @@ class _Document:
         self.added = _AddedCells()
         optional: dict[str, Element | None] = {}
         relationships = self._resolve(package, part, root, budget)
-        self.charts = _chart_targets(relationships, part)         # by relationship id
+        single = _member_count(package, _relationship_part(part), budget) == 1
+        self.charts = _chart_targets(relationships, part) if single else {}         # by relationship id
         for relationship in relationships:
             kind = relationship.get("Type", "").rpartition("/")[2]
             if kind not in ("styles", "numbering", "footnotes", "endnotes") or kind in optional:

@@ -9,7 +9,7 @@ from collections.abc import Callable, Iterable
 from xml.etree.ElementTree import Element
 
 from brewdoc._number_format import format_number, parse_format
-from brewdoc.common import (_COMPATIBILITY, BrewdocError, _AddedCells, _local_name, _optional_xml_part,
+from brewdoc.common import (_COMPATIBILITY, BrewdocError, _AddedCells, _local_name, _member_count, _optional_xml_part,
                             _resolve_ooxml_part, _ZipBudget)
 
 FILE_CHART_CELLS = 200_000    # all printed charts of a file: the last index of each times its series
@@ -114,7 +114,8 @@ def fill_charts(units: list[tuple[int, str, list[tuple]]], package: zipfile.ZipF
                 part = ""
                 try:
                     part = _resolve_ooxml_part(*block[1])
-                    if part in refused:           # the room only shrinks, so do not read it again
+                    # The room only shrinks, so do not read a refused part again. Two of one name are ambiguous.
+                    if part in refused or _member_count(package, part, budget) != 1:
                         continue
                     rows = chart_rows(_optional_xml_part(package, part, budget), added, room, letters)
                 except (BrewdocError, ValueError):    # the line of the chart stands before this block
