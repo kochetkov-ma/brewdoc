@@ -214,28 +214,28 @@ def _book(contents, shared, last, form=GOOD):
 
 WORDS = b"BT /F 1 Tf (%s) Tj ET "
 CUT = GOOD + b"\xf4 "
-# file, limits, (text of each page, broken streams that the gap names)
+# file, limits, (page, page of an older revision and text, broken streams that the gap names)
 CROWDED = {
-    "broken-stream-on-16-pages": (_book([4] * 16 + [5], CUT, WORDS % b"Last" + CUT), None, ([(17, "Last\n")], {4, 5})),
+    "broken-stream-on-16-pages": (_book([4] * 16 + [5], CUT, WORDS % b"Last" + CUT), None, ([(17, None, "Last\n")], {4, 5})),
     "broken-filter-on-16-pages": (
-        _book([4] * 16 + [5], _picture(b"0g02>", b"/F /AHx "), WORDS % b"Last" + CUT), None, ([(17, "Last\n")], {4, 5})),
-    "broken-form-on-8-pages": (_book([4] * 8 + [5], b"/A Do ", WORDS % b"Last" + CUT, CUT), None, ([(9, "Last\n")], {5, 6})),
+        _book([4] * 16 + [5], _picture(b"0g02>", b"/F /AHx "), WORDS % b"Last" + CUT), None, ([(17, None, "Last\n")], {4, 5})),
+    "broken-form-on-8-pages": (_book([4] * 8 + [5], b"/A Do ", WORDS % b"Last" + CUT, CUT), None, ([(9, None, "Last\n")], {5, 6})),
     "pictures-above-the-report-limit": (
         _book([4, 5, 5], WORDS % b"First" + GOOD * 200 + _picture(b"0g02>", b"/F /AHx "), WORDS % b"Later"),
-        {"report_bytes": 300_000}, ([(1, "First\n"), (2, "Later\n"), (3, "Later\n")], {4})),
+        {"report_bytes": 300_000}, ([(1, None, "First\n"), (2, None, "Later\n"), (3, None, "Later\n")], {4})),
     "operators-above-the-record-limit": (
         _book([4, 5, 5], WORDS % b"First" + b"q Q " * 2_125 + _picture(b"0g02>", b"/F /AHx "), WORDS % b"Later"),
-        {"records": 25_000}, ([(1, "First\n"), (2, "Later\n"), (3, "Later\n")], {4})),
+        {"records": 25_000}, ([(1, None, "First\n"), (2, None, "Later\n"), (3, None, "Later\n")], {4})),
     "pictures-above-the-record-limit": (
         _book([4, 5, 5], WORDS % b"First" + GOOD * 200 + b"q Q " * 1_500 + _picture(b"0g02>", b"/F /AHx "), WORDS % b"Later"),
-        {"records": 25_000}, ([(1, "First\n"), (2, "Later\n"), (3, "Later\n")], {4})),
+        {"records": 25_000}, ([(1, None, "First\n"), (2, None, "Later\n"), (3, None, "Later\n")], {4})),
     "pictures-before-a-wrong-parameter": (
         _book([4, 5, 5], WORDS % b"First" + GOOD * 200 + b"q Q " * 1_500 + _picture(LZW, REFUSED["lzw-parameter-is-a-name"][0]),
-              WORDS % b"Later"), {"records": 25_000}, ([(1, "First\n"), (2, "Later\n"), (3, "Later\n")], {4})),
+              WORDS % b"Later"), {"records": 25_000}, ([(1, None, "First\n"), (2, None, "Later\n"), (3, None, "Later\n")], {4})),
     "broken-stream-on-4-pages-before-an-older-version": (
         _table_revision(_book([4] * 4, WORDS % b"Old", b""), [
             (4, 0, _stream(WORDS % b"New" + b"q Q " * 1_000 + _picture(b"0g02>", b"/F /AHx ")))])[0],
-        {"records": 25_000}, ([(page, "New\n") for page in range(1, 5)] + [(None, "Old\n")] * 4, {4})),
+        {"records": 25_000}, ([(page, None, "New\n") for page in range(1, 5)] + [(None, page, "Old\n") for page in range(1, 5)], {4})),
 }
 
 
@@ -247,7 +247,8 @@ def test_a_crowded_part_hides_neither_page_text_nor_another_broken_stream(tmp_pa
         """Return the page texts and the streams that the gap names."""
         path.write_bytes(source)
         report, _payloads = _inspect_document(path, _limits=limits)
-        texts = [(item["location"].get("page"), item["text"]) for item in report["findings"] if item["kind"] == "pdf-page-text"]
+        texts = [(item["location"].get("page"), item["location"].get("revision_page"), item["text"])
+                 for item in report["findings"] if item["kind"] == "pdf-page-text"]
         places = [place for row in report["coverage"] if row["capability"] == "images" for place in row["locations"]]
         return texts, {place["object_id"] for place in places}
 
