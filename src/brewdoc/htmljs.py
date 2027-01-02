@@ -486,17 +486,18 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
         with contextlib.suppress(OSError):
             _send(parent, record, limit)
     def watch():
-        """Start a watchdog and return what ends it: its stop event comes first, else the join can hang."""
+        """Return what starts a new watchdog and what ends it, so that an interrupt of the start cannot lose the end."""
         stop = threading.Event()
         watchdog = threading.Timer(max(0, recovery_deadline - time.monotonic()), lambda: expire(stop))
-        watchdog.start()
         def end():
-            stop.set()
+            stop.set()  # First, else the join can hang.
             watchdog.cancel()
-            watchdog.join()
-        return end
-    end_watchdog = watch()
+            with contextlib.suppress(RuntimeError):  # A timer that never started cannot be joined.
+                watchdog.join()
+        return watchdog.start, end
+    start_watchdog, end_watchdog = watch()
     try:
+        start_watchdog()
         tell({'source': source, 'url': final_url, 'soft_window': soft_window,
               'deadline': deadline, 'content_targets': content_targets, 'user_agent': user_agent, 'allow_post': allow_post,
               'cookies': told})
@@ -605,7 +606,8 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
                     received_at = time.monotonic()
                     end_watchdog()
                     recovery_deadline = min(recovery_deadline, offered, received_at + 1)
-                    end_watchdog = watch()  # Also after a kill request, which the worker can survive.
+                    start_watchdog, end_watchdog = watch()
+                    start_watchdog()  # Also after a kill request, which the worker can survive.
             elif message.get('kind') == 'result':
                 result = message.get('result')
                 _validate_capture(result, soft_window, final_url)
