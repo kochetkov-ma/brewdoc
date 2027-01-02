@@ -214,6 +214,20 @@ def _book(contents, shared, last, form=GOOD):
 
 WORDS = b"BT /F 1 Tf (%s) Tj ET "
 CUT = GOOD + b"\xf4 "
+
+
+def _versions(*changes):
+    """Two pages with a price, and newer versions that each replace both content streams."""
+    source = _book([4, 5], WORDS % b"Pear", WORDS % b"8 EUR")
+    for first, second in changes:
+        source, _metadata = _table_revision(source, [(4, 0, _stream(first)), (5, 0, _stream(second))])
+    return source
+
+
+WRONG, DRAWING = _picture(LZW, REFUSED["lzw-parameter-is-a-name"][0]), b"q Q " * 3_000
+LARGE = _picture(zlib.compress(bytes(60_000)).hex().encode() + b">", b"/F [/AHx /Fl] ")
+NEWEST = [(1, None, "Plum\n"), (2, None, "9 EUR\n")]
+OLDEST = [(None, 1, "Pear\n"), (None, 2, "8 EUR\n")]
 # file, limits, (page, page of an older revision and text, broken streams that the gap names)
 CROWDED = {
     "broken-stream-on-16-pages": (_book([4] * 16 + [5], CUT, WORDS % b"Last" + CUT), None, ([(17, None, "Last\n")], {4, 5})),
@@ -236,6 +250,17 @@ CROWDED = {
         _table_revision(_book([4] * 4, WORDS % b"Old", b""), [
             (4, 0, _stream(WORDS % b"New" + b"q Q " * 1_000 + _picture(b"0g02>", b"/F /AHx ")))])[0],
         {"records": 25_000}, ([(page, None, "New\n") for page in range(1, 5)] + [(None, page, "Old\n") for page in range(1, 5)], {4})),
+    "wrong-parameter-and-a-long-drawing-before-an-older-version": (
+        _versions((WORDS % b"Plum" + WRONG, WORDS % b"9 EUR" + DRAWING)), {"records": 25_000}, (NEWEST + OLDEST, {4, 5, 8})),
+    "picture-above-the-part-limit-and-a-long-drawing-before-an-older-version": (
+        _versions((WORDS % b"Plum" + LARGE, WORDS % b"9 EUR" + DRAWING)), {"records": 25_000, "payload_bytes": 50_000},
+        (NEWEST + OLDEST, {4, 5, 8})),
+    "wrong-parameters-and-long-drawings-in-two-versions": (
+        _versions((WORDS % b"Fig" + WRONG, WORDS % b"7 EUR" + DRAWING), (WORDS % b"Plum" + WRONG, WORDS % b"9 EUR" + DRAWING)),
+        {"records": 25_000}, (NEWEST + [(None, 1, "Fig\n"), (None, 2, "7 EUR\n")] + OLDEST, {4, 5, 7, 8})),
+    "wrong-parameter-and-a-long-drawing-before-five-older-versions": (
+        _versions(*[(WORDS % b"Fig", WORDS % b"7 EUR")] * 4, (WORDS % b"Plum" + WRONG, WORDS % b"9 EUR" + DRAWING)),
+        {"records": 25_000}, ([(None, 1, "Fig\n"), (None, 2, "7 EUR\n")] * 4 + OLDEST, {None})),
 }
 
 
@@ -250,7 +275,7 @@ def test_a_crowded_part_hides_neither_page_text_nor_another_broken_stream(tmp_pa
         texts = [(item["location"].get("page"), item["location"].get("revision_page"), item["text"])
                  for item in report["findings"] if item["kind"] == "pdf-page-text"]
         places = [place for row in report["coverage"] if row["capability"] == "images" for place in row["locations"]]
-        return texts, {place["object_id"] for place in places}
+        return texts, {place.get("object_id") for place in places}
 
     # WHEN each file is inspected
     actual, expected = outcomes(CROWDED, read)

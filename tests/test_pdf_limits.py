@@ -388,6 +388,9 @@ def attaching(*files, last=None, **objects):
 DRAWING = packed(40_000, head=TEXT + b"10 20 m " * 4_000)
 SMALL, PICTURES = _pdf(document()), _pdf(document(**CROWD))
 LONG = _pdf(document(o4=DRAWING))
+# A fax picture whose parameter is a number, and a second page with the long drawing
+WRONG = _pdf(document(o2=b"<< /Type /Pages /Kids [3 0 R 7 0 R] /Count 2 >>", o7=document(contents=b"8 0 R")[3], o8=DRAWING,
+                      o4=_stream(b"BI /W 2 /H 1 /CS /G /BPC 8 /F [/AHx /CCF] /DP [null 1] ID 00> EI ")))
 PICTURE, FORMS = _pdf(document(o4=_stream(TEXT + LARGE_PICTURE))), _pdf(nested(20))
 # Object 9 or 200 announces more bytes than one part may have: the table at the end of the file, or a stream that no table lists
 TABLE = (b"%PDF-1.5\n9 0 obj\n<< /Type /XRef /Size 10 /W [1 4 2] /Root 1 0 R /Length 70000 >>\nstream\n\nendstream\nendobj\n"
@@ -421,6 +424,8 @@ PLACES = {
         (PAGE, {"nesting": 1, "records": 2}, "partial", OVER % ("records", 20_000), [1], ["200.pdf", "201.pdf", "202.pdf"])),
     "long-drawing-deeper-behind-a-limit": ("drawing.pdf", attaching(attaching(FORMS, LONG), SMALL), {"records": 20_000},
         (PAGE, {"nesting": 1, "records": 2}, "partial", OVER % ("records", 20_000), [1], ["200.pdf", "201.pdf"])),
+    "long-drawing-attached-behind-a-wrong-parameter": ("drawing.pdf", attaching(WRONG, SMALL), {"records": 20_000},
+        (PAGE, {}, "complete", READ, [], ["200.pdf", "201.pdf"])),
     "small-file-in-a-mail-behind-a-long-drawing-and-a-limit": ("files.eml", mail(FORMS, LONG, SMALL), {"records": 20_000},
         ([], {"nesting": 1}, "unavailable", ".pdf reader did not finalize links inspection", [], [])),
     "two-attachments-too-many": ("drawing.pdf", attaching(attaching(SMALL), SMALL), TWO,
@@ -437,8 +442,9 @@ def test_report_keeps_the_text_that_fits_and_names_the_place_of_each_limit(tmp_p
         path = tmp_path / name
         path.write_bytes(source)
         report, _payloads = _inspect_document(path, _limits=limits)
-        document_id = next(item["id"] for item in report["documents"] if item["name"] == "drawing.pdf")
-        links = next(item for item in report["coverage"] if (item["document"], item["capability"]) == (document_id, "links"))
+        document_id = next((item["id"] for item in report["documents"] if item["name"] == "drawing.pdf"), "not listed")
+        links = next((item for item in report["coverage"] if (item["document"], item["capability"]) == (document_id, "links")),
+                     {"status": "not listed", "reason": "", "locations": []})
         return ([(item["location"].get("page"), item["location"].get("revision_page"), item["text"])
                  for item in report["findings"] if (item["document"], item["kind"]) == (document_id, "pdf-page-text")],
                 Counter(item["limit"] for item in report["limits"]["exhausted"]),
