@@ -406,7 +406,7 @@ def _arrive(call: Call, arrival: Arrival) -> dict:
         htmljs._check_runtime(deadline=call.deadline)
     call.stage = "connect"
     return _urlchain._open_page(arrival.url, deadline=call.deadline, usage=call.usage, connections=call.connections,
-                                chain=call.chain, earlier=arrival.redirects)
+                                chain=call.chain, earlier=arrival.redirects, repeated=arrival.repeated)
 
 
 def _refuse_error_page(call: Call, arrival: Arrival, response: dict) -> None:

@@ -830,14 +830,15 @@ def test_repeat_of_an_answered_post_makes_the_capture_partial(monkeypatch, scrip
 
 
 def test_repeat_before_a_page_that_needs_no_scripts_is_told_too(monkeypatch):
-    # GIVEN a page that repeats an answered POST and then leads to a complete page or to a document
+    # GIVEN a page that repeats an answered POST and then leads to a complete page, a document or a note whose markup leads to an empty page
     lead = html("<html><body><script>(async()=>{await fetch('/d',%s);await fetch('/d',%s);location.href='/next'})()</script></body></html>" % (VOTE, VOTE))
-    ends = {"page": html(FARES + "<script>1</script>"), "text": answer(b"Fares: 2 euros")}
+    ends = {"page": html(FARES + "<script>1</script>"), "text": answer(b"Fares: 2 euros"),
+            "markup": html('<html><head><meta http-equiv="refresh" content="0;url=/empty"></head><body><p>The map opens soon.</p></body></html>')}
     found = {}
     # WHEN each is rendered with POST allowed
     for name, end in ends.items():
         with monkeypatch.context() as patch:
-            _, code, receipt, _ = capture(patch, {A + "/": lead, A + "/next": end}, render_js="auto")
+            _, code, receipt, _ = capture(patch, {A + "/": lead, A + "/next": end, A + "/empty": html("")}, render_js="auto")
         entry = receipt["acquisition"]
         found[name] = code, entry["final_url"], entry["capture_status"], entry["first_cause"], entry["post"]["sent"]
     # THEN the receipt of the converted one names the repeat
