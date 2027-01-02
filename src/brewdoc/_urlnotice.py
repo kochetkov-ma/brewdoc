@@ -12,8 +12,8 @@ from functools import cache
 from urllib.parse import urlsplit
 
 from brewdoc import htmltext
-from brewdoc._urlpage import (_APP_ROOTS, _DIALOGS, _WAITING, _count_words, _from_root, _inherited, _lacks_text, _loaded_captcha,
-                              _page_body, _page_nodes)
+from brewdoc._urlpage import (_APP_ROOTS, _DIALOGS, _LOGIN_TITLES, _WAITING, _count_words, _from_root, _inherited, _lacks_text,
+                              _loaded_captcha, _page_body, _page_nodes)
 from brewdoc.common import LatePattern
 
 _ERROR, _CONSENT, _SHARE, _NAVIGATION = "an error message", "a cookie notice", "share links", "navigation"
@@ -61,8 +61,8 @@ _SHARE_NAMES = frozenset({"addtoany", "share", "sharedaddy", "sharing", "social"
 _PATH_NAMES = frozenset({"breadcrumb", "breadcrumbs", "pagination"})
 _CONTROLS, _HEADINGS = "button, [role=button], input", "h1, h2, h3, h4, h5, h6"
 _SENTENCE_END = re.compile(r"[\n.!?\u2026:]+")
-# The fields of a login that a reader types into, and the titles of its page.
-_TYPED, _LOGIN_TITLES = frozenset({"text", "email", "password"}), frozenset({"login", "log in", "sign in"})
+# The fields of a login that a reader types into.
+_TYPED = frozenset({"text", "email", "password"})
 # A link as conversion prints it.
 _LINK = re.compile(r"\[([^\[\]]*)\]\([^()\s]*\)")
 # A page with more text than this is more than a notice, which also bounds the work.

@@ -53,6 +53,7 @@ _ASKS_FOR_JAVASCRIPT = LatePattern(r"""(?:(?:
     (?:\ (?:to|and)\ (?:continue|proceed|(?:use|view|see|visit|run|reload|refresh)\ (?:this|the|our)\ (?:web\ ?)?(?:site|page|app|application|content)))?
     (?:\ ?[.!。！])?+\ ?+)++""", re.I | re.X)
 _APP_ROOTS = "#root, #app, #__next, #__nuxt"
+_LOGIN_TITLES = frozenset({"login", "log in", "sign in"})
 # A main area with this much text and no JavaScript notice is complete; the notice belongs to the footer.
 _NOTICE_TEXT_LIMIT = 300
 # Below this many characters, a main area with an empty named container may wait for an outside script.
@@ -959,7 +960,7 @@ def _decide_page(html: str, url: str, headers: tuple[tuple[str, str], ...], *, b
     solving = asks = captcha is not None
     if solving and blocked:
         return PageCheck(captcha=captcha, solving=True, asks=True)
-    if parser.css('form input[type="password"]') and title.strip() in ("login", "log in", "sign in"):
+    if parser.css('form input[type="password"]') and title.strip() in _LOGIN_TITLES:
         return PageCheck("login")
     # Collect shell evidence before stripping; Lexbor parses body noscript content into elements.
     scripts = parser.css("script")
@@ -1166,7 +1167,7 @@ def _covers_check(html: str, url: str) -> bool:
         for name in {"hidden", "aria-hidden", "style"} & node.attributes.keys():
             del node.attrs[name]
     check = _page_check(parser.html, url, ())
-    if check.captcha or check.asks or check.kind == "login" or _loaded_captcha(parser, html.lower)[1]:
+    if check.captcha or check.kind == "login" or _loaded_captcha(parser, html.lower)[1]:
         return True
     parser.strip_tags(["script", "template"])
     said = " ".join(parser.root.text(separator=" ").split()).lower()
