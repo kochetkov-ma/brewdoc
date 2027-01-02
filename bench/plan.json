@@ -1,0 +1,114 @@
+[
+ {
+  "id": "f10",
+  "url": "https://www.leaseweb.com/en/why-leaseweb/lets-combine-forces",
+  "group": "a",
+  "first": 1,
+  "times": 20,
+  "gap": 5
+ },
+ {
+  "id": "f10",
+  "url": "https://www.leaseweb.com/en/why-leaseweb/lets-combine-forces",
+  "group": "b",
+  "first": 21,
+  "times": 20,
+  "gap": 5
+ },
+ {
+  "id": "f23",
+  "url": "https://www.ilan.gov.tr/ilan/tum-ilanlar",
+  "group": "c",
+  "first": 1,
+  "times": 20,
+  "gap": 5
+ },
+ {
+  "id": "f53",
+  "url": "https://www.registrocivil.org.br/",
+  "group": "c",
+  "first": 1,
+  "times": 8,
+  "gap": 5
+ },
+ {
+  "id": "s08",
+  "url": "https://www.ankara.edu.tr/kurumsal/yonetim/aday-ogrenci",
+  "group": "c",
+  "first": 1,
+  "times": 6,
+  "gap": 5
+ },
+ {
+  "id": "f47",
+  "url": "https://mygovid.gov.az/",
+  "group": "d",
+  "first": 1,
+  "times": 20,
+  "gap": 5
+ },
+ {
+  "id": "f19",
+  "url": "https://www.tendacn.com/store/category/30",
+  "group": "d",
+  "first": 1,
+  "times": 8,
+  "gap": 5
+ },
+ {
+  "id": "bir",
+  "url": "https://www.bir.gov.ph/",
+  "group": "d",
+  "first": 1,
+  "times": 6,
+  "gap": 5
+ },
+ {
+  "id": "f31",
+  "url": "https://www.movistararena.com.ar/show/949f1877-625b-479f-893a-1ae09da0f00f",
+  "group": "e",
+  "first": 1,
+  "times": 15,
+  "gap": 5
+ },
+ {
+  "id": "sutori",
+  "url": "https://www.sutori.com/en/teachers",
+  "group": "e",
+  "first": 1,
+  "times": 6,
+  "gap": 5
+ },
+ {
+  "id": "wuxia",
+  "url": "https://www.wuxiaworld.com/",
+  "group": "e",
+  "first": 1,
+  "times": 6,
+  "gap": 5
+ },
+ {
+  "id": "p30",
+  "url": "https://www.power.dk/kampagne/aktuelt/",
+  "group": "e",
+  "first": 1,
+  "times": 6,
+  "gap": 5
+ },
+ {
+  "id": "t15",
+  "url": "https://premiumkino.de/kontakt/kino-programmabruf-per-api",
+  "group": "e",
+  "first": 1,
+  "times": 6,
+  "gap": 5
+ },
+ {
+  "id": "t03",
+  "url": "https://lnk.lt/straipsniai/lietuvoje/pabodo-iprastos-ekskursijos-kviecia-i-arestine/414985",
+  "group": "e",
+  "first": 1,
+  "times": 6,
+  "gap": 5
+ }
+]
