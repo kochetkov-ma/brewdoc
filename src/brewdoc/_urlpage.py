@@ -139,6 +139,7 @@ class PageCheck:
     solving: bool = False  # Whether the page is a check that answers itself, so that its scripts must not run.
     asks: bool = False  # Whether the page says that it checks its visitor. Such words never replace other text.
     wordy: bool = False  # Whether the page after its scripts surely says more than a fixed label.
+    blank: bool = False  # A page with scripts that Auto would leave out, though it shows no text outside menus and `<noscript>`.
 
 
 def _fallback_in_body(html: str) -> str:
@@ -971,7 +972,7 @@ def _decide_page(html: str, url: str, headers: tuple[tuple[str, str], ...], *, b
                    if _script_kind(script.attributes.get("type"), "nomodule" in script.attributes)]
     writes, targets, deferred = False, [], False
     shell_text = primary_empty = linked_view = None
-    sparse = empty = old_browser = unseen = thin = few = wordy = False
+    sparse = empty = old_browser = unseen = thin = few = wordy = blank = False
     note = ()
 
     @functools.cache
@@ -982,7 +983,7 @@ def _decide_page(html: str, url: str, headers: tuple[tuple[str, str], ...], *, b
     def decided(kind: str | None) -> PageCheck:
         """Return this decision with the evidence collected so far."""
         return PageCheck(kind, tuple(targets), shell_text, primary_empty, linked_view, sparse, empty, old_browser, unseen,
-                         thin, few, note, captcha, solving, asks, wordy)
+                         thin, few, note, captcha, solving, asks, wordy, blank)
 
     if scripts and render_js is not None:
         writes, targets, deferred = _content_writes(parser, scripts)
@@ -1084,6 +1085,7 @@ def _decide_page(html: str, url: str, headers: tuple[tuple[str, str], ...], *, b
     if empty_root or notice:
         return decided("shell")
     if render_js is None or not shown:
+        blank = auto
         return decided(None)
     if auto and (targets or deferred and not primary_text or mount and not visible):
         return decided("shell")
@@ -1112,6 +1114,7 @@ def _decide_page(html: str, url: str, headers: tuple[tuple[str, str], ...], *, b
         and (note := tuple(_WORDS.findall(text))))
     sparse = short or bare and (filler or leaves) or few and leaves
     thin = (thin or few) and not sparse and visible < _THIN_PAGE_LIMIT and html.count("<") < _THIN_TAG_LIMIT
+    blank = auto and not (sparse or thin) and not _has_page_text(body)  # Stops at the first word.
     return decided(None)
 
 

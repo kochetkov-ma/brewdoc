@@ -583,38 +583,38 @@ def test_scripts_of_a_page_that_hides_itself_run_only_if_nothing_else_can_be_pri
 
 
 @native_supported
-def test_a_title_alone_gives_way_only_to_content_that_scripts_bring(monkeypatch):
+def test_a_page_of_which_only_the_title_prints_runs_its_scripts_like_an_empty_shell(monkeypatch):
     # GIVEN pages with a title whose body is hidden or short, and what their scripts do
     page = "<html><head><title>%s</title>%s</head><body%s>%s<script>%s</script></body></html>"
     price, show = "<p>Pear 8 EUR</p>", 'document.body.removeAttribute("hidden");document.body.style.display="block";'
     wait, check = show + 'document.body.textContent="%s"', "<h1>Checking your browser</h1>"
-    title, noscript = (0, "Shop\n", "scripts_not_started", True), "<noscript>%s</noscript>" % HIDE % "body"
+    noscript = "<noscript>%s</noscript>" % HIDE % "body"
     table = {
-        "hidden in noscript": (page % ("Shop", noscript, "", price, "1"), "auto", (0, PEAR, None, False)),
-        "hidden by a style": (page % ("Shop", HIDE % "body", "", price, show), "auto", (0, PEAR, None, False)),
-        "hidden by an attribute": (page % ("Shop", "", " hidden", price, show), "auto", (0, PEAR, None, False)),
+        "hidden in noscript": (page % ("Shop", noscript, "", price, "1"), "auto", (0, PEAR, None, True)),
+        "hidden by a style": (page % ("Shop", HIDE % "body", "", price, show), "auto", (0, PEAR, None, True)),
+        "hidden by an attribute": (page % ("Shop", "", " hidden", price, show), "auto", (0, PEAR, None, True)),
         "check in the hidden body": (page % ("Just a moment...", HIDE % "body", "", check, show), "auto", (
-            0, "Just a moment...\n", "scripts_not_started", True)),
-        "scripts bring nothing": (page % ("Shop", HIDE % "body", "", price, "1"), "auto", title),
-        "scripts fail": (page % ("Shop", HIDE % "body", "", price, "throw 1"), "auto", title),
-        "scripts leave a loading label": (page % ("Shop", HIDE % "body", "", price, wait % "Loading..."), "auto", title),
-        "scripts leave an error": (page % ("Shop", HIDE % "body", "", price, wait % "Something went wrong"), "auto", title),
-        "scripts must not run": (page % ("Shop", HIDE % "body", "", price, show), False, (0, "Shop\n", None, True)),
-        "short line in sight": (page % ("Shop", "", "", price, wait % "Fig"), "auto", (0, PEAR, "scripts_not_started", True))}
+            0, "Just a moment...\n", "scripts_not_started", False)),
+        "scripts bring nothing": (page % ("Shop", HIDE % "body", "", price, "1"), "auto", (0, "Shop\n", None, True)),
+        "scripts fail": (page % ("Shop", HIDE % "body", "", price, "throw 1"), "auto", (0, "Shop\n", "script_error", True)),
+        "scripts leave a loading label": (page % ("Shop", HIDE % "body", "", price, wait % "Loading..."), "auto", (
+            0, "Loading...\n", "loading_text", True)),
+        "scripts leave an error": (page % ("Shop", HIDE % "body", "", price, wait % "Something went wrong"), "auto", (
+            0, "Something went wrong\n", None, True)),
+        "scripts must not run": (page % ("Shop", HIDE % "body", "", price, show), False, (0, "Shop\n", None, False)),
+        "short line in sight": (page % ("Shop", "", "", price, wait % "Fig"), "auto", (0, PEAR, "scripts_not_started", False))}
 
     def convert(body, mode):
-        """Return exit code, text, first cause and whether output and receipt are those of a page whose scripts Auto leaves out."""
+        """Return exit code, text, first cause and whether the receipt names an engine."""
         serve(htmlurl, monkeypatch, {URL: page_hop(body)})
-        result = rendering_result(htmlurl._run_url(URL, render_js=mode, body_only=True))
-        with monkeypatch.context() as patch:
-            patch.setattr(htmlurl, "_may_fill", lambda *_: False, raising=False)
-            left_out = rendering_result(htmlurl._run_url(URL, render_js=mode, body_only=True))
-        return result[0], result[2], (result[1]["acquisition"]["first_cause"] or {}).get("kind"), result == left_out
+        code, receipt, markdown = rendering_result(htmlurl._run_url(URL, render_js=mode, body_only=True))
+        acquisition = receipt["acquisition"]
+        return code, markdown, (acquisition["first_cause"] or {}).get("kind"), acquisition["engine"] is not None
 
     # WHEN each is converted in the real engine
     found, expected = outcomes(table, convert)
-    # THEN only content takes the place of the title, and nothing else changes output or receipt
-    assert found == expected, "a title stands for a page only until its scripts bring content, and never gives way to less"
+    # THEN the receipt tells the run, and the title stands only where the scripts left nothing to print
+    assert found == expected, "scripts must run only where nothing else prints, and the receipt must say that they ran"
 
 
 @native_supported

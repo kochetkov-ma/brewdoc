@@ -31,7 +31,7 @@ from brewdoc._urljs.causes import cause, spent_budget
 from brewdoc._urllead import _guarded_reload, leads_on, words_stay
 from brewdoc._urlmedia import _BLANKS, _MEDIA, _TEXT, _media_suffix, _media_type, _page_source, _plain_text, _runs_scripts
 from brewdoc._urlnet import _Connections
-from brewdoc._urlnotice import holds_content, only_notice
+from brewdoc._urlnotice import only_notice
 from brewdoc._urlpage import (_EMBEDDED_TEXT_LIMIT, _TRACKERS, PageCheck, _captcha_refusal, _covers_check, _lacks_text, _no_text_refusal,
                               _page_base, _page_parts, _page_refusal, _quiet, _runnable_scripts, _says_little, _sheet_url, _shows_loading,
                               _snapshot, _status_refusal, _without_fallback_style, _without_title)
@@ -362,15 +362,6 @@ def _uncover(record: PageRecord) -> bool:
     return True
 
 
-def _may_fill(call: Call, loaded: Loaded) -> bool:
-    """Tell whether scripts that Auto left out may fill a page of which nothing but its title can be printed, also no data or label."""
-    states = [state for page in call.chain.pages for state in page.states]
-    return (loaded.render_js == "auto" and loaded.check.kind is None and not loaded.check.solving and _runnable_scripts(loaded.source)
-            and not any(state.too_deep for state in states)
-            and next(_urlchoice.printable_states([replace(state, html=_without_title(state.html)) for state in states], call.deadline), None) is None
-            and not _covers_check(loaded.source, loaded.url))
-
-
 def _failed(call: Call, arrival: Arrival, acquisition: dict, known: Evidence, exc: Exception, record: PageRecord | None, final_url: str | None,
             suffix: str, stopped: Exception | None) -> Outcome:
     """Print an earlier state after a failure, or refuse the page. `stopped` is the failure of the engine."""
@@ -490,6 +481,17 @@ def _with_styles(call: Call, record: PageRecord, loaded: Loaded, jar: CookieJar)
     if check.kind not in (None, "shell"):
         raise _page_refusal(check.kind)
     return loaded._replace(check=check, styles=styles)
+
+
+def _as_shell(call: Call, loaded: Loaded, record: PageRecord) -> Loaded:
+    """Return a page of which Auto could print only the title as the shell that it is, so that its scripts run. None that covers a check."""
+    check, states = loaded.check, [state for page in call.chain.pages for state in page.states]
+    if (not check.blank or check.captcha or loaded.led_to or any(state.too_deep for state in states)
+            or any(_urlchoice.printable_states([replace(state, html=_without_title(state.html)) for state in states], call.deadline))
+            or _covers_check(loaded.source, loaded.url)):
+        return loaded
+    record.states[0] = replace(record.states[0], html=_without_fallback_style(loaded.source))
+    return loaded._replace(source=record.states[0].html, check=replace(check, kind="shell", empty=True))
 
 
 def _run_scripts(call: Call, loaded: Loaded, record: PageRecord, jar: CookieJar, acquisition: dict) -> Ran:
@@ -696,10 +698,10 @@ def _refused(picked: Refusal, loaded: Loaded, ran: Ran, followed: Followed, engi
     return followed.opened or _page_refusal(picked.check.kind, rendered=engine is not None)
 
 
-def _page_printable(call: Call, arrival: Arrival, loaded: Loaded, ran: Ran, followed: Followed, picked: Choice, acquisition: dict,
-                    known: Evidence) -> Printable | None:
-    """Return the chosen state of a page as it goes to conversion, and note what it lacks, or None if its scripts must run first."""
-    view, check, article, left = picked.view, picked.check, call.options.article, arrival.left
+def _page_printable(call: Call, left: Left, loaded: Loaded, ran: Ran, followed: Followed, picked: Choice, acquisition: dict,
+                    known: Evidence) -> Printable:
+    """Return the chosen state of a page as it goes to conversion, and note what it lacks."""
+    view, check, article = picked.view, picked.check, call.options.article
     call.stage = "snapshot"
     scripted = picked.kind == "javascript_dom"
     # Uncovered only for printing: comparisons count what a dialog covers as hidden.
@@ -712,8 +714,6 @@ def _page_printable(call: Call, arrival: Arrival, loaded: Loaded, ran: Ran, foll
             raise ran.stopped
         if captcha := check.captcha or picked.dropped or known.led_to or known.withheld:
             raise _captcha_refusal(captcha)
-        if ran.capture is None and not arrival.redirects and _may_fill(call, loaded):
-            return None
         raise followed.opened or _no_text_refusal(view.html, rendered=acquisition["engine"] is not None)
     if left.words and check.asks:  # A check takes the place of no words.
         raise _captcha_refusal(check.captcha)
@@ -738,7 +738,7 @@ def _read_page(call: Call, arrival: Arrival) -> Outcome:
     chain, acquisition, jar = call.chain, copy.deepcopy(call.receipt), call.chain.cookies
     known = Evidence(scripted=call.options.render_js == "always", repeated=arrival.repeated)
     suffix, unsure = ".html", arrival.left.unsure
-    final_url = record = ran = other = titled = None  # `other`: the failure of the page to which this one led.
+    final_url = record = ran = other = None  # `other`: the failure of the page to which this one led.
     try:
         response = _arrive(call, arrival)
         final_url, notes = response["final_url"], response.setdefault("notes", set())
@@ -777,37 +777,25 @@ def _read_page(call: Call, arrival: Arrival) -> Outcome:
             loaded = loaded._replace(led_to=chain.check)
             loaded = _with_styles(call, record, loaded, jar)
             del response
-            printable = None
-            while printable is None:
-                ran = _run_scripts(call, loaded, record, jar, acquisition)
-                followed = _follow(call, arrival, loaded, ran, record, jar, unsure)
-                other = followed.outcome or other
-                if followed.outcome and _prints(followed.outcome):
-                    return followed.outcome
-                known.led_to, known.withheld = followed.led_to, ran.withheld
-                run = _note_run(call, loaded, ran, record, acquisition) if ran.capture else None
-                picked = _choose_state(call, loaded, ran, followed, run, record)
-                if isinstance(picked, Refusal):
-                    raise _refused(picked, loaded, ran, followed, acquisition["engine"])
-                known.picked = picked._replace(view=None)
-                printable = _page_printable(call, arrival, loaded, ran, followed, picked, acquisition, known)
-                if printable is None:  # No page is called empty before its scripts ran once.
-                    if record.states[0].labels():  # The scripts work on a copy, and only content takes the place of the title.
-                        titled = record, chain.pages, copy.copy(call.usage), jar.copy()  # Its POSTs stay shared and told.
-                        record = copy.deepcopy(record)
-                        chain.pages = [record if page is titled[0] else page for page in chain.pages]
-                        known, acquisition, arrival = record.known, record.receipt, arrival._replace(left=Left(frozenset({""})))
-                    _uncover(record)
-                    loaded = loaded._replace(source=record.states[0].html, check=replace(loaded.check, kind="shell", empty=True))
+            if not arrival.redirects:
+                loaded = _as_shell(call, loaded, record)
+            ran = _run_scripts(call, loaded, record, jar, acquisition)
+            followed = _follow(call, arrival, loaded, ran, record, jar, unsure)
+            other = followed.outcome or other
+            if followed.outcome and _prints(followed.outcome):
+                return followed.outcome
+            known.led_to, known.withheld = followed.led_to, ran.withheld
+            run = _note_run(call, loaded, ran, record, acquisition) if ran.capture else None
+            picked = _choose_state(call, loaded, ran, followed, run, record)
+            if isinstance(picked, Refusal):
+                raise _refused(picked, loaded, ran, followed, acquisition["engine"])
+            known.picked = picked._replace(view=None)
+            printable = _page_printable(call, arrival.left, loaded, ran, followed, picked, acquisition, known)
             del picked  # With all snapshots of the page.
-            if titled and not holds_content(printable.snapshot, loaded.url):
-                raise _no_text_refusal(loaded.source, rendered=True)
         known.unsure = unsure
         call.stage = "conversion"
         outcome = _convert(call, acquisition, known, printable)
         if outcome[0] and chain.pages and acquisition["refusal_stage"] != "output":
-            if titled:
-                raise BrewdocError(outcome[1]["reason"])
             if record is None:
                 chain.pages[-1].causes.append(("redirect_stopped", final_url))
             else:
@@ -815,9 +803,6 @@ def _read_page(call: Call, arrival: Arrival) -> Outcome:
             outcome = not arrival.redirects and rescue(call, acquisition, call.stage, outcome[1]["reason"]) or outcome
     except (BrewdocError, OSError, ValueError, ImportError) as exc:
         picked = None  # Like the frames of the traceback it holds snapshots, and the rescue makes its own.
-        if titled:  # As if its scripts had not run.
-            record, chain.pages, call.usage, jar = titled
-            known, acquisition, ran, exc = record.known, record.receipt, None, _no_text_refusal(record.states[0].html, rendered=False)
         outcome = _failed(call, arrival, acquisition, known, exc.with_traceback(None), record, final_url, suffix, ran and ran.stopped)
     if outcome[0] and other and acquisition["refusal_stage"] != "output":
         return other  # Nothing of either page can be printed, and a reader would see the second one.
