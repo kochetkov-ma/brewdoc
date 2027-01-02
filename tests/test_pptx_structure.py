@@ -678,12 +678,12 @@ def test_pptx_charts_take_only_the_empty_cells_that_tables_leave(tmp_path, monke
     gap = chart({0: "Q1", 1: "Q2", 2: "Q3"}, ("Sales", {0: "7", 2: "9"}))
     path = deck(tmp_path, charted(), SHORT, relations=[TO_CHART], parts={CHART_PART: gap})
     filled, actual = "| a | b |\n| --- | --- |\n| c |  |", []
-    # WHEN the file may add many empty cells, and then one
-    for amount in (common.ADDED_CELLS, 1):
+    # WHEN the file may add many empty cells, then one for the table and two for the chart with its corner, and then one
+    for amount in (common.ADDED_CELLS, 3, 1):
         monkeypatch.setattr(common, "ADDED_CELLS", amount)
         actual.append(text_of(_render_presentation(path)))
     # THEN the table of the slide comes first and the chart falls back to its line
-    assert actual == ["%s\n\n|  | Sales |\n| --- | --- |\n| Q1 | 7 |\n| Q2 |  |\n| Q3 | 9 |\n\n%s\n" % (LINE, filled),
+    assert actual == [*["%s\n\n|  | Sales |\n| --- | --- |\n| Q1 | 7 |\n| Q2 |  |\n| Q3 | 9 |\n\n%s\n" % (LINE, filled)] * 2,
                       "%s\n\n%s\n" % (LINE, filled)], "a chart must not make a presentation refuse"
 
 
