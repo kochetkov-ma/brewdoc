@@ -352,6 +352,12 @@ DOM_REPAIRS = {
         "o.observe(p,all);return o};document.body.append(p);watch();const taken=watch(),ended=watch(),again=watch();t.data='1';p.append(document.createElement('i'));p.setAttribute('title','x');t.data='2';"
         "const held=taken.takeRecords().length;ended.disconnect();again.disconnect();again.observe(t,{characterData:true});t.data='3';setTimeout(()=>out([held,seen]),9)",
         [4, [["characterData", "childList", "attributes", "characterData", "characterData"], ["characterData"], ["characterData"]]]),
+    # A repeated `observe` keeps the place of an observer, and a promise made between two changes runs after all calls.
+    "observers-called-together-in-the-order-of-their-making": (TEXTS + "const q=document.createElement('p'),all={childList:true,attributes:true,characterData:true,subtree:true};let wrote=0;const "
+        "make=name=>new MutationObserver(records=>{seen.push(name+records.map(r=>r.type[0]));if(name==='b'&&!wrote++)t.data='again'}),[a,b,c,d]=['a','b','c','d'].map(make);d.observe(q,all);c.observe(p,all);b.observe(p,all);a.observe(p,all);"
+        "c.observe(p,all);b.observe(p,{characterData:true,subtree:true});q.title='x';Promise.resolve().then(()=>seen.push('job'));p.title='x';t.data='1';p.append('y');"
+        "a.observe(q,all);setTimeout(()=>out(seen),9)",
+        ["aa,c,c", "bc", "ca,c,c,c", "da", "job", "ac", "bc"]),
     # tiny-slider inserts a size that it does not know. Browsers skip the empty declaration and refuse only a broken rule.
     "style-rule-with-an-empty-value": ("const {sheet}=document.head.appendChild(document.createElement('style')),seen=[],add=(owner,rule,index)=>{try{owner.insertRule(rule,index);"
         "seen.push(owner.cssRules[0].cssText)}catch(e){seen.push(e.name)}};for(const rule of ['#a > .b{font-size:;}','a{;;color:;}','a{color:;margin:0}','a{content:\"; b:;\";color:;}','a{src:url(data:a;;b);color:;}',"

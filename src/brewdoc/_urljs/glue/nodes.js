@@ -843,10 +843,7 @@
         const { records } = observer, record = createRecord('characterData', node, null, [], [], null, null);
         mapSet(made, observer, record);
         records[records.length] = record;
-        if (!observer.scheduled) {
-          observer.scheduled = true;
-          promiseThen(promiseResolve(), () => { observer.scheduled = false; observer.callback(observer.records.splice(0)); });
-        }
+        void observer.scheduled;  // Asks for the call.
       }
       if (asked.old) mapGet(made, observer).oldValue = old;
     });

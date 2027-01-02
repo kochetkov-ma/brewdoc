@@ -335,11 +335,33 @@
     takeRecords() { return []; }
   }
 
+  // As in browsers, one promise job calls all observers that got records, in the order in which they were made.
+  let observersMade = 0, dueObservers = hostList();
+  const callObservers = () => {
+    const due = dueObservers;
+    dueObservers = hostList();
+    for (let index = 0; index < due.length; index++) due[index].waiting = false;
+    for (let index = 0; index < due.length; index++) try { due[index].call(); } catch (reason) { promiseReject(reason); }  // The receipt names it a failed promise.
+  };
+  const callLater = entry => {
+    if (entry.waiting) return;
+    entry.waiting = true;
+    if (!dueObservers.length) promiseThen(promiseResolve(), callObservers);
+    let at = dueObservers.push(entry) - 1;
+    for (; at && dueObservers[at - 1].number > entry.number; at--) dueObservers[at] = dueObservers[at - 1];
+    dueObservers[at] = entry;
+  };
   // LinkeDOM knows no changes of texts, writes into the given options and calls back without a record after `disconnect`.
   const observerOptions = ['attributeFilter', 'attributeOldValue', 'attributes', 'characterData', 'characterDataOldValue', 'childList', 'subtree'];
   const observerOfTexts = Base => class MutationObserver extends Base {
     constructor(callback) {
-      super(records => { if (records.length) applyFunction(callback, this, [records, this]); });
+      super(callback);
+      const entry = { __proto__: null, number: observersMade++, waiting: false, call: () => {
+        const records = this.records.splice(0);
+        if (records.length) applyFunction(callback, this, [records, this]);
+      } };
+      // Read before each record. LinkeDOM would otherwise call every observer in a job of its own.
+      defineProperty(this, 'scheduled', { __proto__: null, get() { callLater(entry); return true; } });
     }
     observe(target, options) {
       const asked = options && { __proto__: null };
