@@ -600,6 +600,37 @@ def test_pptx_chart_values_become_a_table(tmp_path):
     assert actual == results, "chart values must stand under their own series or not at all"
 
 
+TO_OTHER = relationship("rOther", "chart", "../charts/two.xml")
+# name: (frame, relationships, the table below the line of the chart).
+CHART_LINKS = {
+    "id-of-another-namespace-before-its-own": (
+        charted().replace("r:id=", 'xmlns:x="urn:x" x:id="rOther" r:id='), [TO_CHART, TO_OTHER], [SIMPLE_TABLE]),
+    "chart-of-another-namespace-before-its-own": (
+        charted().replace("<c:chart", '<x:chart xmlns:x="urn:x" r:id="rOther"/><c:chart'), [TO_CHART, TO_OTHER], [SIMPLE_TABLE]),
+    "two-charts-in-one-frame": (
+        charted().replace("<c:chart", '<c:chart xmlns:c="%s" r:id="rOther"/><c:chart' % CHART), [TO_CHART, TO_OTHER], []),
+    "empty-id": (charted(""), [TO_CHART.replace("rChart", "")], []),
+    "no-id": (charted().replace(' r:id="rChart"', ""), [TO_CHART.replace('Id="rChart" ', "")], []),
+    "type-of-another-namespace": (charted(), [TO_CHART.replace("http://schemas.openxmlformats.org", "urn:x")], []),
+    "relationship-of-another-namespace": (charted(), [TO_CHART.replace("<Relationship ", '<Relationship xmlns="urn:x" ')], []),
+}
+
+
+def test_pptx_chart_is_found_by_its_own_relationship_or_not_at_all(tmp_path):
+    # GIVEN frames that name two charts, a chart without an id or a relationship that Office does not know
+    def converted(shown, relations):
+        rendered = _render_presentation(deck(tmp_path, shown, relations=relations,
+                                             parts={CHART_PART: SIMPLE, "deck/charts/two.xml": OTHER}))
+        return text_of(rendered), rendered[1]["tables"]
+
+    wanted = {name: (shown, relations, ("\n\n".join([LINE, *tables]) + "\n", len(tables)))
+              for name, (shown, relations, tables) in CHART_LINKS.items()}
+    # WHEN each slide is rendered
+    actual, results = outcomes(wanted, converted)
+    # THEN only values of the chart that the frame names follow its line
+    assert actual == results, "a chart must never show the values of another one"
+
+
 def test_pptx_chart_with_two_members_of_one_name_keeps_its_line(tmp_path):
     # GIVEN a presentation that holds the part of its chart twice, with different values
     path = deck(tmp_path, charted(), relations=[TO_CHART], parts={CHART_PART: SIMPLE})

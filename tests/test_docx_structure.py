@@ -595,6 +595,7 @@ GROUPED = drawing("wordprocessingGroup", 'name="Group"', (
     '<a:graphic><a:graphicData uri="%s"/></a:graphic></wpg:graphicFrame></wpg:wgp>') % NEWER)
 
 
+BOTH = {"charts": [("rChart", SIMPLE, "Internal"), ("rOther", OTHER, "Internal")]}
 # name: (source, parts, blocks, tables, text regions).
 CHARTS = {
     **{name: (*beside(part), ["Before", LINE, table, "After"], 1, 3) for name, (part, table) in TABLES.items()},
@@ -606,6 +607,13 @@ CHARTS = {
     "newer-chart-in-a-group-with-a-notice": (par(either(GROUPED, box(par("Notice")))), {}, ["Notice"], 0, 1),
     "relationship-id-used-twice": (
         par(charted()), {"charts": [("rChart", SIMPLE, "Internal"), ("rChart", None, "Internal")]}, [LINE], 0, 1),
+    "id-of-another-namespace-before-its-own": (
+        par(charted().replace("r:id=", 'xmlns:x="urn:x" x:id="rOther" r:id=')), BOTH, [LINE, SIMPLE_TABLE], 1, 1),
+    "chart-of-another-namespace-before-its-own": (
+        par(charted().replace("<c:chart", '<x:chart xmlns:x="urn:x" r:id="rOther"/><c:chart')), BOTH, [LINE, SIMPLE_TABLE], 1, 1),
+    "two-charts-in-one-drawing": (
+        par(charted().replace("<c:chart", '<c:chart xmlns:c="%s" r:id="rOther"/><c:chart' % CHART)), BOTH, [LINE], 0, 1),
+    "empty-relationship-id": (par(charted("")), {"charts": [("", SIMPLE, "Internal")]}, [LINE], 0, 1),
     "missing-relationship": (par("Before") + par(charted("rNone")), beside(SIMPLE)[1], ["Before", LINE], 0, 2),
     "between-words-of-a-paragraph": (
         par(run("Before ") + charted() + run("after")), beside(SIMPLE)[1], ["Before after", LINE, SIMPLE_TABLE], 1, 2),
@@ -619,7 +627,8 @@ CHARTS = {
         par(run("Text") + cite("footnote", 1)), {**beside(SIMPLE)[1], "footnotes": note("footnote", 1, par("Aside"), par(charted()))},
         ["Text[^1]", "[^1]: Aside", "    " + LINE], 0, 3),
 }
-PRINTED = {*TABLES, "between-words-of-a-paragraph", "two-charts-keep-their-parts"}
+PRINTED = {*TABLES, "between-words-of-a-paragraph", "two-charts-keep-their-parts", "id-of-another-namespace-before-its-own",
+           "chart-of-another-namespace-before-its-own"}
 
 
 @pytest.mark.parametrize("namespaces", [{}, STRICT], ids=["transitional", "strict"])

@@ -18,7 +18,7 @@ from brewdoc._formula import _run_character, linear_formula, office_formula
 from brewdoc._symbols import symbol_text
 from brewdoc.common import (CONTENTS, OBJECT_KINDS, OBJECT_OMISSION, STYLE_OMISSION, UNDESCRIBED, UNNAMED, UNPRINTED,
                             BrewdocError, Rendered, Route, TextRun, _AddedCells, _alternate_branches, _assemble,
-                            _chart_targets, _check_zip_members, _flat_list, _link_tokens, _list_marker,
+                            _chart_id, _chart_targets, _check_zip_members, _flat_list, _link_tokens, _list_marker,
                             _local_name, _member_count, _note_blocks, _object_line, _opc_main_part, _optional_xml_part,
                             _part_at_objects, _plain_line, _relationship_part, _resolve_ooxml_part, _run_label,
                             _run_text, _source_lines, _xml_part, _ZipBudget, new_tally, reading)
@@ -260,8 +260,7 @@ class _Document:
             fields = {"name": "" if kind == "Image" else properties.get("name"), "alt": alt or title,
                       "caption": title if alt else ""}
             line = _object_line(kind, **{key: self._plain(value) for key, value in fields.items()})
-            part = self.charts.get(next((value for item in content for name, value in item.items()
-                                         if name.endswith("}id")), "")) if kind == "Chart" else None
+            part = self.charts.get(_chart_id(next(iter(drawing)))) if kind == "Chart" else None
             return [("text", [line]), *([("chart", part)] if part else ())]
         if kind == "Image":
             self._count(UNDESCRIBED)

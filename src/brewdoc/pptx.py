@@ -20,15 +20,14 @@ from brewdoc._pptx_layouts import (BULLET, FURNITURE, LEVELS, TITLES, Layouts, L
                                    child, declared_bullet, declared_levels, labelled, placeholder, related_part)
 from brewdoc._symbols import symbol_text
 from brewdoc.common import (LAYOUT_OMISSION, OBJECT_KINDS, OBJECT_OMISSION, PLACEHOLDER_OMISSION, STYLE_OMISSION,
-                            UNNAMED, UNPRINTED, BrewdocError, Rendered, Route, TextRun, _AddedCells,
-                            _alternate_branches, _ascii_integer, _assemble, _chart_targets,
+                            UNNAMED, UNPRINTED, BrewdocError, Rendered, Route, TextRun, _AddedCells, _RELATIONS,
+                            _alternate_branches, _ascii_integer, _assemble, _chart_id, _chart_targets,
                             _check_zip_members, _escape_markdown_text, _flat_list, _link_target, _list_marker,
                             _local_name, _member_count, _object_line, _plain_line, _relationship_part,
                             _resolve_ooxml_part, _run_label, _run_text, _source_lines, _xml_part,
                             _zip_member_size, _ZipBudget, new_tally, reading)
 
-TRANSITIONAL_REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
-STRICT_REL = "http://purl.oclc.org/ooxml/officeDocument/relationships"
+TRANSITIONAL_REL, STRICT_REL = _RELATIONS
 OFFICE_DOCUMENT_TYPES = {TRANSITIONAL_REL + "/officeDocument",
                          STRICT_REL + "/officeDocument"}
 SLIDE_TYPES = {TRANSITIONAL_REL + "/slide", STRICT_REL + "/slide"}
@@ -377,7 +376,7 @@ def _notes_text(package: zipfile.ZipFile, slide_part: str, relationships: tuple[
 
 
 def _slide_blocks(shapes: Iterable[tuple[ET.Element, bool]], read: Reader, picture: Callable[..., str],
-                  charts: dict[str | None, tuple[str, str]], tally: dict, found: Counter[str],
+                  charts: dict[str, tuple[str, str]], tally: dict, found: Counter[str],
                   clean: Callable[[str], str], write: Writer, added: _AddedCells) -> Iterator[Pending]:
     """Yield text, tables, pictures and other drawings in XML order. What needs optional parts waits."""
     for shape, offered in shapes:
@@ -406,8 +405,9 @@ def _slide_blocks(shapes: Iterable[tuple[ET.Element, bool]], read: Reader, pictu
                 yield "table", _table_rows(content["tbl"], read, found, write, added), ""
                 continue
             uri = content.get("graphicData", {}).get("uri", "")
-            line = _object_line(OBJECT_KINDS.get(uri.rpartition("/")[2], "Object"), **_attributes(shape, clean))
-            part = charts.get(_relationship_attribute(content["chart"], "id")) if "chart" in content else None
+            kind = OBJECT_KINDS.get(uri.rpartition("/")[2], "Object")
+            line = _object_line(kind, **_attributes(shape, clean))
+            part = charts.get(_chart_id(shape)) if kind == "Chart" else None
         elif _described(shape):
             line = _object_line("Shape", **_attributes(shape, clean))
         else:                                     # a group shows only its shapes, an empty placeholder nothing
