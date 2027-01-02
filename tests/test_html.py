@@ -384,34 +384,24 @@ def test_undecodable_page_refuses_before_output(tmp_path):
 
 
 @supported_html
-def test_a_file_prints_without_the_codes_of_a_refused_charset_but_never_as_a_page_of_replacements(tmp_path):
-    # GIVEN files with such codes under several labels or none, and Korean text of 8 bits behind one Korean escape
-    path, rendered = tmp_path / "sample.html", "html rendered: 1 chapters, 0 tables, 1 text regions, 0 column splits"
-    gap = {"complete": 0, "partial": 0, "unavailable": 10, "not_applicable": 4}
-    korean, chinese = (SEVEN_BITS[label] + " 8 EUR" for label in ("iso-2022-kr", "iso-2022-cn"))
-    words = "\x1b$)C" + "한국어 " * 100
-    links = '<a href="https://example.com/page">%s</a>&nbsp;' % SEVEN_BITS["iso-2022-kr"] * 20 + "8 EUR"
-    table = {name: (page(text, "latin1", head), (0, rendered, "UTF-8", body + "\n", gap)) for name, text, head, body in (
-        ("own label", korean, META % "iso-2022-kr", "\ufffd 8 EUR"),
-        ("korean label in a template", korean + "\xff", IN_TEMPLATE % "iso-2022-kr", "\ufffd 8 EUR\ufffd"),
-        ("chinese label in a template", chinese + "\xff", IN_TEMPLATE % "iso-2022-cn", "\ufffd 8 EUR\ufffd"),
-        ("another label", korean + "\xff\xff", META % "euc-kr", "\ufffd 8 EUR\ufffd\ufffd"),
-        ("no label", korean * 2 + "\xb0\xa1", "", "\ufffd 8 EUR\ufffd 8 EUR\ufffd\ufffd"))}
-    table |= {name: (source, (1, reason, None, "", gap)) for name, source, reason in (
-        ("euc-kr without a label", page(words, "euc_kr"), UTF8_FAILED + "0xc7 in position 7: invalid continuation byte"),
-        ("euc-kr under a refused label", page(words, "euc_kr", META % "iso-2022-kr"), CHARSET_REFUSED),
-        ("mostly codes", page(links, "latin1", META % "iso-2022-kr"), CHARSET_REFUSED),
-        ("chinese codes without a label", page(chinese + "\xb0\xa1", "latin1"),
-         UTF8_FAILED + "0xb0 in position 17: invalid start byte"))}
+def test_a_file_with_the_codes_of_a_refused_charset_stays_refused(tmp_path):
+    # GIVEN files with such codes alone, beside EUC text whose bytes also read as Cyrillic in UTF-8, and beside a bad byte
+    path, korean = tmp_path / "sample.html", SEVEN_BITS["iso-2022-kr"] + " 8 EUR"
+    table = {name: (source, (1, reason, "")) for name, source, reason in (
+        ("codes alone", page(korean, head=META % "iso-2022-kr"), CHARSET_REFUSED),
+        ("korean codes beside euc-kr", page(korean + " 한국", "euc_kr", META % "iso-2022-kr"), CHARSET_REFUSED),
+        ("chinese codes beside gb2312", page("~{VP~} 8 EUR 中国", "gb2312", META % "hz-gb-2312"), CHARSET_REFUSED),
+        ("codes in a script", page("8 EUR 한국", "euc_kr", META % "x-user-defined" + '<script>"~{VP~}"</script>'), CHARSET_REFUSED),
+        ("no label", page(korean + "\xb0\xa1", "latin1"), UTF8_FAILED + "0xb0 in position 19: invalid start byte"))}
     # WHEN the service converts each
     def convert(source):
-        """Give exit code, reason, guessed charset, body and inspection coverage."""
+        """Give exit code, reason and body."""
         path.write_bytes(source)
         code, receipt, markdown = service.run(path, body_only=True)
-        return code, receipt["reason"], receipt.get("charset_fallback"), markdown, receipt["inspection"]["coverage"]
+        return code, receipt["reason"], markdown
     actual, expected = outcomes(table, convert)
-    # THEN codes give way, the strict inspection names its gap, and a file without codes or of mostly U+FFFD stays refused
-    assert actual == expected, "a local file must lose only its codes and never print as replacement characters alone"
+    # THEN each is refused, because its other bytes would print as wrong letters
+    assert actual == expected, "a local file must never print letters that its author did not write"
 
 
 @supported_html

@@ -153,8 +153,8 @@ _NOT_TEXT = re.compile("[\x80-\x9f\ufffd]")
 _UTF8_SEQUENCES = 4
 # Control characters that text does not hold, by the WHATWG sniffing rule.
 _CONTROL = re.compile("[\0-\x08\x0b\x0e-\x1a\x1c-\x1f]")
-# ASCII bytes that mean other letters in ISO-2022-KR, ISO-2022-CN and HZ.
-_SHIFTED = re.compile(r"(?:\x1b\$[)*+][A-Z])?\x0e[^\x0f\n]*+\x0f?|\x1b\$[)*+][A-Z]|~\{(?:[!-}]{2})++(?:~\})?")
+# ASCII bytes that mean other letters in ISO-2022-KR, ISO-2022-CN and HZ. Only the second byte of a letter can be `~`.
+_SHIFTED = re.compile(r"(?:\x1b\$[)*+][A-Z])?\x0e[^\x0f\n]*+\x0f?|\x1b\$[)*+][A-Z]|\x1b[NO][!-~]{2}|~\{(?:[!-}][!-~])++(?:~\})?")
 # A lone surrogate marks one invalid sequence; no WHATWG codec decodes to a surrogate.
 _INVALID_UTF8 = "\ud800"
 
@@ -393,16 +393,6 @@ def _mostly_data(text: str) -> bool:
     return controls >= 2 and 50 * controls > len(text)
 
 
-def _last_text(raw: bytes, refused: bool, meta: bool = True) -> tuple[str, int]:
-    """Decode what no rule reads as UTF-8 with U+FFFD, also for the codes of a refused charset, and count these codes."""
-    text = raw.decode("utf-8", "replace").removeprefix("\ufeff")
-    # Such codes look like data. The escape that opens Korean ones, or a meta anywhere that names a refused charset, proves text.
-    if refused or _mostly_data(text) and (b"\x1b$)C" in raw or meta and not _REFUSED_LABELS.isdisjoint(
-            _meta_labels(raw[:16384], "own", "template", "open script"))):
-        return _SHIFTED.subn("\ufffd", text)
-    return text, 0
-
-
 def _decode_anyway(raw: bytes, label: str | None, *, meta: bool = True) -> tuple[str, str, str, bool]:
     """Decode a page or, without `meta`, a text from the web by `_decode_html`. What it refuses gets U+FFFD.
     The last value tells whether the charset is uncertain. The label is "" if no browser knows it."""
@@ -420,22 +410,14 @@ def _decode_anyway(raw: bytes, label: str | None, *, meta: bool = True) -> tuple
             continue
         lost = text.count("\ufffd") > raw.count("\ufffd".encode()) or _shifted(text, label)
         return text, name, source, lost or source == "fallback" and name != "UTF-8" or declared != (label or None)
-    text, _codes = _last_text(raw, refused, meta)
+    text = raw.decode("utf-8", "replace").removeprefix("\ufeff")
+    # Such codes look like data. The escape that opens Korean ones, or a meta anywhere that names a refused charset, proves text.
+    if refused or _mostly_data(text) and (b"\x1b$)C" in raw or meta and not _REFUSED_LABELS.isdisjoint(
+            _meta_labels(raw[:16384], "own", "template", "open script"))):
+        text = _SHIFTED.sub("\ufffd", text)
     if _mostly_data(text):
         raise BrewdocError("HTML charset declaration refused")
     return text, "UTF-8", "fallback", True
-
-
-def _decode_file(raw: bytes) -> tuple[str, str, str]:
-    """Decode a local page by `_decode_html`. What it refuses passes only if codes of a refused charset gave way to U+FFFD.
-    The caller must still refuse it if its printed text is mostly U+FFFD."""
-    try:
-        return _decode_html(raw)
-    except BrewdocError:
-        text, codes = _last_text(raw, _page_label(raw) in _REFUSED_LABELS)
-        if not codes or _mostly_data(text):
-            raise
-        return text, "UTF-8", "fallback"
 
 
 def _decode_html(raw: bytes, header_charset: str | None = None, *, meta: bool = True,
