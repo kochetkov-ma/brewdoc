@@ -1,0 +1,977 @@
+{
+"_COOKIE_TEXT": [
+"call|cookie reload text|auto|"
+],
+"_FAILED": [
+"thin numbers|2|timers|always|"
+],
+"_LEADS_ON": [
+"call|leave note|always|article"
+],
+"_LEAVES": [
+"opens note|2|settled|implicit|css"
+],
+"_OLD_BROWSER": [
+"call|styles changed by scripts|auto|"
+],
+"_ONLY_LEADS_ON": [
+"opens note|1|settled|auto|"
+],
+"_ROBOT_QUESTION": [
+"shell+noscript|captcha|unanswered|implicit|"
+],
+"_SIGN_IN": [
+"sign in|0|fullest|always|"
+],
+"_TRACKERS": [
+"tracker|0|same broken bare|implicit|"
+],
+"_TROUBLE": [
+"became an error|0|same fallback|always|"
+],
+"_UNFILLED": [
+"templates labels|1|settled|auto|article"
+],
+"_WAITING": [
+"svelte waiting|0|timers|auto|"
+],
+"_answers_check": [
+"templates|0|check|always|"
+],
+"_beside": [
+"busy but hidden|1|settled|auto|css"
+],
+"_blocked": [
+"call|blocked empty|never|"
+],
+"_captcha_service": [
+"call|refresh with captcha|implicit|"
+],
+"_changed_in_place": [
+"crumbs translated|1|timers|always|"
+],
+"_check_target": [
+"labels|2|check|implicit|"
+],
+"_chosen_link": [
+"call|chosen link of many|always|"
+],
+"_client_redirect": [
+"call|refresh to an error|never|article"
+],
+"_dreamweaver_target": [
+"call|dreamweaver|implicit|article"
+],
+"_embedded_snapshot": [
+"became a check|0|same fallback|auto|"
+],
+"_empty_container": [
+"templates|1|settled|auto|"
+],
+"_failed_startup": [
+"linked alternative|0|failed|always|"
+],
+"_filled_notice": [
+"notice grown|0|settled|auto|"
+],
+"_footer_notice": [
+"footer notice|2|failed|auto|"
+],
+"_guarded_reload": [
+"call|guarded reload worse|implicit|article"
+],
+"_imports_file": [
+"svelte hidden|1|fullest|implicit|"
+],
+"_in_dialog": [
+"thin numbers|3|settled|auto|"
+],
+"_is_waiting": [
+"loading section|0|fullest|always|"
+],
+"_javascript_guide": [
+"guide once|1|timers|implicit|"
+],
+"_labels_snapshot": [
+"labels|2|running|auto|"
+],
+"_lacks_text": [
+"call|script led to a check|always|article"
+],
+"_leads_nowhere": [
+"call|redirect to mail|never|article"
+],
+"_linked_alternative": [
+"linked alternative|0|failed|auto|"
+],
+"_loading_section": [
+"loading section|0|same fallback|auto|"
+],
+"_loses_value": [
+"thin numbers|4|fullest|auto|"
+],
+"_may_lead": [
+"call|refresh with captcha|never|"
+],
+"_module_preload": [
+"module mount|0|timers|implicit|"
+],
+"_notice_mount": [
+"notice mount|1|settled|auto|article"
+],
+"_only_forwards": [
+"call|leave shell text to login|always|article"
+],
+"_pixel_box": [
+"call|engine fullest cannot be converted, same|implicit|"
+],
+"_primary_collapsed": [
+"short full|1|settled|always|css"
+],
+"_primary_context": [
+"short full inline|2|running|always|"
+],
+"_quiet": [
+"call|leave note to login|implicit|"
+],
+"_reload_cookie": [
+"call|cookie reload again helper|auto|article"
+],
+"_runs_scripts": [
+"call|file for saving|always|"
+],
+"_says_little": [
+"call|reload with cookie|always|article"
+],
+"_script_gain": [
+"templates labels|0|check|implicit|"
+],
+"_script_redirect": [
+"call|leave words to a document|always|"
+],
+"_scripts_lost_text": [
+"footer notice|2|settled|always|article"
+],
+"_shell_content": [
+"deep data|0|settled|never|article"
+],
+"_shows_anything": [
+"short full linked|2|check|always|"
+],
+"_shows_loading": [
+"svelte waiting|0|settled|implicit|article"
+],
+"_stands_for": [
+"call|engine deep fullest of shell+data|auto|article"
+],
+"_still_loads": [
+"busy|2|check|implicit|"
+],
+"_tracked": [
+"tracker|0|fullest|auto|"
+],
+"_translated": [
+"translated|0|fullest|always|"
+],
+"_uncover": [
+"article long dialog|0|check|auto|"
+],
+"_unfilled": [
+"templates labels|1|running|implicit|"
+],
+"_unscripted": [
+"call|leave noscript|implicit|article"
+],
+"_unseen": [
+"call|engine fullest cannot be converted, same|implicit|"
+],
+"_whole_check": [
+"yandex|1|settled|always|article"
+],
+"_withheld": [
+"call|script of a check|implicit|"
+],
+"ad and consent marks": [
+"wp ads|0|same broken bare|auto|"
+],
+"after: article dialog": [
+"call|leave words to a dialog|always|"
+],
+"after: article notice": [
+"article notice|0|settled|never|article"
+],
+"after: captcha of a dropped state": [
+"short full inline|6|settled|always|"
+],
+"after: captcha shown": [
+"yandex|0|settled|never|"
+],
+"after: cause of a check": [
+"svelte waiting|0|check|implicit|"
+],
+"after: check in the background of a kept page": [
+"call|script of a check with text|implicit|"
+],
+"after: compare": [
+"call|chosen link of many to few|auto|"
+],
+"after: data gives way": [
+"call|leave data to a long error|auto|"
+],
+"after: led to a check": [
+"templates|1|check|always|"
+],
+"after: limit of the engine first": [
+"deep shell|0|check|implicit|"
+],
+"after: loading": [
+"svelte waiting|0|settled|always|article"
+],
+"after: loading before scripts": [
+"thin, loading, may leave|0|same broken bare|auto|"
+],
+"after: repeated post": [
+"call|post again, then a page|auto|article"
+],
+"after: scripts not started": [
+"footer notice|1|check|auto|"
+],
+"after: style sheet missing": [
+"call|styles missing|auto|"
+],
+"after: too little of the guarded page": [
+"call|guarded reload shorter|auto|"
+],
+"after: unsure": [
+"call|guarded reload fails|always|"
+],
+"after: words of a check": [
+"call|leave to long captcha|always|article"
+],
+"before: error page": [
+"call|refresh to an error|always|article"
+],
+"before: login": [
+"call|leave shell text to login|always|"
+],
+"before: scripts under an error": [
+"call|redirect without target but with a page|always|article"
+],
+"before: solving": [
+"yandex|0|same fallback|always|"
+],
+"before: which pages run": [
+"templates labels|0|settled|implicit|css"
+],
+"charset: an open script comes last": [
+"call|charset behind an open script after one in a template|implicit|"
+],
+"charset: an open script is not the page": [
+"call|charset behind an open script on utf-8|implicit|"
+],
+"charset: an open script refuses nothing": [
+"call|charset behind an open script that does not fit|implicit|"
+],
+"charset: behind an open script": [
+"call|charset behind an open script|implicit|"
+],
+"charset: codes of a refused label": [
+"call|charset refused of the page beside many words|implicit|"
+],
+"charset: codes of a refused label that does not count": [
+"call|charset refused in a template|implicit|"
+],
+"charset: codes of a text stay": [
+"call|charset refused of a text|implicit|"
+],
+"charset: codes stay beside other words": [
+"call|charset refused in a template beside many words|implicit|"
+],
+"charset: data is no page": [
+"call|charset refused on binary data|implicit|"
+],
+"charset: end of a template": [
+"call|charset in a template before another|auto|article"
+],
+"charset: iso-2022-jp": [
+"call|charset iso-2022-jp in a template|implicit|"
+],
+"charset: iso-2022-jp behind an open script": [
+"call|charset iso-2022-jp behind an open script|implicit|"
+],
+"charset: iso-2022-jp of a late label": [
+"call|charset iso-2022-jp in a late meta|implicit|"
+],
+"charset: iso-2022-jp of another place": [
+"call|charset iso-2022-jp in a template|implicit|"
+],
+"charset: iso-2022-jp only if it fits": [
+"call|charset iso-2022-jp in a late meta beyond its tables|implicit|"
+],
+"charset: iso-2022-jp only in ascii": [
+"call|charset iso-2022-jp in a template on utf-8|implicit|"
+],
+"charset: iso-2022-jp only with its escapes": [
+"call|charset iso-2022-jp in a template on plain letters|implicit|"
+],
+"charset: of a template": [
+"call|charset in a template of other bytes|implicit|article"
+],
+"charset: of a template after all": [
+"call|charset in a template of other bytes|never|"
+],
+"charset: of an open script after all": [
+"call|charset behind an open script|implicit|"
+],
+"charset: script inside a comment": [
+"call|charset in a script in a comment|implicit|article"
+],
+"charset: type with blanks": [
+"call|charset in a type with blanks|implicit|"
+],
+"choice: kind of the loaded page": [
+"crumbs translated|1|settled|auto|"
+],
+"choice: styles of an offer": [
+"svelte hidden|0|settled|implicit|css"
+],
+"conversion: only of the same bytes": [
+"call|engine dialog over text|auto|"
+],
+"conversion: only with links": [
+"call|no links|always|"
+],
+"conversion: only without --article": [
+"call|leave to captcha|always|article"
+],
+"cookie reload: helper": [
+"call|cookie reload helper|implicit|"
+],
+"cookie reload: literal": [
+"call|header contradicted, then loaded again for a cookie|auto|article"
+],
+"cookie reload: one text": [
+"call|cookie reload text|implicit|article"
+],
+"engine: absent, page asks content": [
+"linked alternative|0|same absent|implicit|"
+],
+"engine: content required": [
+"module mount|0|same broken bare|implicit|"
+],
+"engine: csp note": [
+"unseen+data|login|fullest|implicit|csp"
+],
+"engine: requests refused": [
+"call|data many|auto|article"
+],
+"engine: too deep": [
+"call|engine deep fullest of shell+data|auto|"
+],
+"engine: trackers": [
+"call|data tracker|implicit|"
+],
+"enriched": [
+"gaps|2|settled|auto|"
+],
+"fetch: blocked refresh": [
+"call|refresh of a guard|always|article"
+],
+"fetch: earlier page behind a check": [
+"call|refresh then redirect to a check|implicit|article"
+],
+"guard words: shell by its notice": [
+"linked alternative|0|live connection|auto|"
+],
+"holds_content": [
+"call|rescue ranks: a longer login later|implicit|article"
+],
+"hop: limit": [
+"call|redirects too many|implicit|"
+],
+"hop: repeated": [
+"call|redirect with body|auto|"
+],
+"hop: secure": [
+"call|redirect 307 to http|never|article"
+],
+"label": [
+"data beside text|1|policy|always|"
+],
+"label: captcha stays": [
+"short notice|captcha|fullest crash|always|"
+],
+"label: challenge": [
+"short app|captcha|fullest label|always|"
+],
+"label: challenge of the fullest state": [
+"short crash|captcha|timers+fullest|always|"
+],
+"label: challenge of the last state": [
+"short crash app|captcha|timers|always|"
+],
+"label: data stands": [
+"short notice|captcha|timers|always|"
+],
+"label: data stands only for a refused state": [
+"short app|captcha|settled|always|"
+],
+"label: fullest state": [
+"short full inline|4|fullest|always|"
+],
+"label: fullest state is readable": [
+"short menu|error|fullest label|always|"
+],
+"label: loaded page holds content": [
+"notice mount|2|settled|always|article"
+],
+"label: many words": [
+"short full|2|check|always|"
+],
+"label: only always": [
+"text beside an empty root|1|settled|implicit|article"
+],
+"label: sentence": [
+"short full linked|1|settled|always|"
+],
+"label: timers": [
+"short crash app|nothing|timers|always|"
+],
+"label: timers beside the fullest state": [
+"short crash|nothing|timers+fullest|always|"
+],
+"lead: captcha stays": [
+"captcha|app+few|step 404|implicit|"
+],
+"lead: check there": [
+"call|leave words to a refresh to a check|always|"
+],
+"lead: data against another site": [
+"call|leave data to other site|implicit|article"
+],
+"lead: data stands": [
+"shell+data|login|step notice|implicit|"
+],
+"lead: early": [
+"call|early leave|implicit|article"
+],
+"lead: early only after the last state": [
+"shell+shortdata|login text|step early|implicit|"
+],
+"lead: early order": [
+"sparse few|deep|step early|always|"
+],
+"lead: early words": [
+"call|early leave|auto|"
+],
+"lead: links with content": [
+"call|chosen link of many enriched|auto|article"
+],
+"lead: new address": [
+"call|reload twice|implicit|"
+],
+"lead: note": [
+"call|leave note|auto|article"
+],
+"lead: reload after data": [
+"call|reload after data|auto|article"
+],
+"lead: reload after script cookies": [
+"call|reload after own script and cookie|implicit|"
+],
+"lead: reload once": [
+"call|reload twice|implicit|"
+],
+"lead: thin stays": [
+"call|leave to captcha|auto|article"
+],
+"lead: words without scripts": [
+"call|leave noscript|implicit|article"
+],
+"may_replace": [
+"call|early leave few|auto|article"
+],
+"none: challenge": [
+"call|engine login in place of a noscript in the head|always|"
+],
+"none: doubt": [
+"crumbs translated|0|failed|auto|"
+],
+"notes: guess of a page": [
+"call|charset guessed, then loaded again|never|"
+],
+"notes: guess of a page that led on": [
+"call|charset guessed, next page lost|never|article"
+],
+"notes: guess of a text": [
+"call|charset guessed of a text|implicit|article"
+],
+"notes: not of another answer": [
+"call|xhtml|implicit|article"
+],
+"notes: of a rescued page": [
+"call|charset guessed, next page lost|implicit|article"
+],
+"notes: of the answer": [
+"call|charset guessed of a notice|auto|article"
+],
+"notes: of the document": [
+"call|type contradicted|never|"
+],
+"notes: option not applied": [
+"call|charset guessed of a text|never|article"
+],
+"only_notice": [
+"notice beside a captcha|0|running|implicit|"
+],
+"outgrown": [
+"opens|1|settled|auto|article"
+],
+"plain: loaded page readable": [
+"notice beside a captcha|0|settled|implicit|"
+],
+"plain: not sparse": [
+"sparse crumbs|content+captcha|withheld|implicit|"
+],
+"rescue": [
+"guide|0|running|always|"
+],
+"rescue after a failed conversion": [
+"deep page|1|running|auto|"
+],
+"rescue: bare text": [
+"call|large links|implicit|article"
+],
+"rescue: barrier": [
+"call|rescue ranks: fewer words later|auto|article"
+],
+"rescue: challenge": [
+"robot noscript|0|settled|never|"
+],
+"rescue: challenge of the last page": [
+"call|refresh to a login|auto|"
+],
+"rescue: data": [
+"shell+shortdata|mainempty|settled|always|css"
+],
+"rescue: led on last": [
+"call|rescue ranks: page that led on|always|"
+],
+"rescue: more words": [
+"call|rescue ranks: fewer words later|auto|article"
+],
+"rescue: notes of cut text": [
+"call|large page|implicit|article"
+],
+"rescue: shallow": [
+"deep page|0|settled|implicit|article"
+],
+"rescue: styles": [
+"guide|2|settled|auto|css"
+],
+"row 1 fullest": [
+"call|engine fullest cannot be converted, shell|implicit|article"
+],
+"row 1 last state": [
+"call|engine last cannot be converted|auto|article"
+],
+"row 1 stepped": [
+"call|leave shell text|always|article"
+],
+"row 10": [
+"notice beside a captcha|0|settled|always|css"
+],
+"row 10 behind a dialog": [
+"empty|cookie over|route|implicit|"
+],
+"row 10 captcha": [
+"notice beside a captcha|0|same fallback|always|"
+],
+"row 10 only if nothing is covered": [
+"shell+shortdata|cookie over|step login|always|"
+],
+"row 11 address refused": [
+"call|reload|always|"
+],
+"row 11 captcha": [
+"robot noscript|0|settled|never|css"
+],
+"row 11 challenge beside the offer": [
+"unseen|login text|settled|implicit|csp"
+],
+"row 11 engine stopped": [
+"notice beside a captcha|0|same broken bare|auto|"
+],
+"row 11 holds content": [
+"robot noscript|0|same absent|implicit|"
+],
+"row 11 no engine": [
+"writes|0|same absent|implicit|"
+],
+"row 11 no engine run, no text": [
+"short notice|captcha|fullest label|auto|"
+],
+"row 11 only after a run": [
+"robot noscript|0|settled|never|css"
+],
+"row 11 shell: challenge": [
+"call|script led to a check|auto|article"
+],
+"row 11 text for a captcha": [
+"robot shell|0|failed|always|"
+],
+"row 11 text for a withheld answer": [
+"guide|0|check|always|"
+],
+"row 11 withheld": [
+"notice mount|2|check|implicit|"
+],
+"row 2": [
+"call|rescue ranks: a longer login later|always|article"
+],
+"row 2 a captcha is readable content": [
+"shell+shortdata|kept+login|fullest|always|"
+],
+"row 2 captcha stays": [
+"robot shell|0|fullest|auto|"
+],
+"row 2 doubt": [
+"call|rescue ranks: a longer login later|always|article"
+],
+"row 2 fullest holds content": [
+"call|rescue ranks: two errors|auto|article"
+],
+"row 2 fullest is readable": [
+"call|engine fullest login|auto|article"
+],
+"row 2 last is a shell": [
+"guide short|0|fullest|auto|"
+],
+"row 2 last shows a captcha": [
+"became a check|0|fullest|implicit|"
+],
+"row 2 last without content": [
+"call|rescue ranks: a longer error later|auto|"
+],
+"row 2 no longer settled": [
+"call|engine few words earlier beside data|auto|"
+],
+"row 2 no page given back": [
+"deep shell|0|fullest|implicit|"
+],
+"row 2 note of the engine goes": [
+"shell+shortdata|same|same fallback+fullest|auto|"
+],
+"row 2 only a shell": [
+"short crash|button|fullest|always|"
+],
+"row 3": [
+"call|leave note to login|auto|article"
+],
+"row 3 challenge": [
+"crumbs translated|2|settled|implicit|article"
+],
+"row 3 doubt": [
+"templates labels|0|live connection|auto|"
+],
+"row 3 doubt: captcha": [
+"sparse captcha|same|settled|implicit|article"
+],
+"row 3 doubt: loading": [
+"busy|1|settled|implicit|article"
+],
+"row 3 doubt: lost": [
+"templates labels|0|settled|auto|"
+],
+"row 3 doubt: not quiet": [
+"opens|0|running|auto|"
+],
+"row 3 doubt: repeated": [
+"call|post again under sparse, grown|implicit|"
+],
+"row 3 doubt: unanswered": [
+"call|data sparse refused|implicit|"
+],
+"row 3 gain": [
+"busy|2|settled|implicit|article"
+],
+"row 3 login": [
+"sparse few|login|settled|implicit|404"
+],
+"row 3 no doubt": [
+"opens note|0|policy+live connection|auto|"
+],
+"row 3 only readable gains": [
+"sparse captcha|kept+login|check|implicit|"
+],
+"row 3 outgrown asks": [
+"crumbs translated|2|settled|implicit|article"
+],
+"row 3 outgrown is readable": [
+"sparse outgrown|0|settled|implicit|"
+],
+"row 4": [
+"call|leave number|implicit|"
+],
+"row 4 challenge": [
+"short crash app|captcha|settled|implicit|"
+],
+"row 4 doubt": [
+"short crash app|captcha|settled|implicit|"
+],
+"row 4 doubt: captcha": [
+"short crash app|captcha|settled|implicit|"
+],
+"row 4 doubt: login": [
+"thin loading2|login|settled|implicit|article+404"
+],
+"row 4 enriched": [
+"cookie only|0|fullest|implicit|"
+],
+"row 4 late": [
+"thin loading2|kept+new|late|implicit|"
+],
+"row 4 login": [
+"thin loading2|login|settled|implicit|article+404"
+],
+"row 4 no readable page": [
+"thin, then a shell|0|failed|implicit|"
+],
+"row 4 static": [
+"short crash app|nothing|same fallback|implicit|"
+],
+"row 5": [
+"short full inline|2|timers|always|"
+],
+"row 5 cause": [
+"old|1|timers|always|"
+],
+"row 5 challenge": [
+"short text|captcha|timers|always|"
+],
+"row 5 login": [
+"unseen|kept+login|timers|always|css"
+],
+"row 5 no later row": [
+"linked alternative|4|failed+timers|always|"
+],
+"row 5 no refusal": [
+"sparse captcha|kept+login|timers|always|css"
+],
+"row 5 readable": [
+"guide|2|timers|auto|"
+],
+"row 5 strict": [
+"opens note|1|timers|always|"
+],
+"row 6": [
+"shell|kept+login|check|implicit|article"
+],
+"row 6 dropped": [
+"unseen+num|kept+login|settled|implicit|"
+],
+"row 6 unseen": [
+"unseen|kept+login|late|implicit|"
+],
+"row 7": [
+"short full|1|settled|always|article"
+],
+"row 7 after the fullest state": [
+"call|engine fullest empties a main section beside a picture|implicit|"
+],
+"row 7 challenge": [
+"full captcha|mainempty|running|always|"
+],
+"row 7 engine gave the page back": [
+"call|engine stopped after a failed script|implicit|article"
+],
+"row 7 failed start is readable": [
+"linked alternative root|0|failed|auto|"
+],
+"row 7 main section": [
+"short place|wait|running|implicit|"
+],
+"row 7 old browser": [
+"sparse few|kept+old|fullest captcha|always|"
+],
+"row 7 old browser before": [
+"old|2|policy+live connection|always|"
+],
+"row 7 old browser instead of a readable page": [
+"notice beside a captcha|1|failed|auto|"
+],
+"row 7 same address": [
+"sparse|kept+old|route|always|"
+],
+"row 7 same styles": [
+"call|styles changed by scripts|always|"
+],
+"row 8 captcha": [
+"short full inline|6|settled|always|"
+],
+"row 8 captcha was there": [
+"call|refresh with captcha|always|"
+],
+"row 8 challenge": [
+"short place|captcha|settled|always|"
+],
+"row 8 engine gave the page back": [
+"call|engine stopped beside a captcha|always|"
+],
+"row 8 enriched": [
+"short full inline|9|fullest|always|"
+],
+"row 8 lost text": [
+"footer notice|1|fullest|always|"
+],
+"row 8 neither sparse nor thin": [
+"sparse few|content+captcha|route|implicit|"
+],
+"row 8 readable": [
+"notice beside a captcha|1|settled|auto|css"
+],
+"row 9": [
+"became an error|0|settled|implicit|"
+],
+"row 9 after the fullest state": [
+"call|engine few words earlier beside data|always|"
+],
+"row 9 asks": [
+"shell+captcha|captcha|route|implicit|"
+],
+"row 9 asks and lacks words": [
+"became a check|0|timers|implicit|"
+],
+"row 9 challenge": [
+"became a check|0|running|auto|"
+],
+"row 9 new state readable": [
+"short notice|error|fullest label|auto|"
+],
+"row 9 notice": [
+"data like the notice|0|settled|implicit|"
+],
+"row 9 only a shell": [
+"error text|0|fullest|always|"
+],
+"row 9 settled": [
+"sign in|2|failed|always|"
+],
+"row 9 settled below a policy": [
+"shell data below a policy|0|policy|implicit|"
+],
+"row 9 settled without a cause": [
+"shell data below a policy|0|policy+live connection|auto|"
+],
+"row 9 stands for": [
+"became an error|0|settled|implicit|"
+],
+"row 9 text only for a check": [
+"short app|paragraph|timers|implicit|"
+],
+"row 9 unseen may replace": [
+"opens hidden|2|settled|implicit|css"
+],
+"row 9 withheld": [
+"guide|2|check|auto|"
+],
+"shows_barrier": [
+"call|rescue ranks: two errors|always|article"
+],
+"text_before": [
+"guide short|0|check|auto|"
+],
+"verdict: a failed page lists one error": [
+"call|scripts too much|always|"
+],
+"verdict: a login is no cause": [
+"call|refresh to a login|auto|article"
+],
+"verdict: a login left nothing to choose": [
+"linked alternative|4|check|always|"
+],
+"verdict: a refused page names only what refused it": [
+"call|next asks a check: <div id=\"root\"></div><p>Ferry to the old harbour</p> to an error|implicit|"
+],
+"verdict: cause of a dropped state": [
+"short text|captcha|fullest few|auto|"
+],
+"verdict: cause of an asked check": [
+"svelte|1|check|always|"
+],
+"verdict: challenge of a dropped state": [
+"short text|captcha|fullest few|auto|"
+],
+"verdict: challenge that was asked": [
+"svelte|1|check|always|"
+],
+"verdict: each note once": [
+"deep shell|0|policy+live connection|auto|"
+],
+"verdict: first cause of the run": [
+"short app|nothing|failed|always|"
+],
+"verdict: kind of an offer": [
+"data like the notice|0|settled|never|css"
+],
+"verdict: little text and doubt": [
+"crumbs translated|2|policy|implicit|"
+],
+"verdict: little text asks in the background": [
+"thin loading2|login|withheld|implicit|"
+],
+"verdict: loading is a cause": [
+"short menu|paragraph|settled|implicit|"
+],
+"verdict: note of a page given back at the timers": [
+"short full inline|3|timers|always|"
+],
+"verdict: note of an offer": [
+"shell data below a policy|0|same fallback|always|"
+],
+"verdict: note of the loaded page": [
+"shell data below a policy|0|same fallback|always|"
+],
+"verdict: notes of a rescued page": [
+"short place|error|fullest label|auto|"
+],
+"verdict: notes of the conversion": [
+"call|header contradicted after loading again|always|"
+],
+"verdict: partial by a check that was met": [
+"thin numbers|3|check|always|"
+],
+"verdict: partial by a repeated post": [
+"call|post again, then a page|implicit|"
+],
+"verdict: partial by a shown captcha": [
+"just a moment|0|timers|implicit|"
+],
+"verdict: partial by what is missing": [
+"short crash|wait|fullest few|always|"
+],
+"verdict: partial run": [
+"templates labels|0|policy+live connection|always|"
+],
+"verdict: partial while loading": [
+"svelte waiting|0|settled|implicit|"
+],
+"verdict: status without a run": [
+"table|2|fullest|auto|"
+],
+"verdict: styles are supported": [
+"call|styles changed by scripts|auto|"
+],
+"verdict: styles of a rescued page": [
+"call|styles of a rescued page|auto|article"
+],
+"verdict: thin keeps its run": [
+"guide once|1|policy+live connection|auto|"
+],
+"words_stay": [
+"call|leave shell text to login|implicit|article"
+],
+"words_stay: shell": [
+"sparse few|login|step early|implicit|"
+]
+}
