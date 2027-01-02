@@ -507,6 +507,11 @@ def test_a_bare_notice_label_or_login_takes_no_place_of_a_loaded_text(monkeypatc
         ("the same demand twice", "<p>%s</p>" % browsers[0] * 2, whole),
         ("browser in an element of its own", "<p>Your browser is outdated. Please update <b>Edge</b></p>", whole),
         ("sign beside a demand", "<p>\u26a0</p><p>%s</p>" % browsers[3], whole),
+        *(("%s beside a demand" % name, "<p>Your browser is outdated.</p>" + body, page_result(
+            "static", "static_html", [], "Your browser is outdated.\n\n%s\n" % text)) for name, body, text in (
+                ("link with a name", "<a href=/fares aria-label='Fare 7 EUR'></a>", "[Fare 7 EUR](https://fixture.test/fares)"),
+                ("button", "<main><button aria-pressed=false>Pay 7 EUR</button></main>", "Pay 7 EUR"),
+                ("rating", "<p>\u2605\u2605\u2605\u2605\u2606</p>", "\u2605\u2605\u2605\u2605\u2606"))),
         ("name of a warning sign", "<p><svg><title>Warning</title></svg> %s</p>" % browsers[2], whole),
         ("demand in two elements", "<p>Your browser is outdated.</p><p>Please use another browser.</p>", page_result(
             "static", "static_html", [], "Your browser is outdated.\n\nPlease use another browser.\n")))}

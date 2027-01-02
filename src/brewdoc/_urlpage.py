@@ -253,6 +253,9 @@ _PARTS = LatePattern(r"<\w+>|\d\d*|[^\u3040-\u30ff\u3400-\u9fff\W\d]+|.")
 _LETTERS = re.compile(r"[^\W\d_]+")
 _WESTERN = re.compile(r"[\x00-\u04ff\u2000-\u20ff]*+")
 _WORD = LatePattern(r"[\u3040-\u30ff\u3400-\u9fff]|[^\W\d_\u3040-\u30ff\u3400-\u9fff]+")
+# Words and signs of a printed line, without the marks of Markdown, invisible signs and the letters of icon fonts.
+_SAID = LatePattern(r"[^\W_]+|[^\x00-\x7f\w\s\u200b-\u200f\u2060\ufe0e\ufe0f\ufeff\ue000-\uf8ff]")
+_LINK_ADDRESS = LatePattern(r"\]\([^()\s]*\)")
 
 
 def _count_words(text: str) -> int:
@@ -272,8 +275,21 @@ def _asks_for_scripts(text: str) -> bool:
     return "javascript" in text.lower() and "@" not in text and not any(map(str.isdigit, text))
 
 
+def _printed_lines(blocks: list) -> list[str]:
+    """Return the lines that conversion prints for these blocks."""
+    return [str(line) for _kind, lines, _prefix in blocks for line in lines or ()]
+
+
+def _prints_beside(lines: list[str], known: str = "") -> bool:
+    """Tell whether printed lines hold a word or sign that a known text lacks, such as the name of a link or a button.
+    Link addresses and templates that no script filled do not count."""
+    said = [_LINK_ADDRESS.sub("]", line) for line in lines]
+    said = [line for line in said if "{{" not in line or any(map(str.isalnum, _UNFILLED.sub(" ", line)))]
+    return not {*_SAID.findall(" ".join(said).lower())} <= {*_SAID.findall(known.lower())}
+
+
 def _only_demand(body, fallback: str, pictured: bool) -> str | None:
-    """Return all that a page prints without scripts, `<noscript>` and picture names too, if it only demands JavaScript."""
+    """Return the text of a page without scripts, `<noscript>` and picture names too, if it only demands JavaScript."""
     texts = [node.text() if node.tag == "-text" else node.attributes.get("alt") or "" for node in _page_nodes(body) if node.tag in ("-text", "img")]
     text = " ".join(" ".join((*texts, fallback)).split())
     return text.lower() if not pictured and _ASKS_FOR_JAVASCRIPT.fullmatch(text) else None
@@ -981,6 +997,14 @@ def _decide_page(html: str, url: str, headers: tuple[tuple[str, str], ...], *, b
         """Return the snapshot of this page without its scripts."""
         return _snapshot(html, url, sheets=sheets and sheets.copy())
 
+    def printed_lines() -> list[str]:
+        """Return the lines that conversion prints for this page, none beyond its limits."""
+        try:
+            page = _snapshot(html, url, sheets=sheets and sheets.copy(), scripting=scripting, route_url=route_url, uncover=True)[0]
+            return _printed_lines(htmltext._html_content(page.decode("utf-8"), new_tally())[1])
+        except BrewdocError:
+            return []  # Printing meets the same limit and names it.
+
     def decided(kind: str | None) -> PageCheck:
         """Return this decision with the evidence collected so far."""
         return PageCheck(kind, tuple(targets), shell_text, primary_empty, linked_view, sparse, empty, old_browser, unseen,
@@ -1068,6 +1092,8 @@ def _decide_page(html: str, url: str, headers: tuple[tuple[str, str], ...], *, b
         # Only now, because such a demand must not hide a check.
         if notice is None and captcha is None and "javascript" in notices and shown:
             notice = _only_demand(body, fallback, pictured)
+            if notice and _prints_beside(printed_lines(), notice):
+                notice = None
     if require_content and (not primary_text or _loading_only(primary_text)
                             or _loading_section(primary or body, primary_text) or not _has_page_text(body)):
         return decided("shell")

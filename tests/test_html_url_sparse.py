@@ -155,6 +155,8 @@ def test_demand_for_scripts_gives_way_to_what_they_bring(monkeypatch):
             "title of a guide": ("<p>How to turn on your JavaScript</p>", price, "How to turn on your JavaScript"),
             "beside a price": (demand + "<p>Pear 7 EUR</p>", price, turn + "\n\nPear 7 EUR"),
             "beside a picture with a price": (demand + "<img alt='Pear 7 EUR'>", price, turn + "\n\nPear 7 EUR"),
+            "beside a link with a name": (demand + "<a href=/fares aria-label='Fare 7 EUR'></a>", "<p>Menu</p>", turn + "\n\n[Fare 7 EUR](https://site.test/fares)"),
+            "beside a button": (demand + "<main><button aria-pressed=false>Pay 7 EUR</button></main>", "<p>Menu</p>", turn + "\n\nPay 7 EUR"),
             "beside a picture, scripts bring a menu": (demand + "<img alt='Pear 8 EUR'>", "<p>Menu</p>", turn + "\n\nPear 8 EUR")}.items()}}
 
     def run_page(body, script, after, options):

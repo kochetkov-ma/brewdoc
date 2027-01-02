@@ -21,7 +21,8 @@ from brewdoc._urlnotice import (_AGREE, _AMOUNT, _CONSENT_NAMES, _COOKIES, _NOTI
                                  holds_content, leaves_only_notice, only_notice, says_only_login)
 from brewdoc._urlpage import (_DIALOGS, _EMBEDDED_TEXT_LIMIT, _LETTERS, _OLD_BROWSER, _PARTS,
                               _SPARSE_TEXT_LIMIT, _UNFILLED, _WORDS, PageCheck, _count_words, _fallback_in_body, _inherited, _lacks_text,
-                              _main_area, _page_body, _page_check, _page_nodes, _page_parts, _page_units, _says_little, _unscripted)
+                              _main_area, _page_body, _page_check, _page_nodes, _page_parts, _page_units, _printed_lines, _prints_beside,
+                              _says_little, _unscripted)
 from brewdoc.common import BrewdocError, LatePattern, new_tally
 
 _MARK = re.compile(r"<\w+>")
@@ -312,7 +313,10 @@ class View:
         # A demand for JavaScript or another browser counts as text, because no pattern told it safely from words beside it.
         words = _words(_page_units(_page_body(page), base.partition("#")[0], skip=lambda text: (
             "{{" in text and not any(map(str.isalnum, _UNFILLED.sub(" ", text)))))[0])
-        return not all(map(_MARK.fullmatch, words)) and not self.is_label
+        try:
+            return (not all(map(_MARK.fullmatch, words)) or _prints_beside(self._lines(page))) and not self.is_label
+        except BrewdocError:
+            return False  # Printing meets the same limit and names it.
 
     @cached_property
     def converts(self) -> bool:
@@ -325,7 +329,7 @@ class View:
 
     def _lines(self, snapshot: bytes) -> list[str]:
         """Return the lines that conversion prints for a snapshot of this state."""
-        return [str(line) for _kind, lines, _prefix in self.content(snapshot)[1] for line in lines or ()]
+        return _printed_lines(self.content(snapshot)[1])
 
     @cached_property
     def is_bare_notice(self) -> bool:
@@ -494,10 +498,15 @@ def outdates(old: View, new: View) -> bool | None:
     texts = [text for node in _page_nodes(_page_body(page)) if (text := " ".join(_text_of(node).split()))]
     beside = [text for text in texts if not _ASKS_FOR_BROWSER.fullmatch(text)]
     if len(beside) == len(texts) or _unscripted(page) or len(beside) > 1 or any(
-            len(_WORDS.findall(text)) > 1 or any(map(str.isdigit, text)) for text in beside):
-        return None
+            len(_WORDS.findall(text)) > 1 or any(map(str.isdigit, text)) or len(text) > 2 and not _WORDS.search(text) for text in beside):
+        return None  # A single sign may warn, several may be a rating.
     if (not new.converts or len(_page_parts(*new.snapshot())[0]) < _OUTGROWN * len(_page_parts(page)[0])
             or shows_barrier(new.shown, new.route)):
+        return None
+    try:
+        if _prints_beside(old._lines(old.snapshot(scripting=False, uncover=True)[0]), " ".join(texts)):
+            return None
+    except BrewdocError:
         return None
     # The name of a warning sign or a browser in an element of its own is part of the demand.
     return any(map(_WORDS.search, beside)) and not _ASKS_FOR_BROWSER.fullmatch(" ".join(texts))

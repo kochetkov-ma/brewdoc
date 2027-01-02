@@ -325,6 +325,9 @@ ROWS = {
     "10a login after a label, timers ignored": (FAULT + HCAPTCHA, SIGN_IN, EARLY, IGNORED, {"always": True}, ("fullest", "javascript_dom", "timers", True, False, "hcaptcha", None)),
     "10a captcha after a label, timers ignored": (CRASH, CHECKING, None, IGNORED, {"always": True}, ("loaded", FALLBACK, "timers", False, False, None, "hcaptcha")),
     "10a label after a program error": (THIN, WAITING, TYPE_ERROR, ENDED, {"always": True}, ("loaded", FALLBACK, "restored", False, False, None, None)),
+    **{"10a label instead of a " + name: (body + BOOT, WAITING, None, ENDED, {"always": True}, ("loaded", FALLBACK, "restored", False, False, None, None))
+       for name, body in {"link with a name": "<a href=/fares aria-label='Fare 7 EUR'></a>", "rating": "<p>\u2605\u2605\u2605\u2605\u2606</p>",
+                          "button": "<main><button aria-pressed=false>Pay 7 EUR</button></main>"}.items()},
     "10a label instead of a template": ("<p>{{ title }}</p>" + BOOT, WAITING, None, ENDED, {"always": True}, ("last", "javascript_dom", "scripts", False, False, None, None)),
     "10a program error instead of a template": (TEMPLATE, TYPE_ERROR, None, ENDED, {"always": True}, ("last", "javascript_dom", "scripts", False, True, None, None)),
     "10a application error instead of a template": (TEMPLATE, CRASH, None, ENDED, {"always": True}, ("last", "javascript_dom", "scripts", False, True, None, None)),
