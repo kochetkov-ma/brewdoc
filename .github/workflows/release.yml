@@ -176,10 +176,29 @@ jobs:
   pypi-consumer:
     if: "!cancelled() && github.event_name == 'push' && needs.distribution-admit.result == 'success' && needs.publish.result == 'success'"
     needs: [publish, distribution-admit]
-    runs-on: ubuntu-26.04
+    runs-on: ${{ matrix.os }}
     # Two 10min installs plus 5min for setup and the bounded fifteen-input API smoke.
     # Sealed passive inputs exercise installed inspection without a pytest lane.
     timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-x64
+            os: ubuntu-26.04
+            routes: wheel sdist
+            python: bin/python
+            console: bin/brewdoc
+            report: pypi-public-inspection
+          - target: windows-x64
+            os: windows-2025
+            routes: wheel
+            python: Scripts/python.exe
+            console: Scripts/brewdoc.exe
+            report: pypi-windows-inspection
     env:
       BREWDOC_VERSION: ${{ needs.distribution-admit.outputs.version }}
       BREWDOC_SOURCE_SHA: ${{ needs.distribution-admit.outputs.source_sha }}
@@ -196,24 +215,23 @@ jobs:
           name: release-package
           path: ${{ runner.temp }}/release-package
           digest-mismatch: error
-      - name: Smoke normal public PyPI wheel and forced sdist consumers
+      - name: Install the released bytes from PyPI, then check the program, a script page and the sealed documents
         run: |
-          for route in wheel sdist; do
+          for route in ${{ matrix.routes }}; do
             prefix="${{ runner.temp }}/pypi-$route"
             uv venv --python 3.12.16 "$prefix"
-            uv run --no-project --python 3.12.16 python "$GITHUB_WORKSPACE/.github/workflows/pypi_consumer.py" --python "$prefix/bin/python" --route "$route" --version "$BREWDOC_VERSION"
+            uv run --no-project --python 3.12.16 python "$GITHUB_WORKSPACE/.github/workflows/pypi_consumer.py" --python "$prefix/${{ matrix.python }}" --route "$route" --version "$BREWDOC_VERSION" --dist "${{ runner.temp }}/release-package/dist"
             cd "${{ runner.temp }}"
-            "$prefix/bin/python" -c 'import brewdoc,importlib.metadata,os; version=os.environ["BREWDOC_VERSION"]; assert brewdoc.__version__==importlib.metadata.version("brewdoc")==version'
-            "$prefix/bin/brewdoc" --self-check
-            "$prefix/bin/python" -I "$GITHUB_WORKSPACE/.github/workflows/verify_install.py" probe-inspection --checkout "$GITHUB_WORKSPACE" --bundle "${{ runner.temp }}/release-package" --version "$BREWDOC_VERSION" --source-sha "$BREWDOC_SOURCE_SHA" --route "$route" --output "${{ runner.temp }}/pypi-$route.json"
+            "$prefix/${{ matrix.python }}" -c 'import brewdoc,importlib.metadata,os; version=os.environ["BREWDOC_VERSION"]; assert brewdoc.__version__==importlib.metadata.version("brewdoc")==version'
+            "$prefix/${{ matrix.console }}" --self-check
+            "$prefix/${{ matrix.python }}" -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import verify_install; print("Script page:", verify_install.probe_js(False)["capture_status"])' "$GITHUB_WORKSPACE/.github/workflows"
+            "$prefix/${{ matrix.python }}" -I "$GITHUB_WORKSPACE/.github/workflows/verify_install.py" probe-inspection --checkout "$GITHUB_WORKSPACE" --bundle "${{ runner.temp }}/release-package" --version "$BREWDOC_VERSION" --source-sha "$BREWDOC_SOURCE_SHA" --route "$route" --output "${{ runner.temp }}/pypi-$route.json"
           done
       - uses: actions/upload-artifact@v7.0.2
         with:
-          name: pypi-public-inspection
+          name: ${{ matrix.report }}
           overwrite: true
-          path: |
-            ${{ runner.temp }}/pypi-wheel.json
-            ${{ runner.temp }}/pypi-sdist.json
+          path: ${{ runner.temp }}/pypi-*.json
           if-no-files-found: error
 
   public-consumer:

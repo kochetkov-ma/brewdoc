@@ -5,7 +5,7 @@ Link version-specific INSTALL.md for practical lifecycle instructions. Never cha
 release tags/package bytes merely to revise notes. A notes-only revision needs exact public
 readback, but no new version, package rebuild or PyPI republish.
 Every version except a PyPI-only patch follows the full channel sequence below.
-Verify a plain `python -m pip install "brewdoc==0.19.0"` and the compatible `[render-js]` extra.
+Verify a plain `python -m pip install "brewdoc==0.20.0"` and the compatible `[render-js]` extra.
 List a channel as available only after publication and consumer acceptance.
 
 The universal wheel carries the Windows x64 DLL (678,912 bytes) and license (7,417 bytes)
@@ -24,7 +24,7 @@ older build of the same Python until `uv python install --reinstall 3.12.16`. An
 
 ## Release format
 
-Use this format for GitHub releases. The examples below use 0.19.0.
+Use this format for GitHub releases. The examples below use 0.20.0.
 Leave earlier release bodies, tags and packages unchanged. The existing
 admission, publication and consumer gates below still apply.
 
@@ -65,14 +65,14 @@ Put one `---` between Release notes and Installation. Every release body keeps
 concise, complete installation, downloads and documentation sections:
 
 - Installation states the Python prerequisite and all three exact-version choices:
-  `python -m pip install "brewdoc==0.19.0"` in an active virtual environment,
-  `uv tool install --python 3.12 "brewdoc==0.19.0"` and
-  `pipx install --python 3.12 "brewdoc==0.19.0"`. Replace 0.19.0 with the release
+  `python -m pip install "brewdoc==0.20.0"` in an active virtual environment,
+  `uv tool install --python 3.12 "brewdoc==0.20.0"` and
+  `pipx install --python 3.12 "brewdoc==0.20.0"`. Replace 0.20.0 with the release
   version and state its declared Python compatibility. Include
   `brewdoc --self-check` and `brewdoc file.pdf --out file.md`.
 - Public npm/npx commands require admission and consumer acceptance on every target of
-  `npm.packages` in `distribution.json`. Use `npm install --global brewdoc@0.19.0` and
-  `npx --yes --package brewdoc@0.19.0 brewdoc --self-check` with the release version.
+  `npm.packages` in `distribution.json`. Use `npm install --global brewdoc@0.20.0` and
+  `npx --yes --package brewdoc@0.20.0 brewdoc --self-check` with the release version.
   Staged notes keep their conditional-publication statement and omit npm commands.
   Homebrew stays pending until public formula readback and both-host acceptance;
   support metadata alone does not establish availability.
@@ -173,7 +173,7 @@ pages with the released version.
 
 | Channel | Targets | Required public proof |
 |---|---|---|
-| PyPI | Declared Python compatibility | Wheel/sdist bytes, fresh registry installs, API/CLI/self-check |
+| PyPI | Declared Python compatibility | Wheel/sdist bytes, fresh registry installs (wheel and sdist on Linux x64, wheel on Windows x64), API/CLI/self-check, script page |
 | GitHub native | Targets of `distribution.json`: Linux x64 and ARM64/glibc, Alpine x64 and ARM64, Windows x64, macOS ARM64 | Every exact public archive/checksum and native consumer |
 | npm | Every target except Windows x64 | Platform packages before main, exact bytes/integrity and npm/npx consumers on every target |
 | Image on GHCR | `ghcr.io/kochetkov-ma/brewdoc:X.Y.Z` for glibc and `X.Y.Z-alpine` for musl, both for x64 and ARM64 | Read without a login, then the `COPY` line of `INSTALL.md` on all four Linux targets |
@@ -201,6 +201,10 @@ owner-authorized bootstrap access or separately configured per-package trusted
 publishers; configuration alone does not prove publication. Recheck
 [npm token policy](https://docs.npmjs.com/about-access-tokens/) before using that route.
 Keep credential values out of source, packages, logs and evidence.
+
+`pypi-consumer` runs right after the upload on Linux and Windows, and no other channel starts before both pass.
+`pypi_consumer.py` waits up to 10 minutes for the new version, and uv installs it only with the SHA-256 of the
+released archive. If one system fails on the network, rerun the failed job: PyPI stays as it is.
 
 ### New npm names
 

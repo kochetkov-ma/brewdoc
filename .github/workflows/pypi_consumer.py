@@ -3,20 +3,23 @@
 """Install one exact public PyPI consumer without changing artifact selection."""
 
 import argparse
+import hashlib
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 # Issue #53: absence at 59s, success about 5.5min after upload; allow 10min per route.
 WAIT_SECONDS = 600
 POLL_SECONDS = 15
 
 
-def install(version, python, route, *, run=subprocess.run, clock=time.monotonic, sleep=time.sleep):
-    """Retry only the pinned uv diagnostic for an absent exact brewdoc version."""
+def install(version, python, route, digest, *, run=subprocess.run, clock=time.monotonic, sleep=time.sleep):
+    """Accept only the released bytes and retry only the pinned uv diagnostic for an absent exact version."""
     command = ["uv", "pip", "install", "--python", str(python), "--index-url", "https://pypi.org/simple",
                "--only-binary" if route == "wheel" else "--no-binary", "brewdoc",
-               "--refresh-package", "brewdoc", f"brewdoc=={version}"]
+               "--refresh-package", "brewdoc", "--requirements", "-"]
+    requirement = f"brewdoc=={version} --hash=sha256:{digest}\n".encode()
     missing = ("error: No solution found when resolving dependencies\n"
                f"  cause: Because there is no version of brewdoc=={version} and you require brewdoc=={version}, "
                "we can conclude that your requirements are unsatisfiable.")
@@ -25,7 +28,7 @@ def install(version, python, route, *, run=subprocess.run, clock=time.monotonic,
         remaining = deadline - clock()
         if remaining <= 0:
             raise subprocess.TimeoutExpired(command, WAIT_SECONDS)
-        result = run(command, capture_output=True, timeout=remaining)
+        result = run(command, input=requirement, capture_output=True, timeout=remaining)
         if clock() >= deadline:
             raise subprocess.TimeoutExpired(command, WAIT_SECONDS)
         detail = result.stderr.decode("utf-8", errors="replace")
@@ -47,9 +50,12 @@ def main(argv=None):
     parser.add_argument("--version", required=True)
     parser.add_argument("--python", required=True)
     parser.add_argument("--route", choices=("wheel", "sdist"), required=True)
+    parser.add_argument("--dist", type=Path, required=True, help="Folder with the released wheel and sdist")
     args = parser.parse_args(argv)
+    suffix = "-py3-none-any.whl" if args.route == "wheel" else ".tar.gz"
+    digest = hashlib.sha256((args.dist / f"brewdoc-{args.version}{suffix}").read_bytes()).hexdigest()
     try:
-        result = install(args.version, args.python, args.route)
+        result = install(args.version, args.python, args.route, digest)
     except subprocess.TimeoutExpired:
         sys.stderr.write("Exact PyPI consumer install exceeded its 600-second deadline\n")
         return 1
