@@ -198,6 +198,7 @@ FIGS = "<main><p>%s</p></main>" % " ".join("Fig %d EUR" % number for number in r
 TEMPLATE = "<main>{{ title }}</main>" + BOOT
 WHOLE = "<main>%s</main>" % FARES + BOOT
 FIG = "<p>Fig 5 EUR</p>"
+SOLD = "<main><p>Ausverkauft</p></main>"
 WAITING = "<main><p>Loading\u2026</p></main>" + BOOT
 LOADING = "<main>Loading\u2026</main>" + BOOT
 GERMAN = "<main><p>Wird geladen\u2026</p></main>" + BOOT
@@ -320,7 +321,10 @@ ROWS = {
     "10a captcha after a label, timers ignored": (CRASH, CHECKING, None, IGNORED, {"always": True}, ("loaded", FALLBACK, "timers", False, False, None, "hcaptcha")),
     "10a label after a program error": (THIN, WAITING, TYPE_ERROR, ENDED, {"always": True}, ("loaded", FALLBACK, "restored", False, False, None, None)),
     "10a label instead of a template": ("<p>{{ title }}</p>" + BOOT, WAITING, None, ENDED, {"always": True}, ("last", "javascript_dom", "scripts", False, False, None, None)),
-    "10a program error instead of a template": (TEMPLATE, TYPE_ERROR, None, ENDED, {"always": True}, ("last", "javascript_dom", "scripts", False, False, None, None)),
+    "10a program error instead of a template": (TEMPLATE, TYPE_ERROR, None, ENDED, {"always": True}, ("last", "javascript_dom", "scripts", False, True, None, None)),
+    "10a application error instead of a template": (TEMPLATE, CRASH, None, ENDED, {"always": True}, ("last", "javascript_dom", "scripts", False, True, None, None)),
+    "sold out instead of the text": (THIN, SOLD, None, ENDED, {"always": True}, ("last", "javascript_dom", "scripts", False, False, None, None)),
+    "sold out instead of the text in Auto": (THIN, SOLD, None, ENDED, {}, ("loaded", "static_html", "withdrawn", False, False, None, None)),
     "7 label in the section of a demand, timers ignored": (DEMAND, LOADING, None, IGNORED, {"always": True}, ("loaded", FALLBACK, "timers", False, False, None, None)),
     "10 error instead of a demand, timers ignored": (DEMAND, WRONG, None, IGNORED, {"always": True}, ("loaded", FALLBACK, "timers", False, False, None, None)),
     "10a label instead of a demand": (DEMAND, WAITING, None, ENDED, {"always": True}, ("loaded", FALLBACK, "restored", False, False, None, None)),

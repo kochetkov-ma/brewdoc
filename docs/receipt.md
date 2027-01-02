@@ -27,7 +27,7 @@ brewdoc report.pdf --out report.md | jq '{file_ok, reason, hint, not_carried}'
 | `route` | Reader: `pdf`, `doc`, `presentation`, `sheet`, `html`, `epub`, `text`, `eml`, `odt`, `odp` or `none` |
 | `unit_kind`, `units`, `unit_keys` | Pages, sheets, chapters or slides, their number and keys such as `page/000001`. No keys after a refusal |
 | `tables`, `text_regions`, `columns_split` | Content counters |
-| `not_carried` | Known limits of the format, and losses BrewDoc noticed |
+| `not_carried` | Known limits of the format, and losses that BrewDoc noticed |
 | `dropped`, `broken_ligature_words` | Removed or repaired characters |
 | `artifacts`, `artifacts_total` | Files for `--artifact`, and the number of all. Missing when nothing could be opened or loaded |
 | `inspection` | Summary of the inspection report. Missing in the same cases |
@@ -90,7 +90,7 @@ The receipt of [calamine-inventory-table.xlsx](../tests/fixtures/xlsx/calamine-i
 
 | Field | Meaning |
 |---|---|
-| `capture_status` | `static`, `settled`, `partial`, `refused`, or `not_applied` for a document loaded with `--render-js always` (`mode`: `javascript`, nothing ran) |
+| `capture_status` | `static`, `settled`, `partial`, `refused`, or `not_applied` for a document loaded with `--render-js always` (`mode`: `javascript`) |
 | `snapshot.kind` | [What was converted](web-javascript.md#what-happens-when-something-fails) |
 | `first_cause`, `causes` | [Main cause](web-javascript.md#the-first-cause) or `null`, all known or `[]` |
 | `errors`, `error_count` | Up to 16 problems with [kind](web-javascript.md#why-a-capture-is-partial) and address |
@@ -99,7 +99,7 @@ The receipt of [calamine-inventory-table.xlsx](../tests/fixtures/xlsx/calamine-i
 | `post` | If a script tried a [POST](web-script-reference.md#post-requests) without `--no-allow-post`: `sent` and `not_sent` count different POSTs, `destinations` lists `host` and `path` (percent-encoded, cut at 200 characters). Never query or data |
 | `cookies` | `stored`: cookies of the page at the end, without what scripts wrote after the last request. `sent`: requests with any, without those in `unused_requests`, which can carry cookies too. No names or values. Missing if both are 0 |
 | `unused_requests` | Requests [sent ahead](web-javascript.md#files-loaded-ahead) but unused, with redirects. Missing if 0 |
-| `counts` | `requests`: those that count, POSTs included. `promise_jobs`, `timer_callbacks`: what scripts ran, `null` if unknown |
+| `counts` | `requests` of the whole call, POSTs included. Of the printed page, like `mode` and `pending`: `promise_jobs`, `timer_callbacks`, `null` if unknown |
 | `reload_cookie` | Name of a cookie that [loaded a page again](web-script-reference.md#a-page-that-only-sets-a-cookie) |
 | `render_js`, `mode` | Chosen script mode, what ran |
 | `charset`, `charset_source` | Character set and where it was named |
@@ -153,7 +153,7 @@ The report lists every link, script, macro, form, formula, hidden sheet, attachm
 - `coverage` says for each kind if it was read: `complete`, `partial`, `unavailable` or `not_applicable`, with the reason.
 - `findings` holds the items, `artifacts` the parts that you can save.
 - Nothing in the document is executed, calculated or opened.
-- Gaps and reached [limits](limits.md#inspection-report) stand in `coverage` and `limits`.
+- Reached [limits](limits.md#inspection-report) stand in `limits`.
 
 ## Layout of the Markdown file
 

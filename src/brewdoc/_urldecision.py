@@ -150,8 +150,8 @@ def choose(page: View, last: View | None, fullest: View | None, run: Run | None,
                           "timers" if waited else "scripts", True, dropped=dropped)
         if page.sound:
             return as_loaded("restored", check.captcha or dropped)
-        if not check.captcha and page.holds:  # As in row 8.
-            doubt = doubt or plain and new.is_bare_notice
+        if not check.captcha and page.holds:  # As in row 8: a label that does not speak of loading is an error.
+            doubt = doubt or plain and not _urlpage._shows_loading(new.shown)
     if waited:
         return as_loaded("timers", dropped)
     if plain and check.kind is None and not check.captcha and new.is_bare_notice:  # Row 10b
