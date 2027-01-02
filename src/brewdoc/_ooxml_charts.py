@@ -12,7 +12,7 @@ from math import inf
 from xml.etree.ElementTree import Element
 
 from brewdoc._number_format import format_number, parse_format
-from brewdoc.common import (_COMPATIBILITY, BrewdocError, _AddedCells, _local_name, _member_count, _optional_xml_part,
+from brewdoc.common import (_COMPATIBILITY, _OFFICE, _STRICT, BrewdocError, _AddedCells, _member_count, _optional_xml_part,
                             _resolve_ooxml_part, _ZipBudget)
 
 FILE_CHART_CELLS = 200_000    # all printed charts of a file: the last index of each times its series
@@ -24,16 +24,24 @@ CATEGORY_PLOTS = {name + "Chart" for name in """
 BESIDE_PLOTS = {"layout", "catAx", "valAx", "serAx", "dTable", "spPr", "extLst"}
 _NUMBER = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]{1,3})?")
 _ERROR = re.compile(r"#(?:N/A|(?:NULL|DIV/0|VALUE|REF|NUM|SPILL|CALC|FIELD|BLOCKED|CONNECT|BUSY|UNKNOWN)!|NAME\?|GETTING_DATA)")
+_NAMESPACES = {_OFFICE + "drawingml/2006/chart", _STRICT + "drawingml/chart"}
 _BRANCHES = _COMPATIBILITY + "AlternateContent"
 # Places in a plot where a series or what is read of it depends on the program. Labels and lines may depend on it.
-_BRANCHED = (_BRANCHES + "//{*}ser",
-             *("{*}ser/%s/*/%s" % (_BRANCHES, name) for name in ("{*}tx", "{*}cat", "{*}val", _BRANCHES)),
-             *("{*}ser/{*}%s//%s" % (name, _BRANCHES) for name in ("tx", "cat", "val")))
+_BRANCHED = (_BRANCHES + "//ser",
+             *("ser/%s/*/%s" % (_BRANCHES, name) for name in ("tx", "cat", "val", _BRANCHES)),
+             *("ser/%s//%s" % (name, _BRANCHES) for name in ("tx", "cat", "val")))
+
+
+def _drop_chart_namespaces(root: Element) -> None:
+    """Leave only chart elements with a plain name, so a lookup by name never finds one of another namespace or of none."""
+    for element in root.iter():
+        namespace, _brace, name = element.tag.rpartition("}")
+        element.tag = name if namespace in _NAMESPACES else namespace + "}" + name
 
 
 def _one(parent: Element | None, name: str, *, needed: bool = True) -> Element | None:
     """Return the only child of a name, or None without one if it is not `needed`. Several raise ValueError."""
-    found = [] if parent is None else parent.findall("{*}" + name)
+    found = [] if parent is None else parent.findall(name)
     if len(found) > 1 or needed and not found:
         raise ValueError("no single " + name)
     return found[0] if found else None
@@ -52,7 +60,7 @@ def _points(source: Element | None, room: int, date1904: bool = False, axes: set
     if source is None:
         return {}
     [data] = source                               # none or several raise ValueError too
-    kind = _local_name(data.tag)
+    kind = data.tag
     if kind in ("strRef", "numRef"):
         data = _one(data, kind[:3] + "Cache")
     elif kind not in ("strLit", "numLit"):
@@ -60,7 +68,7 @@ def _points(source: Element | None, room: int, date1904: bool = False, axes: set
     shared, declared, found = _one(data, "formatCode", needed=False), _one(data, "ptCount", needed=False), {}
     shared = "" if shared is None else shared.text or ""
     size = FILE_CHART_CELLS if declared is None else min(FILE_CHART_CELLS, _whole(declared.get("val", "")))
-    for point in data.iterfind("{*}pt"):
+    for point in data.iterfind("pt"):
         index, text = _whole(point.get("idx", "")), (_one(point, "v").text or "").strip()
         if index >= size or index in found:           # the size comes first: huge indexes can share a hash
             raise ValueError("a second point of an index, or one behind the last")
@@ -87,25 +95,27 @@ def _size(texts: Iterable[str]) -> int:
 def _series_name(series: Element, room: int) -> str:
     """Return the stored name of a series, or "" without one."""
     source = _one(series, "tx", needed=False)
-    if source is None or source.find("{*}strRef/{*}strCache") is None:
-        return "" if source is None else source.findtext("{*}v") or ""
+    if source is None or source.find("strRef/strCache") is None:
+        return "" if source is None else source.findtext("v") or ""
     return " ".join(text for _index, text in sorted(_points(source, room).items()))
 
 
 def chart_rows(root: Element | None, added: _AddedCells, room: int, letters: int) -> list[list[str]]:
     """Return a header with the series and a row for each category, of at most `room` values and `letters` characters.
     Raise ValueError for a missing chart and for one whose stored values do not fit one such table."""
+    if root is not None:
+        _drop_chart_namespaces(root)
     area = _one(_one(root, "chart"), "plotArea")
-    plots = [part for part in area if _local_name(part.tag) not in BESIDE_PLOTS]
-    if any(_local_name(plot.tag) not in CATEGORY_PLOTS for plot in plots):
+    plots = [part for part in area if part.tag not in BESIDE_PLOTS]
+    if any(plot.tag not in CATEGORY_PLOTS for plot in plots):
         raise ValueError("a chart without plain categories")
     system = _one(root, "date1904", needed=False)
     date1904 = system is not None and system.get("val", "1") in ("1", "true")
-    if root.find(_BRANCHES + "//{*}date1904") is not None or any(
+    if root.find(_BRANCHES + "//date1904") is not None or any(
             plot.find(path) is not None for plot in plots for path in _BRANCHED):
         raise ValueError("values that only some programs read")
-    series = [item for plot in plots for item in plot.iterfind("{*}ser")]
-    axes = {parse_format(shown.get("formatCode", "")).kind for shown in area.iterfind("{*}catAx//{*}numFmt")}
+    series = [item for plot in plots for item in plot.iterfind("ser")]
+    axes = {parse_format(shown.get("formatCode", "")).kind for shown in area.iterfind("catAx//numFmt")}
     names, labels, values, width = [], {}, [], 0      # width: characters of the labels, measured once
     for item in series:                           # each text is counted before the next one is kept
         names.append(_series_name(item, letters))

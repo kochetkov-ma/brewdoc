@@ -55,6 +55,7 @@ def wrapped(tag: str, part: str, alternative=ALTERNATIVE) -> str:
 
 TWO_SERIES = chart(QUARTERS, ("Sales", {0: "7", 1: "8"}), ("Costs", {0: "3", 1: "4"}))
 SECOND = TWO_SERIES.partition("</c:ser>")[2].partition("<c:axId")[0]
+FIRST_TABLE = SIMPLE_TABLE.replace("| 8 |", "|  |")
 POINT = '<c:pt idx="1"><c:v>8</c:v></c:pt>'
 NAME_POINT, CATEGORY_POINT = '<c:pt idx="0"><c:v>Sales</c:v></c:pt>', '<c:pt idx="1"><c:v>Q2</c:v></c:pt>'
 LABELS = "<c:dLbls><c:dLbl><c:tx><c:strRef>%s</c:strRef></c:tx></c:dLbl></c:dLbls>" % cache("str", {0: "Best"})
@@ -96,6 +97,12 @@ TABLES = {
     # Office writes the style of a chart this way, outside the plot.
     "style-in-alternative-content": (SIMPLE.replace("<c:chart>", ALTERNATIVE % '<c:style val="2"/>' + "<c:chart>"), SIMPLE_TABLE),
     "labels-in-alternative-content": (SIMPLE.replace("<c:cat>", ALTERNATIVE % LABELS + "<c:cat>"), SIMPLE_TABLE),
+    "value-of-another-namespace-beside-a-point": (
+        SIMPLE.replace("<c:v>7</c:v>", '<x:v xmlns:x="urn:x">99</x:v><c:v>7</c:v>'), SIMPLE_TABLE),
+    "point-of-another-namespace": (SIMPLE.replace(POINT, '<x:pt xmlns:x="urn:x" idx="1"><x:v>99</x:v></x:pt>'), FIRST_TABLE),
+    "point-without-a-namespace": (SIMPLE.replace(POINT, '<pt idx="1"><v>99</v></pt>'), FIRST_TABLE),
+    "series-of-another-namespace": (
+        TWO_SERIES.replace(SECOND, SECOND.replace("c:", "x:").replace("<x:ser>", '<x:ser xmlns:x="urn:x">')), SIMPLE_TABLE),
 }
 # name: chart part, or None for a missing one. Each keeps the line of the chart alone.
 WITHOUT_TABLE = {
@@ -124,7 +131,9 @@ WITHOUT_TABLE = {
         ("number-with-an-underscore", "1_2"), ("number-below-every-double", "1e-400"), ("number-above-every-double", "1e400"),
         ("word", "nan"), ("digit-of-another-script", "\u0661"), ("unknown-error", "#N/A!"))},
     "two-values-of-a-point": SIMPLE.replace("<c:v>7</c:v>", "<c:v>903</c:v><c:v>7</c:v>"),
-    "value-of-another-namespace-beside-a-point": SIMPLE.replace("<c:v>7</c:v>", '<x:v xmlns:x="urn:x">99</x:v><c:v>7</c:v>'),
+    "chart-of-another-namespace": SIMPLE.replace(CHART, "urn:x"),
+    "chart-without-a-namespace": SIMPLE.replace("c:", "").replace(' xmlns:c="%s"' % CHART, ""),
+    "plot-of-another-namespace": SIMPLE.replace("<c:barChart>", '<x:barChart xmlns:x="urn:x"/><c:barChart>'),
     "point-without-a-value": SIMPLE.replace("<c:v>7</c:v>", ""),
     "point-behind-the-declared-count": SIMPLE.replace('ptCount val="2"', 'ptCount val="1"'),
     "damaged-count": SIMPLE.replace('ptCount val="2"', 'ptCount val="2_0"'),
