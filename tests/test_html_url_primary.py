@@ -503,7 +503,8 @@ def test_a_bare_notice_label_or_login_takes_no_place_of_a_loaded_text(monkeypatc
         ("question and data, then an empty page", question, "<main></main>", checked),
         ("question and data, then a captcha beside an empty root", question, ROOT + CAPTCHA, page_result(
             "partial", "embedded_data", ["javascript_required"], OFFICE.strip() + "\n", "hcaptcha", asked)))}
-    for kind, after, result in (("label", label, waits), ("error", error, new_text("Something went wrong\n\nPlease try again later.\n"))):
+    for kind, after, result in (("label", label, waits), ("error", error, page_result(
+            "partial", "javascript_dom", ["content_not_confirmed"], "Something went wrong\n\nPlease try again later.\n"))):
         table |= {"%s, %s" % (name, kind): (body, after, "always", {}, page_result("partial", FALLBACK, [FALLBACK], text))
                   for name, (body, text) in words.items()}
         table |= {"%s, %s" % (text, kind): ("<p>%s</p>" % text, after, "always", {}, result) for text in hollow}
