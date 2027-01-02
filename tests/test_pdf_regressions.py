@@ -615,7 +615,8 @@ TREES = {
     "short box": ([(BOX, b"/MediaBox [1 2]")], LOST), "null in the box": ([(BOX, b"/MediaBox [0 0 null 792]")], LOST),
     "name as box": ([(BOX, b"/MediaBox /Foo")], LOST), "short crop box": ([(BOX, BOX + b" /CropBox [1 2]")], LOST),
     "short box of the list": ([(BOX, b""), (b"/Count 1", b"/Count 1 /MediaBox [1 2]")], LOST),
-    "turned by a name": ([(BOX, BOX + b" /Rotate /Foo")], LOST), "no box": ([(BOX, b"")], []), "turned by nothing": ([(BOX, BOX + b" /Rotate 9 0 R")], []),
+    "turned by a name": ([(BOX, BOX + b" /Rotate /Foo")], LOST), "turned by a list": ([(BOX, BOX + b" /Rotate [90]")], LOST),
+    "no box": ([(BOX, b"")], []), "turned by nothing": ([(BOX, BOX + b" /Rotate 9 0 R")], []),
     "no tree and no box": ([(ROOT, b"/Pages 9 0 R"), (BOX, b"")], LOST), "no tree and a short box": ([(ROOT, b"/Pages 9 0 R"), (BOX, b"/MediaBox [1 2]")], LOST),
 }
 THREE, NODE = b"/Kids [3 0 R 4 0 R 5 0 R]", b"10 0 obj\n<< /Type /Pages /Kids [4 0 R 3 0 R] >>\nendobj\n"

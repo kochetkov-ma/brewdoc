@@ -79,7 +79,7 @@ def _sound_tree(document) -> bool:
     for node in [*nodes.values(), *pages]:
         for key, size in PAGE_SHAPE.items():
             value = _resolved(node.get(key))
-            numbers = [_resolved(number) for number in (value if isinstance(value, list) else [value])]
+            numbers = [_resolved(number) for number in (value if size > 1 and isinstance(value, list) else [value])]
             if key in node and (len(numbers) < size or not all(isinstance(number, (int, float)) for number in numbers)):
                 whole = whole and value is None         # an entry without a value is as good as none
                 del node[key]
