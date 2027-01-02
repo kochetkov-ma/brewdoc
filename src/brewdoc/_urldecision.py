@@ -83,9 +83,7 @@ def choose(page: View, last: View | None, fullest: View | None, run: Run | None,
             if not new.converts:
                 new = page
         check, settled = new.check, run.settled
-        if shell and fullest and (check.kind == "shell" or check.captcha or check.kind is None and not new.holds
-                                  or check.kind == "login" and new.is_bare_login) and stands(fullest):
-            dropped = "login" if check.kind == "login" else None
+        if shell and fullest and (check.kind == "shell" or check.captcha or check.kind is None and not new.holds) and stands(fullest):
             new, settled, earlier = fullest, False, True  # Row 2: a shell had nothing to lose. The check still stands on the last state.
             check = replace(fullest.check, captcha=fullest.check.captcha or check.captcha)
         kind = "javascript_dom" if earlier else run.fallback or "javascript_dom"
@@ -106,13 +104,6 @@ def choose(page: View, last: View | None, fullest: View | None, run: Run | None,
             login = rendered = None
         if login:  # Row 6
             if not unseen:
-                if new.is_bare_login:
-                    if plain and fullest and stands(fullest):
-                        return Choice(fullest, fullest.check, "javascript_dom", "scripts", True, dropped=login)
-                    if shell and (offer := data()):
-                        return Choice(_offered(offer[0], new), before, offer[1], "offer", dropped=login)
-                    if page.sound:
-                        return as_loaded("restored", login)
                 return Refusal(check)
             check, dropped = before, login
         if rendered and (
