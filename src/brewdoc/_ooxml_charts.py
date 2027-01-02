@@ -77,7 +77,8 @@ def chart_rows(root: Element | None, added: _AddedCells, room: int, letters: int
         raise ValueError("a chart without plain categories")
     system = root.find("{*}date1904")
     date1904 = system is not None and system.get("val", "1") in ("1", "true")
-    if any(plot.find(path) is not None for plot in plots for path in _BRANCHED):
+    if root.find(_BRANCHES + "//{*}date1904") is not None or any(
+            plot.find(path) is not None for plot in plots for path in _BRANCHED):
         raise ValueError("values that only some programs read")
     series = [item for plot in plots for item in plot.iterfind("{*}ser")]
     names, labels, values, width = [], {}, [], 0      # width: characters of the labels, measured once

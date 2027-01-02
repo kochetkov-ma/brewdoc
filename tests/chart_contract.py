@@ -53,6 +53,7 @@ SECOND = TWO_SERIES.partition("</c:ser>")[2].partition("<c:axId")[0]
 POINT = '<c:pt idx="1"><c:v>8</c:v></c:pt>'
 NAME_POINT, CATEGORY_POINT = '<c:pt idx="0"><c:v>Sales</c:v></c:pt>', '<c:pt idx="1"><c:v>Q2</c:v></c:pt>'
 LABELS = "<c:dLbls><c:dLbl><c:tx><c:strRef>%s</c:strRef></c:tx></c:dLbl></c:dLbls>" % cache("str", {0: "Best"})
+DATES = chart(QUARTERS, ("Start", {0: "1", 1: "366"}, "yyyy-mm-dd")).replace("<c:chart>", '<c:date1904 val="1"/><c:chart>')
 # name: (chart part, its table).
 TABLES = {
     "series-keep-their-columns": (
@@ -77,8 +78,7 @@ TABLES = {
         SIMPLE.replace('<c:pt idx="1"><c:v>8<', '<c:pt idx="1" formatCode="0%"><c:v>8<'),
         "|  | Sales |\n| --- | --- |\n| Q1 | 7 |\n| Q2 | 800% |"),
     "dates-as-values-count-from-1904": (
-        chart(QUARTERS, ("Start", {0: "1", 1: "366"}, "yyyy-mm-dd")).replace("<c:chart>", '<c:date1904 val="1"/><c:chart>'),
-        "|  | Start |\n| --- | --- |\n| Q1 | 1904-01-02 |\n| Q2 | 1905-01-01 |"),
+        DATES, "|  | Start |\n| --- | --- |\n| Q1 | 1904-01-02 |\n| Q2 | 1905-01-01 |"),
     # Office writes the style of a chart this way, outside the plot.
     "style-in-alternative-content": (SIMPLE.replace("<c:chart>", ALTERNATIVE % '<c:style val="2"/>' + "<c:chart>"), SIMPLE_TABLE),
     "labels-in-alternative-content": (SIMPLE.replace("<c:cat>", ALTERNATIVE % LABELS + "<c:cat>"), SIMPLE_TABLE),
@@ -104,6 +104,7 @@ WITHOUT_TABLE = {
     "negative-index": SIMPLE.replace('idx="1"', 'idx="-1"'),
     "index-with-an-underscore": SIMPLE.replace('idx="1"', 'idx="1_0"'),
     "only-empty-values": chart(QUARTERS, ("Sales", {0: "", 1: ""})),
+    "date-system-in-alternative-content": DATES.replace('<c:date1904 val="1"/>', ALTERNATIVE % '<c:date1904 val="1"/>'),
 }
 ASCII_CHART = chart({0: "10⁶ m²"}, ("Café", {0: "5"}, '0 "€"'))
 ASCII_TABLE = "|  | Cafe |\n| --- | --- |\n| 10^6 m^2 | 5 EUR |"
