@@ -7,13 +7,12 @@ from __future__ import annotations
 import re
 import statistics
 import unicodedata
-from bisect import bisect_right
 from collections import Counter
 from itertools import pairwise, zip_longest
 
 from brewdoc._vendor.pdfplumber.utils import extract_text, get_bbox_overlap
 
-from brewdoc._pdf_lines import MARK, SUBSCRIPT, WORD_GAP, _baseline, _line_chars, _lines, _tabular_run
+from brewdoc._pdf_lines import MARK, SUBSCRIPT, WORD_GAP, _line_chars, _lines, _tabular_run
 from brewdoc._pdf_tables import SNAP as RULE_SNAP
 from brewdoc._pdf_tables import Component, Resolved, _bold, _cell_text, _continues, _cuts_number, paired_component, resolve
 
@@ -26,7 +25,6 @@ MIN_REGION = 4.0         # a band thinner than this holds no line
 MIN_RULE_COLUMNS = 4     # a rule cut into fewer pieces is an underline, not a column grid
 GRID_ROW_COLUMNS = 3     # a row filling this many columns is using the grid
 GRID_ROW_SHARE = 3       # and one row in this many must, or the band is prose beside a rule
-LABEL_GAP = 0.35         # in sizes of the smaller sign: a narrower gap over the edge of an empty column is inside a text
 TABLE_CAPTION_RE = re.compile(r"^\s*table\s+\d+", re.I)
 TEXT_TABLE = {"vertical_strategy": "text", "horizontal_strategy": "text"}
 
@@ -424,33 +422,6 @@ def _unmerge(words, xs: list[float], cells: list[str], unused: set[int]) -> list
     return out
 
 
-def _join_labels(table, rows, xs: list[float]) -> bool:
-    """Join the cells under a text that alone reaches into a column; False if a row edge parts one baseline."""
-    tops, runs, filled = [row.bbox[1] for row in table.rows], [], Counter()
-    for line in rows:
-        home, run = {}, []
-        for char in _line_chars(line):
-            row = bisect_right(tops, (char["top"] + char["bottom"]) / 2) - 1
-            if home.setdefault(round(_baseline(char), 1), row) != row:
-                return False
-            column = bisect_right(xs, (char["x0"] + char["x1"]) / 2, 1, len(xs) - 1) - 1
-            filled[column] += 1
-            if not run or char["x0"] - run[-1][0]["x1"] > LABEL_GAP * min(char["size"], run[-1][0]["size"]):
-                runs.append(run := [])
-            run.append((char, row, column))
-    for run in runs:
-        own, places = Counter(column for _, _, column in run), {row for _, row, _ in run}
-        first, last = min(own), max(own)
-        if first == last or len(places) > 1 or any(filled[column] != own[column] for column in range(first + 1, last + 1)):
-            continue
-        top = tops[max(0, *places)]
-        parts = [cell for cell in table.cells if cell[1] == top and xs[first] <= (cell[0] + cell[2]) / 2 < xs[last + 1]]
-        if len(parts) > 1:
-            box = min(cell[0] for cell in parts), top, max(cell[2] for cell in parts), parts[0][3]
-            table.cells = [cell for cell in table.cells if cell not in parts] + [box]
-    return True
-
-
 def _table_cells(source, table, xs, words) -> list[list[str]]:
     """Rebuild crossing words in the segmented-rule fallback."""
     lines = source.extract_text_lines()
@@ -730,7 +701,7 @@ def _ink_of(rows) -> Counter:
 
 
 def _rule_table(page, band, columns: tuple[list[float], float, float]):
-    """Read bands adjoining a rule grid, preserving merged words and source-word bounds; no cells if they tear a line or lose a glyph."""
+    """Read bands adjoining a rule grid, preserving merged words and source-word bounds."""
     # Must adjoin the ruling: short prose lines fit any grid. Outer boundaries come from the
     # words, since pdfplumber drops a column whose boundary lies beyond the last word.
     grid, opening, closing = columns
@@ -754,12 +725,10 @@ def _rule_table(page, band, columns: tuple[list[float], float, float]):
                               "explicit_vertical_lines": xs})
     if not found:
         return None
-    if not _join_labels(found[0], rows, xs):
-        return start, end, []
     cells = _trim(_table_cells(crop, found[0], xs, words))
     # A real table fills three or more columns on roughly half its rows; prose beside a rule
     # reaches a few percent and belongs in a fixed-width block.
     gridded = sum(1 for row in cells if sum(1 for cell in row if cell.strip()) >= GRID_ROW_COLUMNS)
-    if not cells or gridded * GRID_ROW_SHARE < len(cells):
+    if not cells or gridded * GRID_ROW_SHARE < len(cells) or _ink_of(cells) != _ink_of([[word["text"] for word in words]]):
         return None
-    return start, end, cells if _ink_of(cells) == _ink_of([[word["text"] for word in words]]) else []
+    return start, end, cells

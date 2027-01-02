@@ -130,7 +130,7 @@ LEVEL = {
         *table("Harbour/2023/2024/2025", "Alder/11/12/13", "Boats by sex and of the kinds in March///2022", "Birch/21/22/23", "Cedar/31/32/33"), *JOINED_LEFT]),
     "larger word beside small ones under a rule": (TWO_SIZES, [
         "```", "Harbour               2023          2024          2025", "Alder                 11            12            13",
-        " " * 45 + "rent", " " * 45 + "per day each",
+        " " * 45 + "rent", " " * 50 + "each", " " * 45 + "per day",
         "Birch                 21            22            23", "Cedar                 31            32            33", "```", *JOINED_LEFT]),
     "table without rules": (rows(FIGURES, (60, 230, 330, 430)), [" ".join(line) for line in FIGURES]),
     "labels and values": (rows(DETAILS, (60, 300)), [" ".join(line) for line in DETAILS]),
