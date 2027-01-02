@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from brewdoc import inspection
+from brewdoc import _inspection_common, inspection
 from brewdoc._inspection_common import CAPABILITIES, InspectionContext, InspectionLimit
 from brewdoc.common import BrewdocError, _zip_member_bytes
 from test_spreadsheets import formula_book
@@ -110,6 +110,33 @@ def test_cumulative_limits_refuse_before_growth_and_keep_failures_sticky():
          "reason": "second child exceeded " + counter, "locations": [{"kind": "second-child"}]},
         [{"limit": counter, "maximum": maximum, "location": {"kind": "second-child"}}],
     ), "an exhausted nested budget must remain explicit without charging the refused byte or record"
+
+
+# objects named before, objects named after them, objects listed at the end
+PLACES = {
+    "no object repeats": (range(16), range(16, 400), [*range(16)]),
+    "one object repeats twice": ([*range(14), 3, 3], range(16, 400), [*range(14), 16, 17]),
+    "a listed object comes back before a new one": ([*range(15), 3], [3] * 400 + [16, 17], [*range(15), 16]),
+    "places without an object": ([None] * 16, range(16, 400), [None] * 16),
+}
+
+
+def test_a_full_list_of_places_is_searched_only_while_an_object_repeats(monkeypatch):
+    # GIVEN failures at 16 places, and more behind them, where a repeated object may give its place to a new one
+    looks, identity = [], _inspection_common._pdf_object
+    monkeypatch.setattr(_inspection_common, "_pdf_object", lambda location: looks.append(1) or identity(location))
+    actual = {}
+    for name, (before, after, _) in PLACES.items():
+        context = InspectionContext()
+        document = context.document(b"source", "source.pdf", parent=None, location={"kind": "source"})
+        looks.clear()
+        # WHEN every failure is recorded
+        for number, item in enumerate([*before, *after]):
+            context.problem(document, "text", "broken", {"kind": "pdf", "place": number} | ({} if item is None else {"object_id": item}))
+        places = context.coverage[(document, "text")]["locations"]
+        actual[name] = [place.get("object_id") for place in places], len(looks) < 4 * len(after)
+    # THEN new objects take the repeated places, and a list without one costs no further search
+    assert actual == {name: (listed, True) for name, (_, _, listed) in PLACES.items()}, "400 failures must not search 16 places each"
 
 
 def _oversized_finding(data, name, context, document):

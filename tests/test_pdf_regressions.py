@@ -8,6 +8,7 @@ from itertools import groupby
 from operator import itemgetter
 
 from brewdoc._vendor import pdfplumber
+from brewdoc._vendor.pdfminer.pdftypes import PDFObjRef
 import pytest
 
 from brewdoc import _pdf_open_tables, _pdf_page, _pdf_tables, common, pdf, selfcheck, service
@@ -651,6 +652,34 @@ def test_pages_that_the_tree_does_not_reach_are_named(tmp_path):
         actual[name] = code, [row for row in (markdown or "").splitlines() if row in (*LOST, *words)]
     # THEN its pages are there in their order and a possible loss has a name
     assert actual == {name: (0, [*notes, *words]) for name, (_, notes, words) in TREES.items()}, "no silent loss of pages"
+
+
+class _Kids(list):
+    """A list that counts how often it is read."""
+
+    reads = 0
+
+    def __iter__(self):
+        self.reads += 1
+        return super().__iter__()
+
+
+def test_a_list_that_many_nodes_share_is_read_as_often_as_the_list_of_one(tmp_path):
+    # GIVEN one box and one page list that 1, 2 or 40 nodes name, with the nodes and a bare number in the list
+    path, actual = tmp_path / "shared.pdf", {}
+    path.write_bytes(selfcheck.synthetic_pdf([text_op(72, 700, "hello")]))
+    for count in (1, 2, 40):
+        with pdfplumber.open(path) as document:
+            source, kids = document.doc, _Kids([3, *(PDFObjRef(document.doc, 100 + number) for number in range(count))])
+            box, node = _Kids([0, 0, 612, 792]), {"Kids": PDFObjRef(source, 99), "MediaBox": PDFObjRef(source, 98)}
+            source._cached_objs |= {100 + number: (dict(node), 0) for number in range(count)} | {99: (kids, 0), 98: (box, 0)}
+            source.catalog["Pages"] = PDFObjRef(source, 100)
+            # WHEN the tree is checked
+            whole = pdf._sound_tree(source)
+            actual[count] = whole, (kids.reads, box.reads), [kid.objid for kid in kids]
+    # THEN the number is a reference, and the work on list and box does not grow with the nodes
+    reads = actual[1][1]
+    assert actual == {count: (False, reads, [3, *range(100, 100 + count)]) for count in (1, 2, 40)}, "nodes times entries is quadratic"
 
 
 def test_copied_glyphs_equal_the_ones_of_pdfplumber(tmp_path):

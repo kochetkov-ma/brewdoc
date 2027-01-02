@@ -134,6 +134,7 @@ class InspectionContext:
         self.outer_finished = False
         self._failed: set[tuple[str, str]] = set()
         self._recovered: set[tuple[str, str]] = set()
+        self._settled: set[tuple[str, str]] = set()     # coverage whose 16 places all stay
         self._reserve = min(65_536, self.limits["report_bytes"] // 8)
         self.consumed["report_bytes"] = 2048
 
@@ -281,8 +282,8 @@ class InspectionContext:
             original = self.coverage.get(key)
             locations = original["locations"][:] if original else []
             if location not in locations:
-                if len(locations) == 16:
-                    _free_place(locations, location)
+                if len(locations) == 16 and key not in self._settled and not _free_place(locations, location):
+                    self._settled.add(key)
                 if len(locations) < 16:
                     locations.append(json.loads(json_bytes(location)))
             text = reason[:1024]
@@ -347,15 +348,18 @@ def _pdf_object(location: dict) -> tuple | None:
             if location.get("kind") == "pdf" and "object_id" in location else None)
 
 
-def _free_place(locations: list[dict], location: dict) -> None:
-    """Drop the last repeated place of a PDF object when a full list lacks the object of this location."""
-    listed, wanted = [_pdf_object(item) for item in locations], _pdf_object(location)
-    if wanted is None or wanted in listed:
-        return
+def _free_place(locations: list[dict], location: dict) -> bool:
+    """Drop the last repeated place of a PDF object when a full list lacks the object of this location.
+    False if no object repeats: then no later location frees one either."""
+    wanted = _pdf_object(location)
+    if wanted is None or any(_pdf_object(item) == wanted for item in reversed(locations)):
+        return True
+    listed = [_pdf_object(item) for item in locations]
     for index in range(len(listed) - 1, 0, -1):
         if listed[index] is not None and listed[index] in listed[:index]:
             del locations[index]
-            return
+            return True
+    return False
 
 
 def _suffix(name: str) -> str:

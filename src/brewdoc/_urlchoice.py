@@ -49,7 +49,8 @@ _ASKS_FOR_BROWSER = LatePattern(
     r"(?: (?:to|your|an?|the|another|different|other|one|of|or|and|new|newer|newest|latest|current|recent|modern|supported"
     r"|(?:web )?browsers?|versions?|updates?|(?:google )?chrome|(?:mozilla )?firefox|(?:microsoft )?edge|(?:apple )?safari|opera),?){0,16}"
     r"(?: for (?:the |a )?(?:best|better) experience)?[.!]?)?", re.I)
-_ADDRESS = re.compile(r"[^\s@]+@[^\s@]+")
+# A mail address starts only where a run of such letters starts, so each run is read once.
+_ADDRESS = LatePattern(rb"(?<![\w.+-])[\w.+-]++@[\w.-]*\w")
 # Labels beside unfilled templates count as at least so many words, else one new word would replace them.
 _LABELS = 5
 # The whole text of a page that failed or still loads, also as a heading. Any other word may be content. Never `WAITING`: that takes more words.
@@ -538,16 +539,17 @@ def _with_shown_mail(page: bytes, later: bytes) -> bytes:
     if b"data-cfemail" not in page:
         return page
     parser, known = htmltext.LexborHTMLParser(page), False
+    shown = set(_ADDRESS.findall(later))
     for link in parser.css('a[data-cfemail][href*="/cdn-cgi/l/email-protection"]'):
         try:  # The first byte is the key of the others.
             key, *signs = bytes.fromhex(link.attributes["data-cfemail"] or "")
-            address = bytes(sign ^ key for sign in signs).decode("utf-8")
+            address = bytes(sign ^ key for sign in signs)
         except ValueError:
             continue
         # Anything else in the link, such as an extension or a picture, is content.
-        if (_ADDRESS.fullmatch(address) and address.encode("utf-8") in later and [child.tag for child in htmltext._children(link)] == ["-text"]
+        if (address in shown and [child.tag for child in htmltext._children(link)] == ["-text"]
                 and link.text().split() == ["[email", "protected]"]):
-            link.replace_with(address)
+            link.replace_with(address.decode("ascii"))
             known = True
     return parser.html.encode("utf-8") if known else page
 
