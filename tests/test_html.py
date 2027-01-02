@@ -279,7 +279,7 @@ def test_html_bytes_decode_by_mark_header_meta_and_measured_fallback():
     def decoded(raw, header):
         """Give the paragraph, its charset and what decided, or the refusal."""
         try:
-            text, charset, source = htmltext._decode_html(raw, header)
+            text, charset, source = _html_encoding._decode_html(raw, header)
         except BrewdocError as refused:
             return (str(refused),)
         return text.rpartition("<p>")[2].replace("</p>", ""), charset, source
@@ -305,6 +305,14 @@ def test_a_loaded_page_with_bad_bytes_and_a_refused_charset_that_does_not_count_
         head = " " * 1100 + head % "iso-2022-kr"
         table["late in " + place] = (page(SEVEN_BITS["iso-2022-kr"] * 20, head=head) + b"\xb0\xa1",
                                      (head + "<p>" + "\ufffd" * 20 + "</p>\ufffd\ufffd", "UTF-8", "fallback", True))
+    korean = SEVEN_BITS["iso-2022-kr"] + " 8 EUR"
+    table |= {
+        "korean codes under another label": (page(korean, head=META % "euc-kr") + b"\xff",
+                                             (META % "euc-kr" + "<p>\ufffd 8 EUR</p>\ufffd", "UTF-8", "fallback", True)),
+        "korean codes without a label": (page(korean) + b"\xb0\xa1", ("<p>\ufffd 8 EUR</p>\ufffd\ufffd", "UTF-8", "fallback", True)),
+        "a byte order mark": (b"\xef\xbb\xbf<p>25\xff</p>", ("<p>25\ufffd</p>", "UTF-8", "fallback", True)),
+        "data behind the korean escape": (b"\x1b$)C" + bytes(range(1, 14)) + b"\xb0\xa1", CHARSET_REFUSED),
+        "chinese codes without a label": (SEVEN_BITS["iso-2022-cn"].encode() + b"\xb0\xa1", CHARSET_REFUSED)}
     # WHEN the decoder of loaded pages reads them
     def decoded(raw):
         """Give the text, its charset, what decided and the doubt, or the refusal."""
@@ -373,6 +381,27 @@ def test_undecodable_page_refuses_before_output(tmp_path):
     # THEN the failure receipt is complete and the destination untouched
     assert (result, out.read_bytes()) == ((1, expected_refusal(CHARSET_REFUSED), ""), b"keep existing output\n"), (
         "a refusal must be atomic")
+
+
+@supported_html
+def test_a_file_with_the_codes_of_a_refused_charset_stays_refused(tmp_path):
+    # GIVEN files with such codes alone, beside EUC text whose bytes also read as Cyrillic in UTF-8, and beside a bad byte
+    path, korean = tmp_path / "sample.html", SEVEN_BITS["iso-2022-kr"] + " 8 EUR"
+    table = {name: (source, (1, reason, "")) for name, source, reason in (
+        ("codes alone", page(korean, head=META % "iso-2022-kr"), CHARSET_REFUSED),
+        ("korean codes beside euc-kr", page(korean + " 한국", "euc_kr", META % "iso-2022-kr"), CHARSET_REFUSED),
+        ("chinese codes beside gb2312", page("~{VP~} 8 EUR 中国", "gb2312", META % "hz-gb-2312"), CHARSET_REFUSED),
+        ("codes in a script", page("8 EUR 한국", "euc_kr", META % "x-user-defined" + '<script>"~{VP~}"</script>'), CHARSET_REFUSED),
+        ("no label", page(korean + "\xb0\xa1", "latin1"), UTF8_FAILED + "0xb0 in position 19: invalid start byte"))}
+    # WHEN the service converts each
+    def convert(source):
+        """Give exit code, reason and body."""
+        path.write_bytes(source)
+        code, receipt, markdown = service.run(path, body_only=True)
+        return code, receipt["reason"], markdown
+    actual, expected = outcomes(table, convert)
+    # THEN each is refused, because its other bytes would print as wrong letters
+    assert actual == expected, "a local file must never print letters that its author did not write"
 
 
 @supported_html

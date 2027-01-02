@@ -139,6 +139,7 @@ class PageCheck:
     solving: bool = False  # Whether the page is a check that answers itself, so that its scripts must not run.
     asks: bool = False  # Whether the page says that it checks its visitor. Such words never replace other text.
     wordy: bool = False  # Whether the page after its scripts surely says more than a fixed label.
+    blank: bool = False  # A page with scripts that Auto would leave out, though it shows no text outside menus and `<noscript>`.
 
 
 def _fallback_in_body(html: str) -> str:
@@ -971,7 +972,7 @@ def _decide_page(html: str, url: str, headers: tuple[tuple[str, str], ...], *, b
                    if _script_kind(script.attributes.get("type"), "nomodule" in script.attributes)]
     writes, targets, deferred = False, [], False
     shell_text = primary_empty = linked_view = None
-    sparse = empty = old_browser = unseen = thin = few = wordy = False
+    sparse = empty = old_browser = unseen = thin = few = wordy = blank = False
     note = ()
 
     @functools.cache
@@ -982,7 +983,7 @@ def _decide_page(html: str, url: str, headers: tuple[tuple[str, str], ...], *, b
     def decided(kind: str | None) -> PageCheck:
         """Return this decision with the evidence collected so far."""
         return PageCheck(kind, tuple(targets), shell_text, primary_empty, linked_view, sparse, empty, old_browser, unseen,
-                         thin, few, note, captcha, solving, asks, wordy)
+                         thin, few, note, captcha, solving, asks, wordy, blank)
 
     if scripts and render_js is not None:
         writes, targets, deferred = _content_writes(parser, scripts)
@@ -1084,6 +1085,7 @@ def _decide_page(html: str, url: str, headers: tuple[tuple[str, str], ...], *, b
     if empty_root or notice:
         return decided("shell")
     if render_js is None or not shown:
+        blank = auto
         return decided(None)
     if auto and (targets or deferred and not primary_text or mount and not visible):
         return decided("shell")
@@ -1112,6 +1114,7 @@ def _decide_page(html: str, url: str, headers: tuple[tuple[str, str], ...], *, b
         and (note := tuple(_WORDS.findall(text))))
     sparse = short or bare and (filler or leaves) or few and leaves
     thin = (thin or few) and not sparse and visible < _THIN_PAGE_LIMIT and html.count("<") < _THIN_TAG_LIMIT
+    blank = auto and not (sparse or thin) and not _has_page_text(body)  # Stops at the first word.
     return decided(None)
 
 
@@ -1125,15 +1128,49 @@ def _page_check(html: str, url: str, headers: tuple[tuple[str, str], ...], *, pa
     check = _decide_page(page, url, headers, **options)
     if before is not None or check.sparse:
         return check
-    blank = check.kind == "shell" or options["render_js"] == "always" and not _has_page_text(_page_body(page))
-    if check.kind is None and not blank and check.captcha is None:
+    textless = check.kind == "shell" or options["render_js"] == "always" and not _has_page_text(_page_body(page))
+    if check.kind is None and not textless and check.captcha is None:
         return check
     printed = _decide_page(html, url, headers, **options)
     if printed.kind is not None or printed.captcha:
         return check
     if check.captcha:
         return printed  # With that text the page is long enough to be no mere check.
-    return replace(check, unseen=True) if blank else printed
+    return replace(check, unseen=True) if textless else printed
+
+
+def _without_fallback_style(html: str) -> str:
+    """Return a page without each `<noscript>` that holds a style, which hides nothing where scripts run."""
+    if not re.search("<noscript", html, re.I):
+        return html
+    parser = htmltext.LexborHTMLParser(html)
+    styled = [node for node in reversed(parser.css("noscript")) if node.css_first("style, link") is not None]
+    for node in styled:
+        node.decompose()
+    return parser.html if styled else html
+
+
+def _without_title(html: str) -> str:
+    """Return a page without its title, to ask what else of it can be printed."""
+    parser = htmltext.LexborHTMLParser(html)
+    for node in parser.css("head title"):
+        node.decompose()
+    return parser.html or ""
+
+
+def _covers_check(html: str, url: str) -> bool:
+    """Tell whether a page holds a login, or the words or the box of a check, however it hides them."""
+    parser = htmltext.LexborHTMLParser(html)
+    parser.strip_tags(["style"])
+    for node in parser.css("[hidden], [aria-hidden], [style]"):
+        for name in {"hidden", "aria-hidden", "style"} & node.attributes.keys():
+            del node.attrs[name]
+    check = _page_check(parser.html, url, ())
+    if check.captcha or check.asks or check.kind == "login" or _loaded_captcha(parser, html.lower)[1]:
+        return True
+    parser.strip_tags(["script", "template"])
+    said = " ".join(parser.root.text(separator=" ").split()).lower()
+    return any(words in said for words in (*_CHECKING, *_ASKING)) or _ROBOT_QUESTION.search(said) is not None
 
 
 def _plain(text: str) -> str:

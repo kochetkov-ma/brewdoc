@@ -13,7 +13,7 @@ Scripts run in QuickJS-NG, LinkeDOM builds the page. No download, browser, layou
 | Standalone, npm and Homebrew | Yes |
 | Intel Mac, 32-bit or free-threaded Python | No |
 
-Without the engine the default mode converts what the page holds, as `partial`, or `static` if it has little text. `--render-js auto` and `always` give an error.
+Without the engine the default converts what the page holds: `partial`, or `static` if it has little text. `--render-js auto` and `always` give an error.
 
 ## When scripts run
 
@@ -23,7 +23,7 @@ By default and with `--render-js auto` one of these is enough:
 - It has under 200 visible characters and an empty `#root`, `#app`, `#__next` or `#__nuxt`.
 - The main section (without one, the page) has under 200 characters, and an inline script fills an empty or `Loading…` container.
 - The main section holds only a loading message and a script file is linked, or it is empty and a module or deferred script is.
-- A page prints nothing without its scripts, or a short one writes with `document.write`.
+- Without scripts a page prints at most its `<title>` and hides no login or bot check, or a short one uses `document.write`.
 - The page has no readable text outside menu and footer, or only `Loading…` or `Please wait`, and links a script file that is no known tracker, imports a module or opens an address. A `<title>` in the body, `<noscript>` in the head and text for screen readers cut to 1 by 1 pixel do not count. If scripts bring nothing better, it is `partial`.
 - Short page: The main section has under 300 characters, an empty `div`, list, section or table with an `id` or `class`, and a script file that is no known tracker. Or it has under 1,000 characters and a loading text or a part marked `aria-busy="true"`. Or the page has under ten words, no number, and an inline script that opens an address: with a script file or module it has little text. Without one, a page that says only `If you are not redirected automatically, follow the link` also counts, and only a page with content replaces it. That link's address is then not printed.
 - Page with little text: It is not short, the main section has under 400 characters, or under 1,500 and ten such empty places, the page under 20,000 and 10,000 tags (`<` in its HTML), and such a script file.
@@ -65,7 +65,7 @@ Animation frames and intervals of up to 100 ms run for up to 3 seconds of page t
 
 After 200 timers it looks for text only every tenth one and before requests: brief text may be missed.
 
-With nothing left or failed, the capture is `settled`, else `partial`.
+Nothing left or failed: `settled`, else `partial`.
 
 **Page time** is a clock of its own: 100 ms for the start and each request, a little for script work. Idle, it jumps to the next timer. `Date` starts at the real date in your time zone.
 
@@ -75,7 +75,7 @@ With nothing left or failed, the capture is `settled`, else `partial`.
 
 `partial` warns, but proves no loss. A page with little text that gets nothing new can stay `static`. Else, once scripts ran, one problem in `errors` or one of these is enough:
 
-- A script opens a `WebSocket` or `EventSource`. Mere tests for them do not count.
+- A script opens a `WebSocket` or `EventSource`. Tests for them do not count.
 - A page sent the same POST again after its answer.
 - A module imports another file. BrewDoc cannot see its end: `pending.modules` is `null`.
 - A visible text still says only `Loading` or `Please wait`, also in German, French, Spanish, Portuguese or Russian. If scripts never ran or added nothing, only in a main section under 1,000 characters.
@@ -84,15 +84,15 @@ With nothing left or failed, the capture is `settled`, else `partial`.
 
 `errors` names each problem as `category`:
 
-- `script_execution_failed`: A script stopped with an error
+- `script_execution_failed`: A script failed
 - `javascript_callback_failed`: So did a timer or event function
-- `unhandled_promise_rejection`: A promise failed, unhandled
+- `unhandled_promise_rejection`: A promise failed
 - `promise_completion_unobservable`: A page with its own `Promise` still waits, or a request failed or added no text, and nothing else is known
 - `script_resource_failed`: A script file did not load
 - `ancillary_transport_failed`: A request failed or its answer was refused
 - `cors_denied`: Another site forbids the request
 - `request_options_unsupported`: A method, body or option is [not allowed](web-script-reference.md#requests-of-scripts), like POST with `--no-allow-post`
-- `request_headers_unsupported`: A header was refused
+- `request_headers_unsupported`: Header refused
 - `resource_encoding_unsupported`: A loaded file is binary, or not UTF-8 without a header that names its encoding
 - `csp_policy_unsupported`: BrewDoc ignores `Content-Security-Policy`
 - `ephemeral_storage_only`: Browser storage used
@@ -214,9 +214,9 @@ If scripts show only this, the summary wins:
 ## Hidden text and style sheets
 
 - Text hidden by `style`, `hidden` or `aria-hidden` is left out, except `slick` and `tiny-slider` slides and what an open dialog covers, even the rest of the page if that has text beside links and buttons (with `--article` only behind a notice or a few words).
-- `display` rules in `<style>` blocks count at 1,280 pixels width.
-- `--fetch-css` loads up to four linked sheets of the same site, 64 KiB together. If not all can be used: `partial`.
-- `<noscript>` is left out after scripts ran. Closed `<details>` are printed.
+- `display` rules in `<style>` blocks count at 1,280 pixels.
+- `--fetch-css` loads up to four sheets of its site, 64 KiB together, else `partial`.
+- `<noscript>` is left out after scripts ran. Text that only its style hides is printed if nothing else is: `partial`. Closed `<details>` are printed.
 
 ## Known problems
 

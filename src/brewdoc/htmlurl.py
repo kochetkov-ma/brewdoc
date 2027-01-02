@@ -32,9 +32,9 @@ from brewdoc._urllead import _guarded_reload, leads_on, words_stay
 from brewdoc._urlmedia import _BLANKS, _MEDIA, _TEXT, _media_suffix, _media_type, _page_source, _plain_text, _runs_scripts
 from brewdoc._urlnet import _Connections
 from brewdoc._urlnotice import only_notice
-from brewdoc._urlpage import (_EMBEDDED_TEXT_LIMIT, _TRACKERS, PageCheck, _captcha_refusal, _lacks_text, _no_text_refusal, _page_base,
-                              _page_parts, _page_refusal, _quiet, _runnable_scripts, _says_little, _sheet_url, _shows_loading, _snapshot,
-                              _status_refusal)
+from brewdoc._urlpage import (_EMBEDDED_TEXT_LIMIT, _TRACKERS, PageCheck, _captcha_refusal, _covers_check, _lacks_text, _no_text_refusal,
+                              _page_base, _page_parts, _page_refusal, _quiet, _runnable_scripts, _says_little, _sheet_url, _shows_loading,
+                              _snapshot, _status_refusal, _without_fallback_style, _without_title)
 from brewdoc._urlpolicy import (_DEFAULT_TIMEOUT, _REDIRECTS, QUOTA_LABELS, URLPolicyError, URLResourceError, URLTimeoutError,
                                 _display_url, _error, _failed_again, _own_host, _request_key, _script_kind, _validate_url)
 from brewdoc._urlreceipt import (_FACTS, _RECEIPT_ERROR_LIMIT, _RUN, Evidence, Failed, Rescued, _acquisition, _facts, _inert_fields, _listed,
@@ -353,6 +353,16 @@ def _refuse(call: Call, acquisition: dict, known: Evidence, exc: Exception, fina
     return EXIT_FAIL, _line(route, False, str(refusal), "url" + suffix, hint=refusal.hint), ""
 
 
+def _uncover(record: PageRecord, blocked: int) -> bool:
+    """Take the styles in `<noscript>` off a loaded page and name the check that they hid. Tell whether it had any."""
+    state = record.states[0]
+    if state.too_deep or (html := _without_fallback_style(state.html)) == state.html:
+        return False
+    record.states[0] = replace(state, html=html)
+    record.challenge = record.challenge or _urlpage._page_check(html, state.url, (), blocked=blocked).captcha
+    return True
+
+
 def _failed(call: Call, arrival: Arrival, acquisition: dict, known: Evidence, exc: Exception, record: PageRecord | None, final_url: str | None,
             suffix: str, stopped: Exception | None) -> Outcome:
     """Print an earlier state after a failure, or refuse the page. `stopped` is the failure of the engine."""
@@ -364,6 +374,10 @@ def _failed(call: Call, arrival: Arrival, acquisition: dict, known: Evidence, ex
                             getattr(exc, "resource_url", None) or (None if record else final_url)))
         page.challenge = getattr(exc, "challenge", None) or page.challenge or record and record.captcha
         if not arrival.redirects and (kept := rescue(call, acquisition, stage, str(exc))):
+            return kept
+        # Only now a text counts that a style in `<noscript>` hides.
+        if not arrival.redirects and record and _uncover(record, _blocked(acquisition["http_status"])) and (
+                kept := rescue(call, acquisition, stage, str(exc))):
             return kept
     return _refuse(call, acquisition, known, exc, final_url, suffix, bool(arrival.redirects))
 
@@ -468,6 +482,17 @@ def _with_styles(call: Call, record: PageRecord, loaded: Loaded, jar: CookieJar)
     if check.kind not in (None, "shell"):
         raise _page_refusal(check.kind)
     return loaded._replace(check=check, styles=styles)
+
+
+def _as_shell(call: Call, loaded: Loaded, record: PageRecord) -> Loaded:
+    """Return a page of which Auto could print only the title as the shell that it is, so that its scripts run. None that covers a check."""
+    check, states = loaded.check, [state for page in call.chain.pages for state in page.states]
+    if (not check.blank or check.captcha or loaded.led_to or any(state.too_deep for state in states)
+            or any(_urlchoice.printable_states([replace(state, html=_without_title(state.html)) for state in states], call.deadline))
+            or _covers_check(loaded.source, loaded.url)):
+        return loaded
+    record.states[0] = replace(record.states[0], html=_without_fallback_style(loaded.source))
+    return loaded._replace(source=record.states[0].html, check=replace(check, kind="shell", empty=True))
 
 
 def _run_scripts(call: Call, loaded: Loaded, record: PageRecord, jar: CookieJar, acquisition: dict) -> Ran:
@@ -753,6 +778,8 @@ def _read_page(call: Call, arrival: Arrival) -> Outcome:
             loaded = loaded._replace(led_to=chain.check)
             loaded = _with_styles(call, record, loaded, jar)
             del response
+            if not arrival.redirects:
+                loaded = _as_shell(call, loaded, record)
             ran = _run_scripts(call, loaded, record, jar, acquisition)
             followed = _follow(call, arrival, loaded, ran, record, jar, unsure)
             other = followed.outcome or other

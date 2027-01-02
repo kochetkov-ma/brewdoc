@@ -1768,13 +1768,15 @@ def test_javascript_modes_check_the_runtime_before_any_request(htmlurl, monkeypa
 
 
 def test_auto_without_a_started_engine_shows_the_page_in_doubt(htmlurl, monkeypatch):
-    # GIVEN an empty shell and a loading placeholder, and an engine that is absent or gets no time to start
+    # GIVEN an empty shell, a loading placeholder and a text that `<noscript>` hides, and an engine that is absent or gets no time to start
     from brewdoc import htmljs
 
     placeholder = '<main><p>Loading...</p></main><script src="app.js"></script>'
+    hidden = '<noscript><style>body{display:none}</style></noscript><p>Pear 8 EUR</p><script src="app.js"></script>'
     absent = lambda: htmljs.JSUnavailableError("JS runtime unavailable")
     table = {"empty root": (HN_SHELL, absent, ("This page will only work with JavaScript enabled\n", ["javascript_unavailable"], None)),
              "placeholder": (placeholder, absent, ("Loading...\n", ["javascript_unavailable"], None)),
+             "text hidden without scripts": (hidden, absent, ("Pear 8 EUR\n", ["javascript_unavailable"], None)),
              "placeholder without time": (placeholder, lambda: htmlurl.URLTimeoutError("startup deadline"),
                                           ("Loading...\n", ["initial_html_timeout_fallback", "content_not_confirmed"], None))}
 

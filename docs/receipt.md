@@ -90,7 +90,7 @@ The receipt of [calamine-inventory-table.xlsx](../tests/fixtures/xlsx/calamine-i
 
 | Field | Meaning |
 |---|---|
-| `capture_status` | `static`, `settled`, `partial`, `refused`, or `not_applied` for a document loaded with `--render-js always` (`mode`: `javascript`) |
+| `capture_status` | `static`, `settled`, `partial`, `refused`, or `not_applied` for a document with `--render-js always` (`mode`: `javascript`, nothing ran) |
 | `snapshot.kind` | [What was converted](web-javascript.md#what-happens-when-something-fails) |
 | `first_cause`, `causes` | [Main cause](web-javascript.md#the-first-cause) or `null`, all known or `[]` |
 | `errors`, `error_count` | Up to 16 problems with [kind](web-javascript.md#why-a-capture-is-partial) and address |
@@ -102,7 +102,7 @@ The receipt of [calamine-inventory-table.xlsx](../tests/fixtures/xlsx/calamine-i
 | `counts` | `requests` of the whole call, POSTs included. Of the printed page, like `mode` and `pending`: `promise_jobs`, `timer_callbacks`, `null` if unknown |
 | `reload_cookie` | Name of a cookie that [loaded a page again](web-script-reference.md#a-page-that-only-sets-a-cookie) |
 | `render_js`, `mode` | Chosen script mode, what ran |
-| `charset`, `charset_source` | Character set and where it was named |
+| `charset`, `charset_source` | Character set, where it was named |
 | `tls_verified`, `private_allowed` | `false` with `--insecure`, `true` with `--allow-private`, else missing |
 | `refusal_stage`, `challenge` | Step that refused, and the captcha or login, also on a page that was read |
 
