@@ -491,8 +491,9 @@ def outdates(old: View, new: View) -> bool | None:
     texts = [text for node in _page_nodes(_page_body(page)) if (text := " ".join(_text_of(node).split()))]
     beside = [text for text in texts if not _ASKS_FOR_BROWSER.fullmatch(text)]
     if len(beside) == len(texts) or _unscripted(page) or len(beside) > 1 or any(
-            len(_WORDS.findall(text)) > 1 or any(map(str.isdigit, text)) or len(text) > 2 and not _WORDS.search(text) for text in beside):
-        return None  # A single sign may warn, several may be a rating.
+            len(_WORDS.findall(text)) > 1 or any(map(str.isdigit, text)) or len(text.rstrip("\ufe0e\ufe0f")) > 1 and not _WORDS.search(text)
+            for text in beside):
+        return None  # A single sign may warn, two may be a rating. A variation selector at the end is no sign.
     if (not new.converts or len(_page_parts(*new.snapshot())[0]) < _OUTGROWN * len(_page_parts(page)[0])
             or shows_barrier(new.shown, new.route)):
         return None
