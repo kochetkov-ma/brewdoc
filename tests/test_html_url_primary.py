@@ -579,6 +579,8 @@ def test_scripts_of_a_page_that_hides_itself_run_only_if_nothing_else_can_be_pri
         "leads to the answer of a check": (
             '<meta http-equiv="refresh" content="0;url=/cdn-cgi/challenge-platform/h">' + HIDDEN % "body" + boot, "auto", 200, (
                 0, PEAR, "captcha", False)),
+        "demand in another noscript": (HIDDEN % "body" + "<noscript><p>Please enable JavaScript</p></noscript>", False, 200, (
+            0, "Pear 8 EUR\n\nPlease enable JavaScript\n", None, False)),
         "scripts must not run": (HIDE % "body" + "<p>Pear 8 EUR</p>" + boot, False, 200, (1, empty, None, False)),
         "guide that scripts show": (HIDE % "body" + guide % "" + boot, "always", 200, (0, "Pear 9 EUR\n", None, True)),
         **{"%s behind %s" % (words, name): (top + "<p>%s</p>" % words + boot, "auto", 200, nothing)
