@@ -49,6 +49,7 @@ _ASKS_FOR_BROWSER = LatePattern(
     r"(?: (?:to|your|an?|the|another|different|other|one|of|or|and|new|newer|newest|latest|current|recent|modern|supported"
     r"|(?:web )?browsers?|versions?|updates?|(?:google )?chrome|(?:mozilla )?firefox|(?:microsoft )?edge|(?:apple )?safari|opera),?){0,16}"
     r"(?: for (?:the |a )?(?:best|better) experience)?[.!]?)?", re.I)
+_ADDRESS = re.compile(r"[^\s@]+@[^\s@]+")
 # Labels beside unfilled templates count as at least so many words, else one new word would replace them.
 _LABELS = 5
 # The whole text of a page that failed or still loads, also as a heading. Any other word may be content. Never `WAITING`: that takes more words.
@@ -518,7 +519,8 @@ def enriched(loaded: View, scripted: View) -> bool:
     if not scripted.converts:
         return False
     (first, start), (page, base), route_url = loaded.snapshot(), scripted.snapshot(), scripted.route
-    first, page, old = map(_without_covered_mail, (first, page, loaded.snapshot(scripting=False)[0]))
+    plain = loaded.snapshot(scripting=False)[0]
+    first, old = (_with_shown_mail(state, page) for state in (first, plain))
     if (_lost(*(_page_units(_page_body(state), at.partition("#")[0])[0] for state, at in ((first, start), (page, base))))
             or _loses_value(_page_body(old), _page_body(page))):
         return False
@@ -533,17 +535,26 @@ def enriched(loaded: View, scripted: View) -> bool:
         memo = {}
         shown &= {word.lower() for node in _far_from_cookies(rest, errors) if not _inherited(node, memo, _in_dialog)
                   for word in _PARTS.findall(_text_of(node))}
-    return any(word.isalnum() for word in shown - held)
+    return any(word.isalnum() for word in shown - (held if old == plain else {*readable_words(plain)}))
 
 
-def _without_covered_mail(page: bytes) -> bytes:
-    """Return a snapshot without the links that stand for a mail address until a script writes it."""
+def _with_shown_mail(page: bytes, later: bytes) -> bytes:
+    """Return a snapshot with the mail address in place of each link that only stands for it, if the later page shows it."""
     if b"data-cfemail" not in page:
         return page
-    parser = htmltext.LexborHTMLParser(page)
+    parser, known = htmltext.LexborHTMLParser(page), False
     for link in parser.css('a[data-cfemail][href*="/cdn-cgi/l/email-protection"]'):
-        link.decompose()
-    return parser.html.encode("utf-8")
+        try:  # The first byte is the key of the others.
+            key, *signs = bytes.fromhex(link.attributes["data-cfemail"] or "")
+            address = bytes(sign ^ key for sign in signs).decode("utf-8")
+        except ValueError:
+            continue
+        # Anything else in the link, such as an extension or a picture, is content.
+        if (_ADDRESS.fullmatch(address) and address.encode("utf-8") in later and [child.tag for child in htmltext._children(link)] == ["-text"]
+                and link.text().split() == ["[email", "protected]"]):
+            link.replace_with(address)
+            known = True
+    return parser.html.encode("utf-8") if known else page
 
 
 def _loses_value(old, new) -> bool:

@@ -210,7 +210,7 @@ def test_page_with_little_text_runs_its_scripts(monkeypatch):
 ARTICLE = "<p>Call 555 0100</p><main><h1>Opening</h1><p>The museum opens in May. Entry is free.</p></main>"
 TALKS = "<p>Ken: 10 talks on schools</p>"
 ARTICLE_TEXT = "Call 555 0100\n\n# Opening\n\nThe museum opens in May. Entry is free."
-COVERED = '<a href="/cdn-cgi/l/email-protection" class="__cf_email__" data-cfemail="0a636c654a">[email&#160;protected]</a>'
+COVERED = '<a href="/cdn-cgi/l/email-protection" class="__cf_email__" data-cfemail="0a63646c654a677f796f7f67247e6f797e">[email&#160;protected]</a>'
 COVERED_TEXT = "[\\[email\xa0protected\\]](https://site.test/cdn-cgi/l/email-protection)"
 
 
@@ -325,8 +325,12 @@ def test_page_with_little_text_never_gets_worse(monkeypatch):
                 "settled", "javascript_dom", reached_text("info@museum.test") + PRICE * count))
            for name, count in {"a new text": 1, "many new texts": 20}.items()},
         "words of a covered mail address without its mark gone": (
-            reached(COVERED.replace(' data-cfemail="0a636c654a"', "")),
+            reached(COVERED.replace(' data-cfemail="0a63646c654a677f796f7f67247e6f797e"', "")),
             reached("info@museum.test").replace("</main>", "<p>Kettle 25 EUR</p>" * 20 + "</main>"), (*kept[:2], reached_text(COVERED_TEXT))),
+        **{"covered mail address and " + name: (
+            reached(COVERED.replace("</a>", more + "</a>")), reached(after).replace("</main>", "<p>Kettle 25 EUR</p>" * 20 + "</main>"), (
+                *kept[:2], reached_text(COVERED_TEXT.replace("](", more + "]("))))
+           for name, more, after in (("the number in its link gone", " (ext. 708)", "info@museum.test"), ("no address in its place", "", "Contact desk"))},
         "link beside a covered mail address gone": (
             reached(COVERED + " <a href=/contact>Contact</a>"), reached("info@museum.test Contact").replace("</main>", "<p>Kettle 25 EUR</p></main>"), (
                 *kept[:2], reached_text(COVERED_TEXT + " [Contact](https://site.test/contact)"))),
