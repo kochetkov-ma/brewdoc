@@ -55,7 +55,7 @@ def _sound_tree(document) -> bool:
     from brewdoc._vendor.pdfminer.pdftypes import PDFObjRef, resolve1
     from brewdoc._vendor.pdfminer.psparser import LIT
 
-    catalog, whole, nodes = document.catalog, True, {}
+    catalog, whole, nodes, lists = document.catalog, True, {}, {}
     top = {"Kids": [catalog.pop("Pages", None)]}
     waiting = [top]
     while waiting:
@@ -64,7 +64,8 @@ def _sound_tree(document) -> bool:
             continue
         nodes[id(node)] = node
         kids = resolve1(node.get("Kids"))
-        if isinstance(kids, list):
+        if isinstance(kids, list) and id(kids) not in lists:      # many nodes can share one list
+            lists[id(kids)] = kids
             whole = whole and all(isinstance(kid, PDFObjRef) for kid in kids)
             # The copied reader takes a bare number for the object of that number.
             kids[:] = [PDFObjRef(document, kid) if isinstance(kid, int) else kid for kid in kids if isinstance(kid, (int, PDFObjRef))]
