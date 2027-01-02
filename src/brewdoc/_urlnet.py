@@ -44,8 +44,7 @@ _ACCEPT = {"html": "text/html,application/xhtml+xml,*/*;q=0.8", "css": "text/css
 _CONNECT_ATTEMPTS = 3
 _CONNECT_SLICE = 3.0
 _CONNECT_LIMIT = 10.0  # Seconds for all TCP attempts of one request.
-# Seconds without a byte, for a script file: for its lookup, its connection with TLS, and each wait for its answer.
-# TLS gives out only whole records of up to 16 KiB, so each must arrive in this time: about 2.3 KB/s per connection.
+# Seconds without a byte of a script file in each phase. TLS gives out only whole records of up to 16 KiB: about 2.3 KB/s.
 _SILENCE_LIMIT = 7.0
 _IDLE_LIMIT = 6  # Free connections kept per scheme and host.
 _WAIT_SLICE = 0.25  # Windows ends no longer wait for a lock on Ctrl-C.
@@ -177,7 +176,7 @@ def _in_slices(stream: socket.socket, deadline: float, load: _Load, step: Callab
     It fails after so many seconds of `silence`."""
     end = time.monotonic() + silence
     while True:
-        stream.settimeout(min(_WAIT_SLICE, _remaining(deadline)))
+        stream.settimeout(max(0.001, min(_WAIT_SLICE, _remaining(deadline), end - time.monotonic())))  # Zero would not wait at all.
         try:
             return step(*args)
         except TimeoutError:
@@ -186,10 +185,10 @@ def _in_slices(stream: socket.socket, deadline: float, load: _Load, step: Callab
                 raise
 
 
-def _send(stream: socket.socket, deadline: float, data: bytes) -> None:
-    """Send for a load within its time. `sendall` allows TLS the whole time again for each record of 16 KiB."""
+def _send(stream: socket.socket, deadline: float, data: bytes, *, silence: float = math.inf) -> None:
+    """Send for a load within its time, each piece within `silence`. `sendall` allows TLS the whole time again for each record of 16 KiB."""
     for start in range(0, len(data), 16384):
-        stream.settimeout(_remaining(deadline))
+        stream.settimeout(min(_remaining(deadline), silence))
         stream.sendall(data[start:start + 16384])
 
 
@@ -626,7 +625,7 @@ def _request_once(url: str, deadline: float, accept: str, origin: str | None = N
             stream.settimeout(min(_remaining(deadline), silence))
         connection.response_class = functools.partial(_Response, load=load, silence=silence)
         if load:
-            connection.send = functools.partial(_send, stream, deadline)
+            connection.send = functools.partial(_send, stream, deadline, silence=silence)
         else:
             watchdog = _limited(stream, deadline)
         target = _request_target(parts)
