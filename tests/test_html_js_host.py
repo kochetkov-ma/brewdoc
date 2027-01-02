@@ -288,6 +288,9 @@ BYTES = {  # name: (code, what it gets)
               ["0,0,0,0,2,255,233", "0,0,0,0,2,255,233"]),
     "second-read": ("give(async()=>{const a=await fetch('/binary');return[list(await a.arrayBuffer()),await a.bytes().catch(()=>'refused'),a.bodyUsed]})",
                     ["0,0,0,0,2,255,233", "refused", True]),
+    "stream-after-a-read": ("give(async()=>{const read=s=>s.getReader().read().then(part=>list(part.value),e=>e.name),seen=[];for(const early of [false,true])for(const make of [()=>fetch('/binary'),()=>new Response('ab')]){"
+                            "const a=await make(),b=a.clone(),body=early&&a.body;seen.push(list(await a.bytes()),await read(body||a.body),await read(b.body),await b.bytes().catch(e=>e.name))}return seen})",
+                            ["0,0,0,0,2,255,233", "TypeError", "0,0,0,0,2,255,233", "TypeError", "97,98", "TypeError", "97,98", "TypeError"] * 2),
     "xhr-arraybuffer": ("ask('arraybuffer',list)", "0,0,0,0,2,255,233"),
     "xhr-blob": ("ask('blob',b=>[b.size,b.type])", [7, "application/octet-stream"]),
     "other-site": ("give(async()=>{const a=await fetch('https://other.test/open');return[list(await a.arrayBuffer()),a.headers.get('x-own')]})",
