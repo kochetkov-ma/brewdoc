@@ -9,7 +9,6 @@ from itertools import chain
 import logging
 import re
 import xml.etree.ElementTree as ET
-import zlib
 
 from brewdoc._vendor.pdfminer.pdfdevice import PDFTextDevice
 from brewdoc._vendor.pdfminer.pdffont import PDFUnicodeNotDefined
@@ -378,7 +377,7 @@ def _inspect_graph(document, objects, components, streams, sources, context, doc
                                 embedded = _decode_stream(payload, context, here)
                             except InspectionLimit:
                                 raise
-                            except (BrewdocError, ValueError, zlib.error) as exc:
+                            except (BrewdocError, ValueError) as exc:
                                 context.problem(document_id, ("attachments",), str(exc), here)
                                 continue
                             artifact = streams.get(payload.objid)
@@ -456,6 +455,8 @@ class _ImageOccurrences:
         self.context, self.document, self.version = context, document, version
         self.decode_stream, self.cache, self.replays = decode_stream, cache, replays
         self.parsed, self.failed = {}, {}
+        # Behind a refused picture only the one version of a file with no file around it reads on: others need the rest.
+        self.alone = replays is None and len(context.active_hashes) < 2
         self.interpretations, self.content_seen, self.annotations_seen = set(), set(), set()
         self.active_fonts, self.active_declarations = set(), set()
         location = {"kind": "pdf", "dictionary_path": "Images/AlternateRoots"}
@@ -596,7 +597,7 @@ class _ImageOccurrences:
                 raise BrewdocError("PDF image ColorSpace resources is not a dictionary")
         except InspectionLimit:
             raise
-        except (BrewdocError, ValueError, UnicodeError, zlib.error) as exc:
+        except (BrewdocError, ValueError) as exc:
             self.problem(exc, origin)
             values = {}
             descriptions["unavailable_resources"] = True
@@ -610,7 +611,7 @@ class _ImageOccurrences:
                 valid[name] = value
             except InspectionLimit:
                 raise
-            except (BrewdocError, ValueError, UnicodeError, zlib.error) as exc:
+            except (BrewdocError, ValueError) as exc:
                 self.problem(exc, here)
                 descriptions[name] = {"unavailable": True}
         fingerprint = json_bytes(descriptions)
@@ -639,9 +640,21 @@ class _ImageOccurrences:
         filters = attrs["Filter"] if isinstance(attrs["Filter"], list) else [attrs["Filter"]]
         parameters = attrs.get("DecodeParms", {})
         parameters = parameters if isinstance(parameters, list) else [parameters] * len(filters)
+        wrong = not self.alone and any(
+            name in ("LZWDecode", "LZW") and isinstance(value, dict) and not isinstance(value.get("EarlyChange", 1), (int, float, bytes))
+            or name in ("CCITTFaxDecode", "CCF") and value and not isinstance(value, dict)
+            for name, value in zip(map(_name, filters), parameters))
         if _name(filters[-1]) in ("DCTDecode", "DCT", "CCITTFaxDecode", "CCF"):
             filters, parameters = filters[:-1], parameters[:-1]
-        return self.decode_stream(PDFStream({"Filter": filters, "DecodeParms": parameters}, encoded), context, location)
+        try:
+            decoded = self.decode_stream(PDFStream({"Filter": filters, "DecodeParms": parameters}, encoded), context, location)
+        except BrewdocError as exc:
+            if wrong and "EarlyChange" in str(exc):
+                raise TypeError(str(exc)) from None
+            raise
+        if wrong:
+            raise TypeError("invalid inline DecodeParms")
+        return decoded
 
     def parse(self, streams, bundle, location):
         """Cache one small source interpretation inside this view only."""
@@ -657,7 +670,7 @@ class _ImageOccurrences:
             identities.append((identity["encoded_artifact"], identity["decoded_artifact"]))
         key = tuple(identities), interpretation, self.version
         if key in self.failed:
-            raise BrewdocError(self.failed[key])
+            raise _refused(*self.failed[key])
         if key not in self.parsed:
             # Only inline images read colours or the exact version, so plain programs fit every supported revision.
             program = self.version > (0, 0), *(segment["data"] for segment in segments)
@@ -677,11 +690,14 @@ class _ImageOccurrences:
                 origin = exc.segments[0]["source"] if exc.segments else location
                 self.problem(str(exc), self.location(origin, decoded_span=exc.span, source_segments=exc.segments))
                 program = None
-            except InspectionLimit:
-                raise
             except BrewdocError as exc:
+                oversized = isinstance(exc, InspectionLimit)
+                if oversized and (exc.reached["limit"] != "payload_bytes" or not self.alone):
+                    raise                          # a full counter, or others that need the rest
                 # Only the words: a kept exception would hold its frames and the content.
-                self.failed[key] = str(exc)
+                self.failed[key] = str(exc), getattr(exc, "segment", 0)
+                if oversized:
+                    raise _refused(*self.failed[key]) from None
                 raise
             self.context.charge("records", 1, location)
             self.parsed[key] = records, None
@@ -790,7 +806,7 @@ class _ImageOccurrences:
                         self.visit([value], scope, path, bundle, invocation, ancestry, replay=False)
                 except InspectionLimit:
                     raise
-                except (BrewdocError, ValueError, UnicodeError, zlib.error) as exc:
+                except (BrewdocError, ValueError) as exc:
                     self.problem(exc, self.location(bundle["owner"], **scope, dictionary_path=path))
 
     def charprocs(self, font, scope, path, fallback, invocation, ancestry, *, orphan=False, owner=None):
@@ -817,7 +833,7 @@ class _ImageOccurrences:
                     self.visit([stream], scope, glyph_path, bundle, invocation, ancestry, replay=False)
                 except InspectionLimit:
                     raise
-                except (BrewdocError, ValueError, UnicodeError, zlib.error) as exc:
+                except (BrewdocError, ValueError) as exc:
                     self.problem(exc, self.location(owner, **scope, dictionary_path=glyph_path))
         finally:
             self.active_fonts.remove(identity)
@@ -838,7 +854,7 @@ class _ImageOccurrences:
                     self.visit([stream], scope, path, bundle, next_path, active, replay=True)
         except InspectionLimit:
             raise
-        except (BrewdocError, ValueError, UnicodeError, zlib.error) as exc:
+        except (BrewdocError, ValueError) as exc:
             self.problem(exc, self.location(location, **scope, dictionary_path=path))
 
     def problem(self, reason, location):
@@ -903,7 +919,9 @@ class _ImageOccurrences:
             origin = exc.segments[0]["source"] if exc.segments else location
             self.problem(str(exc), self.location(origin, **scope, dictionary_path=path,
                                                 decoded_span=exc.span, source_segments=exc.segments))
-        except (BrewdocError, ValueError, UnicodeError, zlib.error) as exc:
+        except (BrewdocError, ValueError) as exc:
+            if getattr(exc, "segment", 0):
+                location = self.source(streams[exc.segment])["location"]
             self.problem(exc, self.location(location, **scope, dictionary_path=path))
 
     def appearances(self, annotation, scope, path, fallback):
@@ -916,7 +934,7 @@ class _ImageOccurrences:
                 value = self.value(raw)
             except InspectionLimit:
                 raise
-            except (BrewdocError, ValueError, UnicodeError, zlib.error) as exc:
+            except (BrewdocError, ValueError) as exc:
                 self.problem(exc, self.location(fallback["owner"], **scope, appearance_key=key))
                 continue
             states = value.items() if isinstance(value, dict) else [(None, value)]
@@ -932,7 +950,7 @@ class _ImageOccurrences:
                     self.visit([stream], here, ap_path, fallback, [], (), replay=True)
                 except InspectionLimit:
                     raise
-                except (BrewdocError, ValueError, UnicodeError, zlib.error) as exc:
+                except (BrewdocError, ValueError) as exc:
                     self.problem(exc, self.location(fallback["owner"], **here, dictionary_path=ap_path))
 
     def page(self, object_id, page, scope):
@@ -964,7 +982,7 @@ class _ImageOccurrences:
                 self.appearances(annotation, here, path, bundle)
             except InspectionLimit:
                 raise
-            except (BrewdocError, ValueError, UnicodeError, zlib.error) as exc:
+            except (BrewdocError, ValueError) as exc:
                 self.problem(exc, self.location(location, **here, dictionary_path=path))
 
     def orphan(self, object_id, value, *, source=None):
@@ -997,7 +1015,7 @@ class _ImageOccurrences:
                     self.page(object_id, page, scope)
                 except InspectionLimit:
                     raise
-                except (BrewdocError, ValueError, UnicodeError, zlib.error) as exc:
+                except (BrewdocError, ValueError) as exc:
                     self.problem(exc, self.location(location, **scope))
             for object_id, value in self.objects.items():
                 location = self.sources[object_id]["location"]
@@ -1005,7 +1023,7 @@ class _ImageOccurrences:
                     self.orphan(object_id, value)
                 except InspectionLimit:
                     raise
-                except (BrewdocError, ValueError, UnicodeError, zlib.error) as exc:
+                except (BrewdocError, ValueError) as exc:
                     self.problem(exc, location)
             for object_id, value, source in self.roots:
                 location = source["location"]
@@ -1013,7 +1031,7 @@ class _ImageOccurrences:
                     self.orphan(object_id, value, source=source)
                 except InspectionLimit:
                     raise
-                except (BrewdocError, ValueError, UnicodeError, zlib.error) as exc:
+                except (BrewdocError, ValueError) as exc:
                     self.problem(exc, location)
         except InspectionLimit as exc:
             self.problem(str(exc), location)
@@ -1023,6 +1041,13 @@ class _ImageOccurrences:
 def _image_occurrences(pdf, pages, objects, sources, context, document, *, version, decode_stream, cache, roots=(), replays=None):
     """Inspect one admitted revision view; only inline identity and plain programs survive it."""
     _ImageOccurrences(pdf, pages, objects, sources, context, document, version, decode_stream, cache, roots, replays).run()
+
+
+def _refused(reason, segment):
+    """Name the content stream of a picture beside the reason that refused it."""
+    failure = BrewdocError(reason)
+    failure.segment = segment
+    return failure
 
 
 def _spent(context, used):
@@ -1332,7 +1357,7 @@ def _unpack_object(source, pdf, row, value, result, location, context, document,
             raise
         context.problem(document, ("images", "inventory") if image else CAPABILITIES,
                         "PDF %s was not unpacked: %s" % ("image" if image else "stream", exc), location)
-    except (BrewdocError, ValueError, zlib.error) as exc:
+    except (BrewdocError, ValueError) as exc:
         if not image:
             context.problem(document, CAPABILITIES, str(exc), location)
 
@@ -1576,13 +1601,27 @@ def _pdf_source_evidence(source, context, document, inventory):
 
 
 def inspect_pdf(data: bytes, name: str, context, document: str, *, scan_embedded=None) -> None:
+    """Inspect one PDF; what it attaches behind a limit is read when the outermost PDF is finished."""
+    outermost = len(context.active_hashes) < 2
+    if outermost:
+        context.later = []
+    _inspect_file(data, name, context, document, scan_embedded)
+    if outermost:
+        context.outer_finished = True
+        for context.active_hashes[:], read, *attached in context.later:    # grows while it is read
+            read(*attached)
+        del context.active_hashes[1:]
+
+
+def _inspect_file(data, name, context, document, scan_embedded):
     """Inspect guarded source occurrences through disposable generation-aware revision views."""
     location = {"kind": "pdf", "byte_basis": "file", "byte_start": 0, "byte_end": len(data)}
     artifact = context.payload(document, "pdf-source", location, data, "application/pdf")
     context.component(document, "pdf-source", location, data=data, artifact=artifact,
                       disposition="opaque", reason="Original admitted PDF container")
     source = read_pdf_source(data, context, document, _decode_stream)
-    if source.accounting_stopped:
+    # Behind a limit this file would take what the file around it still needs.
+    if source.accounting_stopped or context.exhausted and len(context.active_hashes) > 1 and not context.outer_finished:
         return
     inventory, image_cache, embedded_seen = {}, {}, set()
     named_glyphs, replays, unopened = 0, {}, []
@@ -1594,11 +1633,18 @@ def inspect_pdf(data: bytes, name: str, context, document: str, *, scan_embedded
         if identity in embedded_seen:
             return
         embedded_seen.add(identity)
+        if context.later is not None and context.exhausted and filename.lower().endswith(".pdf"):
+            context.later.append((context.active_hashes[:], attached, payload, filename, metadata))
+        else:
+            attached(payload, filename, metadata)
+
+    def attached(payload, filename, metadata):
+        """Inspect one attachment now or behind the outermost PDF."""
         try:
             if not unopened:
                 scan_embedded(payload, filename, context, **metadata)
         except InspectionLimit as exc:
-            if exc.reached["limit"] != "documents":
+            if exc.reached["limit"] != "documents" and not context.outer_finished:
                 raise
             unopened.append(str(exc))
         # Attachments past the documents limit are gaps; findings and text of this file go on.

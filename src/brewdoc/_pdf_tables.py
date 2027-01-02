@@ -19,7 +19,7 @@ from brewdoc._pdf_lines import BOLD_FONT, BULLETS, SUBSCRIPT, WORD_GAP, _baselin
 Box = tuple[float, float, float, float]
 SNAP = DEFAULT_SNAP_TOLERANCE
 CELL_GAP = 0.2  # Maximum within-word gap in em.
-MAX_RULES = 10_000    # More long rules than any printed table has; beyond them the page keeps its text.
+MAX_RULES = 10_000    # More long rules than any printed table has; beyond them only their ends state columns.
 MAX_SEGMENTS = 3000   # The same for pieces of rules that touch end to end.
 MAX_OPEN = 20_000     # The same for places of one grid that no closed cell covers.
 CURRENCY = "$\u20ac\u00a3\u00a5"
@@ -660,7 +660,7 @@ def _segment_grids(page, positions, notices, cells):
                 chains[-1].append(edge["x1"])
         rules += [(row[0]["top"], chain) for chain in chains if len(chain) >= 3]
     if sum(len(chain) for _, chain in rules) > MAX_SEGMENTS:
-        notices.append(f"Page {page.page_number}: more than {MAX_SEGMENTS:,} touching pieces of rules; their tables stay text.")
+        notices.append(f"Page {page.page_number}: more than {MAX_SEGMENTS:,} touching pieces of rules; they were not read as cells, a table there can stay text.")
         return
     height = median([c["size"] for _, _, c in positions if c["text"].strip()] or [1])
     ink = [(x, y, c) for x, y, c in positions if c["text"].strip() and c["upright"]]
@@ -735,7 +735,7 @@ def components(page, found: list[str] | None = None) -> list[Component]:
     """Discover side-connected grids without counting rejected candidates; `found` names a page above the limits."""
     notices = found if found is not None else []
     if sum(bool(e["orientation"]) and max(e["width"], e["height"]) > SNAP for e in page.edges) > MAX_RULES:
-        notices.append(f"Page {page.page_number}: more than {MAX_RULES:,} rules; ruled tables stay text.")
+        notices.append(f"Page {page.page_number}: more than {MAX_RULES:,} rules; they were not read as cells, a table there can stay text.")
         return []
     cells, edges = _physical_cells(page)
     positions = [(*_centre(char), char) for char in page.chars]

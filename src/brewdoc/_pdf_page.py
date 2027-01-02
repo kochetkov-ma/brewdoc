@@ -45,10 +45,9 @@ def _structural_page(page):
 
 def _pdf_font_encodings(page) -> dict:
     """Read only explicit names in embedded Type1 encoding headers, never glyph programs."""
-    fonts = resolve1(page.page_obj.resources.get("Font", {}))
     encodings, seen = {}, set()
-    for reference in fonts.values():
-        font = resolve1(reference)
+    for reference in dict_value(page.page_obj.resources.get("Font", {})).values():
+        font = dict_value(reference)
         name = getattr(font.get("BaseFont"), "name", "")
         if name in seen:
             encodings[name] = {}
@@ -56,7 +55,7 @@ def _pdf_font_encodings(page) -> dict:
         seen.add(name)
         if "Encoding" in font:
             continue
-        descriptor = resolve1(font.get("FontDescriptor", {}))
+        descriptor = dict_value(font.get("FontDescriptor", {}))
         stream = resolve1(descriptor.get("FontFile"))
         if not stream or not hasattr(stream, "get_data"):
             continue
@@ -216,7 +215,8 @@ def _named_codes(manager):
             if isinstance(item, int):
                 code = item
             elif isinstance(item, PSLiteral):
-                names[code] = item.name
+                if 0 <= code < 256:
+                    names[code] = item.name
                 code += 1
         # A TeX font without letters holds signs, and these stand at the codes of the base encoding.
         kept = () if any(code < 128 and chr(code).isalpha() for code in names) else TEX_SIGNS

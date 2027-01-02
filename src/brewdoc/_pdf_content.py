@@ -82,7 +82,8 @@ class _Cursor:
     def spans(self, start, end):
         """Map a half-open logical extent to its original decoded source members."""
         result = []
-        for index, segment in enumerate(self.segments):
+        for index in range(max(0, bisect.bisect_right(self.starts, start) - 1), bisect.bisect_left(self.starts, end)):
+            segment = self.segments[index]
             left, right = max(start, self.starts[index]), min(end, self.starts[index] + len(segment["data"]))
             if left < right:
                 self.context.charge("records", 1, self.location)
@@ -620,7 +621,8 @@ def _inline(cursor, start, resolve_color, version, decode):
                 _jpeg(inner)
             else:
                 parameters = attrs.get("DecodeParms", {})
-                parameter = (parameters[-1] if isinstance(parameters, list) else parameters) or {}
+                parameter = parameters[-1] if isinstance(parameters, list) else parameters
+                parameter = {} if parameter is None else parameter
                 if not isinstance(parameter, dict):
                     raise BrewdocError("invalid inline DecodeParms")
                 _fax(inner, parameter)
@@ -664,12 +666,17 @@ def iter_content(segments, context, location, *, resolve_color, version, decode)
         if value.name == b"BI":
             if operands:
                 cursor.fail("BI has unexpected operands", first)
-            cursor.location = location | {"operator": "BI", "operator_ordinal": ordinal, "decoded_offset": start}
+            segment = bisect.bisect_right(cursor.starts, start) - 1
+            cursor.location = location | cursor.segments[segment]["source"] | {
+                "operator": "BI", "operator_ordinal": ordinal, "decoded_offset": start - cursor.starts[segment]}
             try:
                 record = _inline(cursor, start, resolve_color, version, decode)
             except ContentError as exc:
                 end = max(cursor.pos, exc.span[1])
                 raise ContentError(exc.reason, start, end, segments=cursor.spans(start, end)) from exc
+            except BrewdocError as exc:
+                exc.segment = segment              # the stream that holds the picture
+                raise
             cursor.location = location
         else:
             if value.name in (b"ID", b"EI", b"]", b">>", b"{", b"}") or not value.name.isascii():

@@ -220,6 +220,36 @@ def test_operator_tokens_and_operands_cross_segments_with_plain_exact_records():
     }], "consumer records must not fabricate a single physical stream offset"
 
 
+class _Member(dict):
+    """One content member that notes each look at its bytes."""
+
+    def __getitem__(self, key):
+        self.setdefault("looks", []).append(key)
+        return super().__getitem__(key)
+
+
+def test_a_span_names_its_members_without_a_look_at_the_others():
+    # GIVEN operators split over members, some of them empty, at the start, between and at the end
+    parts = [b"", b"q Q", b"", b"", b" /I", b"m", b"", b" Do", b""]
+    owners = [(index, offset) for index, part in enumerate(parts) for offset in range(len(part))]
+    spans = [(start, end) for start in range(len(owners) + 1) for end in range(start, len(owners) + 1)]
+    expected = {(start, end): [
+        {"source": {"object_id": index}, "segment_ordinal": index + 1, "span": [min(offsets), max(offsets) + 1]}
+        for index in range(len(parts)) if (offsets := [offset for owner, offset in owners[start:end] if owner == index])]
+        for start, end in spans}
+    cursor = _cursor(parts, {})
+    cursor.segments = [_Member(segment) for segment in cursor.segments]
+    # WHEN every extent is mapped back, and then each single byte
+    actual = {extent: cursor.spans(*extent) for extent in spans}
+    for segment in cursor.segments:
+        segment.pop("looks", None)
+    for position in range(len(owners)):
+        cursor.spans(position, position + 1)
+    # THEN each extent keeps its members and offsets, and a byte costs a look at its own member only
+    looks = [dict.get(segment, "looks", []).count("data") for segment in cursor.segments]
+    assert (actual, looks) == (expected, [len(part) for part in parts]), "work must follow the extent, not the number of members"
+
+
 def test_pdf2_abbreviated_keys_take_precedence_and_mask_uses_one_bit_samples():
     # GIVEN full keys that conflict with PDF 2.0 abbreviated keys
     source = b"BI /Width 100 /W 8 /Height 20 /H 1 /IM true ID \xff EI"

@@ -28,6 +28,7 @@ from brewdoc.common import _ascii_notation
 MAX_RISE = 2 / 3         # in sizes of the larger sign: small text further over or under it is a label
 PAGE_NUMBER_RE = re.compile(r"^(?:page\s+)?\d+(?:\s*(?:of|/)\s*\d+)?$", re.I)
 COUNTED_RE = re.compile(r"(?!(?:pages?|p|pp|seite|s)\b)\b[^\W\d]+[.:]?\s*$", re.I)  # `No. 1001` numbers a document, `Page 7` a page
+MAX_COUNTERS = 50        # each number of a margin line costs a copy of the line; a line of more stays text
 REPEATS_AS_HEAD = 3      # a first/last line this many pages share is furniture, not content
 
 
@@ -84,21 +85,11 @@ def _with_scripts(chars, band, *, preserve_unicode: bool) -> list:
     return [dict(c, **written.get(c["_source_index"], {})) for c in chars if c["_source_index"] in written or c["_source_index"] not in gone]
 
 
-def _spread(chars, band) -> list:
-    """Glyphs of these lines at one height per line: print of several sizes reaches into the lines beside it."""
-    spaces = {c["_source_index"]: c for c in chars if c["text"].isspace()}
-    places = {c["_source_index"]: {"top": 20 * at, "doctop": 20 * at, "bottom": 20 * at + 10}
-              for at, line in enumerate(band) for c in _spaced(line["chars"], spaces)}
-    return [dict(c, **places[c["_source_index"]]) for c in chars if c["_source_index"] in places]
-
-
-def _layout_block(page, band, tally: dict, *, preserve_unicode: bool, scripts: bool = False, apart: bool = False) -> list[str]:
-    """Print a band with its places kept; `scripts` is for lines of `_baseline_lines`, `apart` also keeps lines that overlap."""
+def _layout_block(page, band, tally: dict, *, preserve_unicode: bool, scripts: bool = False) -> list[str]:
+    """Print a band with its places kept; `scripts` is for lines of `_baseline_lines`, whose glyphs share one baseline."""
     crop = _line_crop(page, band)
     if scripts and crop:
         crop.objects["char"] = _with_scripts(crop.chars, band, preserve_unicode=preserve_unicode)
-    if apart and crop:
-        crop.objects["char"] = _spread(crop.chars, band)
     text = _clean((crop or page).extract_text(layout=True, **WORD_GAP) or "", tally,
                   keep_layout=True, preserve_unicode=preserve_unicode)
     rows = [row for row in text.split("\n") if row.strip()]
@@ -191,14 +182,14 @@ def _band_blocks(page, band, flags: list[bool], tally: dict, margins: list,
     elif end - start >= MIN_TABULAR_LINES:
         # A caption table that left out a glyph or tore a line becomes a block: the rule grid would cut its headers.
         ruled = _rule_table(page, band, columns) if columns and grid is None else None
-        if ruled and ruled[2]:
+        if ruled:
             first, last, cells = ruled
             blocks += [("text", lines(band[:first])),
                        ("table", _clean_rows(cells, tally, preserve_unicode=preserve_unicode)),
                        ("text", lines(band[last:]))]
             tally["tables"] += 1
         else:
-            blocks.append(("block", _layout_block(page, band, tally, preserve_unicode=preserve_unicode, scripts=True, apart=bool(ruled))))
+            blocks.append(("block", _layout_block(page, band, tally, preserve_unicode=preserve_unicode, scripts=True)))
     else:
         blocks.append(("text", lines(band)))
     return [block for block in blocks if block[1]]
@@ -688,7 +679,8 @@ def furniture(margins: list[list[Line]]) -> tuple[set[int], set[int]]:
             found.add(id(line))
         if any(map(str.isalpha, text)):
             groups[text, None].append(line)
-        for number in re.finditer(r"\d+", text):
+        numbers = list(re.finditer(r"(?<!\d)\d{1,99}(?!\d)", text))      # Python refuses to read one of 4,301 digits
+        for number in numbers if len(numbers) <= MAX_COUNTERS else ():
             before = text[:number.start()]
             if not COUNTED_RE.search(before):
                 groups[before + "#" + text[number.end():], int(number[0]) - line.page].append(line)

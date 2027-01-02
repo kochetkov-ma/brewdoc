@@ -130,7 +130,7 @@ LEVEL = {
         *table("Harbour/2023/2024/2025", "Alder/11/12/13", "Boats by sex and of the kinds in March///2022", "Birch/21/22/23", "Cedar/31/32/33"), *JOINED_LEFT]),
     "larger word beside small ones under a rule": (TWO_SIZES, [
         "```", "Harbour               2023          2024          2025", "Alder                 11            12            13",
-        " " * 45 + "rent", " " * 45 + "per day each",
+        " " * 45 + "rent", " " * 50 + "each", " " * 45 + "per day",
         "Birch                 21            22            23", "Cedar                 31            32            33", "```", *JOINED_LEFT]),
     "table without rules": (rows(FIGURES, (60, 230, 330, 430)), [" ".join(line) for line in FIGURES]),
     "labels and values": (rows(DETAILS, (60, 300)), [" ".join(line) for line in DETAILS]),
@@ -200,6 +200,15 @@ def heads(pages, kept):
              + selfcheck._text_op(72, 500, "Body") for pairs in pages], [[*lines, "Body"] for lines in kept])
 
 
+PLAN = "The harvest plan names every field, its crop and the week in which it is cut."
+
+
+def tiny(texts):
+    """Pages with one long line each in the top margin, set small enough to fit, and their expected lines."""
+    return (["BT /F1 0.2 Tf 1 0 0 1 60 760 Tm (%s) Tj ET\n" % text + selfcheck._text_op(60, 500, PLAN) for text in texts],
+            [[text, PLAN] for text in texts])
+
+
 REPORT_ONCE = [["Harbour report"], [], []]
 MARGINS = {
     "page numbers": (feet(["1", "2", "3"], [[], [], []]), (0, 3)),
@@ -209,6 +218,8 @@ MARGINS = {
     "pairs on one page": (heads([PAIRS], [[" ".join(pair) for pair in PAIRS]]), (0, 0)),
     "unit on every page": (heads([[("Unit", "(%)")]] * 3, [["Unit (%)"]] * 3), (0, 0)),
     "values that grow with the page": (heads([[("Total", "101")], [("Total", "102")], [("Total", "103")]], [["Total 101"], ["Total 102"], ["Total 103"]]), (0, 0)),
+    "more numbers than a head has": (tiny(["7-" * 50 + str(at) for at in (1, 2, 3)]), (0, 0)),
+    "page number behind 49 others": ((tiny(["7-" * 49 + str(at) for at in (1, 2, 3)])[0], [[PLAN]] * 3), (3, 0)),
     "page number before the head": (heads([[(str(at), "Harbour report")] for at in (3, 4, 5)], REPORT_ONCE), (2, 3)),
     "page number behind the head": (heads([[("Harbour report", "%d / 12" % at)] for at in (1, 2, 3)], REPORT_ONCE), (2, 3)),
 }
@@ -222,6 +233,16 @@ def test_only_margin_lines_that_repeat_or_count_pages_are_dropped(tmp_path):
         actual[name] = list(found.values()), (receipt["dropped"]["running_heads"], receipt["dropped"]["page_numbers"])
     # THEN the values stay, and the receipt counts every dropped line
     assert actual == {name: (expected, dropped) for name, ((_, expected), dropped) in MARGINS.items()}, "a value must not go with the page number"
+
+
+def test_margin_number_that_python_refuses_to_read_stays_text(tmp_path):
+    # GIVEN a page whose margin holds one number of 4,301 digits
+    (drawings, lines), path = tiny(["7" * 4301]), tmp_path / "long.pdf"
+    path.write_bytes(selfcheck.synthetic_pdf(drawings))
+    # WHEN the file is rendered
+    code, _, markdown = service.run(path)
+    # THEN its text is there
+    assert (code, [row for row in (markdown or "").splitlines() if row in lines[0]]) == (0, lines[0]), "one number may not refuse the file"
 
 
 def boxes_of(*texts):

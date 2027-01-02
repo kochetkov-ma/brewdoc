@@ -606,20 +606,51 @@ def test_file_saved_twice_keeps_the_pages_of_its_first_table(tmp_path, before):
     assert actual == dict.fromkeys(SAVED, (0, ["hello"])), "the first table holds all objects"
 
 
-TREES = {"whole": (b"", b"", []), "fewer pages than counted": (b"/Count 1", b"/Count 2", ["The page tree is damaged: pages may be missing."]),
-         "no tree": (b"/Pages 2 0 R", b"/Pages 9 0 R", ["The page tree is damaged: pages may be missing."])}
+LOST = ["- The page tree is damaged: pages may be missing."]
+LIST, BOX, ROOT = b"/Kids [3 0 R]", b"/MediaBox [0 0 612 792]", b"/Pages 2 0 R"
+TREES = {
+    "whole": ([], []), "fewer pages than counted": ([(b"/Count 1", b"/Count 2")], LOST), "no tree": ([(ROOT, b"/Pages 9 0 R")], LOST),
+    "null in the list": ([(LIST, b"/Kids [null 3 0 R]")], LOST), "name in the list": ([(LIST, b"/Kids [3 0 R /Foo]")], LOST),
+    "number in the list": ([(LIST, b"/Kids [7 3 0 R]")], LOST), "tree without a number": ([(ROOT, b"/Pages << /Type /Pages /Kids [3 0 R] >>")], LOST),
+    "short box": ([(BOX, b"/MediaBox [1 2]")], LOST), "null in the box": ([(BOX, b"/MediaBox [0 0 null 792]")], LOST),
+    "name as box": ([(BOX, b"/MediaBox /Foo")], LOST), "short crop box": ([(BOX, BOX + b" /CropBox [1 2]")], LOST),
+    "short box of the list": ([(BOX, b""), (b"/Count 1", b"/Count 1 /MediaBox [1 2]")], LOST),
+    "turned by a name": ([(BOX, BOX + b" /Rotate /Foo")], LOST), "turned by a list": ([(BOX, BOX + b" /Rotate [90]")], LOST),
+    "no box": ([(BOX, b"")], []), "turned by nothing": ([(BOX, BOX + b" /Rotate 9 0 R")], []),
+    "no tree and no box": ([(ROOT, b"/Pages 9 0 R"), (BOX, b"")], LOST), "no tree and a short box": ([(ROOT, b"/Pages 9 0 R"), (BOX, b"/MediaBox [1 2]")], LOST),
+}
+THREE, NODE = b"/Kids [3 0 R 4 0 R 5 0 R]", b"10 0 obj\n<< /Type /Pages /Kids [4 0 R 3 0 R] >>\nendobj\n"
+# changes, notes, pages in printed order; the reader takes a bare number for the object of that number
+TREES = {name: (*row, ["hello"]) for name, row in TREES.items()} | {
+    "number of a page": ([(THREE, b"/Kids [3 0 R 4 5 0 R]")], LOST, ["Alpha", "Beta", "Gamma"]),
+    "numbers of all pages": ([(THREE, b"/Kids [5 4 3]")], LOST, ["Gamma", "Beta", "Alpha"]),
+    "number of a list": ([(THREE, b"/Kids [10 5 0 R]"), (b"xref\n0 ", NODE + b"xref\n0 ")], LOST, ["Beta", "Alpha", "Gamma"]),
+    "number of the tree": ([(ROOT, b"/Pages 2"), (THREE, b"/Kids [5 0 R 3 0 R 4 0 R]")], LOST, ["Gamma", "Alpha", "Beta"]),
+}
+
+
+def with_offsets(source):
+    """The same file with a cross-reference table that fits its changed objects."""
+    at = source.index(b"xref\n0 ")
+    places = [match.start() for match in re.finditer(rb"(?m)^\d+ 0 obj", source[:at])]
+    table = b"xref\n0 %d\n0000000000 65535 f \n" % (len(places) + 1) + b"".join(b"%010d 00000 n \n" % place for place in places)
+    return re.sub(rb"startxref\n\d+", b"startxref\n%d" % at, source[:at] + table + source[source.index(b"trailer"):])
 
 
 def test_pages_that_the_tree_does_not_reach_are_named(tmp_path):
-    # GIVEN a document whose page tree is whole, counts one page more or cannot be found
+    # GIVEN a document whose page tree is whole, counts one page more, cannot be found or holds a damaged entry or box
     path, actual = tmp_path / "tree.pdf", {}
-    for name, (old, new, _) in TREES.items():
-        path.write_bytes(selfcheck.synthetic_pdf([text_op(72, 700, "hello")]).replace(old, new, 1))
+    for name, (changes, _, words) in TREES.items():
+        source = selfcheck.synthetic_pdf([text_op(72, 700, word) for word in sorted(words)])
+        for old, new in changes:
+            assert source.count(old) == 1, "%s: the source must hold %r once" % (name, old)
+            source = source.replace(old, new)
+        path.write_bytes(with_offsets(source))
         # WHEN it is rendered
-        rendered = pdf._render_pdf(path)
-        actual[name] = selfcheck.chapter_lines(rendered[0], "Page 1"), list(rendered.found)
-    # THEN its page is there and a possible loss has a name
-    assert actual == {name: (["hello"], notes) for name, (_, _, notes) in TREES.items()}, "no silent loss of pages"
+        code, _, markdown = service.run(path)
+        actual[name] = code, [row for row in (markdown or "").splitlines() if row in (*LOST, *words)]
+    # THEN its pages are there in their order and a possible loss has a name
+    assert actual == {name: (0, [*notes, *words]) for name, (_, notes, words) in TREES.items()}, "no silent loss of pages"
 
 
 def test_copied_glyphs_equal_the_ones_of_pdfplumber(tmp_path):

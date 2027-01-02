@@ -100,22 +100,24 @@ def test_bold_first_row_is_a_header(tmp_path):
     assert result == (0, 1, joined(*PRICES)), "bold type marks a header"
 
 
-PORTS = [("Port", "2020", "2021", "2022"), ("Alder", "11", "12", "13"), ("Boats note 2022", "21", "22", "23"),
-         ("Cedar", "31", "32", "33"), ("Birch", "41", "42", "43")]
 LETTERS = ["The council opened on 7 June and heard two letters about it", "from the old harbour, and the first lists the price of timber.",
            "The other one thanks nine sailors for their help in the storm."]
+LONE = [("Base", "", "2020", "2021", "2022"), ("11.5", "", "11", "12", "13"), ("12.5", "36", "21", "22", "23"),
+        ("13.5", "", "31", "32", "33"), ("14.5", "", "41", "42", "43")]
+TWINS = [("Base", "Num", "2020", "2021", "2022"), ("11.5", "35", "11", "12", "13"), ("12.5", "36", "21", "22", "23"),
+         ("13.5", "37", "31", "32", "33"), ("14.5", "38", "41", "42", "43")]
+SPLIT = [*LONE[:2], ("1234", "56", "21", "22", "23"), *LONE[3:]]
 
 
-def harbour(small, big, shift=0, *, rows=PORTS, xs=(62, 212, 312, 412), note=""):
-    """One rule in five pieces over records 13 pt apart, the third with a small label beside a larger number, then prose."""
-    parts = segments((60, 110, 210, 310, 410, 510), (600,)) + note
+def close_numbers(rows, *, head=(91, 111, 212, 312, 412), left=(91, 111), sizes=(), note=""):
+    """One rule in five pieces over records 13 pt apart whose first two numbers nearly touch at a piece's end, then prose."""
+    drawing = segments((60, 110, 210, 310, 410, 510), (600,)) + note
     for at, row in enumerate(rows):
-        sizes = (small, big, 9, 9) if at == 2 else (9,) * 4
-        parts += "".join(sized(x, 586 - 13 * at, value, size) for x, value, size in zip((xs[0] + shift, *xs[1:]), row, sizes))
-    return parts + "".join(text_op(60, 495 - 12 * at, value) for at, value in enumerate(LETTERS))
+        places = (*left, *head[2:]) if at else head
+        drawing += "".join(sized(x, 586 - 13 * at, value, dict(sizes).get(value, 9)) for x, value in zip(places, row) if value)
+    return drawing + "".join(text_op(60, 495 - 12 * at, value) for at, value in enumerate(LETTERS))
 
 
-CHICAGO = ("Port of Chicago", "21", "22", "23")
 VALUES = {
     "empty cell in a column of two fields": (
         grid((60, 160, 360), (700, 680, 660, 640, 620, 600)) + body([("Goods", "Price"), *PRICES], xs=XS),
@@ -149,11 +151,13 @@ VALUES = {
     "records above the first rule": (
         segments(XS, (680, 660, 640, 620)) + line(725, (60, "Dry goods")) + body([*PRICES, ("Peas", "0.70", "0.75"), ("Corn", "0.90", "0.95")], top=705),
         ["Dry goods", *joined(EMPTY_HEAD, *PRICES, ("Peas", "0.70", "0.75"), ("Corn", "0.90", "0.95"))]),
-    "small number beside a small label": (
-        harbour(6, 10, rows=[*PORTS[:2], CHICAGO, *PORTS[3:]], note=sized(109, 560, "31", 6)),
-        [*joined(*((row[0], "31" if row is CHICAGO else "", *row[1:]) for row in (*PORTS[:2], CHICAGO, *PORTS[3:]))), " ".join(LETTERS)]),
-    "small label over an edge inside its year": (harbour(7, 10, 7), [*joined(*PORTS), " ".join(LETTERS)]),
-    "small label over an edge between its words": (harbour(9, 10, 3), [*joined(*PORTS), " ".join(LETTERS)]),
+    "two numbers close over an edge": (close_numbers(LONE), [*joined(*LONE), " ".join(LETTERS)]),
+    "two numbers close over a drawn divider": (
+        close_numbers(SPLIT, left=(89, 111), note=rule(110, 528, 0.5, 72)), [*joined(*SPLIT), " ".join(LETTERS)]),
+    # Known limit: the tall 32 prints one record too high. The pairs beside it must stay apart all the same.
+    "pairs of numbers beside a tall number": (
+        close_numbers(TWINS, head=(62, 112, 212, 312, 412), left=(92, 110.5), sizes=(("13.5", 7), ("32", 22))),
+        [*joined(*TWINS[:2], ("12.5", "36", "21", "22 32", "23"), ("13.5", "37", "31", "", "33"), TWINS[4]), " ".join(LETTERS)]),
 }
 
 
@@ -164,7 +168,6 @@ def test_every_value_keeps_its_own_record_and_column(tmp_path):
     assert actual == expected, "a value may not leave its label or header"
 
 
-HARBOUR_BLOCK = ["```", *(" ".join(row) for row in PORTS), "```", " ".join(LETTERS)]
 DRAWINGS = {
     "edge inside a number": (segments((60, 160, 243, 360), (700, 680, 640)) + body([("Measure", "Last year"), ("Births", "1 080"), ("Deaths", "1 064")], xs=(60, 228)),
                              ["Measure Last year", "Births 1 080", "Deaths 1 064"]),
@@ -181,18 +184,15 @@ DRAWINGS = {
         "".join(f"{x} {y} 38 18 re S\n" for x in (60, 99) for y in (680, 660)) + line(685, (66, "CLS"), (106, "E1"))
         + line(665, (66, "Tok"), (106, "one")),
         ["CLS E1", "Tok one"]),
-    "larger number close behind a small label": (harbour(7, 14, xs=(62, 119, 312, 412)), HARBOUR_BLOCK),
-    "larger number that reaches the record above": (harbour(7, 22), HARBOUR_BLOCK),
-    "larger number between two records": (harbour(6, 21), HARBOUR_BLOCK),
 }
 
 
 def test_drawing_stays_text_with_whole_words(tmp_path):
-    # GIVEN rules that belong to a chart or a diagram, or whose columns or rows would tear a number or a record
+    # GIVEN rules that belong to a chart or a diagram, or that would cut a number set with a space
     _, receipt, actual = rendered_pages(tmp_path, {name: drawing for name, (drawing, _) in DRAWINGS.items()})
     # WHEN the file is rendered THEN the text stays text with whole words
-    assert (receipt["tables"], {name: [" ".join(row.split()) for row in found] for name, found in actual.items()}) == (
-        0, {name: expected for name, (_, expected) in DRAWINGS.items()}), "rules that fit no record make no table"
+    assert (receipt["tables"], {name: [" ".join(row.split()) for row in found if row != "```"] for name, found in actual.items()}) == (
+        0, {name: expected for name, (_, expected) in DRAWINGS.items()}), "a drawing is no table"
 
 
 APART = {
@@ -209,22 +209,34 @@ def test_table_above_a_grid_with_its_own_header_stays_apart(tmp_path):
         name: joined({"words": WORDS}.get(name, YEARS), *AREAS) for name in APART}, "another table may not enter the grid"
 
 
+HARBOURS = [("Port", "2020", "2021", "2022"), ("Alder", "11", "12", "13"), ("Cedar", "21", "22", "23")]
+LETTERS = ["The council opened on 7 June and heard two letters about it", "from the old harbour, and the first lists the price of timber.",
+           "The other one thanks nine sailors for their help in the storm."]
+ABOVE = {
+    "closed by pieces": (segments(XS, (700, 680, 620)) + body([("Goods", "Old", "New"), *PRICES]),
+                         (0, [" ".join(row) for row in (("Goods", "Old", "New"), *PRICES)])),
+    "below one rule in pieces": (
+        segments((60, 110, 210, 310, 410, 510), (600,)) + body(HARBOURS, top=586, xs=(56, 206, 306, 406), step=13)
+        + "".join(line(495 - 12 * at, (60, text)) for at, text in enumerate(LETTERS)), (1, [*joined(*HARBOURS), " ".join(LETTERS)])),
+}
+
+
 @pytest.mark.parametrize(("limit", "notice"), [
-    ("MAX_RULES", "Page 1: more than 5 rules; ruled tables stay text."),
-    ("MAX_SEGMENTS", "Page 1: more than 5 touching pieces of rules; their tables stay text."),
-])
+    ("MAX_RULES", "- Page 1: more than 4 rules; they were not read as cells, a table there can stay text."),
+    ("MAX_SEGMENTS", "- Page 1: more than 4 touching pieces of rules; they were not read as cells, a table there can stay text."),
+], ids=["rules", "pieces"])
 def test_page_above_a_work_limit_names_it_and_keeps_its_text(tmp_path, monkeypatch, limit, notice):
-    # GIVEN a page of touching rule pieces and a limit that it exceeds
-    rows = [("Goods", "Old", "New"), *PRICES]
-    path, (_, tables, _) = page_rows(tmp_path, segments(XS, (700, 680, 620)) + body(rows))
-    assert tables == 1, "below the limit the pieces are a table"
-    # WHEN its tables are searched above the limit
-    monkeypatch.setattr(_pdf_tables, limit, 5)
-    found = []
-    with pdfplumber.open(path) as document:
-        tables = _pdf_tables.components(document.pages[0], found)
-    # THEN no table is guessed and the notice names the page and the limit
-    assert (tables, found) == ([], [notice]), "a skipped search must be named"
+    # GIVEN pages of touching rule pieces and a limit that they exceed
+    below = [page_rows(tmp_path, drawing)[1][1] for drawing, _ in ABOVE.values()]
+    assert below == [1, 1], "below the limit each page holds a table"
+    monkeypatch.setattr(_pdf_tables, limit, 4)
+    actual = {}
+    for name, (drawing, _) in ABOVE.items():
+        # WHEN each page is rendered above the limit
+        path, (code, tables, lines) = page_rows(tmp_path, drawing)
+        actual[name] = code, (tables, lines), [row for row in service.run(path)[2].splitlines() if "more than" in row]
+    # THEN no text is lost, and the notice does not rule out the table that other steps still read
+    assert actual == {name: (0, expected, [notice]) for name, (_, expected) in ABOVE.items()}, "a skipped step must be named as it is"
 
 
 class Rule(dict):

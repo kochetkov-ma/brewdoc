@@ -9,6 +9,7 @@ from collections import Counter
 from email.message import EmailMessage
 
 import pytest
+from brewdoc._vendor.pdfminer.pdfdocument import PDFDocument
 from brewdoc._vendor.pdfminer.pdftypes import PDFStream
 from brewdoc._vendor.pdfminer.psparser import LIT
 
@@ -36,11 +37,19 @@ def runs(size):
     return b"".join(b"\x00%c" % value for value in TEXT) + b"\x81 " * (size // 128) + b"\x80"
 
 
+def lzw(codes, early_change=1):
+    """Pack codes, each in the width that the table of the reader asks for."""
+    bits, width, size = "", 9, 257
+    for code in codes:
+        bits += format(code, "0%db" % width)
+        size = 257 if code == 256 else size + 1
+        width = 9 if code == 256 else width + (size == (1 << width) - early_change)
+    return bytes(int(bits[at:at + 8].ljust(8, "0"), 2) for at in range(0, len(bits), 8))
+
+
 def growing_lzw():
     """Three times a clear code and 251 codes that each repeat the last text with one blank more."""
-    codes = [256, 32, *range(258, 508)] * 3 + [257]
-    bits = "".join(format(code, "09b") for code in codes)
-    return bytes(int(bits[at:at + 8].ljust(8, "0"), 2) for at in range(0, len(bits), 8))
+    return lzw([256, 32, *range(258, 508)] * 3 + [257])
 
 
 def rows(size):
@@ -116,6 +125,7 @@ def nested(count, size=0):
 
 
 TRUETYPE = b"<< /Type /Font /Subtype /TrueType /BaseFont /X /FirstChar 32 /LastChar 33 /Widths [500 500] %s >>"
+HELVETICA = b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica %s >>"
 CID = (b"<< /Type /Font /Subtype /Type0 /BaseFont /X /Encoding /Identity-H /DescendantFonts [<< /Type /Font "
        b"/Subtype /CIDFontType2 /BaseFont /X /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> "
        b"/FontDescriptor << /Type /FontDescriptor /FontName /X /Flags 4 /FontBBox [0 0 1 1] /FontFile2 7 0 R >> >>] >>")
@@ -212,6 +222,49 @@ def test_page_data_within_the_limit_still_converts(tmp_path, monkeypatch):
         found[name] = code, line["units"], readable_markdown(markdown).splitlines().count("Harvest plan")
     # THEN every page keeps its text
     assert found == {name: (0, 1, 1) for name in HEALTHY} | {"many-pages": (0, 6, 6)}, "the limit must not refuse a healthy file"
+
+
+CIRCLE = b"7 0 R"                                  # object 7 of these files holds only this reference to itself
+PLAN = (0, "pdf rendered: 1 pages, 0 tables, 1 text regions, 0 column splits", "Harvest plan\n")
+USD = b"BT /F1 12 Tf 72 700 Td (Total USD 1) Tj ".ljust(255) + b"(00) Tj ET\n"      # the end needs codes of ten bits
+LATE = b"BT /F1 12 Tf 72 600 Td (Balance 900 EUR) Tj ET\n"
+EARLY = b"/Filter /LZWDecode /DecodeParms << /EarlyChange %s >>"
+ODD = {
+    "unused-form-is-a-circle": (document(b"/XObject << /X 7 0 R >>", o7=CIRCLE), PLAN),
+    "unused-form-is-a-circle-of-two": (document(b"/XObject << /X 7 0 R >>", o7=b"8 0 R", o8=CIRCLE), PLAN),
+    "drawn-form-is-a-circle": (document(b"/XObject << /X 7 0 R >>", o4=_stream(TEXT + b"/X Do\n"), o7=CIRCLE), PLAN),
+    "unused-color-space-is-a-circle": (document(b"/ColorSpace << /C 7 0 R >>", o7=CIRCLE), PLAN),
+    "font-encoding-is-a-circle": (document(o5=HELVETICA % b"/Encoding 7 0 R", o7=CIRCLE), PLAN),
+    "lzw-early-change-0": (document(o4=_stream(lzw([256, *USD, 257], 0), EARLY % b"0")), (*PLAN[:2], "Total USD 100\n")),
+    "lzw-early-change-1": (document(o4=_stream(lzw([256, *USD, 257]), EARLY % b"1")), (*PLAN[:2], "Total USD 100\n")),
+    "lzw-early-change-is-a-word": (document(o4=_stream(lzw([256, *USD, 257]), EARLY % b"/bad")), (*PLAN[:2], "Total USD 100\n")),
+    "lzw-codes-behind-the-end": (document(o4=_stream(lzw([256, *TEXT, 257, 256, *LATE, 257]), b"/Filter /LZWDecode")), PLAN),
+    "lzw-starts-with-an-unknown-code": (document(o4=_stream(b"\xff\xff", b"/Filter /LZWDecode")), (1, "PDF LZW stream has an invalid code", "")),
+    "font-is-a-number": (document(o3=document()[3].replace(b"/F1 5 0 R", b"/F1 5 0 R /F2 18")), PLAN),
+    "font-is-missing": (document(o3=document()[3].replace(b"/F1 5 0 R", b"/F1 5 0 R /F2 99 0 R")), PLAN),
+    "font-descriptor-is-a-number": (document(o5=HELVETICA % b"/FontDescriptor 18"), PLAN),
+    "encoding-starts-below-zero": (document(o5=HELVETICA % b"/Encoding << /Differences [-1 /A] >>"), PLAN),
+}
+
+
+def test_odd_objects_do_not_cost_the_text_of_their_page(tmp_path, monkeypatch):
+    # GIVEN pages with objects that break the rules, and a reader that stops instead of going round for ever
+    path, found, asked, getobj = tmp_path / "odd.pdf", {}, [], PDFDocument.getobj
+
+    def lookup(self, number):
+        asked.append(number)
+        assert len(asked) < 1_000, "references in a circle"
+        return getobj(self, number)
+
+    monkeypatch.setattr(PDFDocument, "getobj", lookup)
+    for name, (objects, _) in ODD.items():
+        path.write_bytes(_pdf(objects))
+        asked.clear()
+        # WHEN each is converted
+        code, line, markdown = service.run(path)
+        found[name] = code, line["reason"], readable_markdown(markdown).partition("\n## Page 1\n\n")[2]
+    # THEN the text is whole, and a page without text says why
+    assert found == {name: expected for name, (_, expected) in ODD.items()}, "an odd object must not cost the page"
 
 
 def unpacked(row, caplog):
@@ -324,16 +377,20 @@ def mail(*files):
     return message.as_bytes()
 
 
-def attaching(*files, **objects):
-    """The page of `document` with these files attached."""
-    names = b" ".join(b"(%d) << /Type /Filespec /F (%d.pdf) /EF << /F %d 0 R >> >>" % (number, number, number)
-                      for number in range(200, 200 + len(files)))
+def attaching(*files, last=None, **objects):
+    """The page of `document` with these files attached; `last` names the last one."""
+    names = b" ".join(b"(%d) << /Type /Filespec /F (%s) /EF << /F %d 0 R >> >>" % (
+        number, last if last and number == 199 + len(files) else b"%d.pdf" % number, number) for number in range(200, 200 + len(files)))
     return _pdf(document(o1=b"<< /Type /Catalog /Pages 2 0 R /Names << /EmbeddedFiles << /Names [%s] >> >> >>" % names,
                          **objects, **{"o%d" % number: _stream(data) for number, data in enumerate(files, 200)}))
 
 
 DRAWING = packed(40_000, head=TEXT + b"10 20 m " * 4_000)
 SMALL, PICTURES = _pdf(document()), _pdf(document(**CROWD))
+LONG = _pdf(document(o4=DRAWING))
+# A fax picture whose parameter is a number, and a second page with the long drawing
+WRONG = _pdf(document(o2=b"<< /Type /Pages /Kids [3 0 R 7 0 R] /Count 2 >>", o7=document(contents=b"8 0 R")[3], o8=DRAWING,
+                      o4=_stream(b"BI /W 2 /H 1 /CS /G /BPC 8 /F [/AHx /CCF] /DP [null 1] ID 00> EI ")))
 PICTURE, FORMS = _pdf(document(o4=_stream(TEXT + LARGE_PICTURE))), _pdf(nested(20))
 # Object 9 or 200 announces more bytes than one part may have: the table at the end of the file, or a stream that no table lists
 TABLE = (b"%PDF-1.5\n9 0 obj\n<< /Type /XRef /Size 10 /W [1 4 2] /Root 1 0 R /Length 70000 >>\nstream\n\nendstream\nendobj\n"
@@ -341,29 +398,40 @@ TABLE = (b"%PDF-1.5\n9 0 obj\n<< /Type /XRef /Size 10 /W [1 4 2] /Root 1 0 R /Le
 UNLISTED = b"\n200 0 obj\n<< /Length 70000 >>\nstream\nabc\nendstream\nendobj\n"
 ROOMY, TWO = {"payload_bytes": 50_000}, {"payload_bytes": 50_000, "documents": 2}
 OVER, READ = "inspection %s limit exceeded: %d", "All admitted PDF objects and occurrences inspected"
-# file, limits, (texts of drawing.pdf, limits reached with their number, status, reason and objects of its links)
+PAGE = [(1, None, "Harvest plan\n")]
+CROWD_PAGES = [(page, None, "Harvest plan\n") for page in range(1, 35)]
+# file, limits, (page texts of drawing.pdf, limits reached with their number, status, reason and objects of its links, names of its attachments)
 PLACES = {
     "records-on-one-page": ("drawing.pdf", _pdf(document(o4=DRAWING)), {"records": 2_000},
-                            (1, {"records": 1}, "partial", OVER % ("records", 2_000), [4])),
+                            (PAGE, {"records": 1}, "partial", OVER % ("records", 2_000), [4], [])),
     "records-behind-33-oversized-pictures": ("drawing.pdf", _pdf(document(o4=DRAWING, **CROWD)), ROOMY | {"records": 15_000},
-        (34, {"payload_bytes": 32, "records": 1}, "partial", OVER % ("records", 15_000), [4])),
-    "oversized-table": ("files.eml", mail(TABLE), ROOMY, (0, {"payload_bytes": 1}, "unavailable", OVER % ("payload_bytes", 50_000), [9])),
+        (CROWD_PAGES, {"payload_bytes": 32, "records": 1}, "partial", OVER % ("records", 15_000), [4], [])),
+    "oversized-table": ("files.eml", mail(TABLE), ROOMY, ([], {"payload_bytes": 1}, "unavailable", OVER % ("payload_bytes", 50_000), [9], [])),
     "oversized-table-behind-a-file-with-33-oversized-pictures": ("files.eml", mail(PICTURES, TABLE), ROOMY,
-        (0, {"payload_bytes": 32}, "unavailable", OVER % ("payload_bytes", 50_000), [9])),
+        ([], {"payload_bytes": 32}, "unavailable", OVER % ("payload_bytes", 50_000), [9], [])),
     "oversized-unlisted-object": ("drawing.pdf", SMALL + UNLISTED, ROOMY,
-                                  (1, {"payload_bytes": 1}, "partial", OVER % ("payload_bytes", 50_000), [200])),
+                                  (PAGE, {"payload_bytes": 1}, "partial", OVER % ("payload_bytes", 50_000), [200], [])),
     "oversized-unlisted-object-behind-33-oversized-pictures": ("drawing.pdf", PICTURES + UNLISTED, ROOMY,
-        (34, {"payload_bytes": 32}, "partial", OVER % ("payload_bytes", 50_000), [200])),
-    "oversized-object-stream-behind-a-file-with-33-oversized-pictures": ("files.eml", mail(PICTURES, object_stream(60_000)), ROOMY,
-        (0, {"payload_bytes": 32}, "unavailable", OVER % ("payload_bytes", 50_000), [7])),
-    "small-file-behind-a-small-file": ("files.eml", mail(SMALL, SMALL), ROOMY, (1, {}, "complete", READ, [])),
-    "small-file-behind-a-file-with-an-oversized-picture": ("files.eml", mail(PICTURE, SMALL), ROOMY,
-        (1, {"payload_bytes": 1}, "complete", READ, [])),
-    "small-file-behind-a-file-with-20-nested-forms": ("files.eml", mail(FORMS, SMALL), {}, (1, {"nesting": 1}, "complete", READ, [])),
+        (CROWD_PAGES, {"payload_bytes": 32}, "partial", OVER % ("payload_bytes", 50_000), [200], [])),
+    "oversized-object-stream-behind-a-file-with-33-oversized-pictures": ("files.pdf", attaching(PICTURES, object_stream(60_000), last=b"drawing.pdf"), ROOMY,
+        ([], {"payload_bytes": 32}, "unavailable", OVER % ("payload_bytes", 50_000), [7], [])),
+    "small-file-behind-a-small-file": ("files.eml", mail(SMALL, SMALL), ROOMY, (PAGE, {}, "complete", READ, [], [])),
+    "small-file-attached-behind-a-file-with-an-oversized-picture": ("files.pdf", attaching(PICTURE, SMALL, last=b"drawing.pdf"), ROOMY,
+        (PAGE, {"payload_bytes": 1}, "complete", READ, [], [])),
+    "small-file-attached-behind-a-file-with-20-nested-forms": ("files.pdf", attaching(FORMS, SMALL, last=b"drawing.pdf"), {},
+        (PAGE, {"nesting": 1}, "complete", READ, [], [])),
+    "long-drawing-attached-behind-a-limit": ("drawing.pdf", attaching(FORMS, LONG, SMALL), {"records": 20_000},
+        (PAGE, {"nesting": 1, "records": 2}, "partial", OVER % ("records", 20_000), [1], ["200.pdf", "201.pdf", "202.pdf"])),
+    "long-drawing-deeper-behind-a-limit": ("drawing.pdf", attaching(attaching(FORMS, LONG), SMALL), {"records": 20_000},
+        (PAGE, {"nesting": 1, "records": 2}, "partial", OVER % ("records", 20_000), [1], ["200.pdf", "201.pdf"])),
+    "long-drawing-attached-behind-a-wrong-parameter": ("drawing.pdf", attaching(WRONG, SMALL), {"records": 20_000},
+        (PAGE, {}, "complete", READ, [], ["200.pdf", "201.pdf"])),
+    "small-file-in-a-mail-behind-a-long-drawing-and-a-limit": ("files.eml", mail(FORMS, LONG, SMALL), {"records": 20_000},
+        ([], {"nesting": 1}, "unavailable", ".pdf reader did not finalize links inspection", [], [])),
     "two-attachments-too-many": ("drawing.pdf", attaching(attaching(SMALL), SMALL), TWO,
-                                 (1, {"documents": 2}, "partial", OVER % ("documents", 2), [1])),
+                                 (PAGE, {"documents": 2}, "partial", OVER % ("documents", 2), [1], ["200.pdf", "201.pdf"])),
     "two-attachments-too-many-around-33-oversized-pictures": ("drawing.pdf", attaching(attaching(SMALL, **CROWD), SMALL), TWO,
-        (1, {"documents": 1, "payload_bytes": 31}, "partial", OVER % ("documents", 2), [1])),
+        (PAGE, {"documents": 1, "payload_bytes": 31}, "partial", OVER % ("documents", 2), [1], ["200.pdf", "201.pdf"])),
 }
 
 
@@ -374,12 +442,14 @@ def test_report_keeps_the_text_that_fits_and_names_the_place_of_each_limit(tmp_p
         path = tmp_path / name
         path.write_bytes(source)
         report, _payloads = _inspect_document(path, _limits=limits)
-        document_id = next(item["id"] for item in report["documents"] if item["name"] == "drawing.pdf")
-        links = next(item for item in report["coverage"] if (item["document"], item["capability"]) == (document_id, "links"))
-        return (sum((item["document"], item["kind"], item["text"]) == (document_id, "pdf-page-text", "Harvest plan\n")
-                    for item in report["findings"]),
+        document_id = next((item["id"] for item in report["documents"] if item["name"] == "drawing.pdf"), "not listed")
+        links = next((item for item in report["coverage"] if (item["document"], item["capability"]) == (document_id, "links")),
+                     {"status": "not listed", "reason": "", "locations": []})
+        return ([(item["location"].get("page"), item["location"].get("revision_page"), item["text"])
+                 for item in report["findings"] if (item["document"], item["kind"]) == (document_id, "pdf-page-text")],
                 Counter(item["limit"] for item in report["limits"]["exhausted"]),
-                links["status"], links["reason"], [place["object_id"] for place in links["locations"]])
+                links["status"], links["reason"], [place["object_id"] for place in links["locations"]],
+                [item["text"] for item in report["findings"] if (item["document"], item["kind"]) == (document_id, "pdf-embedded-file")])
 
     # WHEN each file is inspected
     actual, expected = outcomes(PLACES, read)
