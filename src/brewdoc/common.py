@@ -119,6 +119,7 @@ class _ZipBudget:
     total_elements: int = 0
     total_characters: int = 0
     format_name: str = "OOXML"
+    members: Counter[str] | None = None           # of the one package it reads, filled by `_member_count`
 
     def check(self, key: str, value: int, part: str) -> None:
         """Refuse an overrun without exposing counters in successful output."""
@@ -174,6 +175,14 @@ def _check_zip_members(package: zipfile.ZipFile, budget: _ZipBudget) -> None:
     if len(package.infolist()) > budget.limits["members"]:
         raise BrewdocError("%s members limit exceeded: %d"
                            % (budget.format_name, budget.limits["members"]))
+
+
+def _member_count(package: zipfile.ZipFile, part: str, budget: _ZipBudget) -> int:
+    """Count the members of one name; the names are indexed once per operation."""
+    if budget.members is None:
+        _check_zip_members(package, budget)
+        budget.members = Counter(package.namelist())
+    return budget.members[part]
 
 
 def _zip_member_chunks(package: zipfile.ZipFile, part: str | zipfile.ZipInfo,

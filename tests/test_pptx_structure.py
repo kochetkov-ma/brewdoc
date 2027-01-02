@@ -218,18 +218,27 @@ def test_slide_content_becomes_markdown(tmp_path):
     assert actual == expected, "slide text must keep its meaning, order and structure"
 
 
-def test_work_grows_with_pictures_and_not_with_their_square(tmp_path):
-    # GIVEN slides with 150 and 300 pictures, each with a relationship of its own to the same part
+# name: (shape, relationship and media part of each picture by its number).
+MANY_PICTURES = {
+    "own-relationships-to-one-part": (picture("r%d"), relationship("r%d", "image", "../media/photo.png"), PHOTO),
+    "own-relationships-to-own-parts": (picture("r%d"), relationship("r%d", "image", "../media/%d.png"), "deck/media/%d.png"),
+    "one-id-without-a-target": (picture("rPic"), relationship("rPic", "image", ""), PHOTO),
+    "one-id-used-by-all-in-an-alternative": (alternative(picture("rPic")), TO_PHOTO, PHOTO),
+}
+
+
+@pytest.mark.parametrize("name", MANY_PICTURES)
+def test_work_grows_with_pictures_and_not_with_their_square(tmp_path, name):
+    # GIVEN slides with 150 and 300 pictures, each with a relationship
     def read(count):
-        names = ["r%d" % number for number in range(count)]
-        path = deck(tmp_path, *map(picture, names), relations=[relationship(name, "image", "../media/photo.png") for name in names],
-                    parts={PHOTO: "x"})
+        shapes, relations, parts = ([text.replace("%d", str(number)) for number in range(count)] for text in MANY_PICTURES[name])
+        path = deck(tmp_path, *shapes, relations=relations, parts=dict.fromkeys(parts, "x"))
         return loop_steps(lambda: _render_presentation(path))
 
     # WHEN both are rendered with counted loop steps
     growth = read(300) / read(150)
     # THEN twice the pictures take twice the steps
-    assert growth == pytest.approx(2, abs=0.2), "a picture must not search all relationships of its slide"
+    assert growth == pytest.approx(2, abs=0.2), "a picture must not search all relationships or members"
 
 
 def test_work_grows_with_chart_series_and_not_with_their_square(tmp_path, monkeypatch):

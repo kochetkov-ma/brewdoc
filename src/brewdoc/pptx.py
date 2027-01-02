@@ -21,10 +21,11 @@ from brewdoc._pptx_layouts import (BULLET, FURNITURE, LEVELS, TITLES, Layouts, L
 from brewdoc._symbols import symbol_text
 from brewdoc.common import (LAYOUT_OMISSION, OBJECT_KINDS, OBJECT_OMISSION, PLACEHOLDER_OMISSION, STYLE_OMISSION,
                             UNNAMED, UNPRINTED, BrewdocError, Rendered, Route, TextRun, _AddedCells,
-                            _alternate_branches, _ascii_integer, _assemble, _chart_parts, _check_zip_members,
-                            _escape_markdown_text, _flat_list, _link_target, _list_marker, _local_name, _object_line,
-                            _plain_line, _relationship_part, _resolve_ooxml_part, _run_label, _run_text, _source_lines,
-                            _xml_part, _zip_member_size, _ZipBudget, new_tally, reading)
+                            _alternate_branches, _ascii_integer, _assemble, _chart_parts,
+                            _check_zip_members, _escape_markdown_text, _flat_list, _link_target, _list_marker,
+                            _local_name, _member_count, _object_line, _plain_line, _relationship_part,
+                            _resolve_ooxml_part, _run_label, _run_text, _source_lines, _xml_part,
+                            _zip_member_size, _ZipBudget, new_tally, reading)
 
 TRANSITIONAL_REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 STRICT_REL = "http://purl.oclc.org/ooxml/officeDocument/relationships"
@@ -61,8 +62,7 @@ class _Text(NamedTuple):
 
 def _required_member(package: zipfile.ZipFile, part: str, budget: _ZipBudget) -> str:
     """Return the name of one required member after rejecting ambiguous duplicates."""
-    _check_zip_members(package, budget)
-    count = package.namelist().count(part)
+    count = _member_count(package, part, budget)
     if count != 1:
         raise BrewdocError("OOXML part %s: %s" % ("occurs more than once" if count else "is missing", part))
     return part
@@ -85,8 +85,7 @@ def _required_relationships(package: zipfile.ZipFile, part: str,
 def _optional_relationships(package: zipfile.ZipFile, part: str,
                             budget: _ZipBudget) -> tuple[ET.Element, ...]:
     """Read a relationship part when present; malformed or duplicate parts still refuse."""
-    _check_zip_members(package, budget)
-    if not any(item.filename == part for item in package.infolist()):
+    if not _member_count(package, part, budget):
         return ()
     return _required_relationships(package, part, budget)
 
@@ -326,12 +325,12 @@ def _picture_source(picture: ET.Element, package: zipfile.ZipFile, slide_part: s
         relation_id = (_relationship_attribute(blip, "embed")
                        or _relationship_attribute(blip, "link"))
     same_id = relationships.get(relation_id, ()) if relation_id else ()
-    if any(item.get("Target") for item in same_id):
+    if same_id:
         target, relationship = _required_target(same_id, relation_id, IMAGE_TYPES, slide_part,
                                                 "picture relationship", external=True)
         if relationship.get("TargetMode") == "External":
             return "external", "unknown"
-        if target in package.namelist():
+        if _member_count(package, target, budget):
             return "embedded", str(_zip_member_size(package, _required_member(package, target, budget), budget))
     return "missing", "unknown"
 
@@ -502,6 +501,8 @@ def _render_presentation(path: Path, _sheets=None, *, preserve_unicode: bool = T
             by_id: dict[str | None, list[ET.Element]] = {}
             for item in slide_relationships:
                 by_id.setdefault(item.get("Id"), []).append(item)
+            # Two already refuse as ambiguous, and without any target the picture is missing.
+            by_id = {key: items[:2] for key, items in by_id.items() if any(item.get("Target") for item in items)}
             picture = partial(_picture_line, package, slide_part, by_id, budget, clean)
             charts = _chart_parts(slide_relationships, slide_part)
             blocks = [*_slide_blocks(shapes, read, picture, charts, tally, found, clean, partial(write, targets), added),
