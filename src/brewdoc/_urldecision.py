@@ -10,8 +10,8 @@ from functools import cache
 from typing import NamedTuple
 
 from brewdoc import _urlpage
-from brewdoc._urlchoice import (View, _scripts_lost_text, _shell_content, _stands_for, enriched, may_replace, outdates, outgrown,
-                                readable_words, text_before)
+from brewdoc._urlchoice import (View, _scripts_lost_text, _shell_content, _stands_for, _unscripted, enriched, may_replace, outdates,
+                                outgrown, readable_words, text_before)
 from brewdoc._urlnotice import only_notice
 from brewdoc._urlpage import PageCheck, _failed_startup, _primary_collapsed, _script_gain
 
@@ -59,6 +59,10 @@ def choose(page: View, last: View | None, fullest: View | None, run: Run | None,
     def stands(state: View) -> bool:
         """Tell whether a state is a readable page that may take the place of a later one. Ask it last."""
         return state.check.kind is None and state.sound
+
+    def speaks() -> bool:
+        """Tell whether the loaded page says something, be it only in a `<noscript>`. Ask it last."""
+        return page.sound or bool(_unscripted(page.html))
 
     def as_loaded(ending: str, dropped: str | None, earlier: bool = False, doubt: bool = False) -> Choice:
         """Print the page as it was before its scripts."""
@@ -114,12 +118,12 @@ def choose(page: View, last: View | None, fullest: View | None, run: Run | None,
         if rendered and (
                 new.route == page.url and new.styles == page.styles and (
                     (before.kind is None and check.old_browser and not before.old_browser
-                     or _primary_collapsed(before, check, page.html, new.html)) and page.sound
+                     or _primary_collapsed(before, check, page.html, new.html)) and speaks()
                     or check.kind is None and _failed_startup(run.partial, run.errors, before, check))):  # Row 7
             return as_loaded("restored", check.captcha or dropped, earlier, doubt)
         if rendered and plain and (not before.captcha and check.captcha and not enriched(page, new)
                                    or _scripts_lost_text(page, new)):  # Row 8
-            if page.sound:
+            if speaks():
                 return as_loaded("restored", check.captcha)
             # Neither state says anything, so the last one stays. The receipt names `Loading…` by itself.
             doubt = not check.captcha and (new.is_bare_notice or new.is_label and not _urlpage._shows_loading(new.shown))

@@ -199,6 +199,7 @@ TEMPLATE = "<main>{{ title }}</main>" + BOOT
 WHOLE = "<main>%s</main>" % FARES + BOOT
 FIG = "<p>Fig 5 EUR</p>"
 SOLD = "<main><p>Ausverkauft</p></main>"
+PIER = "<noscript><p>Ferry line 7 costs 12 EUR</p></noscript>" + BOOT
 WAITING = "<main><p>Loading\u2026</p></main>" + BOOT
 LOADING = "<main>Loading\u2026</main>" + BOOT
 GERMAN = "<main><p>Wird geladen\u2026</p></main>" + BOOT
@@ -277,6 +278,9 @@ ROWS = {
     "6 login with a label and a captcha": (THIN, PASSWORD + HCAPTCHA, None, ENDED, {"always": True}, ("refused", "login", None, None)),
     "6 login with a choice": (THIN, RADIO, FIGS, ENDED, {"always": True}, ("refused", "login", None, None)),
     "7 old browser": (THIN, OLD, None, ENDED, {"always": True}, ("loaded", FALLBACK, "restored", False, False, None, None)),
+    "7 old browser instead of text without scripts": (PIER, OLD, None, ENDED, {"always": True}, ("loaded", FALLBACK, "restored", False, False, None, None)),
+    "7 old browser instead of a link without scripts": (
+        PIER.replace("EUR", 'EUR, <a href="/fares">all fares</a>'), OLD, None, ENDED, {"always": True}, ("loaded", FALLBACK, "restored", False, False, None, None)),
     "7 old browser as before": (OLD, OLD, None, ENDED, {"always": True}, ("loaded", "javascript_dom", "scripts", False, False, None, None)),
     "7 main section of few words emptied": (UNFILLED + CRUMB, UNFILLED + "<main></main>" + BOOT, None, ENDED, {}, ("loaded", FALLBACK, "restored", False, True, None, None)),
     "7 failed start beside a link": (LINKED, LINKED, None, BROKEN, {"always": True}, ("loaded", FALLBACK, "restored", False, False, None, None)),
@@ -287,6 +291,7 @@ ROWS = {
     "7 template replaced by a label, earlier text": (TEMPLATE, LOADING, FIGS, ENDED, {"always": True}, ("fullest", "javascript_dom", "scripts", True, False, None, None)),
     "8 text gone": (WHOLE, TRIP, None, ENDED, {}, ("loaded", FALLBACK, "restored", False, False, None, None)),
     "8 captcha beside the text": (THIN, THIN + HCAPTCHA, None, ENDED, {"always": True}, ("loaded", FALLBACK, "restored", False, False, None, "hcaptcha")),
+    "8 captcha instead of text without scripts": (PIER, CHECKING, None, ENDED, {"always": True}, ("loaded", FALLBACK, "restored", False, False, None, "hcaptcha")),
     "8 captcha beside more text": (THIN, THIN + FIG + HCAPTCHA, None, ENDED, {"always": True}, ("last", "javascript_dom", "scripts", False, False, "hcaptcha", None)),
     "8 page given back with a captcha": (ROBOT, ROBOT, None, CUT, {}, ("loaded", CUT.fallback, "scripts", False, False, "hcaptcha", None)),
     "8 long cookie notice gone": (LONG_COOKIES, WAITING, None, ENDED, {"always": True}, ("last", "javascript_dom", "scripts", False, False, None, None)),

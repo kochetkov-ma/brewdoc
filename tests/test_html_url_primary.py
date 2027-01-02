@@ -229,6 +229,8 @@ def test_page_shows_what_its_scripts_left(monkeypatch):
                 0, "settled", "javascript_dom", [], "Pear 9 EUR\n\nSomething went wrong\n")),
         "old browser, nothing before": ("<div id=app></div><script></script>", outdated, {}, (
             0, "partial", "javascript_dom", ["content_not_confirmed"], "# Your browser is unsupported, sorry.\n")),
+        "old browser, text without scripts before": ('<noscript><p>Ferry line 7 costs 12 EUR</p></noscript><script src="/boot.js"></script>', outdated, {}, (
+            0, "partial", FALLBACK, [FALLBACK], "Ferry line 7 costs 12 EUR\n")),
         "page about browsers": (advice % "", advice % "Step 1", {}, (
             0, "settled", "javascript_dom", [], "Update your browser: how to do it.\n\nStep 1\n")),
         "new price": (CATALOG, offer % "Pear 9 EUR", {}, (0, "settled", "javascript_dom", [], "Pear 9 EUR\n")),
