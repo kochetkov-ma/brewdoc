@@ -359,6 +359,19 @@ DOM_REPAIRS = {
         "c.observe(p,all);b.observe(p,{characterData:true,subtree:true});q.title='x';Promise.resolve().then(()=>seen.push('job'));p.title='x';t.data='1';p.append('y');"
         "a.observe(q,all);setTimeout(()=>out(seen),9)",
         ["aa,c,c", "bc", "ca,c,c,c", "da", "job", "ac", "bc"]),
+    # zone.js puts its own promise in place of the native one and expects the calls among its jobs, in the order of their making.
+    "observers-called-by-the-promises-of-the-page": (TEXTS + "const Native=Promise;let own='';self.Promise=class{static resolve(){return new this}then(job){Native.resolve().then(()=>{own='own ';job();own=''})}};"
+        "const q=document.createElement('p');for(const name of 'ab')new MutationObserver(records=>seen.push(own+name+records.map(r=>r.type[0]))).observe(name==='a'?q:p,{childList:true,attributes:true,characterData:true,subtree:true});"
+        "p.title='x';p.append(document.createElement('b'));t.data='y';q.title='x';setTimeout(()=>out(seen),9)", ["own aa", "own ba,c,c"]),
+    # core-js and RSVP run their jobs when a text changes, so a call that waits for such a promise would never come.
+    "observers-called-while-promises-wait-for-a-text": (TEXTS + "const jobs=[],node=document.createTextNode('');let turn=0;new MutationObserver(()=>{for(const job of jobs.splice(0))job()}).observe(node,{characterData:true});"
+        "self.Promise=class{static resolve(){return new this}then(job){if(jobs.push(job)===1)node.data=turn=++turn%2}};new MutationObserver(records=>seen.push(records[0].type)).observe(p,{attributes:true});"
+        "p.title='x';Promise.resolve().then(()=>{seen.push('job');p.title='y'});setTimeout(()=>{Promise.resolve().then(()=>seen.push('first'));p.title='z'},3);setTimeout(()=>out(seen),9)",
+        ["job", "attributes", "first", "attributes"]),
+    # A promise that is missing, fails, calls at once or never calls must not stop the change or the other observers.
+    "observers-called-without-promises-of-the-page": (TEXTS + "const Native=Promise,no=()=>{throw new Error('no')},kinds=[undefined,{resolve:no},{resolve:()=>({then:no})},{resolve:()=>({then:job=>job()})},{resolve:()=>({then(){}})},Native];"
+        "kinds.forEach((kind,n)=>{const p=document.createElement('p');new MutationObserver(records=>seen.push(n+records[0].type)).observe(p,{attributes:true});setTimeout(()=>{self.Promise=kind;p.title='x';seen.push(n)})});"
+        "setTimeout(()=>out(seen),9)", [0, "0attributes", 1, "1attributes", 2, "2attributes", 3, "3attributes", 4, 5, "4attributes", "5attributes"]),
     "class-name-after-a-page-took-clear-away": ("const p=document.createElement('p');p.className='old one';DOMTokenList.prototype.clear=()=>{};p.className='new';out([p.className,p.classList.length])", ["new", 1]),
     # The conversion runs code of the page, which can write the same text.
     "text-changes-by-a-conversion-that-writes": (TEXTS + "const o=new MutationObserver(()=>{});o.observe(t,{characterDataOldValue:true});for(const name of ['data','nodeValue','textContent'])"

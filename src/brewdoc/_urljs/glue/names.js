@@ -336,20 +336,32 @@
   }
 
   // As in browsers, one promise job calls all observers that got records, in the order in which they were made.
-  let observersMade = 0, dueObservers = hostList();
-  const callObservers = () => {
-    const due = dueObservers;
+  let observersMade = 0, dueObservers = hostList(), engineCalls;
+  const callObservers = due => {
+    if (due !== dueObservers) return;  // An earlier job has called them.
     dueObservers = hostList();
     for (let index = 0; index < due.length; index++) due[index].waiting = false;
     for (let index = 0; index < due.length; index++) try { due[index].call(); } catch (reason) { promiseReject(reason); }  // The receipt names it a failed promise.
   };
-  const callLater = entry => {
-    if (entry.waiting) return;
-    entry.waiting = true;
-    if (!dueObservers.length) promiseThen(promiseResolve(), callObservers);
-    let at = dueObservers.push(entry) - 1;
-    for (; at && dueObservers[at - 1].number > entry.number; at--) dueObservers[at] = dueObservers[at - 1];
-    dueObservers[at] = entry;
+  // The page's own promises, such as those of zone.js, place the call among its jobs. Without one that works the engine calls,
+  // and always after a changed text: promises of a page can wait for just that call.
+  const callLater = (entry, afterText) => {
+    const due = dueObservers;
+    if (!entry.waiting) {
+      entry.waiting = true;
+      let at = due.push(entry) - 1;
+      for (; at && due[at - 1].number > entry.number; at--) due[at] = due[at - 1];
+      due[at] = entry;
+    } else if (!afterText) return;
+    if (engineCalls === due) return;
+    let asked = false, early = false;
+    if (!afterText) try {
+      Promise.resolve().then(() => { if (asked) callObservers(due); else early = true; });
+      asked = !early;
+    } catch {}
+    if (asked || engineCalls === due) return;
+    engineCalls = due;
+    promiseThen(promiseResolve(), () => { callObservers(due); });
   };
   // LinkeDOM knows no changes of texts, writes into the given options and calls back without a record after `disconnect`.
   const observerOptions = ['attributeFilter', 'attributeOldValue', 'attributes', 'characterData', 'characterDataOldValue', 'childList', 'subtree'];
@@ -361,7 +373,7 @@
         if (records.length) applyFunction(callback, this, [records, this]);
       } };
       // Read before each record. LinkeDOM would otherwise call every observer in a job of its own.
-      defineProperty(this, 'scheduled', { __proto__: null, get() { callLater(entry); return true; } });
+      defineProperty(this, 'scheduled', { __proto__: null, get() { callLater(entry); return true; }, set() { callLater(entry, true); } });
     }
     observe(target, options) {
       const asked = options && { __proto__: null };

@@ -863,7 +863,7 @@
         const { records } = observer, record = createRecord('characterData', node, null, [], [], null, null);
         mapSet(made, observer, record);
         records[records.length] = record;
-        void observer.scheduled;  // Asks for the call.
+        observer.scheduled = true;  // Asks for the call.
       }
       if (asked.old) mapGet(made, observer).oldValue = old;
     });
