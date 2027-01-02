@@ -779,8 +779,7 @@ def _read_page(call: Call, arrival: Arrival) -> Outcome:
             loaded = loaded._replace(led_to=chain.check)
             loaded = _with_styles(call, record, loaded, jar)
             del response
-            if not arrival.redirects:
-                loaded = _as_shell(call, loaded, record)
+            loaded = _as_shell(call, loaded, record)
             ran = _run_scripts(call, loaded, record, jar, acquisition)
             followed = _follow(call, arrival, loaded, ran, record, jar, unsure)
             other = followed.outcome or other

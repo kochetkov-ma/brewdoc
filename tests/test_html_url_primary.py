@@ -603,7 +603,7 @@ def test_a_page_of_which_only_the_title_prints_runs_its_scripts_like_an_empty_sh
     page = "<html><head><title>%s</title>%s</head><body%s>%s<script>%s</script></body></html>"
     price, show = "<p>Pear 8 EUR</p>", 'document.body.removeAttribute("hidden");document.body.style.display="block";'
     wait, check = show + 'document.body.textContent="%s"', "<h1>Checking your browser</h1>"
-    noscript = "<noscript>%s</noscript>" % HIDE % "body"
+    noscript, leave = "<noscript>%s</noscript>" % HIDE % "body", 'location.href="/next"'
     table = {
         "hidden in noscript": (page % ("Shop", noscript, "", price, "1"), "auto", (0, PEAR, None, True)),
         "hidden by a style": (page % ("Shop", HIDE % "body", "", price, show), "auto", (0, PEAR, None, True)),
@@ -617,11 +617,14 @@ def test_a_page_of_which_only_the_title_prints_runs_its_scripts_like_an_empty_sh
         "scripts leave an error": (page % ("Shop", HIDE % "body", "", price, wait % "Something went wrong"), "auto", (
             0, "Something went wrong\n", None, True)),
         "scripts must not run": (page % ("Shop", HIDE % "body", "", price, show), False, (0, "Shop\n", None, False)),
-        "short line in sight": (page % ("Shop", "", "", price, wait % "Fig"), "auto", (0, PEAR, "scripts_not_started", False))}
+        "short line in sight": (page % ("Shop", "", "", price, wait % "Fig"), "auto", (0, PEAR, "scripts_not_started", False)),
+        "opened by the scripts of an empty page": (page % ("", "", "", '<div id="root"></div>', leave), "auto", (0, PEAR, None, True)),
+        "opened by the scripts of a page with text": (page % ("", "", "", "<p>Fig 5 EUR</p>", leave), "auto", (
+            0, "Fig 5 EUR\n", None, True))}
 
     def convert(body, mode):
         """Return exit code, text, first cause and whether the receipt names an engine."""
-        serve(htmlurl, monkeypatch, {URL: page_hop(body)})
+        serve(htmlurl, monkeypatch, {URL: page_hop(body), "https://fixture.test/next": page_hop(page % ("", noscript, "", price, "1"))})
         code, receipt, markdown = rendering_result(htmlurl._run_url(URL, render_js=mode, body_only=True))
         acquisition = receipt["acquisition"]
         return code, markdown, (acquisition["first_cause"] or {}).get("kind"), acquisition["engine"] is not None
