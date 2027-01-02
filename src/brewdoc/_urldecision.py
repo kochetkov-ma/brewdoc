@@ -163,6 +163,7 @@ def choose(page: View, last: View | None, fullest: View | None, run: Run | None,
             return Choice(fullest, fullest.check, "javascript_dom", "scripts", True)
         if page.sound:
             return as_loaded("restored", None)
+        doubt = doubt or page.holds  # As in row 10a.
     if check.kind is None:
         return Choice(new, check, kind, "scripts", earlier, doubt, dropped)
     if offer := offered():  # Row 11
