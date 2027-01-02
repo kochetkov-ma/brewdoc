@@ -58,6 +58,7 @@ SECOND = TWO_SERIES.partition("</c:ser>")[2].partition("<c:axId")[0]
 POINT = '<c:pt idx="1"><c:v>8</c:v></c:pt>'
 NAME_POINT, CATEGORY_POINT = '<c:pt idx="0"><c:v>Sales</c:v></c:pt>', '<c:pt idx="1"><c:v>Q2</c:v></c:pt>'
 LABELS = "<c:dLbls><c:dLbl><c:tx><c:strRef>%s</c:strRef></c:tx></c:dLbl></c:dLbls>" % cache("str", {0: "Best"})
+VALUES = re.compile("<c:val>.*?</c:val>")
 DATES = chart(QUARTERS, ("Start", {0: "1", 1: "366"}, "yyyy-mm-dd")).replace("<c:chart>", '<c:date1904 val="1"/><c:chart>')
 DAYS = chart({0: "45366", 1: "45397"}, ("Sales", {0: "7", 1: "8"}), kind="num")
 # name: (chart part, its table).
@@ -114,6 +115,15 @@ WITHOUT_TABLE = {
     "negative-index": SIMPLE.replace('idx="1"', 'idx="-1"'),
     "index-with-an-underscore": SIMPLE.replace('idx="1"', 'idx="1_0"'),
     "only-empty-values": chart(QUARTERS, ("Sales", {0: "", 1: ""})),
+    "two-values-of-a-point": SIMPLE.replace("<c:v>7</c:v>", "<c:v>903</c:v><c:v>7</c:v>"),
+    "value-of-another-namespace-beside-a-point": SIMPLE.replace("<c:v>7</c:v>", '<x:v xmlns:x="urn:x">99</x:v><c:v>7</c:v>'),
+    "point-without-a-value": SIMPLE.replace("<c:v>7</c:v>", ""),
+    "point-behind-the-declared-count": SIMPLE.replace('ptCount val="2"', 'ptCount val="1"'),
+    "damaged-count": SIMPLE.replace('ptCount val="2"', 'ptCount val="2_0"'),
+    "values-of-two-series-in-one": "".join(VALUES.split(TWO_SERIES)[:1] + VALUES.findall(TWO_SERIES) + VALUES.split(TWO_SERIES)[1:]),
+    "two-caches-of-one-series": SIMPLE.replace("</c:numCache>", "</c:numCache>" + cache("num", {0: "1", 1: "2"})),
+    "two-number-formats": SIMPLE.replace("<c:formatCode>", "<c:formatCode>0%</c:formatCode><c:formatCode>"),
+    "two-date-systems": DATES.replace('<c:date1904 val="1"/>', '<c:date1904 val="1"/><c:date1904 val="0"/>'),
     "date-format-on-the-category-axis": axis_format(DAYS, "m/d/yyyy"),
     "time-format-on-the-category-axis": axis_format(DAYS, "h:mm"),
     "date-system-in-alternative-content": DATES.replace('<c:date1904 val="1"/>', ALTERNATIVE % '<c:date1904 val="1"/>'),
