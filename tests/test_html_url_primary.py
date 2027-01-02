@@ -477,6 +477,15 @@ def test_a_bare_notice_label_or_login_takes_no_place_of_a_loaded_text(monkeypatc
     # AND a shell that asks for JavaScript, whose scripts leave a bare login: the receipt still names that
     table |= {"shell with a demand, login, %s" % mode: ("<p>Please enable JavaScript</p>" + boot, login, mode, {}, page_result(
         "partial", FALLBACK, [FALLBACK], "Please enable JavaScript\n", "login")) for mode in ("auto", "always")}
+    # AND a last state whose root is still there and empty: an error beside a price, or a captcha after a question beside data
+    rooted, question = ROOT + "<p>Something went wrong</p><p>Please try again later.</p>", data.replace("Pear 8 EUR", "Are you a robot")
+    beside = page_result("partial", "javascript_dom", ["content_not_confirmed"], "Something went wrong\n\nPlease try again later.\n\nPear 9 EUR\n")
+    checked = page_result("partial", "embedded_data", ["javascript_required"], OFFICE.strip() + "\n", "generic", cause("captcha", "generic"))
+    table |= {"%s, %s" % (name, mode): (body, after, mode, {}, expected) for mode in ("implicit", "always") for name, body, after, expected in (
+        ("error and price beside an empty root", shell, rooted + "<p>Pear 9 EUR</p>", beside),
+        ("question and data, then an empty page", question, "<main></main>", checked),
+        ("question and data, then a captcha beside an empty root", question, ROOT + CAPTCHA, page_result(
+            "partial", "embedded_data", ["javascript_required"], OFFICE.strip() + "\n", "hcaptcha", asked)))}
     for kind, after, result in (("label", label, waits), ("error", error, new_text("Something went wrong\n\nPlease try again later.\n"))):
         table |= {"%s, %s" % (name, kind): (body, after, "always", {}, page_result("partial", FALLBACK, [FALLBACK], text))
                   for name, (body, text) in words.items()}
