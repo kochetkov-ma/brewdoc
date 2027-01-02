@@ -250,11 +250,18 @@ def test_receipt_describes_the_page_that_is_printed_and_not_the_one_that_failed(
         "markup, before a login": (opens, silent, None, None, None, (
             0, TEXT_SOON, told(START, opens, opens, ("login_page", NEXT), challenge="login"))),
         "markup, before a captcha": (opens, box, None, None, None, (
-            0, TEXT_SOON, told(START, opens, opens, ("captcha", NEXT), cause=captcha_cause("hcaptcha"), challenge="hcaptcha"))),
+            0, TEXT_SOON, told(START, opens, opens, ("captcha", NEXT), cause=captcha_cause("hcaptcha"), challenge="hcaptcha",
+                               causes=[captcha_cause("hcaptcha"), UNSTARTED]))),
         "markup, before a shell without the engine": (opens, shell, None, None, None, "implicit", absent, (0, TEXT_SOON, told(
             START, opens, opens, (lacking, NEXT), (lacking, START), cause=UNSTARTED))),
         "markup, before a login without the engine": (opens, silent, None, None, None, "implicit", absent, (
             0, TEXT_SOON, told(START, opens, opens, ("login_page", NEXT), challenge="login"))),
+        "markup, before a login with scripts without the engine": (opens, silent + "<script>1</script>", None, None, None, "implicit", absent, (
+            0, TEXT_SOON, told(START, opens, opens, ("login_page", NEXT), cause=UNSTARTED, challenge="login"))),
+        "markup, before a login with scripts": (opens, silent + "<script>1</script>", None, None, None, (
+            0, TEXT_SOON, told(START, opens, opens, ("login_page", NEXT), cause=UNSTARTED, challenge="login"))),
+        "scripts end, before a login with scripts": (note, silent + "<script>1</script>", ended | leads, None, None, (0, "Please enable JavaScript\n", told(
+            START, note, note, ("content_not_confirmed", START), run=ended, challenge="login"))),
         "output failed, after a page whose scripts failed": (
             shell, shell, failed | leads, ended | button, folder, (*unprinted, labels(NEXT, run=ended) | unwritten)),
         "output failed, scripts failed too": (
@@ -277,7 +284,7 @@ def test_receipt_describes_the_page_that_is_printed_and_not_the_one_that_failed(
 
     # WHEN the call converts the pages
     found, expected = outcomes(table, follow)
-    # THEN mode, engine, counters, causes and errors are those of the printed page, and only a check, a login or a missing engine behind it is named too
+    # THEN mode, engine, counters, causes and errors are those of the printed page, and only a check, a login or scripts that never started behind it are named too
     assert found == expected, "a receipt must not tell of a page that the reader does not see"
 
 
