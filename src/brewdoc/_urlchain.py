@@ -20,7 +20,7 @@ from brewdoc._urlmedia import _kept_part, _page_headers, _page_source, _runs_scr
 from brewdoc._urlnet import _Connections
 from brewdoc._urlpage import _captcha_refusal, _page_base, _sheet_url, _status_refusal
 from brewdoc._urlpolicy import URLPolicyError, _error, _request_key, _validate_url
-from brewdoc._urlreceipt import Evidence, _facts
+from brewdoc._urlreceipt import Evidence, _acquisition, _facts
 from brewdoc.common import BrewdocError, _joined_url
 
 
@@ -85,6 +85,7 @@ class PageRecord:
     causes: list[tuple[str, str | None]] = field(default_factory=list)  # Why it was not enough: category and address.
     challenge: str | None = None  # Its login or check, once it failed.
     captcha: str | None = None  # The check on the state that would be printed now.
+    receipt: dict = field(default_factory=lambda: _acquisition(False))  # Its own. Only what its scripts did is read from it.
 
 
 @dataclass(slots=True)
@@ -132,11 +133,9 @@ def _load_style(url: str, origin: str, *, deadline: float, usage: Usage, connect
         raise _broken_off(trip, exc)
 
 
-def _open_page(url: str, *, deadline: float | None = None, usage: Usage | None = None, connections: _Connections | None = None,
-               chain: Chain | None = None, earlier: tuple[str, ...] = ()) -> dict:
+def _open_page(url: str, *, deadline: float, usage: Usage, connections: _Connections | None, chain: Chain, earlier: tuple[str, ...]) -> dict:
     """Load a page or document and go where it leads by redirects, by its markup and by a cookie that it sets before it loads again.
     `earlier` are the addresses that led here."""
-    chain = chain or Chain()
     cookies = chain.cookies
     trip = _start_trip(url, "html", deadline=deadline, usage=usage, connections=connections, earlier=earlier, cookies=cookies,
                        visits=chain.visits)

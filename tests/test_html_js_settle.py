@@ -705,7 +705,7 @@ def test_receipt_names_the_cause_of_the_fallback_to_the_original_page(monkeypatc
             + BROKEN_TREE + '</script></body></html>').encode()
     snapshot, label = body.replace(b'<html><body>', b'<html><head></head><body>'), 'initial_html_dom_fallback'
     local_code, expected = _js_url(tmp_path, body, snapshot, kind=label, capture_status='partial', error_count=1,
-                                   first_cause=cause('limit', 'dom'), errors=[{'category': label, 'resource_url': None}],
+                                   first_cause=cause('limit', 'dom'), causes=[cause('limit', 'dom')], errors=[{'category': label, 'resource_url': None}],
                                    pending=dict.fromkeys(('requests', 'timers', 'modules', 'promises', 'jobs')),
                                    counts={'requests': 1, 'promise_jobs': None, 'timer_callbacks': None})
     monkeypatch.setattr(_urlchain, '_open_page', lambda url, **options: _html_response(body, **options))
@@ -1056,7 +1056,7 @@ def test_request_301_fails_alone(monkeypatch, hints, more):
     assert (limited, sorted(calls[301:])) == ((0, whole | {
         'reason': whole['reason'].partition('. Partial')[0] + '. Partial page capture. Some content may be missing.',
         'acquisition': acquisition | {
-            'capture_status': 'partial', 'first_cause': cause('limit', 'requests'), 'error_count': 1,
+            'capture_status': 'partial', 'first_cause': cause('limit', 'requests'), 'causes': [cause('limit', 'requests'), *acquisition['causes']], 'error_count': 1,
             'errors': [{'category': 'ancillary_transport_failed', 'resource_url': SITE + 'data/299'}],
             'counts': acquisition['counts'] | {'requests': 300}}}, text),
         sorted([SITE, *('%sdata/%d' % (SITE, index) for index in range(299))])), 'one request too many must not cost the page'

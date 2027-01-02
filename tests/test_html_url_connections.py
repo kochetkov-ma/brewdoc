@@ -27,7 +27,7 @@ from brewdoc._urlpolicy import _needs_permission
 from brewdoc.common import BrewdocError
 from inspection_contract import readable_markdown
 from test_html_js_content import Told, native_supported
-from test_html_url import Socket
+from test_html_url import Socket, page_state, request_state
 
 A, B = "https://a.test", "https://b.test"
 PUBLIC = "93.184.216.34"
@@ -143,7 +143,7 @@ def asked(server, urls):
         method, _, url = line.rpartition(" ")
         options = {"method": method, "origin": A} if method else {}
         try:
-            results.append(_urlfetch._fetch(url, kind="api", usage=usage, connections=connections, **options)["body"].decode())
+            results.append(_urlfetch._fetch(url, kind="api", **request_state(usage=usage, connections=connections), **options)["body"].decode())
         except BrewdocError as exc:
             results.append(str(exc))
         server.unsettled.join()
@@ -212,9 +212,9 @@ def test_page_with_repeated_framing_headers_neither_waits_nor_shares_its_connect
         raw = "\r\n".join(["HTTP/1.1 200 OK", "Content-Type: text/html", *framing, "", ""]).encode() + body
         server = Server(monkeypatch, {A + "/": raw})
         usage, connections, started = _urlfetch.Usage(), _urlnet._Connections(), time.monotonic()
-        page_answer = _urlchain._open_page(A + "/", deadline=started + 10, usage=usage, connections=connections)
+        page_answer = _urlchain._open_page(A + "/", **page_state(deadline=started + 10, usage=usage, connections=connections))
         quick = time.monotonic() - started < 5
-        _urlfetch._fetch(A + "/1", deadline=started + 10, usage=usage, connections=connections, kind="api")
+        _urlfetch._fetch(A + "/1", kind="api", **request_state(deadline=started + 10, usage=usage, connections=connections))
         results[name] = (page_answer["body"], quick, sorted(page_answer["notes"]), [number for number, *_ in server.seen])
         connections.close()
     # THEN the text arrives long before the time limit, and doubtful bytes reach no other answer
@@ -241,7 +241,7 @@ def test_page_that_is_still_loading_at_the_time_limit_prints_what_came(monkeypat
         server = Server(monkeypatch, {A + "/": raw})
         server.pieces, connections = halting, _urlnet._Connections()
         try:
-            came = _urlchain._open_page(A + "/", deadline=time.monotonic() + 0.5, connections=connections)
+            came = _urlchain._open_page(A + "/", **page_state(deadline=time.monotonic() + 0.5, connections=connections))
             results[name] = (came["body"], *came["notes"])
         except BrewdocError as exc:
             results[name] = str(exc)
@@ -266,7 +266,7 @@ def test_page_with_an_unknown_packing_is_awaited_to_its_end(monkeypatch):
     server.pieces, connections = pausing, _urlnet._Connections()
     monkeypatch.setattr(_urlnet, "_QUIET_SECONDS", 0.01)
     # WHEN URL acquisition reads it
-    came = _urlchain._open_page(A + "/", connections=connections)
+    came = _urlchain._open_page(A + "/", **page_state(connections=connections))
     connections.close()
     # THEN the name puts no doubt on where the page ends
     assert (came["body"], came["notes"]) == (page, {"headers_contradict"}), "silence must not end a page that only names a wrong packing"
@@ -872,7 +872,7 @@ def test_bytes_of_an_oversized_data_answer_count_against_the_total(monkeypatch, 
     # WHEN they are requested in one capture
     for url in urls:
         try:
-            found.append(_urlfetch._fetch(url, kind="api", usage=usage, connections=connections)["body"].decode())
+            found.append(_urlfetch._fetch(url, kind="api", **request_state(usage=usage, connections=connections))["body"].decode())
         except BrewdocError as exc:
             found.append(str(exc))
     # THEN each fails alone, but the bytes that came count as those of any answer
@@ -903,7 +903,7 @@ def test_every_received_byte_counts_whatever_ends_the_answer(monkeypatch, raw, r
     # WHEN it is requested twice
     for index in range(2):
         try:
-            found.append(_urlfetch._fetch("%s/%d" % (A, index), kind="api", usage=usage, connections=connections)["body"].decode())
+            found.append(_urlfetch._fetch("%s/%d" % (A, index), kind="api", **request_state(usage=usage, connections=connections))["body"].decode())
         except BrewdocError as exc:
             found.append(str(exc))
     # THEN the second one exceeds the total
@@ -922,7 +922,7 @@ def test_permission_question_obeys_the_limits_of_all_requests(monkeypatch, sent,
     usage = _urlfetch.Usage(accepted_requests=sent, decoded_bytes=received)
     # WHEN the page sends its own header there
     with pytest.raises(BrewdocError) as refused:
-        _urlfetch._fetch(B + "/d", kind="api", usage=usage, origin=A, page_headers={"x-client": "web"})
+        _urlfetch._fetch(B + "/d", kind="api", origin=A, page_headers={"x-client": "web"}, **request_state(usage=usage))
     # THEN the question itself counts, and nothing leaves above a limit
     assert (str(refused.value), [method for _, method, *_ in server.seen], usage.accepted_requests, usage.decoded_bytes) == expected, \
         "a permission question is a request like any other"

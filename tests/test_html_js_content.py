@@ -13,6 +13,7 @@ import pytest
 from brewdoc import _urlfetch, _urlnet, _urlpolicy, htmljs
 from brewdoc.common import BrewdocError
 from table_contract import outcomes
+from test_html_url import request_state
 
 
 native_supported = pytest.mark.skipif(
@@ -212,7 +213,7 @@ def test_controlled_xhr_marker_is_stripped_on_every_cross_origin_redirect(monkey
 
     monkeypatch.setattr(_urlnet, '_request', request)
     # WHEN the shared redirect loop processes the finite XHR marker.
-    response = _urlfetch._fetch('https://fixture.test/start', kind='api', origin='https://fixture.test', requested_with=True)
+    response = _urlfetch._fetch('https://fixture.test/start', kind='api', origin='https://fixture.test', requested_with=True, **request_state())
     # THEN the marker is absent on every cross-origin hop.
     assert requested == [
         ('https://fixture.test/start', True, 'https://fixture.test', _urlnet._ACCEPT['api']),
@@ -290,7 +291,7 @@ def test_script_fetch_accepts_the_types_that_a_browser_runs(monkeypatch):
         monkeypatch.setattr(_urlnet, '_request', lambda *args, **options: {
             'status': 200, 'headers': headers, 'entity': body, 'body': body})
         try:
-            return _urlfetch._fetch(SCRIPT_URL, kind=kind)
+            return _urlfetch._fetch(SCRIPT_URL, kind=kind, **request_state())
         except BrewdocError as error:
             return type(error), str(error), error.acquisition_stage, error.resource_url
 

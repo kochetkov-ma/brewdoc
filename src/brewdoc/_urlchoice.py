@@ -18,10 +18,10 @@ from typing import NamedTuple
 from brewdoc import _urlpage, htmltext
 from brewdoc._htmltree import _BREAKS
 from brewdoc._urlnotice import (_AGREE, _AMOUNT, _CONSENT_NAMES, _COOKIES, _NOTICE_WORDS, _far_from_cookies, _read_notice, _text_of,
-                                 holds_content)
-from brewdoc._urlpage import (_DIALOGS, _EMBEDDED_TEXT_LIMIT, _LETTERS, _OLD_BROWSER, _PARTS, _SPARSE_TEXT_LIMIT, _UNFILLED, _WORDS, PageCheck,
-                              _count_words, _fallback_in_body, _inherited, _lacks_text, _main_area, _page_body, _page_check, _page_nodes,
-                              _page_parts, _page_units, _says_little, _unscripted)
+                                 holds_content, leaves_only_notice, only_notice, says_only_login)
+from brewdoc._urlpage import (_DIALOGS, _EMBEDDED_TEXT_LIMIT, _LETTERS, _OLD_BROWSER, _PARTS,
+                              _SPARSE_TEXT_LIMIT, _UNFILLED, _WORDS, PageCheck, _count_words, _fallback_in_body, _inherited, _lacks_text,
+                              _main_area, _page_body, _page_check, _page_nodes, _page_parts, _page_units, _says_little, _unscripted)
 from brewdoc.common import BrewdocError, LatePattern, new_tally
 
 _MARK = re.compile(r"<\w+>")
@@ -39,13 +39,34 @@ _GROWTH = 10
 _WHOLE = 100
 # A page of a few words is a shell beside one with so many times more. A longer page than this is more than a barrier.
 _OUTGROWN, _BARRIER = 20, 400
+# A whole text that only asks for another browser. Any other word, as in an article about that or beside a phone line, is content.
+_ASKS_FOR_BROWSER = LatePattern(
+    r"(?:(?:sorry|warning)[,:!.]? )?(?:your|this) (?:(?:web|current|internet) )*browser(?: version)? is "
+    r"(?:unsupported|not supported|no longer supported|out of date|outdated|too old)[.!]?"
+    r"(?: (?:please|to continue,?) (?:update|upgrade|switch|change|install|download|use|try)"
+    # What follows names only browsers, versions or updates.
+    r"(?: (?:to|your|an?|the|another|different|other|one|of|or|and|new|newer|newest|latest|current|recent|modern|supported"
+    r"|(?:web )?browsers?|versions?|updates?|(?:google )?chrome|(?:mozilla )?firefox|(?:microsoft )?edge|(?:apple )?safari|opera),?){0,16}"
+    r"(?: for (?:the |a )?(?:best|better) experience)?[.!]?)?", re.I)
 # Labels beside unfilled templates count as at least so many words, else one new word would replace them.
 _LABELS = 5
-# The whole text of a page that failed or still loads, also as a heading. Any other word may be content.
+# The whole text of a page that failed or still loads, also as a heading. Any other word may be content. Never `WAITING`: that takes more words.
 _LABEL = LatePattern(r"(?:#+ )?(?:something went wrong|an error occurred|application error: a (?:client|server)-side exception has occurred"
                      r"(?: while loading [\w-]+(?:\.[\w-]+)+)?(?: \(see the (?:browser console|server logs) for more information\))?"
                      r"(?:\. digest: \d+(?:@e\d+)?)?"
-                     r"|loading|please wait) ?(?:\.{1,3}|\u2026)?", re.I)
+                     r"|loading|please wait|cargando|carregando|a carregar|wird geladen|bitte warten|chargement en cours|veuillez patienter"
+                     r"|por favor,? (?:espere|aguarde)|(?:espere|aguarde),? por favor|aguarde|загружается|(?:пожалуйста,? )?подождите"
+                     # These mean something else without the dots, such as a shop.
+                     r"|(?:laden|lade|lädt|chargement|загрузка)(?= ?(?:\.{3}|\u2026))) ?(?:\.{1,3}|\u2026)?", re.I)
+# One whole line in which a script engine names its own error. Anything beside it, such as a price, is content.
+_PROGRAM_ERROR = LatePattern(
+    r"(?:#+ )?(?:uncaught )?(?:(?:type|reference|syntax|range|internal)error: )(?:"
+    r"(?:[\w$.()\[\]'\"]{1,80} is (?:not (?:a function|a constructor|defined|iterable|an object)|undefined|null)"
+    r"|(?:cannot|can't) (?:read|set|access) propert(?:y|ies) (?:['\"][\w$]{1,80}['\"] )?of (?:undefined|null)"
+    r"|unexpected (?:token|identifier|end of (?:input|script|json input))(?: ['\"]?[^\s\w]['\"]?)?|invalid or unexpected token"
+    r"|maximum call stack size exceeded|too much recursion|failed to fetch|load failed)"
+    r"(?: \((?:reading|setting|evaluating) ['\"][\w$.()\[\]]{1,80}['\"]\))?"
+    r"(?: (?:in|at|on) (?:line \d+(?: of [\w./:?=-]{1,200})?|[\w./:?=-]{1,200}:\d+(?::\d+)?))?)[.!]?", re.I)
 _CODE = frozenset({"code", "pre"})
 # Beside an error message, a title or a part of the program is no content.
 _ASIDE = _CODE | {"h1", "h2", "h3", "h4", "h5", "h6"}
@@ -282,6 +303,18 @@ class View:
         return holds_content(self.shown, self.route)
 
     @cached_property
+    def sound(self) -> bool:
+        """Tell whether it may take the place of a later state: beside notices, labels and bare templates it says something.
+        Ask it last, because it converts the page."""
+        if not self.holds:
+            return False
+        page, base = self.snapshot()
+        # A demand for JavaScript or another browser counts as text, because no pattern told it safely from words beside it.
+        words = _words(_page_units(_page_body(page), base.partition("#")[0], skip=lambda text: (
+            "{{" in text and not any(map(str.isalnum, _UNFILLED.sub(" ", text)))))[0])
+        return not all(map(_MARK.fullmatch, words)) and not self.is_label
+
+    @cached_property
     def converts(self) -> bool:
         """Tell whether conversion succeeds and finds something to read."""
         try:
@@ -290,6 +323,28 @@ class View:
             return False
         return not _lacks_text(self.shown)
 
+    def _lines(self, snapshot: bytes) -> list[str]:
+        """Return the lines that conversion prints for a snapshot of this state."""
+        return [str(line) for _kind, lines, _prefix in self.content(snapshot)[1] for line in lines or ()]
+
+    @cached_property
+    def is_bare_notice(self) -> bool:
+        """Tell whether all that it prints, also from below a dialog, says that something failed or asks for cookies."""
+        try:
+            page = self.snapshot(uncover=True)[0]
+            return (only_notice(self.shown, self.route) is not None and only_notice(page, self.route) is not None
+                    and leaves_only_notice(page, self._lines(page)))
+        except BrewdocError:
+            return False  # Printing meets the same limit and names it.
+
+    @cached_property
+    def is_bare_login(self) -> bool:
+        """Tell whether this login page prints only the labels of its form, at least one."""
+        try:
+            return says_only_login(self.html, self._lines(self.snapshot(uncover=True)[0]))
+        except BrewdocError:
+            return False  # Printing meets the same limit and names it.
+
     @cached_property
     def is_label(self) -> bool:
         """Tell whether all that it prints is a fixed label."""
@@ -297,10 +352,10 @@ class View:
             page = self.snapshot(uncover=True)[0]
             if len(readable_words(page)) > _BARRIER:  # Spares long pages the conversion.
                 return False
-            blocks = self.content(page)[1]
+            lines = self._lines(page)
         except BrewdocError:
             return False  # Printing meets the same limit and names it.
-        return bool(_LABEL.fullmatch(" ".join(str(line) for _kind, lines, _prefix in blocks for line in lines or ())))
+        return bool(_LABEL.fullmatch(" ".join(lines)) or len(lines) == 1 and _PROGRAM_ERROR.fullmatch(lines[0].replace("\\", "")))
 
 
 _DATA = re.compile("application|<noscript", re.I)
@@ -433,15 +488,29 @@ def outgrown(old: View, new: View) -> bool:
             and not shows_barrier(page, new.route))
 
 
+def outdates(old: View, new: View) -> bool | None:
+    """Tell whether a word is lost beside a mere demand for another browser, None if no long readable page took the place of both."""
+    page = old.snapshot(scripting=False)[0]
+    texts = [text for node in _page_nodes(_page_body(page)) if (text := " ".join(_text_of(node).split()))]
+    beside = [text for text in texts if not _ASKS_FOR_BROWSER.fullmatch(text)]
+    if len(beside) == len(texts) or _unscripted(page) or len(beside) > 1 or any(
+            len(_WORDS.findall(text)) > 1 or any(map(str.isdigit, text)) for text in beside):
+        return None
+    if (not new.converts or len(_page_parts(*new.snapshot())[0]) < _OUTGROWN * len(_page_parts(page)[0])
+            or shows_barrier(new.shown, new.route)):
+        return None
+    # The name of a warning sign or a browser in an element of its own is part of the demand.
+    return any(map(_WORDS.search, beside)) and not _ASKS_FOR_BROWSER.fullmatch(" ".join(texts))
+
+
 def enriched(loaded: View, scripted: View) -> bool:
     """Tell whether scripts kept all text of a thin page and added some that is no notice, error, login, dialog or button."""
     # Style sheets may ask for scripts, so both views of the static page count: `first` with them, `old` without.
-    first = loaded.snapshot()
     if not scripted.converts:
         return False
-    last, route_url = scripted.snapshot(), scripted.route
-    page, old = last[0], loaded.snapshot(scripting=False)[0]
-    if (_lost(*(_page_units(_page_body(state), base.partition("#")[0])[0] for state, base in (first, last)))
+    (first, start), (page, base), route_url = loaded.snapshot(), scripted.snapshot(), scripted.route
+    first, page, old = map(_without_covered_mail, (first, page, loaded.snapshot(scripting=False)[0]))
+    if (_lost(*(_page_units(_page_body(state), at.partition("#")[0])[0] for state, at in ((first, start), (page, base))))
             or _loses_value(_page_body(old), _page_body(page))):
         return False
     before, after = (_words(_page_units(_page_body(state))[0]) for state in (old, page))
@@ -456,6 +525,16 @@ def enriched(loaded: View, scripted: View) -> bool:
         shown &= {word.lower() for node in _far_from_cookies(rest, errors) if not _inherited(node, memo, _in_dialog)
                   for word in _PARTS.findall(_text_of(node))}
     return any(word.isalnum() for word in shown - held)
+
+
+def _without_covered_mail(page: bytes) -> bytes:
+    """Return a snapshot without the links that stand for a mail address until a script writes it."""
+    if b"data-cfemail" not in page:
+        return page
+    parser = htmltext.LexborHTMLParser(page)
+    for link in parser.css('a[data-cfemail][href*="/cdn-cgi/l/email-protection"]'):
+        link.decompose()
+    return parser.html.encode("utf-8")
 
 
 def _loses_value(old, new) -> bool:

@@ -14,6 +14,7 @@ from brewdoc._urljs.causes import cause
 from brewdoc._urlpolicy import _display_url
 
 _RECEIPT_ERROR_LIMIT = 16
+_RUN = ("mode", "engine", "pending", "counts", "soft_window_seconds", "soft_window_origin")  # What the scripts of one page did
 _FACTS = ("final_url", "http_status", "redirect_count", "response", "charset", "charset_source")  # Of one answer in a receipt
 # What BrewDoc does not read, with and without scripts.
 _UNSUPPORTED = {
@@ -31,7 +32,7 @@ def _acquisition(render_js: bool) -> dict:
             "snapshot": {"kind": None, "bytes": None, "sha256": None},
             "engine": ({"name": "quickjs-ng", "version": None,
                         "dom_name": "linkedom", "dom_version": None} if render_js else None),
-            "capture_status": "refused", "first_cause": None, "errors": [], "error_count": 0,
+            "capture_status": "refused", "first_cause": None, "causes": [], "errors": [], "error_count": 0,
             "pending": {"requests": None, "timers": None, "modules": None, "promises": None, "jobs": None},
             "counts": {"requests": 0, "promise_jobs": 0, "timer_callbacks": 0},
             "unsupported_resources": [*_UNSUPPORTED[render_js]],
@@ -78,7 +79,7 @@ class Evidence:
     refused = False  # Whether a request was one too many.
     repeated = False  # Whether an answered POST was asked again.
     led_to: str | None = None  # The check that the page would have answered by leading on.
-    withheld: str | None = None  # The same of a request of its scripts, or of `led_to`.
+    withheld: str | None = None  # The same of a request of its scripts.
     picked: Choice | None = None  # Without its view, which holds all snapshots.
     waits = False  # Whether the chosen state still says that it loads.
     styled: bool | None = None  # Whether its style sheets were read. None: nobody asked, or it has none.
@@ -103,9 +104,10 @@ class Failed(NamedTuple):
     spent: dict | None  # The limit that the scripts of the page used up.
 
 
-def verdict(known: Evidence, ending: Rescued | Failed | None = None, after: Iterable[tuple[str, str | None]] = ()) -> dict:
-    """Return the fields of a receipt that say how complete a page is, and why. Nothing else fills them. Without `ending` the chosen
-    state is printed, `after` is what its conversion found."""
+def verdict(known: Evidence, ending: Rescued | Failed | None = None, after: Iterable[tuple[str, str | None]] = (), *,
+            refused: bool = False) -> dict:
+    """Return the only fields of a receipt that say how complete a page is, and why. Without `ending` the chosen state is printed,
+    `after` is what its conversion found. `refused`: it could not be written, which changes only the status."""
     run, picked, address, lacks = known.run, known.picked, known.address, [*known.lacks]
     # Whether scripts brought nothing better to a page with little text. Of a short page they leave no trace then.
     withdrawn = picked and picked.ending == "withdrawn" and not known.waits
@@ -134,22 +136,23 @@ def verdict(known: Evidence, ending: Rescued | Failed | None = None, after: Iter
     shown = ending.challenge if ending else picked and picked.check.captcha
     dropped = picked and picked.dropped
     # Many pages with little text ask a check in the background.
-    asked = known.led_to or (None if kept or withdrawn and picked.check.thin else known.withheld)
+    asked = known.led_to, None if kept or withdrawn and picked.check.thin else known.withheld
     if isinstance(ending, Failed):  # It names only what refused it: the page that led here takes that for its own barrier.
-        dropped = asked = None
+        dropped, asked = None, ()
     # Where a login left nothing to choose, no check stood in the way.
-    met = _captcha(dropped) or (None if shown == "login" and not picked else _captcha(asked))
+    met = [check for name in (dropped, *(() if shown == "login" and not picked else asked)) if (check := _captcha(name))]
     # The first cause is the first of these: what the reader sees or can act on stands before what may follow from it.
     causes = (_captcha(shown),
               cause("limit", "timers") if picked and picked.ending == "timers" else None,
               ending.spent if isinstance(ending, Failed) else None,
               first if first and first["kind"] == "limit" else None,
-              met,
+              *met,
               cause("limit", "requests") if run and known.refused else None,
               first,
               cause("limit", "repeated_post") if known.repeated else None,
               cause("scripts_not_started") if known.idle else None,
               cause("loading_text") if known.waits else None)
+    causes = [item for place, item in enumerate(causes) if item and item not in causes[:place]]
     if isinstance(ending, Failed):
         status, errors, count, lacks = "refused", [], 0, [(ending.stage, ending.address)]
     elif lacks or known.waits or met or _captcha(shown):
@@ -161,8 +164,8 @@ def verdict(known: Evidence, ending: Rescued | Failed | None = None, after: Iter
     else:
         status = "settled" if run else known.status
     errors, count = _listed(errors, count, lacks)
-    return {"capture_status": status, "first_cause": next(filter(None, causes), None), "challenge": shown or dropped or asked or None,
-            "errors": errors, "error_count": count,
+    return {"capture_status": "refused" if refused else status, "first_cause": causes[0] if causes else None, "causes": causes,
+            "challenge": shown or dropped or next(filter(None, asked), None), "errors": errors, "error_count": count,
             "unsupported_resources": [name for name in _UNSUPPORTED[known.scripted] if not (styled and name == "stylesheets")]}
 
 

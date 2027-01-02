@@ -11,6 +11,7 @@ from brewdoc import _urlcookie, _urlfetch, _urlnet, htmlurl
 from brewdoc.common import BrewdocError
 from table_contract import outcomes
 from test_html_js_content import native_supported
+from test_html_url import request_state
 from test_html_url_connections import Server, answer as raw
 
 NOW = 1_800_000_000.0  # A float, as `time.time` returns.
@@ -477,7 +478,7 @@ def test_answer_and_failure_list_each_request_and_leave_the_jar_of_the_page_alon
     def ask(url, **options):
         """Request with a copy of the jar and return the reason of a failure and the list of requests."""
         try:
-            answered = _urlfetch._fetch(url, kind="api", origin=OWN, usage=usage, connections=connections, cookies=jar.copy(), **options)
+            answered = _urlfetch._fetch(url, kind="api", origin=OWN, **request_state(usage=usage, connections=connections, cookies=jar.copy()), **options)
         except BrewdocError as exc:
             return str(exc), exc.hops
         return None, answered["hops"]
