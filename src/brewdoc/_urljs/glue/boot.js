@@ -171,9 +171,10 @@
     pageEvent = view.Event;
     openSentRoots(pageDocument);
     dispatchWindow = event => applyFunction(sendEvent, hostGlobal, [event]);
-    for (const key of ['HTMLElement', 'customElements', 'Event', 'CustomEvent', 'EventTarget', 'Node', 'MutationObserver',
+    for (const key of ['HTMLElement', 'customElements', 'Event', 'CustomEvent', 'EventTarget', 'Node',
                        'Document', 'Element'])
       globalThis[key] = view[key];
+    globalThis.MutationObserver = observerOfTexts(view.MutationObserver);
     globalThis.HTMLElement = PageElement;
     setMethod(HTMLElement.prototype, 'constructor', PageElement);
     for (const key of ['addEventListener', 'removeEventListener', 'dispatchEvent'])
@@ -285,13 +286,14 @@
       });
     };
     globalThis.cancelIdleCallback = globalThis.clearTimeout;
-    globalThis.XMLHttpRequest = class extends EventTarget {
+    const RequestTarget = globalThis.XMLHttpRequestEventTarget = class XMLHttpRequestEventTarget extends EventTarget {};
+    globalThis.XMLHttpRequest = class extends RequestTarget {
       #url;
       #base;
       constructor() {
         super(); this.readyState = 0; this.status = 0; this.statusText = ''; this.responseType = ''; this.headers = {};
         this.responseText = ''; this.response = ''; this.responseURL = ''; this.timeout = 0;
-        this.responseXML = null; this.upload = new DOMEventTarget(); this.withCredentials = false;
+        this.responseXML = null; this.upload = new RequestTarget(); this.withCredentials = false;
       }
       overrideMimeType() {}
       emit(type) {

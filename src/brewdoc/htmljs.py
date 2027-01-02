@@ -66,10 +66,13 @@ MESSAGE_BATCH = 16
 PASS_BATCHES = 4
 # Formats of numbers and dates that the browser layer has no data for.
 _FORMATS = ('format_language_unsupported', 'format_time_zone_unsupported', 'format_option_unsupported')
+# Types of answers that are text, or that name no type at all.
+_TEXT_TYPE = re.compile(r'(?i)text/|json|\bxml|(?:java|ecma)script|form-|^[^/]*$')
 # What the browser layer may report by name; anything else counts as a failed callback.
 _REPORTED = tuple({'category': name} for name in (
     'inline_style_only', 'ephemeral_storage_only', 'request_options_unsupported', 'request_headers_unsupported',
-    'page_redirect_not_followed', 'scroll_loading_limited', 'browser_function_unavailable', *_FORMATS))
+    'resource_encoding_unsupported', 'page_redirect_not_followed', 'scroll_loading_limited', 'browser_function_unavailable', *_FORMATS))
+_SILENT = 'script_file_silent'  # The server of a script file sent nothing for `_urlnet._SILENCE_LIMIT`.
 _PAGE_CUT = {'category': 'page_cut', 'resource_url': None}  # Embedded files of a page above its size limit were left out.
 _LINK_HINTS = 16  # Files that only a link names take at most half of the places for hints: scripts may never ask for them.
 _GUESSES = 24  # Those and imports, together: a failed module never asks for the rest of its imports.
@@ -371,17 +374,22 @@ def _host_response(request, fetch, document_url, base_url, allow_post=True):
         if 'include' in (request.get('credentials'), response.get('credentials')) and (
                 allow_origin == '*' or allow_credentials != 'true'):
             return {'error': 'cors_denied'}
-    body = response.get('body', b'')
+    body, letters = response.get('body', b''), None
     if isinstance(body, bytes):
         try:
             body = body.decode('utf-8', 'strict')
         except UnicodeError:
             # As in browsers, the answer may name another encoding. Bytes without a name are never guessed.
-            named = re.search(r'(?i);\s*charset\s*=\s*["\']?([\w.:-]+)', response_headers.get('content-type', ''))
+            media = response_headers.get('content-type', '')
+            named = re.search(r'(?i);\s*charset\s*=\s*["\']?([\w.:-]+)', media)
             try:
                 body = _decode_bytes(body, named[1] if named else None)
             except BrewdocError:
-                return {'error': 'resource_encoding_unsupported'}
+                from ._urlmedia import _holds_binary  # The worker, which starts for each page, never needs it.
+                # Binary data keeps its bytes. What may be text is refused, because a script would show wrong letters.
+                if kind != 'api' or _TEXT_TYPE.search(media) or not _holds_binary(body):
+                    return {'error': 'resource_encoding_unsupported'}
+                body, letters = '', base64.b64encode(body).decode('ascii')
     if not isinstance(body, str) or len(body.encode('utf-8')) > (_BODY_LIMIT if kind == 'api' else SCRIPT_LIMIT):
         if kind == 'api':
             return {'error': 'ancillary_transport_failed'}
@@ -392,7 +400,7 @@ def _host_response(request, fetch, document_url, base_url, allow_post=True):
     response_headers = {key: value for key, value in response_headers.items()
                         if key not in ('set-cookie', 'set-cookie2') and (not cross or key in exposed)}
     return {'body': body, 'status': response.get('status', 200), 'headers': response_headers,
-            'url': final_url, 'redirected': final_url != url}
+            'url': final_url, 'redirected': final_url != url, **({} if letters is None else {'bytes': letters})}
 
 
 def _large_script(url):
@@ -486,17 +494,19 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
         with contextlib.suppress(OSError):
             _send(parent, record, limit)
     def watch():
-        """Start a watchdog and return what ends it: its stop event comes first, else the join can hang."""
+        """Return what starts a new watchdog and what ends it, so that an interrupt of the start cannot lose the end."""
         stop = threading.Event()
         watchdog = threading.Timer(max(0, recovery_deadline - time.monotonic()), lambda: expire(stop))
-        watchdog.start()
+        watchdog.daemon = True  # An interrupt inside `end` can leave it running, and the program must not wait for it.
         def end():
-            stop.set()
+            stop.set()  # First, else the join can hang.
             watchdog.cancel()
-            watchdog.join()
-        return end
-    end_watchdog = watch()
+            with contextlib.suppress(RuntimeError):  # A timer that never started cannot be joined.
+                watchdog.join()
+        return watchdog.start, end
+    start_watchdog, end_watchdog = watch()
     try:
+        start_watchdog()
         tell({'source': source, 'url': final_url, 'soft_window': soft_window,
               'deadline': deadline, 'content_targets': content_targets, 'user_agent': user_agent, 'allow_post': allow_post,
               'cookies': told})
@@ -568,7 +578,8 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
                         timing_stop = True
                         response = {'timing': True}
                     else:
-                        response = {'error': 'ancillary_transport_failed'}
+                        silent = getattr(exc, 'acquisition_stage', None) == 'silence'
+                        response = {'error': _SILENT if silent else 'ancillary_transport_failed'}
                 if response.get('error'):
                     parent_error_count += 1
                     if len(parent_errors) < 20:
@@ -605,7 +616,8 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
                     received_at = time.monotonic()
                     end_watchdog()
                     recovery_deadline = min(recovery_deadline, offered, received_at + 1)
-                    end_watchdog = watch()  # Also after a kill request, which the worker can survive.
+                    start_watchdog, end_watchdog = watch()
+                    start_watchdog()  # Also after a kill request, which the worker can survive.
             elif message.get('kind') == 'result':
                 result = message.get('result')
                 _validate_capture(result, soft_window, final_url)
@@ -872,7 +884,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
             imports.pop()
     def request(record):
         """Ask the authoritative parent for one bounded resource, and tell it what comes next."""
-        nonlocal requested, soft_end, told
+        nonlocal requested, soft_end, told, unfetched
         requested += 1
         hints = ahead(record)
         _send(channel, {'kind': 'request', 'request': record, 'cookies': written, **({'ahead': hints} if hints else {})})
@@ -884,6 +896,8 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
             raise URLTimeoutError('JS loading deadline exceeded')
         if 'quota' in response:
             raise NativeError('page limit exceeded', resource=True, fallback=response['quota'])
+        # Silence beyond the soft window: the time limit is the cause, and the file counts like those behind it.
+        unfetched += response.get('error') == _SILENT and time.monotonic() >= soft_end
         return response
     def module_source(name):
         """Retain redirected module identity and unknown graph completion; no fetch after the soft window."""
@@ -1165,7 +1179,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
                 text = script['text']
                 name = script_base.partition('#')[0] + '#inline-' + str(script['index'])
                 success = False
-                module = script['kind'] == 'module'
+                module, unfetched_before = script['kind'] == 'module', unfetched
                 if script['src']:
                     if time.monotonic() >= soft_end:
                         # Unfetched sources stay pending requests; later scripts never run out of order.
@@ -1177,12 +1191,12 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
                         errors.append({'category': 'script_resource_failed', 'resource_url': None})
                         failed = _refused_url(script_base, script['src']) or ''
                         ran.setdefault(failed, zlib.compress(b''))
-                        call('Note', 'script_error', '', failed)
+                        if unfetched == unfetched_before:
+                            call('Note', 'script_error', '', failed)
                         call('ScriptDone', script['index'], 0)
                         continue
                     text, name = response['body'], response['url']
                 ran[name] = zlib.compress(text.encode('utf-8'), 1)
-                unfetched_before = unfetched
                 active = not module
                 if active:
                     aliases = {}

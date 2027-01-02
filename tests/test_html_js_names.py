@@ -112,8 +112,29 @@ NAMES = {
         "out([c!==a,c.self===c,c.d.getTime(),c.m.get(1).x,c.m.get(1)!==a.m.get(1),c.s.has(3),[...c.b],c.b.buffer!==a.b.buffer,"
         "'u' in c,String(c.r),c.e.name+c.e.message])",
         [True, True, 5, 2, True, True, [4, 5], True, True, "/x/gi", "RangeErrorno"]),
-    "clone-errors": ("out([()=>1,document.body,Symbol('x')].map(x=>{try{structuredClone({x});return 'copied'}catch(e){return e.name}}))",
-        ["DataCloneError"] * 3),
+    "clone-errors": ("out([()=>1,document.body,Symbol('x'),Promise.resolve(1),new WeakMap,new WeakSet].map(x=>{try{structuredClone({x});return 'copied'}catch(e){return e.name}}))",
+        ["DataCloneError"] * 6),
+    # zone.js puts its own class there. An object of that class is a plain one.
+    "clone-errors-under-replaced-names": ("const own=[Promise,WeakMap,WeakSet],given=[(async()=>1)(),new WeakMap,new WeakSet];window.Promise=window.WeakMap=window.WeakSet=class{kept=1};"
+        "const seen=[...given,new Promise].map(x=>{try{return structuredClone(x)}catch(e){return e.name}});[window.Promise,window.WeakMap,window.WeakSet]=own;out(seen)",
+        [*["DataCloneError"] * 3, {"kept": 1}]),
+    "events-with-null-options": ("const own=window.Event;window.Event=class{};const seen=[CustomEvent,InputEvent].map(k=>{try{const e=new k('x',null);"
+        "return [e.type,e.detail===null,e.bubbles,e.composed,e instanceof own]}catch(e){return e.name}});window.Event=own;out(seen)", [["x", True, False, False, True], ["x", False, False, False, True]]),
+    "custom-events-without-a-detail": ("out([new CustomEvent('x'),new CustomEvent('x',{bubbles:true}),new CustomEvent('x',{detail:undefined})].map(e=>[e.detail===null,e.bubbles]))",
+        [[True, False], [True, True], [True, False]]),
+    "custom-events-as-before": ("class Own extends CustomEvent{kept=7;constructor(type){super(type,{detail:3,composed:true})}}function Old(type){return Reflect.construct(CustomEvent,[type,{detail:4}],Old)}"
+        "Old.prototype=Object.create(CustomEvent.prototype);const own=new Own('x'),old=new Old('x'),sent=document.createEvent('CustomEvent');sent.initCustomEvent('y',true,false,5);"
+        "const bare=f=>{try{f('x');return 'made'}catch(e){return e.name}};out([[0,'',false].map(detail=>new CustomEvent('x',{detail}).detail),own instanceof Own,own.kept,own.detail,own.composed,"
+        "old instanceof Old,old.detail,sent instanceof CustomEvent,sent.type,sent.detail,[CustomEvent,InputEvent].map(k=>[bare(k),k.name,new k('x').constructor===k,Object.getPrototypeOf(k)===Event,String(new k('x'))]),"
+        "new InputEvent('x',{data:'a',inputType:'insertText'}).data])",
+        [[0, "", False], True, 7, 3, True, True, 4, True, "y", 5,
+         [["TypeError", name, True, True, "[object %s]" % name] for name in ("CustomEvent", "InputEvent")], "a"]),
+    # Sentry wraps the listeners of a class only if it has own ones.
+    "parent-class-of-requests": ("const K=XMLHttpRequestEventTarget;window.XMLHttpRequestEventTarget=class{};const x=new XMLHttpRequest();window.XMLHttpRequestEventTarget=K;"
+        "out([[x,x.upload].map(o=>o instanceof K&&o instanceof EventTarget),K.name,K.prototype.hasOwnProperty('addEventListener'),Object.keys(K.prototype)])",
+        [[True, True], "XMLHttpRequestEventTarget", False, []]),
+    "events-a-script-sends-to-requests": ("const x=new XMLHttpRequest(),seen=[];for(const o of [x,x.upload])for(const type of ['load','progress']){"
+        "o.addEventListener(type,e=>seen.push([e.type,e.target===o]));o.dispatchEvent(new Event(type))}out(seen)", [["load", True], ["progress", True]] * 2),
     "abort-signal": ("const c=new AbortController(),seen=[];c.signal.onabort=()=>seen.push('on');"
         "c.signal.addEventListener('abort',()=>seen.push('event'));const any=AbortSignal.any([c.signal]);c.abort('why');c.abort('no');"
         "try{any.throwIfAborted()}catch(e){seen.push(e)}"
@@ -306,7 +327,31 @@ COMPONENT = ("const seen=[],define=name=>customElements.define(name,class extend
 ITEMS = ("const d=document.createElement('ul');d.innerHTML='<li>1</li><li>2</li><li>3</li>';document.body.append(d);const [a,b,c]=d.children,"
          "seen=[],see=()=>seen.push(d.textContent);")
 PICTURE = "'data:image/gif;base64,R0lGODlhAQABAAAAACw='"
+TEXTS = "const p=document.createElement('p'),t=document.createTextNode('abcd'),seen=[];p.append(t);"
+WATCHES = (TEXTS + "for(const options of [%s]){const got=[];seen.push(got);new MutationObserver(records=>got.push(...records.map(r=>r.type+(r.oldValue??'')))).observe(p,options)}"
+           "t.data='1';p.append(document.createElement('b'));p.title='x';setTimeout(()=>out(seen),9)")
 DOM_REPAIRS = {
+    # Promise libraries wait for a changed text. Each write gives one record, all of one task come in one call, and no other kind is reported.
+    "text-changes-of-every-write": (TEXTS + "const note=document.createComment('note');let calls=0,whole;t.data='abcd';const o=new MutationObserver((records,self)=>{calls++;"
+        "whole=self===o&&records.every((r,i)=>r.type==='characterData'&&r.target===(i<9?t:note)&&r.addedNodes.length+r.removedNodes.length===0&&r.attributeName===null);"
+        "seen.push(...records.map(r=>r.oldValue))});o.observe(t,{characterData:true,characterDataOldValue:true});o.observe(note,{characterDataOldValue:true});"
+        "t.data='abcd';t.nodeValue='bcde';t.textContent='cdef';t.appendData('g');t.insertData(0,'x');t.deleteData(0,1);t.replaceData(0,1,'z');t.splitText(2);p.normalize();note.data=null;"
+        "setTimeout(()=>out([calls,whole,seen,t.data,note.data]),9)",
+        [1, True, ["abcd", "abcd", "bcde", "cdef", "cdefg", "xcdefg", "cdefg", "zdefg", "zd", "note"], "zdefg", ""]),
+    "text-changes-by-place-and-options": (TEXTS + "const {body}=document,all={characterData:true,subtree:true},old={characterDataOldValue:true,subtree:true};for(const near of [false,true]){"
+        "if(near)body.append(p);t.data='abcd';for(const places of [[[p,all]],[[p,{characterData:true}]],[[p,old]],[[p,all],[t,old]],[[p,all],[p,{childList:true}]],"
+        "[[document,{childList:true,attributes:true,subtree:true}]],[[document,all]]]){const got=[],o=new MutationObserver(records=>got.push(...records));seen.push(got);"
+        "for(const [node,options] of places)o.observe(node,options)}t.data='y'}setTimeout(()=>out(seen.map(got=>got.map(r=>r.oldValue??r.type))),9)",
+        [["characterData"] * 3, [], ["abcd", "y", "abcd"], ["abcd", "y", "abcd"], [], ["childList"], ["characterData"] * 2,
+         ["characterData"], [], ["abcd"], ["abcd"], [], [], ["characterData"]]),
+    # The options as browsers read them: inherited ones count, `undefined` is no wish, and the given object stays as it is.
+    "observer-options-inherited-or-undefined": (WATCHES % "Object.create({childList:true}),Object.create({characterDataOldValue:true,subtree:true}),{childList:true,attributeFilter:undefined}",
+        [["childList"], ["characterDataabcd"], ["childList"]]),
+    "observer-options-frozen": (WATCHES % "Object.freeze({childList:true}),Object.freeze({characterData:true,subtree:true})", [["childList"], ["characterData"]]),
+    "text-changes-in-order-with-others": (TEXTS + "const all={childList:true,attributes:true,characterData:true,subtree:true},watch=()=>{const o=new MutationObserver(records=>seen.push(records.map(r=>r.type)));"
+        "o.observe(p,all);return o};document.body.append(p);watch();const taken=watch(),ended=watch(),again=watch();t.data='1';p.append(document.createElement('i'));p.setAttribute('title','x');t.data='2';"
+        "const held=taken.takeRecords().length;ended.disconnect();again.disconnect();again.observe(t,{characterData:true});t.data='3';setTimeout(()=>out([held,seen]),9)",
+        [4, [["characterData", "childList", "attributes", "characterData", "characterData"], ["characterData"], ["characterData"]]]),
     # tiny-slider inserts a size that it does not know. Browsers skip the empty declaration and refuse only a broken rule.
     "style-rule-with-an-empty-value": ("const {sheet}=document.head.appendChild(document.createElement('style')),seen=[],add=(owner,rule,index)=>{try{owner.insertRule(rule,index);"
         "seen.push(owner.cssRules[0].cssText)}catch(e){seen.push(e.name)}};for(const rule of ['#a > .b{font-size:;}','a{;;color:;}','a{color:;margin:0}','a{content:\"; b:;\";color:;}','a{src:url(data:a;;b);color:;}',"
@@ -609,8 +654,8 @@ DOM_REPAIRS = {
         "d.getElementsByTagName('I').length,document.getElementById('i'),d.textContent,document.createTreeWalker(d,4).nextNode().data])",
         [0, None, '<i class="x" id="i">a</i>z', 1, 1, None, "b", "b"]),
     # zone.js wraps an observer by the members that `for in` finds on it.
-    "members-of-classes-are-listed": ("const o=new IntersectionObserver(()=>{}),seen=[];for(const name in o)if(/^(observe|disconnect|constructor)$/.test(name))seen.push(name);"
-        "out(seen.sort())", ["disconnect", "observe"]),
+    "members-of-classes-are-listed": ("const seen=[];for(const kind of [IntersectionObserver,MutationObserver]){const o=new kind(()=>{}),names=[];seen.push(names);"
+        "for(const name in o)if(/^(observe|disconnect|takeRecords|constructor)$/.test(name))names.push(name);names.sort()}out(seen)", [["disconnect", "observe", "takeRecords"]] * 2),
     # An old snippet for browsers without `remove`, and a component with its own `remove`.
     "page-replaces-remove": (ITEMS + "customElements.define('x-row',class extends HTMLElement{remove(){this.gone=1}});Element.prototype.remove=function(){this.parentNode"
         ".removeChild(this)};d.append(a);d.insertBefore(c,b);d.removeChild(b);see();d.innerHTML='<x-row>4</x-row>';d.textContent='new';see();out(seen)",
@@ -839,10 +884,10 @@ DOM_REPAIRS = {
     # Routers leave the page after any other error than this kind of DOMException.
     "history-state-refused": ("const most=rest=>[new Uint8Array(1048570),rest],seen=[];for(const rest of [[1,2,3,4],new Set([1,2,3,4]),new Map([[1,2],[3,4],[5,6],[7,8]]),new Uint8Array(4),{abc:1},'\u00e9\u00e9']){"
         "history.replaceState(most(rest),'','/full');seen.push(history.state[0].length)}history.pushState({kept:1},'','/kept');let deep=0;for(let i=0;i<100000;i++)deep=[deep];"
-        "for(const state of [...[[1,2,3,4,5],new Set([1,2,3,4,5]),new Map([[1,2],[3,4],[5,6],[7,8],[9,0]]),new Uint8Array(5),new Blob(['abcde']),{abcd:1},'\u00e9\u00e9a'].map(most),()=>1,{get x(){throw new RangeError('own')}},deep])"
+        "for(const state of [...[[1,2,3,4,5],new Set([1,2,3,4,5]),new Map([[1,2],[3,4],[5,6],[7,8],[9,0]]),new Uint8Array(5),new Blob(['abcde']),{abcd:1},'\u00e9\u00e9a'].map(most),()=>1,{p:Promise.resolve()},new WeakMap,{get x(){throw new RangeError('own')}},deep])"
         "for(const change of ['pushState','replaceState'])try{history[change](state,'','/other');seen.push('accepted')}"
         "catch(e){seen.push([e.name,e instanceof DOMException,history.length,history.state.kept,location.pathname].join(' '))}out([...seen,structuredClone('b'.repeat(1048577)).length])",
-        [*[1048570] * 6, *["DataCloneError true 2 1 /kept"] * 16, *["RangeError false 2 1 /kept"] * 4, 1048577]),
+        [*[1048570] * 6, *["DataCloneError true 2 1 /kept"] * 20, *["RangeError false 2 1 /kept"] * 4, 1048577]),
     "clone-while-a-getter-deletes": ("const o={get a(){delete o.b;return 1},b:2,c:3},list=[0,1];Object.defineProperty(list,0,{enumerable:true,get(){delete list[1];return 5}});"
         "const copy=structuredClone(list);out([Object.entries(structuredClone(o)),copy[0],1 in copy,copy.length])", [[["a", 1], ["c", 3]], 5, False, 2]),
     "clear-timer-by-text": ("const seen=[],late=()=>seen.push('late');clearTimeout(String(setTimeout(late)));clearInterval(setInterval(late,1)+.5);cancelAnimationFrame(String(requestAnimationFrame(late)));"
@@ -1191,6 +1236,81 @@ def test_loops_over_the_children_of_a_large_page_stay_linear(name):
     # THEN it does not reach the limit
     assert (re.search("<p>(.*?)</p>", captured["html"])[1], captured["capture_status"], captured["errors"]) == (
         str(last), "settled", []), "a list built again after each change, or a value read character by character, needs too much time"
+
+
+# Searches for one class. `at` asks also in words that go through the selector library (a space ahead) and names the element.
+FIND = ("const make=(id,name='x',kind='i')=>{const e=document.createElement(kind);e.id=id;if(name)e.className=name;return e},fill=(root,n=300)=>{for(let i=0;i<n;i++)root.append(root.ownerDocument.createElement('b'));return root},"
+        "at=(root,name='x')=>{const a=root.querySelector('.'+name),b=root.querySelector(' .'+name);return a===b?a&&a.id:'differs'},d=fill(document.createElement('div')),seen=[],see=()=>seen.push(at(d));")
+ONE_CLASS = {
+    # Each element takes two links and a text one, so the 256 links of the short walk end on and between two elements.
+    "places": ("for(const first of ['','t'])for(const k of [0,126,127,128,129,299]){const p=fill(document.createElement('div'));if(first)p.prepend(first);p.children[k].id='k'+k;"
+        "seen.push(at(p));p.children[k].className='x';seen.push(at(p))}out(seen)", [name for k in (0, 126, 127, 128, 129, 299) * 2 for name in (None, "k%d" % k)]),
+    "nodes-that-come-move-and-go": ("const e=make('e'),f=make('f'),g=make('g'),h=make('h');see();d.append(e);see();d.prepend(f);see();f.remove();see();d.children[290].before(g);see();g.remove();see();"
+        "d.children[200].after(e);see();d.append(h);see();d.append(e);see();h.replaceWith('t');see();e.remove();see();d.insertAdjacentHTML('beforeend','<p><i class=x id=i></i></p>');see();"
+        "d.lastChild.innerHTML='<i class=x id=j></i>';see();d.lastChild.textContent='';see();const p=fill(make('p',''));p.append(e);d.append(p);see();p.remove();see();d.append(e);see();d.innerHTML='';see();out(seen)",
+        [None, "e", "f", "e", "g", "e", "e", "e", "h", "e", None, "i", "j", None, "e", None, "e", None]),
+    "every-write-of-a-class": ("const t=d.children[290],u=d.children[280],s=document.createElementNS('http://www.w3.org/2000/svg','g'),a=document.createAttribute('class');t.id='t';u.id='u';s.id='s';a.value='x';see();"
+        "for(const change of [()=>t.className='x',()=>u.className='y x',()=>u.classList.remove('x'),()=>u.classList.add('x'),()=>u.classList.toggle('x'),()=>u.classList.replace('y','x'),()=>u.setAttribute('class','xx'),"
+        "()=>u.setAttribute('CLASS','x'),()=>u.removeAttribute('class'),()=>u.setAttributeNode(a),()=>a.value='z',()=>u.setAttributeNS(null,'class','x'),()=>u.attributes.removeNamedItem('class'),"
+        "()=>{u.before(s);s.setAttribute('class','x')},()=>s.classList.remove('x'),()=>t.setAttribute('class','')]){change();see()}out(seen)",
+        [None, "t", "u", "t", "u", "t", "u", "t", "u", "t", "u", "t", "u", "t", "s", "t", None]),
+    "forty-classes-in-turn": ("let n=0;for(let round=0;round<3;round++)for(let k=0;k<40;k++){const name='c'+k;d.querySelector('.'+name)?.classList.remove(name);const e=d.children[299-(k*7+round*50)%170];"
+        "e.id='e'+k+round;e.classList.add(name);n+=at(d,name)===e.id}out(n)", 120),
+    "methods-that-the-page-replaced": ("const e=make('e','late x'),{replace,split}=String.prototype,own=Element.prototype.getElementsByClassName;d.append(e);try{Element.prototype.getElementsByClassName=()=>[];"
+        "for(const [name,old] of [['replace',replace],['split',split]])String.prototype[name]=function(...given){return String(this)==='late x'?'':old.apply(this,given)};see();d.append('');see()}"
+        "finally{Object.assign(String.prototype,{replace,split});Element.prototype.getElementsByClassName=own}out(seen)", ["e", "e"]),
+    "other-selectors-and-errors": ("d.append(make('e','a:b'),make('f','a b'),make('g','\u00fc'));const said=work=>{try{return work()?.id??null}catch(e){return e.name+e.message}};"
+        "for(const s of ['abc>>.x','div > > .missing','.','..a','','.1a','.--a','.a\\n','.a\\\\:b','.a,.b',' .a ','.a.b','b:not(.a)','.\u00fc',['.a'],undefined])seen.push(said(()=>d.querySelector(s))===said(()=>d.querySelectorAll(s)[0]));"
+        "out([seen.indexOf(false),said(()=>d.querySelector('.a\\\\:b')),said(()=>d.querySelector('.\u00fc')),said(()=>d.querySelector('abc>>.x')).length>9])", [-1, "e", "g", True]),
+    # The test page has no document type. Letters count all the same, and every space of a pattern parts two classes.
+    "letters-and-spaces": ("for(const held of ['a','b\\ta','b\\na c','b\\u00a0a','ba','a-b']){const e=make('e',held);e.setAttribute('class',held);d.append(e);seen.push(at(d,'a'),at(d,'A'));e.remove()}out(seen)",
+        ["e", None] * 4 + [None, None] * 2),
+    "every-kind-of-root": ("const parse=(text,type)=>new DOMParser().parseFromString(text,type),html=parse('<p></p>','text/html'),xml=parse('<r/>','text/xml'),host=make('h','');"
+        "for(const [root,into] of [[d,d],[document.createElementNS('http://www.w3.org/2000/svg','g')],[document,document.body.appendChild(make('m','','div'))],[html,html.body],[xml,xml.documentElement],"
+        "[document.createDocumentFragment()],[host.attachShadow({mode:'open'})]]){const to=fill(into??root),e=to.ownerDocument.createElement('i');seen.push(at(root));e.setAttribute('id','e');e.setAttribute('class','x');to.append(e);"
+        "seen.push(at(root));e.remove();seen.push(at(root))}document.getElementById('m').remove();out(seen)", [None, "e", None] * 7),
+    "markup-of-a-template": ("const t=document.createElement('template');t.innerHTML='<b></b>'.repeat(300)+'<i class=x id=i></i>';d.append(t);document.body.append(d);seen.push(at(t),at(t.content),at(d),at(document));"
+        "t.content.lastChild.remove();seen.push(at(t.content));d.append(make('e'));seen.push(at(d),at(document));d.remove();out(seen)", ["i", "i", None, None, None, "e", "e"]),
+    "searches-while-markup-is-read-or-copied": ("const ask=e=>seen.push(at(document),at(d),at(e),at(e.getRootNode()));customElements.define('x-find',class extends HTMLElement{constructor(){super();ask(this)}connectedCallback(){ask(this)}});"
+        "document.body.append(d);see();const text='<b></b>'.repeat(300)+'<x-find><i class=x id=i></i></x-find>'+'<b></b>'.repeat(300);d.innerHTML=text;const copy=d.cloneNode(true),asked=seen.length;"
+        "const end=[at(d),at(copy),at(document)];d.innerHTML=text.replace('class=x','');end.push(at(d),at(document));d.remove();out([asked>9,seen.includes('differs'),...end])", [True, False, "i", "i", "i", None, None]),
+    "no-node-to-search": ("for(const self of [{},Element.prototype,null,undefined])for(const s of ['.a',' .a'])try{seen.push(Element.prototype.querySelector.call(self,s))}catch(e){seen.push(e.name)}out(seen)", ["TypeError"] * 8),
+}
+
+
+def test_search_for_one_class_answers_as_the_selector_library():
+    # GIVEN changes of every kind before and between searches that are longer than the short walk
+    # WHEN each search runs in both ways
+    captured, found, expected = answers({name: (FIND + code, value) for name, (code, value) in ONE_CLASS.items()})
+    # THEN both give the first element in document order
+    assert (found, captured["errors"]) == (expected, []), "a list that misses a change gives pages an old answer"
+
+
+# Changes and searches for one class on a page that grows: what stands ready, one turn.
+SEARCHES = {
+    "missing-below-an-element": ("", "d.append('');if(d.querySelector('.none'))throw 1"),
+    "missing-in-the-page": ("document.body.append(d)", "d.append('');if(document.querySelector('.none'))throw 1"),
+    "last-of-all": ("d.lastChild.className='late'", "d.prepend('');if(d.querySelector('.late')!==d.lastChild)throw 1"),
+}
+
+
+def test_repeated_search_for_one_class_costs_the_same_on_a_longer_page():
+    # GIVEN pages of 4,000 and 8,000 elements
+    def work(ready, turn, size):
+        """Return the engine's own count of its work, which is equal on every computer."""
+        with page_context() as native:
+            native.eval("globalThis.d=document.createElement('div');for(let i=0;i<%d;i++)d.append(document.createElement('b'));%s" % (size, ready), "ready", budget=60)
+            before = native.steps
+            native.eval("for(let i=0;i<300;i++){%s}" % turn, "turns", budget=60)
+            return native.steps - before
+
+    # WHEN each page is changed and searched 300 times
+    found = {}
+    for name, row in SEARCHES.items():
+        small, large = work(*row, 4000), work(*row, 8000)
+        found[name] = "equal" if large <= 1.5 * small + 5 else "%d -> %d steps" % (small, large)
+    # THEN the longer page costs no more, apart from its first search
+    assert found == dict.fromkeys(SEARCHES, "equal"), "thousands of searches for a missing class must not stop the scripts of a page"
 
 
 # Rules that LinkeDOM refuses first: start, repeated part, end.

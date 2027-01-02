@@ -741,7 +741,7 @@ class PageRequests:
                 aliases = (address, *answer["redirects"])
             except BrewdocError as exc:
                 _store_cookies(self.jar, vars(exc).pop("hops", ()))
-                aliases = address, getattr(exc, "resource_url", address)
+                aliases = (address,)  # Not the target of a redirect: asked for itself it may answer, or has.
                 # After a timeout only this request ends: other scripts may have filled the page.
                 answer = (_error("URL transport failed", "timeout")
                           if self.kept and isinstance(exc, URLTimeoutError) else _failed_again(exc))

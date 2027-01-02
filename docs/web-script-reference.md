@@ -12,7 +12,7 @@
 | `RegExp.$1` to `$9` | Work if a script contains `RegExp.$` or `RegExp["$`. In an imported module only in later tasks, such as timers. Unlike in browsers, calls such as `querySelector`, `className` and formats of numbers and dates change them |
 | Visibility | `IntersectionObserver` reports every shown element as visible, and again when its list grew above it, at most five times on a page |
 | Time | Promises, `setTimeout`, `setInterval`, `requestAnimationFrame`, `requestIdleCallback` |
-| Network | `fetch` and `XMLHttpRequest` with GET, HEAD and [POST](#post-requests). Answers as text, JSON, bytes, `Blob` or document. [Rules](#requests-of-scripts) |
+| Network | `fetch` and `XMLHttpRequest` with GET, HEAD and [POST](#post-requests). Answers as text, JSON, bytes (text always in UTF-8), `Blob` or document. [Rules](#requests-of-scripts) |
 | Address | `location.hash`, `history.pushState` and `.replaceState` (a state above 1 MiB throws a `DataCloneError`), steps back and forward inside the page, `URL` as in browsers, `<base>`, `script.src` as an absolute address. Setting `location.search` or `.pathname` [counts as a reload](web.md#redirects) |
 | Data | `TextEncoder`, `TextDecoder` for UTF-8, `structuredClone`, `MessageChannel` and `postMessage` (own tasks, in the order sent), `Blob`, `File`, `FileReader`, `FormData`, streams, also of an answer, SHA-1, -256, -384, -512 and AES-CBC with 128 or 256 bits in `crypto.subtle` of `https` pages, other ciphers fail. `Math.random`, `crypto.getRandomValues` and `randomUUID` with a fixed sequence |
 | Language | `Intl` and `toLocaleString` for English and UTC, with short numbers such as `1.2K`, money, percent, units, ranges, plurals, lists, `2 days ago` and common names of countries and languages. [Other languages](#other-languages). `Intl.Locale` splits valid names as browsers do, but `maximize` knows the region only for English. Without a time zone `toLocaleString` prints dates in that of your computer, `Intl` in UTC |
@@ -24,10 +24,10 @@
 
 ## Functions without effect
 
-- Layout sizes are 0, scrolling does nothing, a canvas stays empty. `ResizeObserver` and `PerformanceObserver` never report. `MutationObserver` names the observed element as `target`.
-- Added style sheets count as loaded, but are not requested. `insertRule` skips broken declarations and refuses broken rules. `CSS.supports` always says yes.
-- Pictures are never loaded. One outside the page whose `src` a script sets to a `data:` address reports `error`, so a script that handles this goes on.
-- All standard console methods exist and show nothing.
+- Layout sizes are 0, scrolling does nothing, a canvas stays empty. `ResizeObserver` and `PerformanceObserver` never report. For children `MutationObserver` names the observed element as `target`.
+- Added style sheets count as loaded but are not requested. `insertRule` skips broken declarations and refuses broken rules. `CSS.supports` always says yes.
+- Pictures never load. One outside the page whose `src` a script sets to a `data:` address reports `error`, so scripts handling it go on.
+- Standard console methods exist and show nothing.
 - An animation only takes its time.
 - `navigator.sendBeacon` and `no-cors` requests to other sites send nothing.
 - `document.referrer` and `navigator.platform` are empty.
@@ -40,7 +40,7 @@ As if switched off in a browser: `indexedDB`, `Worker`, `WebSocket`, `EventSourc
 
 ## Other languages
 
-Numbers, percent and common currencies look as in browsers in 26 languages: Chinese, Croatian, Czech, Danish, Dutch, English, Finnish, French, German, Greek, Hungarian, Indonesian, Italian, Japanese, Korean, Norwegian, Polish, Portuguese, Romanian, Russian, Slovak, Spanish, Swedish, Turkish, Ukrainian and Vietnamese. So do single dates of Australia, Britain, Canada and New Zealand in usual forms. All other formats:
+Numbers, percent and common currencies look as in browsers in 26 languages: Chinese, Croatian, Czech, Danish, Dutch, English, Finnish, French, German, Greek, Hungarian, Indonesian, Italian, Japanese, Korean, Norwegian, Polish, Portuguese, Romanian, Russian, Slovak, Spanish, Swedish, Turkish, Ukrainian and Vietnamese. So do single dates of Australia, Britain, Canada and New Zealand in usual forms. Other formats:
 
 | A script formats | You get |
 |---|---|
@@ -80,12 +80,12 @@ These headers stop a request:
 
 ## POST requests
 
-Some pages load content by POST, such as with GraphQL. Scripts that run may send it in every mode. `--no-allow-post` stops it: then content can be missing and the first cause name `POST`. `--allow-post` is the default, for older commands.
+Some pages load content by POST, as with GraphQL. Scripts that run may send it in every mode. `--no-allow-post` stops it: then content can be missing and the first cause name `POST`. `--allow-post` is the default, for older commands.
 
 - A POST can change things on a server, such as an order or a vote. BrewDoc does not check this.
 - Scripts may send data to any public site, trackers included. Known trackers get nothing from [some pages](web-javascript.md#when-scripts-run).
 - Two runs send everything twice.
-- Your logins and your browser's cookies are not sent. Keys that the page puts into data or headers are.
+- Your logins and browser cookies are not sent. Keys that the page puts into data or headers are.
 - Each POST goes out once per run. The same one, sent again after its answer, such as to ask if a job is done, gets the first answer. The capture is then `partial`, with the first cause `repeated_post` if there is no other. Same means equal address, body, headers and site of the page, cookies aside.
 - Only the POST fails if it is above a limit, has a stream as body or a refused header, goes to a refused port, a private address or a `.local` name, gets no permission or no answer, or is redirected.
 - Answers to POST and the wait for them have their own [limits](limits.md#web-addresses). The wait costs scripts no time.

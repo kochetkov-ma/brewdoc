@@ -223,3 +223,65 @@ def test_timing_message_after_a_kill_request_leaves_a_working_watchdog(monkeypat
     # THEN the second watchdog ends that answer too, after one kill request
     assert (ended, killed, closed) == ([("BrewdocError", "JS child cancellation unproved")], ["job"], ["job"]), \
         "a kill request alone must not leave the parent without a watchdog"
+
+
+def _interrupt():
+    """Act like Ctrl+C."""
+    raise KeyboardInterrupt
+
+
+@pytest.mark.parametrize("after,ending,expected", [
+    pytest.param([_interrupt], lambda: None, ([(False, False)], ["job"], ["job"], True), id="first-watchdog"),
+    pytest.param([lambda: None, _interrupt], lambda: None, ([(False, False)] * 2, ["job"], ["job"], True), id="watchdog-after-the-timing-message"),
+    pytest.param([_interrupt], _interrupt, ([(True, False)], [], [], False), id="end-of-the-watchdog"),
+])
+def test_interrupt_around_a_watchdog_never_lets_it_hold_the_program_open(monkeypatch, after, ending, expected):
+    from brewdoc import _urljs, htmljs
+
+    # GIVEN a worker that ends when killed and has sent its timing message, and Ctrl+C right after a watchdog has started or as it ends
+    pipe, theirs = Pipe()
+    deadline = time.monotonic() + 60
+    timers, killed, closed, steps = [], [], [], iter(after)
+
+    class Timer(threading.Timer):
+        """Really start, then run the next step."""
+
+        def start(self):
+            super().start()
+            timers.append(self)
+            next(steps)()
+
+    class Event(threading.Event):
+        """Run a step before the watchdog hears that it is over."""
+
+        def set(self):
+            ending()
+            super().set()
+
+    def still_running(timeout):
+        """Report the running worker without spending the wait."""
+        raise subprocess.TimeoutExpired("worker", timeout)
+
+    def kill(job):
+        """Record the kill request and let the worker end by it."""
+        killed.append(job)
+        worker.returncode, worker.wait = 1, lambda timeout: 1
+
+    worker = SimpleNamespace(pid=987654, returncode=None, poll=lambda: worker.returncode, wait=still_running)
+    monkeypatch.setattr(htmljs, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(htmljs, "threading", SimpleNamespace(Event=Event, Lock=threading.Lock, Timer=Timer))
+    monkeypatch.setattr(htmljs, "_check_runtime", lambda **options: None)
+    monkeypatch.setattr(htmljs, "_start_worker", lambda: (worker, pipe, "job"))
+    monkeypatch.setattr(_urljs, "windows", SimpleNamespace(CANCELLED=1, terminate=kill), raising=False)
+    monkeypatch.setitem(sys.modules, "_winapi", SimpleNamespace(CloseHandle=closed.append))
+    with ExitStack() as cleanup:
+        cleanup.callback(pipe.close)
+        cleanup.callback(theirs.close)
+        cleanup.callback(lambda: [timer.cancel() for timer in timers])
+        theirs.send_bytes(json.dumps({"kind": "timing", "recovery_deadline": deadline}).encode())
+        # WHEN the page is read
+        with pytest.raises(BaseException) as stopped:
+            htmljs.render("<p>Seats</p>", "https://fixture.test/", lambda request: None, deadline, soft_window=0.1)
+        ended = stopped.type.__name__, ([(timer.is_alive(), timer.is_alive() and not timer.daemon) for timer in timers], killed, closed, pipe.closed)
+    # THEN a watchdog that still runs is a daemon, which no program waits for, and else the worker, its job and its channel are gone
+    assert ended == ("KeyboardInterrupt", expected), "an interrupt must not leave a watchdog that holds the program open"

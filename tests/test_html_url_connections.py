@@ -1571,7 +1571,7 @@ def test_slow_answer_of_a_load_arrives_whole_and_leaves_its_connection_usable(mo
     monkeypatch.setattr(_urlnet, "_WAIT_SLICE", 0.02)
     in_slices, request, waited, waits, limits = _urlnet._in_slices, http.client.HTTPConnection.request, threading.Event(), [], []
 
-    def watched(stream, deadline, load, step, *args):
+    def watched(stream, deadline, load, step, *args, **options):
         """Tell the server about each wait that ends without a byte."""
         def once(*args):
             """Do the step."""
@@ -1580,7 +1580,7 @@ def test_slow_answer_of_a_load_arrives_whole_and_leaves_its_connection_usable(mo
             except TimeoutError:
                 waited.set()
                 raise
-        return in_slices(stream, deadline, load, once, *args)
+        return in_slices(stream, deadline, load, once, *args, **options)
 
     def pieces(raw):
         """Give the next bytes after a wait."""
@@ -1812,3 +1812,159 @@ def test_order_of_the_answers_changes_neither_text_nor_receipt_nor_cookies(monke
         "the page must be complete"
     assert found == {name: (order, len(unused), sorted(CARRIED + unused, key=str), same) for name, (_limit, order, unused) in ORDERS.items()}, \
         "how fast a server answers must not show in the output"
+
+
+MUTE = b"Content-Length"  # An answer that `muted` never sends, on a connection that stays open.
+WRITE = "document.getElementById('root').textContent+='%s'"
+PEAR, ROOT = "<script>%s</script>" % (WRITE % "Pear 8 EUR"), "<div id=root></div>"
+SCRIPT, GOOD = "<script src=/mute.js %s></script>", answer((WRITE % "Good ").encode())
+STOPS = answer(b"let a", "Content-Length: 99", length=False)
+SILENCES = {  # name: (page, mode, answers, text)
+    "shell": (ROOT + SCRIPT % "" + PEAR, "implicit", {}, "Pear 8 EUR"),
+    "readable": (FARES + ROOT + SCRIPT % "" + PEAR, "always", {}, "Pear 8 EUR"),
+    "sparse": (FARE.replace("<div class=list></div>", ROOT).replace("/a.js", "/mute.js") + PEAR, "implicit", {}, "Pear 8 EUR"),
+    "module": (ROOT + SCRIPT % "type=module" + PEAR, "always", {}, "Pear 8 EUR"),
+    "defer": (ROOT + SCRIPT % "defer" + PEAR + "<script defer src=/good.js></script>", "always", {A + "/good.js": GOOD}, "Pear 8 EURGood"),
+    "async": (ROOT + SCRIPT % "async" + PEAR, "always", {}, "Pear 8 EUR"),
+    "behind a good file": (ROOT + "<script src=/good.js></script>" + SCRIPT % "" + PEAR, "always", {A + "/good.js": GOOD}, "Good Pear 8 EUR"),
+    "after the head": (ROOT + SCRIPT % "" + PEAR, "always", {A + "/mute.js": STOPS}, "Pear 8 EUR"),
+    "behind a redirect": (ROOT + SCRIPT % "" + PEAR, "always", {A + "/mute.js": hop("/next.js"), A + "/next.js": MUTE}, "Pear 8 EUR"),
+}
+
+
+def muted(raw):
+    """Send an answer at once, but never the silent one."""
+    return () if raw == MUTE else (raw,)
+
+
+@native_supported
+@pytest.mark.parametrize("body,mode,answers,text", [pytest.param(*row, id=name) for name, row in SILENCES.items()])
+def test_script_file_that_falls_silent_fails_alone(monkeypatch, body, mode, answers, text):
+    # GIVEN a page with a file whose server says nothing more, and a script that fills the page
+    monkeypatch.setattr(_urlnet, "_SILENCE_LIMIT", 0.3, raising=False)
+    page = answer(("<html><body>%s</body></html>" % body).encode()).replace(b"text/plain", b"text/html", 1)
+    server, started = Server(monkeypatch, {A + "/": page, A + "/mute.js": MUTE} | answers), time.monotonic()
+    server.pieces = muted
+    # WHEN it is converted
+    code, receipt, markdown = htmlurl._run_url(A + "/", render_js=mode, body_only=True, timeout=10)
+    early = time.monotonic() - started < 5
+    shown = (readable_markdown(markdown).strip() or receipt["reason"]).rpartition("\n\n")[2]
+    # THEN the others run, and the receipt names the failed file
+    assert (code, shown, receipt["acquisition"]["capture_status"], receipt["acquisition"]["errors"], early, server.finished()) == (
+        0, text, "partial", [{"category": "script_file_silent", "resource_url": A + "/mute.js"},
+                             {"category": "script_resource_failed", "resource_url": None}], True, True), "one silent file must not hold the page"
+
+
+@native_supported
+@pytest.mark.parametrize("html,code,text,problems", [
+    ("<html><body>%s</body></html>" % ROOT, 1, "", [("javascript_required", A + "/")]),
+    ("<html><head><title>Shop</title></head><body hidden><p>Pear 8 EUR</p></body></html>", 0, "Shop\n",
+     [("script_resource_failed", None), ("content_not_confirmed", A + "/"), ("labels_only", A + "/")]),
+], ids=["empty", "title-of-a-hidden-page"])
+def test_page_whose_only_text_was_in_a_silent_file_says_so(monkeypatch, html, code, text, problems):
+    # GIVEN a page that only its silent file could fill or show
+    monkeypatch.setattr(_urlnet, "_SILENCE_LIMIT", 0.3, raising=False)
+    page = answer(html.replace("</body>", SCRIPT % "" + "</body>").encode()).replace(b"text/plain", b"text/html", 1)
+    server = Server(monkeypatch, {A + "/": page, A + "/mute.js": MUTE})
+    server.pieces = muted
+    # WHEN it is converted
+    found, receipt, markdown = htmlurl._run_url(A + "/", render_js="implicit", body_only=True, timeout=10)
+    acquisition = receipt["acquisition"]
+    errors = [(error["category"], error["resource_url"]) for error in acquisition["errors"]]
+    # THEN what is left is printed, and the receipt names the file first
+    assert (found, readable_markdown(markdown), acquisition["capture_status"], acquisition["first_cause"], errors,
+            acquisition["error_count"], server.finished()) == (
+        code, text, "refused" if code else "partial", {"kind": "script_error", "name": "other", "script_host": "a.test", "script_line": None},
+        [("script_file_silent", A + "/mute.js"), *problems], 1 + len(problems), True), "the reader must see why the text is missing"
+
+
+@native_supported
+@pytest.mark.parametrize("names,mute,text", [(("old", "b"), 0, "Good"), (("b", "old", "b"), 1, "Good Good")], ids=["before", "after"])
+def test_silence_behind_a_redirect_is_remembered_only_for_the_address_that_was_asked(monkeypatch, names, mute, text):
+    # GIVEN a file that is silent only when another address leads to it
+    monkeypatch.setattr(_urlnet, "_SILENCE_LIMIT", 0.3, raising=False)
+    monkeypatch.setattr(_urlfetch, "_LOAD_LIMIT", 0)
+    page = ("<html><body>%s%s</body></html>" % (ROOT, "".join("<script src=/%s.js></script>" % name for name in names))).encode()
+    server = Server(monkeypatch, {A + "/": answer(page).replace(b"text/plain", b"text/html", 1), A + "/old.js": hop("/b.js"), A + "/b.js": GOOD})
+    asked_for = []
+
+    def pieces(raw):
+        """Stay silent at one of the requests for the file."""
+        asked_for.extend([raw] * (raw == GOOD))
+        return () if raw == GOOD and len(asked_for) == mute + 1 else (raw,)
+
+    server.pieces = pieces
+    # WHEN the page asks for both addresses
+    _, receipt, markdown = htmlurl._run_url(A + "/", render_js="always", body_only=True, timeout=10)
+    # THEN each tag of the good address runs
+    assert (readable_markdown(markdown).strip() or receipt["reason"], len(asked_for), server.finished()) == (text, 2, True), \
+        "a failure must not replace a good answer"
+
+
+@pytest.mark.parametrize("early", [False, True], ids=["direct", "ahead"])
+@pytest.mark.parametrize("phase", ["lookup", "connect", "handshake", "read", "read-tls"])
+def test_silence_ends_a_file_in_every_phase_but_no_data(monkeypatch, phase, early):
+    # GIVEN a server that says nothing in one phase
+    monkeypatch.setattr(_urlnet, "_SILENCE_LIMIT", 0.2, raising=False)
+    found = {}
+    for kind, seconds in {"script": 10, "module": 10, "api": 0.4}.items():
+        with monkeypatch.context() as patch:
+            usage, connections, jar = _urlfetch.Usage(), _urlnet._Connections(), CookieJar(A + "/")
+            server, pair, rest = held_up(patch, phase, threading.Event())
+            with ahead_of(usage, connections, seconds) as ahead:
+                for address in [A + "/1"] * early:
+                    ahead.hint(address, jar, kind=kind)
+                # WHEN a script asks for a file or for data
+                with pytest.raises(BrewdocError) as failure:
+                    ahead.fetch(A + "/1", jar, deadline=ahead.deadline, kind=kind)
+                left = ahead.deadline - time.monotonic() > 5
+            server.gates[A + "/1"].set()
+            found[kind] = type(failure.value), failure.value.acquisition_stage == "silence", left, connections.idle, [handle for handle in rest()[0] if handle != -1], rest()[1]
+            connections.close()
+            for stream in pair:
+                stream.close()
+            assert server.finished(), "every connection must end"
+    # THEN only the file ends before the call, and nobody gets its connection
+    closed = {}, [], [False] * (phase == "lookup")
+    assert found == {"script": (BrewdocError, True, True, *closed), "module": (BrewdocError, True, True, *closed),
+                     "api": (htmlurl.URLTimeoutError, False, False, *closed)}, "silence must end a file by its name, and only a file"
+
+
+@pytest.mark.parametrize("early", [False, True], ids=["direct", "ahead"])
+def test_file_that_keeps_sending_is_never_cut(monkeypatch, early):
+    # GIVEN a file that comes in pieces for longer than a silence may last
+    monkeypatch.setattr(_urlnet, "_SILENCE_LIMIT", 0.6, raising=False)
+    server, connections, jar, started = Server(monkeypatch, {A + "/1": answer(b"x" * 200)}), _urlnet._Connections(), CookieJar(A + "/"), time.monotonic()
+
+    def pieces(raw):
+        """Send a piece every tenth of a second."""
+        for start in range(0, len(raw), 32):
+            threading.Event().wait(0.1)
+            yield raw[start:start + 32]
+
+    server.pieces = pieces
+    with ahead_of(_urlfetch.Usage(), connections) as ahead:
+        for address in [A + "/1"] * early:
+            ahead.hint(address, jar, kind="script")
+        # WHEN a script asks for it
+        body = ahead.fetch(A + "/1", jar, deadline=soon(), kind="script")["body"]
+    connections.close()
+    # THEN it is whole
+    assert (body, time.monotonic() - started > 0.6, server.finished()) == (b"x" * 200, True, True), "a slow file is not a silent one"
+
+
+def test_silent_files_that_nobody_asks_for_free_their_places(monkeypatch):
+    # GIVEN as many silent files of one host as may load at once, and one more
+    monkeypatch.setattr(_urlnet, "_SILENCE_LIMIT", 0.2, raising=False)
+    names = ["/%d" % number for number in range(_urlfetch._HOST_LOAD_LIMIT + 1)]
+    server, connections, jar = Server(monkeypatch, {A + name: MUTE for name in names[:-1]}), _urlnet._Connections(), CookieJar(A + "/")
+    server.pieces = muted
+    with ahead_of(_urlfetch.Usage(), connections) as ahead:
+        # WHEN all are loaded ahead
+        for name in names:
+            ahead.hint(A + name, jar, kind="script")
+        came = reached(ahead, lambda: not ahead.running, 5)
+        body = ahead.loads[_urlfetch._load_key(A + names[-1], {"kind": "script"})].result
+    connections.close()
+    # THEN the last one came too
+    assert (came, body and body["body"], server.finished()) == (True, b"ok", True), "a silent file must not keep its place"

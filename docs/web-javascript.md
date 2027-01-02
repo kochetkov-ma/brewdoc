@@ -25,10 +25,10 @@ By default and with `--render-js auto` one of these is enough:
 - The main section holds only a loading message and a script file is linked, or it is empty and a module or deferred script is.
 - Without scripts a page prints at most its `<title>` and hides no login or bot check, or a short one uses `document.write`.
 - The page has no readable text outside menu and footer, or only `Loading…` or `Please wait`, and links a script file that is no known tracker, imports a module or opens an address. A `<title>` in the body, `<noscript>` in the head and text for screen readers cut to 1 by 1 pixel do not count. If scripts bring nothing better, it is `partial`.
-- Short page: The main section has under 300 characters, an empty `div`, list, section or table with an `id` or `class`, and a script file that is no known tracker. Or it has under 1,000 characters and a loading text or a part marked `aria-busy="true"`. Or the page has under ten words, no number, and an inline script that opens an address: with a script file or module it has little text. Without one, a page that says only `If you are not redirected automatically, follow the link` also counts, and only a page with content replaces it. That link's address is then not printed.
+- Short page: The main section has under 300 characters, an empty `div`, list, section or table with an `id` or `class`, and a script file that is no known tracker. Or it has under 1,000 characters and a loading text or a part marked `aria-busy="true"`. Or the page has under ten words, no number, and an inline script that opens an address: with a script file or module it has little text. Without one, a page that says only `If you are not redirected automatically, follow the link` also counts, and only a page with content replaces it. Its address is not printed.
 - Page with little text: It is not short, the main section has under 400 characters, or under 1,500 and ten such empty places, the page under 20,000 and 10,000 tags (`<` in its HTML), and such a script file.
 
-On the last two kinds scripts can only add text. On a short page it replaces `<noscript>` text, one with little text keeps it, unless it names JavaScript without a number or mail address. These pages ask known trackers only on their own site. If a script's server is silent, both wait up to [12 seconds](#when-the-capture-ends), but not with `--no-render-js`.
+On the last two kinds scripts can only add text. On a short page it replaces `<noscript>` text, one with little text keeps it, unless it names JavaScript without a number or mail address. These pages ask known trackers only on their own site. Both wait up to [12 seconds](#when-the-capture-ends), but not with `--no-render-js`.
 
 - A short page is kept as loaded if words, links, table cells or numbers disappear, unless it had under ten words, no number, and gets 20 times as many: `partial`. Unfilled `{{…}}` does not count as words, but then at least 100 must come. If nothing changes or still loads, it is `static`.
 - A page with little text changes only if all words stay, each number in its paragraph or row, and new text comes, not just a button, login, error or cookie notice. Else it is `static`, also if a script leads away and BrewDoc [stays](web.md#redirects), but `partial` if it still loads or after a captcha or login. A covered mail address (`[email protected]`) may become the real one.
@@ -69,7 +69,7 @@ Nothing left or failed: `settled`, else `partial`.
 
 **Page time** is a clock of its own: 100 ms for the start and each request, a little for script work. Idle, it jumps to the next timer. `Date` starts at the real date in your time zone.
 
-12 seconds after the start of the call, or half of `--timeout` if less, plus up to a third of it for POSTs, BrewDoc takes the page as it is.
+12 seconds after the call starts, or half of `--timeout` if less, plus up to a third of it for POSTs, BrewDoc takes the page as it is.
 
 ## Why a capture is partial
 
@@ -89,11 +89,12 @@ Nothing left or failed: `settled`, else `partial`.
 - `unhandled_promise_rejection`: A promise failed
 - `promise_completion_unobservable`: A page with its own `Promise` still waits, or a request failed or added no text, and nothing else is known
 - `script_resource_failed`: A script file did not load
+- `script_file_silent`: It sent nothing for 7 seconds
 - `ancillary_transport_failed`: A request failed or its answer was refused
-- `cors_denied`: Another site forbids the request
+- `cors_denied`: Another site forbids it
 - `request_options_unsupported`: A method, body or option is [not allowed](web-script-reference.md#requests-of-scripts), like POST with `--no-allow-post`
 - `request_headers_unsupported`: Header refused
-- `resource_encoding_unsupported`: A loaded file is binary, or not UTF-8 without a header that names its encoding
+- `resource_encoding_unsupported`: A script, text or JSON is not UTF-8 without a header that names its encoding, or binary data was read as text
 - `csp_policy_unsupported`: BrewDoc ignores `Content-Security-Policy`
 - `ephemeral_storage_only`: Browser storage used
 - `browser_function_unavailable`: A script used a `Worker`, `indexedDB` or `FontFace`, not just tested for it. These always fail
@@ -127,7 +128,7 @@ Any other is the failed step, like `dns`.
 | `browser_function` | A script used a browser function that BrewDoc lacks or limits | The function |
 | `script_error` | A script or its file failed otherwise | `other` |
 | `request_header` | A [refused header](web-script-reference.md#requests-of-scripts) | The header |
-| `request_method` | A request with a method or option that BrewDoc does not send | The method |
+| `request_method` | A method or option that BrewDoc does not send | The method |
 | `limit` | A [limit](limits.md#scripts) stopped the scripts or a request, or a POST was repeated | `cpu_step`, `time`, `heap`, `timers`, `jobs`, `storage`, `script_size`, `requests`, `bytes`, `dom` or `repeated_post` |
 | `scripts_not_started` | The page has scripts, but looked complete without them. `null` with scripts off | `other` |
 | `loading_text` | The page still shows loading text | `other` |
@@ -147,7 +148,7 @@ Any other is the failed step, like `dns`.
 | One script has an error | The others run. `partial` |
 | A script file or data request fails or is above 300, or a data answer is above 8 MiB | The page goes on. `partial` |
 | A page limit is reached: script size, 32 MiB of answers, promise jobs and messages, storage, memory, nesting | The original page, or of an empty one an earlier state, if too deep perhaps only its text. `partial` |
-| More than 1,000 timers wait | Those above never run. If the page then lost text, you get the original. `partial` |
+| More than 1,000 timers wait | Those above never run. If the page then lost text: the original. `partial` |
 | Time is over, or an 801st timer is due | The page as it is, on a slow computer the last saved state, or the original page if the engine does not answer. `partial` |
 | A script clears the content it should fill, or leaves only an error, cookie notice, login or `Loading…` | The original page or an earlier state. `partial` |
 | Scripts fill an empty page, but it ends with less than a third of that text and only `Loading…`, a [notice](#pages-that-start-empty) or nothing. Or they stop at a limit | The earlier state with the most text. `partial` with `content_not_confirmed` |
@@ -165,7 +166,7 @@ A page without text is an [error](web.md#what-is-still-an-error). A caught error
 
 - `static_html`: The page as loaded
 - `javascript_dom`: The page after scripts
-- `document`: A PDF, Office or other document
+- `document`: A PDF, Office or other file
 - `embedded_data`: The summary for search engines
 
 The others mean the original page:

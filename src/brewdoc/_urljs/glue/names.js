@@ -113,6 +113,7 @@
       if (typeof item === 'string') takeText(item);
       if (typeof item === 'function' || typeof item === 'symbol' || item instanceof DOMEventTarget) refuse();
       if (item === null || typeof item !== 'object') return item;
+      if (item instanceof NativePromise || item instanceof WeakMap || item instanceof WeakSet) refuse();
       const known = seen.get(item);
       if (known) return known;
       const keep = result => { seen.set(item, result); return result; };
@@ -333,6 +334,31 @@
     disconnect() { this.#drop(null); }
     takeRecords() { return []; }
   }
+
+  // LinkeDOM knows no changes of texts, writes into the given options and calls back without a record after `disconnect`.
+  const observerOptions = ['attributeFilter', 'attributeOldValue', 'attributes', 'characterData', 'characterDataOldValue', 'childList', 'subtree'];
+  const observerOfTexts = Base => class MutationObserver extends Base {
+    constructor(callback) {
+      super(records => { if (records.length) applyFunction(callback, this, [records, this]); });
+    }
+    observe(target, options) {
+      const asked = options && { __proto__: null };
+      for (let index = 0; asked && index < observerOptions.length; index++) {
+        const name = observerOptions[index], value = options[name];  // Browsers take inherited options too.
+        if (value !== undefined) asked[name] = value;
+      }
+      if (asked && asked.characterData === undefined) asked.characterData = asked.characterDataOldValue !== undefined;
+      super.observe(target, asked);
+      dropTextWatcher(this, target);
+      if (!asked?.characterData) return;
+      watchText(this, target, { __proto__: null, subtree: !!asked.subtree, old: !!asked.characterDataOldValue });
+    }
+    disconnect() {
+      mapEach(this.nodes, (_, target) => { dropTextWatcher(this, target); });
+      super.disconnect();
+    }
+    takeRecords() { return super.takeRecords(); }  // zone.js copies only the members that `for in` finds on this class.
+  };
 
   // A repeatable sequence, so that the same page gives the same output. Never use it for a secret.
   let randomState = 0x2545f491;
