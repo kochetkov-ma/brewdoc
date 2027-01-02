@@ -133,11 +133,11 @@ while python3 benchmarks/websites/replay.py run --store "$store" --source . --js
 ## How the sealed pages were chosen
 
 [select.mjs](sealed-script-pages/select.mjs) and [page.js](sealed-script-pages/page.js) draw the
-[sealed script pages](sealed-script-pages.md) and pick their facts. The second, third and fourth set use the same two
+[sealed script pages](sealed-script-pages.md) and pick their facts. The second to fifth set use the same two
 files, byte for byte those of the second set's archive. The rules on that page and `round.json` and
-`STRIKES.tsv` beside the program are those of the fourth set. The
-[rules](https://github.com/kochetkov-ma/brewdoc/blob/v0.17.0/benchmarks/websites/sealed-script-pages.md), round and
-strikes of the third set are in version 0.17.0.
+`STRIKES.tsv` beside the program are those of the fifth set, which is sealed and not opened yet. The rules, round and
+strikes of the [third set](https://github.com/kochetkov-ma/brewdoc/blob/v0.17.0/benchmarks/websites/sealed-script-pages.md) are in version 0.17.0, those of the
+[fourth](https://github.com/kochetkov-ma/brewdoc/blob/v0.19.0/benchmarks/websites/sealed-script-pages.md) in version 0.19.0.
 
 The results of the [first](https://github.com/kochetkov-ma/brewdoc/blob/v0.18.0/benchmarks/results/0.13.0/sealed-script-pages/README.md),
 [second](https://github.com/kochetkov-ma/brewdoc/blob/v0.18.0/benchmarks/results/0.14.0/sealed-script-pages/README.md),
@@ -147,13 +147,14 @@ two were in versions 0.13.0 and 0.14.0, which were withdrawn.
 
 The program expects four more files in its folder:
 
-- `rules.json`: a copy of [sealed-script-pages.json](sealed-script-pages.json), which holds the rules of the fourth set.
-  The [copy of the third set](https://github.com/kochetkov-ma/brewdoc/blob/v0.17.0/benchmarks/websites/sealed-script-pages.json) is in version 0.17.0.
+- `rules.json`: a copy of [sealed-script-pages.json](sealed-script-pages.json), which holds the rules of the fifth set.
+  The copies of the [third](https://github.com/kochetkov-ma/brewdoc/blob/v0.17.0/benchmarks/websites/sealed-script-pages.json) and [fourth set](https://github.com/kochetkov-ma/brewdoc/blob/v0.19.0/benchmarks/websites/sealed-script-pages.json) are in versions 0.17.0 and 0.19.0.
 - `round.json`: the answer of drand for the round that the rules name.
 - `tranco/49PKX.csv`: the Tranco list named in the rules.
 - `known-hosts.txt`: the hosts that we knew. We do not publish this list. It is checked against its SHA-256, so the
   program stops without it. The `left-out.json` of the [second](https://github.com/kochetkov-ma/brewdoc/blob/v0.18.0/benchmarks/results/0.14.0/sealed-script-pages/left-out.json),
   [third](../results/0.16.0/sealed-script-pages/left-out.json) and [fourth set](../results/0.18.0/sealed-script-pages/left-out.json) name the 971, 2,092 and 4,625 hosts that it removed.
+  Those of the fifth set follow after its opening.
 
 `npm ci` installs its three packages. `node select.mjs --more 150` makes the first load until 150 more pages have passed
 it, `--second-pass` makes the second one and `--pack FOLDER STRIKES.tsv` writes the set. Run the two passes one after the
