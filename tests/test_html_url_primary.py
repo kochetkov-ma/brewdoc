@@ -394,6 +394,12 @@ def test_a_bare_notice_label_or_login_takes_no_place_of_a_loaded_text(monkeypatc
     crash = new_text(TYPE_ERROR + "\n\nPear 9 EUR\n")
     notices = {
         "error": (WRONG % "<p>Please try again later.</p>", BACK, BACK), "cookie notice": (COOKIE_DIALOG, BACK, BACK),
+        **{"cookie notice and " + name: (COOKIE_DIALOG.replace("Accept all<", text + "<"), new_text(said), page_result(
+            "partial", "javascript_dom", ["notice_only"], said)) for name, text, said in (
+                ("a closed gate", "Gate seven closed. Please accept", "We use cookies on this site. Gate seven closed. Please accept\n"),
+                ("a deadline", "Accept all</p><p>Reservations accepted until May 6.",
+                 "We use cookies on this site. Accept all\n\nReservations accepted until May 6.\n"))},
+        "German cookie notice": (COOKIE_DIALOG.replace("We use cookies on this site. Accept all<", "Wir verwenden Cookies. Alle akzeptieren<"), BACK, BACK),
         "error with a button to retry": (WRONG % "<button>Try again</button>", BACK, BACK),
         "error beside a price": (WRONG % "<p>Pear 9 EUR</p>", price, price),
         "error beside a picture of a price": (WRONG % '<img alt="Pear 9 EUR">', price, price),
