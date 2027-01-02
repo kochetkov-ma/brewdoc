@@ -225,31 +225,41 @@ def test_timing_message_after_a_kill_request_leaves_a_working_watchdog(monkeypat
         "a kill request alone must not leave the parent without a watchdog"
 
 
-def _interrupt():
-    """Act like Ctrl+C."""
+def _interrupt(start=lambda: None):
+    """Act like Ctrl+C, after the start of a thread if there is one."""
+    start()
     raise KeyboardInterrupt
 
 
-@pytest.mark.parametrize("after,ending,expected", [
-    pytest.param([_interrupt], lambda: None, ([(False, False)], ["job"], ["job"], True), id="first-watchdog"),
-    pytest.param([lambda: None, _interrupt], lambda: None, ([(False, False)] * 2, ["job"], ["job"], True), id="watchdog-after-the-timing-message"),
-    pytest.param([_interrupt], _interrupt, ([(True, False)], [], [], False), id="end-of-the-watchdog"),
+def _no_thread(start):
+    """Act like a system that has no thread left."""
+    raise RuntimeError("can't start new thread")
+
+
+STOPPED, REFUSED = ("KeyboardInterrupt", ""), ("BrewdocError", "JS watchdog start failed")
+
+
+@pytest.mark.parametrize("starts,ending,expected", [
+    pytest.param([_interrupt], lambda: None, (STOPPED, [(False, False)], ["job"], ["job"], True), id="first-watchdog"),
+    pytest.param([lambda start: start(), _interrupt], lambda: None, (STOPPED, [(False, False)] * 2, ["job"], ["job"], True), id="watchdog-after-the-timing-message"),
+    pytest.param([_interrupt], _interrupt, (STOPPED, [(True, False)], [], [], False), id="end-of-the-watchdog"),
+    pytest.param([_no_thread], lambda: None, (REFUSED, [(False, False)], ["job"], ["job"], True), id="no-thread-for-the-first"),
+    pytest.param([lambda start: start(), _no_thread], lambda: None, (REFUSED, [(False, False)] * 2, ["job"], ["job"], True), id="no-thread-after-the-timing-message"),
 ])
-def test_interrupt_around_a_watchdog_never_lets_it_hold_the_program_open(monkeypatch, after, ending, expected):
+def test_stop_around_a_watchdog_never_lets_it_hold_the_program_open(monkeypatch, starts, ending, expected):
     from brewdoc import _urljs, htmljs
 
-    # GIVEN a worker that ends when killed and has sent its timing message, and Ctrl+C right after a watchdog has started or as it ends
+    # GIVEN a worker that ends when killed and has sent its timing message, and a watchdog that Ctrl+C meets at its start or end or that gets no thread
     pipe, theirs = Pipe()
     deadline = time.monotonic() + 60
-    timers, killed, closed, steps = [], [], [], iter(after)
+    timers, killed, closed, steps = [], [], [], iter(starts)
 
     class Timer(threading.Timer):
-        """Really start, then run the next step."""
+        """Start as the next step says."""
 
         def start(self):
-            super().start()
             timers.append(self)
-            next(steps)()
+            next(steps)(super().start)
 
     class Event(threading.Event):
         """Run a step before the watchdog hears that it is over."""
@@ -282,6 +292,6 @@ def test_interrupt_around_a_watchdog_never_lets_it_hold_the_program_open(monkeyp
         # WHEN the page is read
         with pytest.raises(BaseException) as stopped:
             htmljs.render("<p>Seats</p>", "https://fixture.test/", lambda request: None, deadline, soft_window=0.1)
-        ended = stopped.type.__name__, ([(timer.is_alive(), timer.is_alive() and not timer.daemon) for timer in timers], killed, closed, pipe.closed)
+        ended = ((stopped.type.__name__, str(stopped.value)), [(timer.is_alive(), timer.is_alive() and not timer.daemon) for timer in timers], killed, closed, pipe.closed)
     # THEN a watchdog that still runs is a daemon, which no program waits for, and else the worker, its job and its channel are gone
-    assert ended == ("KeyboardInterrupt", expected), "an interrupt must not leave a watchdog that holds the program open"
+    assert ended == expected, "neither an interrupt nor a missing thread may leave a watchdog that holds the program open"

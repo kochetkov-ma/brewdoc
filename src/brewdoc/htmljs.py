@@ -498,12 +498,17 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
         stop = threading.Event()
         watchdog = threading.Timer(max(0, recovery_deadline - time.monotonic()), lambda: expire(stop))
         watchdog.daemon = True  # An interrupt inside `end` can leave it running, and the program must not wait for it.
+        def start():
+            try:
+                watchdog.start()
+            except RuntimeError as exc:  # The system has no thread left.
+                raise BrewdocError('JS watchdog start failed') from exc
         def end():
             stop.set()  # First, else the join can hang.
             watchdog.cancel()
             with contextlib.suppress(RuntimeError):  # A timer that never started cannot be joined.
                 watchdog.join()
-        return watchdog.start, end
+        return start, end
     start_watchdog, end_watchdog = watch()
     try:
         start_watchdog()
