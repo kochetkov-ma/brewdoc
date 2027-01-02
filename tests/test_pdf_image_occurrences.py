@@ -217,6 +217,8 @@ CUT = GOOD + b"\xf4 "
 # file, limits, (text of each page, broken streams that the gap names)
 CROWDED = {
     "broken-stream-on-16-pages": (_book([4] * 16 + [5], CUT, WORDS % b"Last" + CUT), None, ([(17, "Last\n")], {4, 5})),
+    "broken-filter-on-16-pages": (
+        _book([4] * 16 + [5], _picture(b"0g02>", b"/F /AHx "), WORDS % b"Last" + CUT), None, ([(17, "Last\n")], {4, 5})),
     "broken-form-on-8-pages": (_book([4] * 8 + [5], b"/A Do ", WORDS % b"Last" + CUT, CUT), None, ([(9, "Last\n")], {5, 6})),
     "pictures-above-the-report-limit": (
         _book([4, 5, 5], WORDS % b"First" + GOOD * 200 + _picture(b"0g02>", b"/F /AHx "), WORDS % b"Later"),

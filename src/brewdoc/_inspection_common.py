@@ -278,8 +278,11 @@ class InspectionContext:
             self._failed.add(key)
             original = self.coverage.get(key)
             locations = original["locations"][:] if original else []
-            if location not in locations and len(locations) < 16:
-                locations.append(json.loads(json_bytes(location)))
+            if location not in locations:
+                if len(locations) == 16:
+                    _free_place(locations, location)
+                if len(locations) < 16:
+                    locations.append(json.loads(json_bytes(location)))
             text = reason[:1024]
             if (original and original["reason"] != "inspection pending"
                     and original["status"] in ("partial", "unavailable")):
@@ -334,6 +337,23 @@ class InspectionContext:
                                "total_elements": self.zip_budget.total_elements,
                                "total_characters": self.zip_budget.total_characters}},
                            "exhausted": self.exhausted}}
+
+
+def _pdf_object(location: dict) -> tuple | None:
+    """Identify the source row of a PDF object, whatever page or path names it."""
+    return (tuple(map(location.get, ("object_id", "generation", "revision_id", "xref_entry_start")))
+            if location.get("kind") == "pdf" and "object_id" in location else None)
+
+
+def _free_place(locations: list[dict], location: dict) -> None:
+    """Drop the last repeated place of a PDF object when a full list lacks the object of this location."""
+    listed, wanted = [_pdf_object(item) for item in locations], _pdf_object(location)
+    if wanted is None or wanted in listed:
+        return
+    for index in range(len(listed) - 1, 0, -1):
+        if listed[index] is not None and listed[index] in listed[:index]:
+            del locations[index]
+            return
 
 
 def _suffix(name: str) -> str:
