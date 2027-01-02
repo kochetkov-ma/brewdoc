@@ -96,13 +96,13 @@ The receipt of [calamine-inventory-table.xlsx](../tests/fixtures/xlsx/calamine-i
 | `errors`, `error_count` | Up to 16 problems with [kind](web-javascript.md#why-a-capture-is-partial) and address |
 | `pending` | Open requests, timers, promises |
 | `final_url`, `redirect_count`, `http_status` | Where it led, also an error |
-| `post` | If a script tried a [POST](web-script-reference.md#post-requests) without `--no-allow-post`: `sent` and `not_sent` count different POSTs, `destinations` lists `host` and `path` (percent-encoded, cut at 200 characters). Never query or data |
-| `cookies` | `stored`: cookies of the page at the end, without what scripts wrote after the last request. `sent`: requests with any, without those in `unused_requests`, which can carry cookies too. No names or values. Missing if both are 0 |
+| `post` | If a script tried a [POST](web-script-reference.md#post-requests) without `--no-allow-post`: `sent` and `not_sent` count different POSTs, `destinations` lists `host` and `path` (percent-encoded, cut at 200 characters). No query or data |
+| `cookies` | `stored`: cookies of the page at the end, without what scripts wrote after the last request. `sent`: requests with any, without those in `unused_requests`, which can carry cookies too. No names or values. Missing if both 0 |
 | `unused_requests` | Requests [sent ahead](web-javascript.md#files-loaded-ahead) but unused, with redirects. Missing if 0 |
-| `counts` | `requests` of the whole call, POSTs included. Of the printed page, like `mode` and `pending`: `promise_jobs`, `timer_callbacks`, `null` if unknown |
-| `reload_cookie` | Name of a cookie that [loaded a page again](web-script-reference.md#a-page-that-only-sets-a-cookie) |
+| `counts` | `requests` of the whole call, with POSTs. Of the printed page, as `mode` and `pending`: `promise_jobs`, `timer_callbacks`, `null` if unknown. Without scripts leaving only a title |
+| `reload_cookie` | Cookie that [loaded a page again](web-script-reference.md#a-page-that-only-sets-a-cookie) |
 | `render_js`, `mode` | Chosen script mode, what ran |
-| `charset`, `charset_source` | Character set and where it was named |
+| `charset`, `charset_source` | Character set, where named |
 | `tls_verified`, `private_allowed` | `false` with `--insecure`, `true` with `--allow-private`, else missing |
 | `refusal_stage`, `challenge` | Step that refused, and the captcha or login, also on a page that was read |
 

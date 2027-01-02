@@ -23,7 +23,7 @@ By default and with `--render-js auto` one of these is enough:
 - It has under 200 visible characters and an empty `#root`, `#app`, `#__next` or `#__nuxt`.
 - The main section (without one, the page) has under 200 characters, and an inline script fills an empty or `Loading…` container.
 - The main section holds only a loading message and a script file is linked, or it is empty and a module or deferred script is.
-- A page prints nothing without its scripts, or a short one writes with `document.write`.
+- Without scripts a page prints at most its `<title>`, or a short one uses `document.write`.
 - The page has no readable text outside menu and footer, or only `Loading…` or `Please wait`, and links a script file that is no known tracker, imports a module or opens an address. A `<title>` in the body, `<noscript>` in the head and text for screen readers cut to 1 by 1 pixel do not count. If scripts bring nothing better, it is `partial`.
 - Short page: The main section has under 300 characters, an empty `div`, list, section or table with an `id` or `class`, and a script file that is no known tracker. Or it has under 1,000 characters and a loading text or a part marked `aria-busy="true"`. Or the page has under ten words, no number, and an inline script that opens an address: with a script file or module it has little text. Without one, a page that says only `If you are not redirected automatically, follow the link` also counts, and only a page with content replaces it. That link's address is then not printed.
 - Page with little text: It is not short, the main section has under 400 characters, or under 1,500 and ten such empty places, the page under 20,000 and 10,000 tags (`<` in its HTML), and such a script file.

@@ -557,7 +557,8 @@ def test_scripts_of_a_page_that_hides_itself_run_only_if_nothing_else_can_be_pri
         "data": (HIDE % "body" + data + "<p>Fig 5 EUR</p>" + boot, "auto", 200, (0, PEAR, "scripts_not_started", False)),
         "data behind a check in noscript": ("<noscript>%s</noscript>" % HIDE % "body" + data + check + boot, "auto", 200, (
             0, PEAR, "scripts_not_started", False)),
-        "title": ("<title>Shop</title>" + HIDDEN % "body" + boot, "auto", 200, (0, "Shop\n", "scripts_not_started", False)),
+        "title and description": ('<title>Shop</title><meta name="description" content="Fruit">' + HIDDEN % "body" + boot, "auto", 200, (
+            0, "Shop\n\nFruit\n", "scripts_not_started", False)),
         "error status": (HIDDEN % "body" + boot, "auto", 403, (1, "URL HTTP status refused: 403", "scripts_not_started", False)),
         "captcha": (HIDE % "body" + CAPTCHA + boot, "auto", 200, (
             1, "URL page has no readable text, only a captcha or bot check: hcaptcha", "captcha", False)),
@@ -579,6 +580,41 @@ def test_scripts_of_a_page_that_hides_itself_run_only_if_nothing_else_can_be_pri
     found, expected = outcomes(table, convert)
     # THEN what can be printed stands as before, and no check is answered
     assert found == expected, "only a page without anything to print may run its scripts for that, and never those of a check"
+
+
+@native_supported
+def test_a_title_alone_gives_way_only_to_content_that_scripts_bring(monkeypatch):
+    # GIVEN pages with a title whose body is hidden or short, and what their scripts do
+    page = "<html><head><title>%s</title>%s</head><body%s>%s<script>%s</script></body></html>"
+    price, show = "<p>Pear 8 EUR</p>", 'document.body.removeAttribute("hidden");document.body.style.display="block";'
+    wait, check = show + 'document.body.textContent="%s"', "<h1>Checking your browser</h1>"
+    title, noscript = (0, "Shop\n", "scripts_not_started", True), "<noscript>%s</noscript>" % HIDE % "body"
+    table = {
+        "hidden in noscript": (page % ("Shop", noscript, "", price, "1"), "auto", (0, PEAR, None, False)),
+        "hidden by a style": (page % ("Shop", HIDE % "body", "", price, show), "auto", (0, PEAR, None, False)),
+        "hidden by an attribute": (page % ("Shop", "", " hidden", price, show), "auto", (0, PEAR, None, False)),
+        "check in the hidden body": (page % ("Just a moment...", HIDE % "body", "", check, show), "auto", (
+            0, "Just a moment...\n", "scripts_not_started", True)),
+        "scripts bring nothing": (page % ("Shop", HIDE % "body", "", price, "1"), "auto", title),
+        "scripts fail": (page % ("Shop", HIDE % "body", "", price, "throw 1"), "auto", title),
+        "scripts leave a loading label": (page % ("Shop", HIDE % "body", "", price, wait % "Loading..."), "auto", title),
+        "scripts leave an error": (page % ("Shop", HIDE % "body", "", price, wait % "Something went wrong"), "auto", title),
+        "scripts must not run": (page % ("Shop", HIDE % "body", "", price, show), False, (0, "Shop\n", None, True)),
+        "short line in sight": (page % ("Shop", "", "", price, wait % "Fig"), "auto", (0, PEAR, "scripts_not_started", True))}
+
+    def convert(body, mode):
+        """Return exit code, text, first cause and whether output and receipt are those of a page whose scripts Auto leaves out."""
+        serve(htmlurl, monkeypatch, {URL: page_hop(body)})
+        result = rendering_result(htmlurl._run_url(URL, render_js=mode, body_only=True))
+        with monkeypatch.context() as patch:
+            patch.setattr(htmlurl, "_may_fill", lambda *_: False, raising=False)
+            left_out = rendering_result(htmlurl._run_url(URL, render_js=mode, body_only=True))
+        return result[0], result[2], (result[1]["acquisition"]["first_cause"] or {}).get("kind"), result == left_out
+
+    # WHEN each is converted in the real engine
+    found, expected = outcomes(table, convert)
+    # THEN only content takes the place of the title, and nothing else changes output or receipt
+    assert found == expected, "a title stands for a page only until its scripts bring content, and never gives way to less"
 
 
 @native_supported

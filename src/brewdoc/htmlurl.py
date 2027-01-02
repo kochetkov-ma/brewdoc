@@ -31,10 +31,10 @@ from brewdoc._urljs.causes import cause, spent_budget
 from brewdoc._urllead import _guarded_reload, leads_on, words_stay
 from brewdoc._urlmedia import _BLANKS, _MEDIA, _TEXT, _media_suffix, _media_type, _page_source, _plain_text, _runs_scripts
 from brewdoc._urlnet import _Connections
-from brewdoc._urlnotice import only_notice
+from brewdoc._urlnotice import holds_content, only_notice
 from brewdoc._urlpage import (_EMBEDDED_TEXT_LIMIT, _TRACKERS, PageCheck, _captcha_refusal, _covers_check, _lacks_text, _no_text_refusal,
                               _page_base, _page_parts, _page_refusal, _quiet, _runnable_scripts, _says_little, _sheet_url, _shows_loading,
-                              _snapshot, _status_refusal, _without_fallback_style)
+                              _snapshot, _status_refusal, _without_fallback_style, _without_title)
 from brewdoc._urlpolicy import (_DEFAULT_TIMEOUT, _REDIRECTS, QUOTA_LABELS, URLPolicyError, URLResourceError, URLTimeoutError,
                                 _display_url, _error, _failed_again, _own_host, _request_key, _script_kind, _validate_url)
 from brewdoc._urlreceipt import (_FACTS, _RECEIPT_ERROR_LIMIT, _RUN, Evidence, Failed, Rescued, _acquisition, _facts, _inert_fields, _listed,
@@ -363,10 +363,11 @@ def _uncover(record: PageRecord) -> bool:
 
 
 def _may_fill(call: Call, loaded: Loaded) -> bool:
-    """Tell whether scripts that Auto left out may fill a page of which nothing can be printed, also no data or label."""
+    """Tell whether scripts that Auto left out may fill a page of which nothing but its title can be printed, also no data or label."""
     states = [state for page in call.chain.pages for state in page.states]
     return (loaded.render_js == "auto" and loaded.check.kind is None and not loaded.check.solving and _runnable_scripts(loaded.source)
-            and not any(state.too_deep for state in states) and next(_urlchoice.printable_states(states, call.deadline), None) is None
+            and not any(state.too_deep for state in states)
+            and next(_urlchoice.printable_states([replace(state, html=_without_title(state.html)) for state in states], call.deadline), None) is None
             and not _covers_check(loaded.source, loaded.url))
 
 
@@ -737,7 +738,7 @@ def _read_page(call: Call, arrival: Arrival) -> Outcome:
     chain, acquisition, jar = call.chain, copy.deepcopy(call.receipt), call.chain.cookies
     known = Evidence(scripted=call.options.render_js == "always", repeated=arrival.repeated)
     suffix, unsure = ".html", arrival.left.unsure
-    final_url = record = ran = other = None  # `other`: the failure of the page to which this one led.
+    final_url = record = ran = other = titled = None  # `other`: the failure of the page to which this one led.
     try:
         response = _arrive(call, arrival)
         final_url, notes = response["final_url"], response.setdefault("notes", set())
@@ -791,13 +792,22 @@ def _read_page(call: Call, arrival: Arrival) -> Outcome:
                 known.picked = picked._replace(view=None)
                 printable = _page_printable(call, arrival, loaded, ran, followed, picked, acquisition, known)
                 if printable is None:  # No page is called empty before its scripts ran once.
+                    if record.states[0].labels():  # The scripts work on a copy, and only content takes the place of the title.
+                        titled = record, chain.pages, copy.copy(call.usage), jar.copy()  # Its POSTs stay shared and told.
+                        record = copy.deepcopy(record)
+                        chain.pages = [record if page is titled[0] else page for page in chain.pages]
+                        known, acquisition, arrival = record.known, record.receipt, arrival._replace(left=Left(frozenset({""})))
                     _uncover(record)
                     loaded = loaded._replace(source=record.states[0].html, check=replace(loaded.check, kind="shell", empty=True))
             del picked  # With all snapshots of the page.
+            if titled and not holds_content(printable.snapshot, loaded.url):
+                raise _no_text_refusal(loaded.source, rendered=True)
         known.unsure = unsure
         call.stage = "conversion"
         outcome = _convert(call, acquisition, known, printable)
         if outcome[0] and chain.pages and acquisition["refusal_stage"] != "output":
+            if titled:
+                raise BrewdocError(outcome[1]["reason"])
             if record is None:
                 chain.pages[-1].causes.append(("redirect_stopped", final_url))
             else:
@@ -805,6 +815,9 @@ def _read_page(call: Call, arrival: Arrival) -> Outcome:
             outcome = not arrival.redirects and rescue(call, acquisition, call.stage, outcome[1]["reason"]) or outcome
     except (BrewdocError, OSError, ValueError, ImportError) as exc:
         picked = None  # Like the frames of the traceback it holds snapshots, and the rescue makes its own.
+        if titled:  # As if its scripts had not run.
+            record, chain.pages, call.usage, jar = titled
+            known, acquisition, ran, exc = record.known, record.receipt, None, _no_text_refusal(record.states[0].html, rendered=False)
         outcome = _failed(call, arrival, acquisition, known, exc.with_traceback(None), record, final_url, suffix, ran and ran.stopped)
     if outcome[0] and other and acquisition["refusal_stage"] != "output":
         return other  # Nothing of either page can be printed, and a reader would see the second one.

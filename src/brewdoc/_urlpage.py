@@ -1147,6 +1147,14 @@ def _without_fallback_style(html: str) -> str:
     return parser.html if styled else html
 
 
+def _without_title(html: str) -> str:
+    """Return a page without its title, to ask what else of it can be printed."""
+    parser = htmltext.LexborHTMLParser(html)
+    for node in parser.css("head title"):
+        node.decompose()
+    return parser.html or ""
+
+
 def _covers_check(html: str, url: str) -> bool:
     """Tell whether a page holds a login, or the words or the box of a check, however it hides them."""
     parser = htmltext.LexborHTMLParser(html)
