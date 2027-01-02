@@ -1773,32 +1773,39 @@ def test_auto_without_a_started_engine_shows_the_page_in_doubt(htmlurl, monkeypa
 
     placeholder = '<main><p>Loading...</p></main><script src="app.js"></script>'
     hidden = '<noscript><style>body{display:none}</style></noscript><p>Pear 8 EUR</p><script src="app.js"></script>'
-    absent = lambda: htmljs.JSUnavailableError("JS runtime unavailable")
-    table = {"empty root": (HN_SHELL, absent, ("This page will only work with JavaScript enabled\n", ["javascript_unavailable"], None)),
-             "placeholder": (placeholder, absent, ("Loading...\n", ["javascript_unavailable"], None)),
-             "text hidden without scripts": (hidden, absent, ("Pear 8 EUR\n", ["javascript_unavailable"], None)),
-             "placeholder without time": (placeholder, lambda: htmlurl.URLTimeoutError("startup deadline"),
-                                          ("Loading...\n", ["initial_html_timeout_fallback", "content_not_confirmed"], None))}
+    titled = '<title>Arrivals</title><body hidden><p>Fare 7 EUR</p><script>1</script></body>'
+    absent, late = lambda: htmljs.JSUnavailableError("JS runtime unavailable"), lambda: htmlurl.URLTimeoutError("startup deadline")
+    causes = [UNSTARTED | {"kind": "limit", "name": "time"}, UNSTARTED]
+    table = {"empty root": (HN_SHELL, absent, ("This page will only work with JavaScript enabled\n", ["javascript_unavailable"], None, [UNSTARTED])),
+             "placeholder": (placeholder, absent, ("Loading...\n", ["javascript_unavailable"], None, [UNSTARTED])),
+             "text hidden without scripts": (hidden, absent, ("Pear 8 EUR\n", ["javascript_unavailable"], None, [UNSTARTED])),
+             "placeholder without time": (placeholder, late, (
+                 "Loading...\n", ["initial_html_timeout_fallback", "content_not_confirmed"], None, causes)),
+             "title without time": (titled, late, (
+                 "Arrivals\n", ["initial_html_timeout_fallback", "content_not_confirmed", "labels_only"], None, causes))}
 
     def started(html, make):
-        """Return the outcome and requests of one page."""
+        """Return the outcome of one page, what the receipt says of its scripts and the requests."""
         calls = serve(htmlurl, monkeypatch, {PAGE: page_hop(html)})
         monkeypatch.setattr(htmljs, "_check_runtime", failing(lambda: make()))
-        return *printed_in_doubt(htmlurl._run_url(PAGE, render_js="implicit", body_only=True)), calls
+        result = htmlurl._run_url(PAGE, render_js="implicit", body_only=True)
+        said = result[1]["acquisition"]
+        return *printed_in_doubt(result), said["causes"], said["mode"], said["engine"], said["counts"], calls
 
     # WHEN Auto detects the missing content
     found, facts = outcomes(table, started)
-    # THEN each shows what it has in doubt, and nothing is requested twice
-    assert found == {name: (0, *fact, [PAGE]) for name, fact in facts.items()}, "a placeholder must not pass for content"
+    # THEN each shows what it has in doubt, no receipt claims a run, and nothing is requested twice
+    none = {"requests": 1, "promise_jobs": 0, "timer_callbacks": 0}
+    assert found == {name: (0, *fact, "static", None, none, [PAGE]) for name, fact in facts.items()}, "a placeholder must not pass for content"
 
 
 @pytest.mark.parametrize("failure,expected", [
     (lambda js, url: js.JSUnavailableError("unsupported runtime"),
-     (0, "Opening hours\n", "partial", "static_html", "javascript_unavailable", True)),
+     (0, "Opening hours\n", "partial", "static_html", "javascript_unavailable", True, "static", None)),
     (lambda js, url: url.URLTimeoutError("startup deadline"),
-     (0, "Opening hours\n", "partial", "initial_html_timeout_fallback", "initial_html_timeout_fallback", True)),
+     (0, "Opening hours\n", "partial", "initial_html_timeout_fallback", "initial_html_timeout_fallback", True, "static", None)),
     (lambda js, url: BrewdocError("engine identity differs"),
-     (0, "Opening hours\n", "partial", "static_html", "javascript_unavailable", True)),
+     (0, "Opening hours\n", "partial", "static_html", "javascript_unavailable", True, "static", None)),
 ], ids=["unavailable", "deadline", "integrity"])
 def test_auto_preserves_useful_static_text_when_the_engine_does_not_start(
         htmlurl, monkeypatch, failure, expected):
@@ -1813,9 +1820,9 @@ def test_auto_preserves_useful_static_text_when_the_engine_does_not_start(
     # WHEN the engine fails after the complete HTML arrives
     code, line, text = rendering_result(htmlurl._run_url(PAGE, render_js="implicit", body_only=True))
     capture = line["acquisition"]
-    # THEN the text stands, and the partial result names the failure and carries a warning
+    # THEN the text stands, and the partial result names the failure, carries a warning and claims no run
     assert (calls, code, text, capture["capture_status"], capture["snapshot"]["kind"],
-            capture["errors"][0]["category"], line["reason"].endswith(PARTIAL_NOTICE)) == (
+            capture["errors"][0]["category"], line["reason"].endswith(PARTIAL_NOTICE), capture["mode"], capture["engine"]) == (
         [PAGE], *expected,
     ), "Auto must preserve usable HTML whatever stops the engine"
 

@@ -370,6 +370,24 @@ def test_pieces_of_a_large_body_share_the_time_of_one_request(monkeypatch):
     assert steps == [10.0, 16384, 9.0, 16384, 8.0, 7232], "a slow server must not get the whole time again for each piece"
 
 
+def test_last_wait_for_a_silent_file_is_only_as_long_as_its_silence(monkeypatch):
+    # GIVEN a load that waits in vain, each time a little longer than it asked for
+    now, waits = [100.0], []
+
+    def wait(*_):
+        """Let the time pass."""
+        now[0] += waits[-1] + 0.0625
+        raise TimeoutError
+
+    monkeypatch.setattr(htmlurl.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(_urlnet, "_WAIT_SLICE", 0.25)
+    # WHEN it may be silent for one second of its ten
+    with pytest.raises(TimeoutError):
+        _urlnet._in_slices(types.SimpleNamespace(settimeout=waits.append), 110.0, types.SimpleNamespace(check=lambda: None), wait, silence=1)
+    # THEN the last wait ends with that second
+    assert waits == [0.25, 0.25, 0.25, 0.0625], "a byte after the limit must not save a silent file"
+
+
 @pytest.mark.parametrize("answers,expected", [
     ([(PUBLIC,), ("10.0.0.5",)], ([(PUBLIC,)] * 8, 1)),
     ([BrewdocError("URL DNS resolution failed"), (PUBLIC,), ("10.0.0.5",)], ([(PUBLIC,)] * 7 + ["URL DNS resolution failed"], 2)),
@@ -879,6 +897,12 @@ def test_bytes_of_an_oversized_data_answer_count_against_the_total(monkeypatch, 
     assert (found, usage.accepted_requests, usage.decoded_bytes) == expected, "failed answers must not be free of charge"
 
 
+def named(file, media):
+    """Return the answer that packs a gzip file once more for the way, under this type."""
+    return answer(gzip.compress(file), "Content-Encoding: gzip").replace(b"text/plain", media.encode(), 1)
+
+
+GZIP_OF_TEXT, GZIP_OF_DATA = gzip.compress(b"twice", mtime=0), gzip.compress(b"\0\0\0\0\2\xff\xe9", mtime=0)
 EMPTY_BLOCKS = gzip.compress(b"")[:10] + b"\0\0\0\xff\xff" * 100 + b"\3\0" + bytes(8)
 COUNTED = {  # name: (raw answer, result, bytes that count)
     "bad-last-chunk": (CHUNKED + b"384\r\n%s\r\nzz\r\n" % (b"x" * 900), FAILED, 900),
@@ -890,6 +914,9 @@ COUNTED = {  # name: (raw answer, result, bytes that count)
                                  len(gzip.compress(gzip.compress(b"twice")[:-4]))),
     "packed-twice-to-nothing": (answer(gzip.compress(EMPTY_BLOCKS), "Content-Encoding: gzip"), "", len(EMPTY_BLOCKS)),
     "packed-in-two-members": (answer(gzip.compress(b"x" * 65537) + gzip.compress(b"two"), "Content-Encoding: gzip"), "x" * 65537 + "two", 65540),
+    "gzip-file-by-its-type": (named(GZIP_OF_TEXT, "application/gzip"), GZIP_OF_TEXT.decode("latin-1"), len(gzip.compress(GZIP_OF_TEXT))),
+    "gzip-file-by-its-data": (named(GZIP_OF_DATA, "application/octet-stream"), GZIP_OF_DATA.decode("latin-1"), len(gzip.compress(GZIP_OF_DATA))),
+    "packed-twice-under-a-type-of-data": (named(GZIP_OF_TEXT, "application/octet-stream"), "twice", len(gzip.compress(GZIP_OF_TEXT))),
     "packed-nothing": (answer(EMPTY_BLOCKS, "Content-Encoding: gzip"), "", len(EMPTY_BLOCKS)),
 }
 
@@ -903,7 +930,7 @@ def test_every_received_byte_counts_whatever_ends_the_answer(monkeypatch, raw, r
     # WHEN it is requested twice
     for index in range(2):
         try:
-            found.append(_urlfetch._fetch("%s/%d" % (A, index), kind="api", **request_state(usage=usage, connections=connections))["body"].decode())
+            found.append(_urlfetch._fetch("%s/%d" % (A, index), kind="api", **request_state(usage=usage, connections=connections))["body"].decode("latin-1"))
         except BrewdocError as exc:
             found.append(str(exc))
     # THEN the second one exceeds the total
@@ -1452,6 +1479,20 @@ def held_up(monkeypatch, phase, begun):
         begun.set()
         handshake(stream, *block)
 
+    def full(_url, _address, deadline, *_load):
+        """Connect to a server that takes no byte of the request."""
+        ours.setblocking(False)
+        for size in (65536, 1):
+            with contextlib.suppress(BlockingIOError):
+                while True:
+                    ours.send(bytes(size))
+        connection = http.client.HTTPConnection("a.test")
+        connection.sock = ours
+        ours.settimeout(deadline - time.monotonic())
+        return connection
+
+    if phase == "send":
+        monkeypatch.setattr(_urlnet, "_connect", full)
     if phase in ("read", "read-tls"):
         monkeypatch.setattr(server.arrived, "release", begun.set)
     if phase in ("connect", "handshake"):
@@ -1902,7 +1943,7 @@ def test_silence_behind_a_redirect_is_remembered_only_for_the_address_that_was_a
 
 
 @pytest.mark.parametrize("early", [False, True], ids=["direct", "ahead"])
-@pytest.mark.parametrize("phase", ["lookup", "connect", "handshake", "read", "read-tls"])
+@pytest.mark.parametrize("phase", ["lookup", "connect", "handshake", "send", "read", "read-tls"])
 def test_silence_ends_a_file_in_every_phase_but_no_data(monkeypatch, phase, early):
     # GIVEN a server that says nothing in one phase
     monkeypatch.setattr(_urlnet, "_SILENCE_LIMIT", 0.2, raising=False)

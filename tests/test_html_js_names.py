@@ -129,6 +129,7 @@ NAMES = {
         "new InputEvent('x',{data:'a',inputType:'insertText'}).data])",
         [[0, "", False], True, 7, 3, True, True, 4, True, "y", 5,
          [["TypeError", name, True, True, "[object %s]" % name] for name in ("CustomEvent", "InputEvent")], "a"]),
+    "custom-events-with-an-own-detail": ("class Own extends CustomEvent{#kept=12;set detail(value){}get detail(){return this.#kept}}out([new Own('x').detail,new Own('x',{detail:3}).detail])", [12, 12]),
     # Sentry wraps the listeners of a class only if it has own ones.
     "parent-class-of-requests": ("const K=XMLHttpRequestEventTarget;window.XMLHttpRequestEventTarget=class{};const x=new XMLHttpRequest();window.XMLHttpRequestEventTarget=K;"
         "out([[x,x.upload].map(o=>o instanceof K&&o instanceof EventTarget),K.name,K.prototype.hasOwnProperty('addEventListener'),Object.keys(K.prototype)])",
@@ -352,6 +353,16 @@ DOM_REPAIRS = {
         "o.observe(p,all);return o};document.body.append(p);watch();const taken=watch(),ended=watch(),again=watch();t.data='1';p.append(document.createElement('i'));p.setAttribute('title','x');t.data='2';"
         "const held=taken.takeRecords().length;ended.disconnect();again.disconnect();again.observe(t,{characterData:true});t.data='3';setTimeout(()=>out([held,seen]),9)",
         [4, [["characterData", "childList", "attributes", "characterData", "characterData"], ["characterData"], ["characterData"]]]),
+    # A repeated `observe` keeps the place of an observer, and a promise made between two changes runs after all calls.
+    "observers-called-together-in-the-order-of-their-making": (TEXTS + "const q=document.createElement('p'),all={childList:true,attributes:true,characterData:true,subtree:true};let wrote=0;const "
+        "make=name=>new MutationObserver(records=>{seen.push(name+records.map(r=>r.type[0]));if(name==='b'&&!wrote++)t.data='again'}),[a,b,c,d]=['a','b','c','d'].map(make);d.observe(q,all);c.observe(p,all);b.observe(p,all);a.observe(p,all);"
+        "c.observe(p,all);b.observe(p,{characterData:true,subtree:true});q.title='x';Promise.resolve().then(()=>seen.push('job'));p.title='x';t.data='1';p.append('y');"
+        "a.observe(q,all);setTimeout(()=>out(seen),9)",
+        ["aa,c,c", "bc", "ca,c,c,c", "da", "job", "ac", "bc"]),
+    "class-name-after-a-page-took-clear-away": ("const p=document.createElement('p');p.className='old one';DOMTokenList.prototype.clear=()=>{};p.className='new';out([p.className,p.classList.length])", ["new", 1]),
+    # The conversion runs code of the page, which can write the same text.
+    "text-changes-by-a-conversion-that-writes": (TEXTS + "const o=new MutationObserver(()=>{});o.observe(t,{characterDataOldValue:true});for(const name of ['data','nodeValue','textContent'])"
+        "t[name]={toString(){t.data=name;return 'end'}};out([o.takeRecords().map(r=>r.oldValue),t.data])", [["abcd", "data", "end", "nodeValue", "end", "textContent"], "end"]),
     # tiny-slider inserts a size that it does not know. Browsers skip the empty declaration and refuse only a broken rule.
     "style-rule-with-an-empty-value": ("const {sheet}=document.head.appendChild(document.createElement('style')),seen=[],add=(owner,rule,index)=>{try{owner.insertRule(rule,index);"
         "seen.push(owner.cssRules[0].cssText)}catch(e){seen.push(e.name)}};for(const rule of ['#a > .b{font-size:;}','a{;;color:;}','a{color:;margin:0}','a{content:\"; b:;\";color:;}','a{src:url(data:a;;b);color:;}',"
@@ -1262,9 +1273,13 @@ ONE_CLASS = {
     "other-selectors-and-errors": ("d.append(make('e','a:b'),make('f','a b'),make('g','\u00fc'));const said=work=>{try{return work()?.id??null}catch(e){return e.name+e.message}};"
         "for(const s of ['abc>>.x','div > > .missing','.','..a','','.1a','.--a','.a\\n','.a\\\\:b','.a,.b',' .a ','.a.b','b:not(.a)','.\u00fc',['.a'],undefined])seen.push(said(()=>d.querySelector(s))===said(()=>d.querySelectorAll(s)[0]));"
         "out([seen.indexOf(false),said(()=>d.querySelector('.a\\\\:b')),said(()=>d.querySelector('.\u00fc')),said(()=>d.querySelector('abc>>.x')).length>9])", [-1, "e", "g", True]),
-    # The test page has no document type. Letters count all the same, and every space of a pattern parts two classes.
+    # The test page has no document type. Letters count all the same, and only the spaces of HTML part two classes.
     "letters-and-spaces": ("for(const held of ['a','b\\ta','b\\na c','b\\u00a0a','ba','a-b']){const e=make('e',held);e.setAttribute('class',held);d.append(e);seen.push(at(d,'a'),at(d,'A'));e.remove()}out(seen)",
-        ["e", None] * 4 + [None, None] * 2),
+        ["e", None] * 3 + [None, None] * 3),
+    "nonbreaking-space-in-a-name": ("const host=document.createElement('div'),name='b\u00a0a',told=e=>[e.className.baseVal??e.className,e.getAttribute('class'),[...e.classList],e.cloneNode().classList.length,e.matches('.a'),"
+        "e.matches('[class~=\"'+name+'\"]')];host.innerHTML='<i class=\"b&nbsp;a c\"></i><svg class=\"b&nbsp;a c\"></svg><i class=\"c&#12;a\"></i>';const [i,s,f]=host.children;i.classList.add('d');"
+        "f.id='f';out([told(i),[...s.classList],s.matches('.a'),at(host,'a'),[name,'a','c a'].map(n=>host.getElementsByClassName(n).length)])",
+        [["b\u00a0a c d", "b\u00a0a c d", ["b\u00a0a", "c", "d"], 3, False, True], ["b\u00a0a", "c"], False, "f", [2, 1, 1]]),
     "every-kind-of-root": ("const parse=(text,type)=>new DOMParser().parseFromString(text,type),html=parse('<p></p>','text/html'),xml=parse('<r/>','text/xml'),host=make('h','');"
         "for(const [root,into] of [[d,d],[document.createElementNS('http://www.w3.org/2000/svg','g')],[document,document.body.appendChild(make('m','','div'))],[html,html.body],[xml,xml.documentElement],"
         "[document.createDocumentFragment()],[host.attachShadow({mode:'open'})]]){const to=fill(into??root),e=to.ownerDocument.createElement('i');seen.push(at(root));e.setAttribute('id','e');e.setAttribute('class','x');to.append(e);"

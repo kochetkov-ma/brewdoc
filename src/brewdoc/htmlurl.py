@@ -228,17 +228,17 @@ def _convert(call: Call, acquisition: dict, known: Evidence, printable: Printabl
         code, receipt, markdown = service._run(
             path, options.out, article=options.article and marked_up, body_only=options.body_only, links=options.links or not marked_up,
             _inspection_source={key: acquisition[key] for key in ("snapshot", "requested_url", "final_url")}, _content=printable.content)
+    found, failed = sorted(notes), not _succeeded(acquisition["http_status"])
+    if failed:
+        found.append("redirect_stopped" if acquisition["http_status"] in _REDIRECTS else "http_status_error")
+    acquisition.update(verdict(known, rescued, [(category, acquisition["final_url"]) for category in found]))
     if code != 0:
         refusal = conversion_refusal(receipt["reason"])
-        acquisition.update(verdict(known, rescued, refused=True),
-                           refusal_stage="output" if receipt["reason"].startswith("output ") else "conversion")
+        acquisition.update(capture_status="refused", refusal_stage="output" if receipt["reason"].startswith("output ") else "conversion")
         receipt.update(reason=str(refusal), hint=refusal.hint)
         return code, receipt, markdown
-    found = sorted(notes)
-    if not _succeeded(acquisition["http_status"]):
-        found.append("redirect_stopped" if acquisition["http_status"] in _REDIRECTS else "http_status_error")
+    if failed:
         receipt["reason"] += ". HTTP status %d" % acquisition["http_status"]
-    acquisition.update(verdict(known, rescued, [(category, acquisition["final_url"]) for category in found]))
     if acquisition["capture_status"] == "partial":
         receipt["reason"] += ". Partial page capture. Some content may be missing."
     return code, receipt, markdown
@@ -353,13 +353,13 @@ def _refuse(call: Call, acquisition: dict, known: Evidence, exc: Exception, fina
     return EXIT_FAIL, _line(route, False, str(refusal), "url" + suffix, hint=refusal.hint), ""
 
 
-def _uncover(record: PageRecord, blocked: int) -> bool:
+def _uncover(record: PageRecord) -> bool:
     """Take the styles in `<noscript>` off a loaded page and name the check that they hid. Tell whether it had any."""
     state = record.states[0]
     if state.too_deep or (html := _without_fallback_style(state.html)) == state.html:
         return False
     record.states[0] = replace(state, html=html)
-    record.challenge = record.challenge or _urlpage._page_check(html, state.url, (), blocked=blocked).captcha
+    record.challenge = record.challenge or _urlpage._page_check(html, state.url, ()).captcha
     return True
 
 
@@ -376,7 +376,7 @@ def _failed(call: Call, arrival: Arrival, acquisition: dict, known: Evidence, ex
         if not arrival.redirects and (kept := rescue(call, acquisition, stage, str(exc))):
             return kept
         # Only now a text counts that a style in `<noscript>` hides.
-        if not arrival.redirects and record and _uncover(record, _blocked(acquisition["http_status"])) and (
+        if not arrival.redirects and record and _uncover(record) and (
                 kept := rescue(call, acquisition, stage, str(exc))):
             return kept
     return _refuse(call, acquisition, known, exc, final_url, suffix, bool(arrival.redirects))
@@ -406,7 +406,7 @@ def _arrive(call: Call, arrival: Arrival) -> dict:
         htmljs._check_runtime(deadline=call.deadline)
     call.stage = "connect"
     return _urlchain._open_page(arrival.url, deadline=call.deadline, usage=call.usage, connections=call.connections,
-                                chain=call.chain, earlier=arrival.redirects)
+                                chain=call.chain, earlier=arrival.redirects, repeated=arrival.repeated)
 
 
 def _refuse_error_page(call: Call, arrival: Arrival, response: dict) -> None:
@@ -485,11 +485,12 @@ def _with_styles(call: Call, record: PageRecord, loaded: Loaded, jar: CookieJar)
 
 
 def _as_shell(call: Call, loaded: Loaded, record: PageRecord) -> Loaded:
-    """Return a page of which Auto could print only the title as the shell that it is, so that its scripts run. None that covers a check."""
+    """Return a page of which Auto could print only the title as the shell that it is, so that its scripts run.
+    A page that covers a check stays as it is."""
     check, states = loaded.check, [state for page in call.chain.pages for state in page.states]
     if (not check.blank or check.captcha or loaded.led_to or any(state.too_deep for state in states)
             or any(_urlchoice.printable_states([replace(state, html=_without_title(state.html)) for state in states], call.deadline))
-            or _covers_check(loaded.source, loaded.url)):
+            or _covers_check(loaded.source)):
         return loaded
     record.states[0] = replace(record.states[0], html=_without_fallback_style(loaded.source))
     return loaded._replace(source=record.states[0].html, check=replace(check, kind="shell", empty=True))
@@ -509,13 +510,13 @@ def _run_scripts(call: Call, loaded: Loaded, record: PageRecord, jar: CookieJar,
     if not run_scripts:
         return idle
     from brewdoc import htmljs
-    capture = stopped = None
     if loaded.implicit:
         call.stage = "prerequisites"
         try:
             htmljs._check_runtime(deadline=call.deadline)
-        except URLTimeoutError:
-            capture = htmljs._initial_capture(source, 0.0)
+        except URLTimeoutError:  # No script ran: the receipt keeps the fields of a page without.
+            call.stage = "javascript"
+            return idle._replace(capture=htmljs._initial_capture(source, 0.0) | {"counts": {}})
         except BrewdocError as exc:
             absent = isinstance(exc, htmljs.JSUnavailableError)
             stopped = None if absent else _stopped(exc, call.stage)
@@ -543,8 +544,7 @@ def _run_scripts(call: Call, loaded: Loaded, record: PageRecord, jar: CookieJar,
         final_url, call.usage, call.connections, jar, loaded.redirects, soft_end=call.started + call.soft_window,
         deadline=call.deadline, timeout=call.timeout, allow_post=call.options.allow_post, kept=kept, named=named,
         is_tracker=lambda host: spared and not _own_host(host, own) and _TRACKERS.search(host) is not None)
-    if capture is None:
-        capture, stopped = _render(call, loaded, record, requests)
+    capture, stopped = _render(call, loaded, record, requests)
     known.repeated = known.repeated or requests.repeated
     return Ran(check, requests.withheld, capture, stopped, requests.asked, requests.unanswered)
 
@@ -684,7 +684,7 @@ def _choose_state(call: Call, loaded: Loaded, ran: Ran, followed: Followed, run:
     return picked
 
 
-def _refused(picked: Refusal, loaded: Loaded, ran: Ran, followed: Followed, engine: dict | None) -> Exception:
+def _refused(picked: Refusal, loaded: Loaded, ran: Ran, followed: Followed) -> Exception:
     """Return the error of a page of which nothing is printed."""
     if picked.check.kind == "login":
         return _page_refusal("login")
@@ -694,9 +694,9 @@ def _refused(picked: Refusal, loaded: Loaded, ran: Ran, followed: Followed, engi
         return _error("URL page shows only %s after its scripts", "no_readable_text", BrewdocError, picked.notice)
     if ran.stopped:
         return ran.stopped
-    if loaded.implicit and engine is None:
+    if loaded.implicit and ran.capture is None:
         return _error("URL page needs JavaScript and the engine is unavailable", "prerequisites")
-    return followed.opened or _page_refusal(picked.check.kind, rendered=engine is not None)
+    return followed.opened or _page_refusal(picked.check.kind, rendered=ran.capture is not None)
 
 
 def _page_printable(call: Call, left: Left, loaded: Loaded, ran: Ran, followed: Followed, picked: Choice, acquisition: dict,
@@ -715,7 +715,7 @@ def _page_printable(call: Call, left: Left, loaded: Loaded, ran: Ran, followed: 
             raise ran.stopped
         if captcha := check.captcha or picked.dropped or known.led_to or known.withheld:
             raise _captcha_refusal(captcha)
-        raise followed.opened or _no_text_refusal(view.html, rendered=acquisition["engine"] is not None)
+        raise followed.opened or _no_text_refusal(view.html, rendered=ran.capture is not None)
     if left.words and check.asks:  # A check takes the place of no words.
         raise _captcha_refusal(check.captcha)
     # Data gives way to any page but a check, a login or a barrier with less text than data must have.
@@ -778,8 +778,7 @@ def _read_page(call: Call, arrival: Arrival) -> Outcome:
             loaded = loaded._replace(led_to=chain.check)
             loaded = _with_styles(call, record, loaded, jar)
             del response
-            if not arrival.redirects:
-                loaded = _as_shell(call, loaded, record)
+            loaded = _as_shell(call, loaded, record)
             ran = _run_scripts(call, loaded, record, jar, acquisition)
             followed = _follow(call, arrival, loaded, ran, record, jar, unsure)
             other = followed.outcome or other
@@ -789,9 +788,9 @@ def _read_page(call: Call, arrival: Arrival) -> Outcome:
             run = _note_run(call, loaded, ran, record, acquisition) if ran.capture else None
             picked = _choose_state(call, loaded, ran, followed, run, record)
             if isinstance(picked, Refusal):
-                raise _refused(picked, loaded, ran, followed, acquisition["engine"])
-            known.picked = picked._replace(view=None)
+                raise _refused(picked, loaded, ran, followed)
             printable = _page_printable(call, arrival.left, loaded, ran, followed, picked, acquisition, known)
+            known.picked = picked._replace(view=None)  # Only now: a state without text is not the printed one.
             del picked  # With all snapshots of the page.
         known.unsure = unsure
         call.stage = "conversion"

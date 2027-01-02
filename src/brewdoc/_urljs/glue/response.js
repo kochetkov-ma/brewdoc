@@ -39,6 +39,7 @@
       if (this.#body === null || this.#stream) return this.#stream;
       if (this.#body instanceof ReadableStream) return this.#stream = this.#body;
       return this.#stream = new ReadableStream({ pull: async control => {
+        if (this.#used) throw new NativeTypeError('body already consumed');
         const bytes = await this.#read('bytes');
         if (bytes.length) control.enqueue(bytes);
         control.close();

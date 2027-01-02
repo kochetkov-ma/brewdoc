@@ -19,7 +19,7 @@ Without the engine the default converts what the page holds: `partial`, or `stat
 
 By default and with `--render-js auto` one of these is enough:
 
-- The page has under 1,000 visible characters and asks to enable JavaScript, or all its text is such a request in one of eight languages.
+- The page has under 1,000 visible characters and either asks to enable JavaScript or is only such a request in one of eight languages.
 - It has under 200 visible characters and an empty `#root`, `#app`, `#__next` or `#__nuxt`.
 - The main section (without one, the page) has under 200 characters, and an inline script fills an empty or `Loading…` container.
 - The main section holds only a loading message and a script file is linked, or it is empty and a module or deferred script is.
@@ -128,10 +128,10 @@ Any other is the failed step, like `dns`.
 | `browser_function` | A script used a browser function that BrewDoc lacks or limits | The function |
 | `script_error` | A script or its file failed otherwise | `other` |
 | `request_header` | A [refused header](web-script-reference.md#requests-of-scripts) | The header |
-| `request_method` | A method or option that BrewDoc does not send | The method |
+| `request_method` | A method or option not sent | The method |
 | `limit` | A [limit](limits.md#scripts) stopped the scripts or a request, or a POST was repeated | `cpu_step`, `time`, `heap`, `timers`, `jobs`, `storage`, `script_size`, `requests`, `bytes`, `dom` or `repeated_post` |
-| `scripts_not_started` | The page has scripts, but looked complete without them. `null` with scripts off | `other` |
-| `loading_text` | The page still shows loading text | `other` |
+| `scripts_not_started` | The scripts of the page did not start: it looked complete, had an error status, or no engine ran. `null` with scripts off | `other` |
+| `loading_text` | Loading text remains | `other` |
 | `captcha` | The page shows or asked a captcha or bot check | As `challenge`, unless that is `login` |
 
 - Names outside BrewDoc's lists are `other`.
@@ -150,7 +150,7 @@ Any other is the failed step, like `dns`.
 | A page limit is reached: script size, 32 MiB of answers, promise jobs and messages, storage, memory, nesting | The original page, or of an empty one an earlier state, if too deep perhaps only its text. `partial` |
 | More than 1,000 timers wait | Those above never run. If the page then lost text: the original. `partial` |
 | Time is over, or an 801st timer is due | The page as it is, on a slow computer the last saved state, or the original page if the engine does not answer. `partial` |
-| A script clears the content it should fill, or leaves only an error, cookie notice, login or `Loading…` | The original page or an earlier state. `partial` |
+| A script clears the content it should fill, or leaves only an error or `Loading…` | The original page or an earlier state. `partial` |
 | Scripts fill an empty page, but it ends with less than a third of that text and only `Loading…`, a [notice](#pages-that-start-empty) or nothing. Or they stop at a limit | The earlier state with the most text. `partial` with `content_not_confirmed` |
 | Scripts show less on an empty page than its summary for search engines | [One of the two](#pages-that-start-empty). The summary is `partial` |
 | The page leads on after 300 requests | The loaded page, `partial` |
@@ -189,7 +189,7 @@ With `always` and a main section of 300 characters or more the scripted page win
 - a translation with the same numbers
 - up to 8 words without a number or table cell, if the page grew by ten times as much
 
-Else the loaded page wins, `partial`, also if a tab, filter or page number added text. Labels and unfilled `{{…}}` come back only if over 1,000 timers wait. Under 300 the scripted page wins unless empty or only a cookie notice, bare login, error or label like `Loading…`. Default: [other rules](#when-scripts-run).
+Else the loaded page wins, `partial`, also if a tab, filter or page number added text. Labels and unfilled `{{…}}` come back only if over 1,000 timers wait. Under 300 the scripted page wins unless empty or only an error or label like `Loading…`. Default: [other rules](#when-scripts-run).
 
 ### Pages that start empty
 
@@ -214,9 +214,9 @@ If scripts show only this, the summary wins:
 
 ## Hidden text and style sheets
 
-- Text hidden by `style`, `hidden` or `aria-hidden` is left out, except `slick` and `tiny-slider` slides and what an open dialog covers, even the rest of the page if that has text beside links and buttons (with `--article` only behind a notice or a few words).
-- `display` rules in `<style>` blocks count at 1,280 pixels.
-- `--fetch-css` loads up to four sheets of its site, 64 KiB together, else `partial`.
+- Text hidden by `style`, `hidden` or `aria-hidden` is left out, except `slick` and `tiny-slider` slides and what an open dialog covers, even all the rest if it has text beside links and buttons (with `--article` only behind a notice or a few words).
+- `display` rules in `<style>` count at 1,280 pixels.
+- `--fetch-css` loads up to four sheets of its site, 64 KiB together. If not all can be used: `partial`.
 - `<noscript>` is left out after scripts ran. Text that only its style hides is printed if nothing else is: `partial`. Closed `<details>` are printed.
 
 ## Known problems

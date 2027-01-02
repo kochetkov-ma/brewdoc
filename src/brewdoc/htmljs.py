@@ -21,7 +21,7 @@ from pathlib import Path
 from multiprocessing.connection import Connection
 from urllib.parse import urlsplit
 
-from ._html_encoding import _decode_bytes
+from ._html_encoding import _TAG_REST, _decode_bytes
 from .common import BrewdocError, _joined_url
 from ._standalone import child_command
 from ._urljs import (COOKIE_WRITE_BYTES, COOKIE_WRITES, GLUE_FILES, HEAP_LIMIT, HINT_LIMIT, LINKEDOM_VERSION, POST_BODY_LIMIT,
@@ -498,12 +498,17 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
         stop = threading.Event()
         watchdog = threading.Timer(max(0, recovery_deadline - time.monotonic()), lambda: expire(stop))
         watchdog.daemon = True  # An interrupt inside `end` can leave it running, and the program must not wait for it.
+        def start():
+            try:
+                watchdog.start()
+            except RuntimeError as exc:  # The system has no thread left.
+                raise BrewdocError('JS watchdog start failed') from exc
         def end():
             stop.set()  # First, else the join can hang.
             watchdog.cancel()
             with contextlib.suppress(RuntimeError):  # A timer that never started cannot be joined.
                 watchdog.join()
-        return watchdog.start, end
+        return start, end
     start_watchdog, end_watchdog = watch()
     try:
         start_watchdog()
@@ -692,6 +697,17 @@ def _initial_capture(source, soft_window, errors=(), error_count=0, label='initi
             'soft_window_seconds': soft_window, 'unsupported': list(OMISSIONS)}
 
 
+def _parsable(html):
+    """Return HTML as the parser may read it: if it is too deep, without its plain containers, and if that is not enough, nothing."""
+    from ._htmldepth import _check_depth, _shallow
+    for shorten in (str, _shallow):
+        html = shorten(html)
+        with contextlib.suppress(BrewdocError):
+            _check_depth(html)
+            return html
+    return ''
+
+
 def _validate_page(page, document_url):
     """Refuse a serialized page with an invalid size, address or document base; drop the base after the check."""
     if not isinstance(page, dict) or not isinstance(page.get('html'), str):
@@ -706,8 +722,9 @@ def _validate_page(page, document_url):
     if not isinstance(bound, str) or len(bound.encode('utf-8', 'surrogatepass')) > 8192:
         raise BrewdocError('JS resource base IPC invalid')
     # A final mutation may have no following request. Check serialized HTML without invoking page code.
-    if re.search(r'<base\b', page['html'], re.I):
-        node = LexborHTMLParser(page['html']).css_first('base[href]')
+    if places := [mark.end() for mark in re.finditer(r'<base\b', page['html'], re.I)]:
+        end = _TAG_REST.match(page['html'], places[-1])  # What follows the last one changes none of them.
+        node = LexborHTMLParser(_parsable(page['html'][:end and end.end()])).css_first('base[href]')
         href = node.attributes.get('href') if node is not None else ''
         if href and href != bound and not re.match(r'/|https?://', href, re.I):
             raise BrewdocError('JS resource ambiguous relative document base')
@@ -824,7 +841,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
     soft_end = started + soft_window
     errors = []
     unknown_modules = False
-    unfetched = 0
+    unfetched, muted = 0, False  # `muted`: the silence of a file lasted beyond the soft window.
     last_match = False  # A script names `RegExp.$1` or another group, so the next task must find them.
     counts = {'promise_jobs': 0, 'timer_callbacks': 0}
     requested = 0
@@ -884,7 +901,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
             imports.pop()
     def request(record):
         """Ask the authoritative parent for one bounded resource, and tell it what comes next."""
-        nonlocal requested, soft_end, told, unfetched
+        nonlocal requested, soft_end, told, unfetched, muted
         requested += 1
         hints = ahead(record)
         _send(channel, {'kind': 'request', 'request': record, 'cookies': written, **({'ahead': hints} if hints else {})})
@@ -897,7 +914,8 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
         if 'quota' in response:
             raise NativeError('page limit exceeded', resource=True, fallback=response['quota'])
         # Silence beyond the soft window: the time limit is the cause, and the file counts like those behind it.
-        unfetched += response.get('error') == _SILENT and time.monotonic() >= soft_end
+        if response.get('error') == _SILENT and time.monotonic() >= soft_end:
+            unfetched, muted = unfetched + 1, True
         return response
     def module_source(name):
         """Retain redirected module identity and unknown graph completion; no fetch after the soft window."""
@@ -1180,11 +1198,11 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
                 name = script_base.partition('#')[0] + '#inline-' + str(script['index'])
                 success = False
                 module, unfetched_before = script['kind'] == 'module', unfetched
+                if muted or script['src'] and time.monotonic() >= soft_end:
+                    # Unfetched sources stay pending requests; later scripts never run out of order.
+                    unfetched += sum(bool(item['src']) for item in accepted[position:])
+                    break
                 if script['src']:
-                    if time.monotonic() >= soft_end:
-                        # Unfetched sources stay pending requests; later scripts never run out of order.
-                        unfetched += sum(bool(item['src']) for item in accepted[position:])
-                        break
                     cookies()
                     response = request(files[script['index']])
                     if response.get('error') or not 200 <= response['status'] < 300:

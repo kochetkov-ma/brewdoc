@@ -62,14 +62,14 @@ def choose(page: View, last: View | None, fullest: View | None, run: Run | None,
 
     def speaks() -> bool:
         """Tell whether the loaded page says something, be it only in a `<noscript>`. Ask it last."""
-        return page.sound or bool(_unscripted(page.html))
+        return page.speaks or bool(_unscripted(page.html))
 
     def as_loaded(ending: str, dropped: str | None, earlier: bool = False, doubt: bool = False) -> Choice:
         """Print the page as it was before its scripts."""
         kind = "static_html" if ending == "withdrawn" else "initial_html_content_fallback"
-        if ending == "restored" and shell and before.shell_text and run.timers_ignored:
-            ending = "timers"  # Row 5 skips shells. One that asks for JavaScript names the ignored timers too.
-        return Choice(page, replace(before, kind=None), kind, ending, earlier, doubt, dropped)
+        if before.shell_text and run.timers_ignored:
+            ending = "timers"  # Only a shell that asks for JavaScript has this text. Row 5 skips shells.
+        return Choice(page, before, kind, ending, earlier, doubt, dropped)
 
     if run is None and not before.kind:
         return Choice(page, before, "static_html", "loaded")
@@ -83,9 +83,7 @@ def choose(page: View, last: View | None, fullest: View | None, run: Run | None,
             if not new.converts:
                 new = page
         check, settled = new.check, run.settled
-        if shell and fullest and (check.kind == "shell" or check.captcha or check.kind is None and not new.holds
-                                  or check.kind == "login" and new.is_bare_login) and stands(fullest):
-            dropped = "login" if check.kind == "login" else None
+        if shell and fullest and (check.kind == "shell" or check.captcha or check.kind is None and not new.holds) and stands(fullest):
             new, settled, earlier = fullest, False, True  # Row 2: a shell had nothing to lose. The check still stands on the last state.
             check = replace(fullest.check, captcha=fullest.check.captcha or check.captcha)
         kind = "javascript_dom" if earlier else run.fallback or "javascript_dom"
@@ -106,13 +104,6 @@ def choose(page: View, last: View | None, fullest: View | None, run: Run | None,
             login = rendered = None
         if login:  # Row 6
             if not unseen:
-                if new.is_bare_login:
-                    if plain and fullest and stands(fullest):
-                        return Choice(fullest, fullest.check, "javascript_dom", "scripts", True, dropped=login)
-                    if shell and (offer := data()):
-                        return Choice(_offered(offer[0], new), before, offer[1], "offer", dropped=login)
-                    if page.sound:
-                        return as_loaded("restored", login)
                 return Refusal(check)
             check, dropped = before, login
         if rendered and (

@@ -311,6 +311,9 @@ def test_a_loaded_page_with_bad_bytes_and_a_refused_charset_that_does_not_count_
                                              (META % "euc-kr" + "<p>\ufffd 8 EUR</p>\ufffd", "UTF-8", "fallback", True)),
         "korean codes without a label": (page(korean) + b"\xb0\xa1", ("<p>\ufffd 8 EUR</p>\ufffd\ufffd", "UTF-8", "fallback", True)),
         "a byte order mark": (b"\xef\xbb\xbf<p>25\xff</p>", ("<p>25\ufffd</p>", "UTF-8", "fallback", True)),
+        "a byte order mark at the limit for data": (b"\xef\xbb\xbf<p>7 EUR</p>" + b" " * 84 + b"\1\2\xff",
+                                                     ("<p>7 EUR</p>" + " " * 84 + "\1\2\ufffd", "UTF-8", "fallback", True)),
+        "a byte order mark above the limit for data": (b"\xef\xbb\xbf<p>7 EUR</p>" + b" " * 83 + b"\1\2\xff", CHARSET_REFUSED),
         "data behind the korean escape": (b"\x1b$)C" + bytes(range(1, 14)) + b"\xb0\xa1", CHARSET_REFUSED),
         "chinese codes without a label": (SEVEN_BITS["iso-2022-cn"].encode() + b"\xb0\xa1", CHARSET_REFUSED)}
     # WHEN the decoder of loaded pages reads them

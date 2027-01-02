@@ -97,9 +97,9 @@ The receipt of [calamine-inventory-table.xlsx](../tests/fixtures/xlsx/calamine-i
 | `pending` | Open requests, timers, promises |
 | `final_url`, `redirect_count`, `http_status` | Where it led, also an error |
 | `post` | If a script tried a [POST](web-script-reference.md#post-requests) without `--no-allow-post`: `sent` and `not_sent` count different POSTs, `destinations` lists `host` and `path` (percent-encoded, cut at 200 characters). Never query or data |
-| `cookies` | `stored`: cookies of the page at the end, without what scripts wrote after the last request. `sent`: requests with any, without those in `unused_requests`, which can carry cookies too. No names or values. Missing if both are 0 |
+| `cookies` | `stored`: cookies of the page at the end, without what scripts wrote after the last request. `sent`: requests with any, without `unused_requests`, which can carry some too. No names or values. Missing if 0 |
 | `unused_requests` | Requests [sent ahead](web-javascript.md#files-loaded-ahead) but unused, with redirects. Missing if 0 |
-| `counts` | `requests` of the whole call, POSTs included. Of the printed page, like `mode` and `pending`: `promise_jobs`, `timer_callbacks`, `null` if unknown |
+| `counts` | `requests` of the whole call with POSTs, without `unused_requests`. Of the printed page, like `mode` and `pending`: `promise_jobs`, `timer_callbacks`, `null` if unknown |
 | `reload_cookie` | Name of a cookie that [loaded a page again](web-script-reference.md#a-page-that-only-sets-a-cookie) |
 | `render_js`, `mode` | Script mode: chosen, used |
 | `charset`, `charset_source` | Character set, where it was named |

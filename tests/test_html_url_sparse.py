@@ -155,6 +155,8 @@ def test_demand_for_scripts_gives_way_to_what_they_bring(monkeypatch):
             "title of a guide": ("<p>How to turn on your JavaScript</p>", price, "How to turn on your JavaScript"),
             "beside a price": (demand + "<p>Pear 7 EUR</p>", price, turn + "\n\nPear 7 EUR"),
             "beside a picture with a price": (demand + "<img alt='Pear 7 EUR'>", price, turn + "\n\nPear 7 EUR"),
+            "beside a link with a name": (demand + "<a href=/fares aria-label='Fare 7 EUR'></a>", "<p>Menu</p>", turn + "\n\n[Fare 7 EUR](https://site.test/fares)"),
+            "beside a button": (demand + "<main><button aria-pressed=false>Pay 7 EUR</button></main>", "<p>Menu</p>", turn + "\n\nPay 7 EUR"),
             "beside a picture, scripts bring a menu": (demand + "<img alt='Pear 8 EUR'>", "<p>Menu</p>", turn + "\n\nPear 8 EUR")}.items()}}
 
     def run_page(body, script, after, options):
@@ -208,7 +210,7 @@ def test_page_with_little_text_runs_its_scripts(monkeypatch):
 ARTICLE = "<p>Call 555 0100</p><main><h1>Opening</h1><p>The museum opens in May. Entry is free.</p></main>"
 TALKS = "<p>Ken: 10 talks on schools</p>"
 ARTICLE_TEXT = "Call 555 0100\n\n# Opening\n\nThe museum opens in May. Entry is free."
-COVERED = '<a href="/cdn-cgi/l/email-protection" class="__cf_email__" data-cfemail="0a636c654a">[email&#160;protected]</a>'
+COVERED = '<a href="/cdn-cgi/l/email-protection" class="__cf_email__" data-cfemail="0a63646c654a677f796f7f67247e6f797e">[email&#160;protected]</a>'
 COVERED_TEXT = "[\\[email\xa0protected\\]](https://site.test/cdn-cgi/l/email-protection)"
 
 
@@ -323,8 +325,12 @@ def test_page_with_little_text_never_gets_worse(monkeypatch):
                 "settled", "javascript_dom", reached_text("info@museum.test") + PRICE * count))
            for name, count in {"a new text": 1, "many new texts": 20}.items()},
         "words of a covered mail address without its mark gone": (
-            reached(COVERED.replace(' data-cfemail="0a636c654a"', "")),
+            reached(COVERED.replace(' data-cfemail="0a63646c654a677f796f7f67247e6f797e"', "")),
             reached("info@museum.test").replace("</main>", "<p>Kettle 25 EUR</p>" * 20 + "</main>"), (*kept[:2], reached_text(COVERED_TEXT))),
+        **{"covered mail address and " + name: (
+            reached(COVERED.replace("</a>", more + "</a>")), reached(after).replace("</main>", "<p>Kettle 25 EUR</p>" * 20 + "</main>"), (
+                *kept[:2], reached_text(COVERED_TEXT.replace("](", more + "]("))))
+           for name, more, after in (("the number in its link gone", " (ext. 708)", "info@museum.test"), ("no address in its place", "", "Contact desk"))},
         "link beside a covered mail address gone": (
             reached(COVERED + " <a href=/contact>Contact</a>"), reached("info@museum.test Contact").replace("</main>", "<p>Kettle 25 EUR</p></main>"), (
                 *kept[:2], reached_text(COVERED_TEXT + " [Contact](https://site.test/contact)"))),
@@ -595,18 +601,21 @@ def test_site_of_a_tracker_service_gets_its_own_files(monkeypatch):
 def test_page_that_needs_its_scripts_gets_all_of_them(monkeypatch):
     # GIVEN pages without text in the body whose content comes with their tag manager
     tags = "https://www.googletagmanager.com/gtm.js"
-    table = {"empty": "<div id=app></div>", "text only in a noscript of the head": HEAD_LINK % ""}
+    table = {"empty": ("<div id=app></div>", [PAGE + "app.js", tags]),
+             "text only in a noscript of the head": (HEAD_LINK % "", [PAGE + "app.js", tags]),
+             # AND one that hides its text, which needs no tracker
+             "text hidden by a style": ("<style>body{display:none}</style><p>Kettle 9 EUR</p>", [PAGE + "app.js"])}
 
-    def run_page(body):
+    def run_page(body, _asked):
         """Return the result and every further request."""
         played(monkeypatch, document("<p>Kettle 25 EUR</p>"), ("script", PAGE + "app.js"), ("script", tags))
         return read(monkeypatch, "%s%s<script src=%s></script>" % (body, SCRIPT, tags),
                     {PAGE + "app.js": ok(JS, b""), tags: ok(JS, b"")})
 
     # WHEN the default mode converts each
-    found = {name: run_page(body) for name, body in table.items()}
+    found = {name: run_page(*row) for name, row in table.items()}
     # THEN no shortcut for complete pages applies
-    assert found == dict.fromkeys(table, ((0, "settled", "javascript_dom", [], "Kettle 25 EUR"), [PAGE + "app.js", tags])), \
+    assert found == {name: ((0, "settled", "javascript_dom", [], "Kettle 25 EUR"), asked) for name, (_, asked) in table.items()}, \
         "only a page that is readable already may leave out a request"
 
 

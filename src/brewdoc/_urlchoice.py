@@ -18,10 +18,11 @@ from typing import NamedTuple
 from brewdoc import _urlpage, htmltext
 from brewdoc._htmltree import _BREAKS
 from brewdoc._urlnotice import (_AGREE, _AMOUNT, _CONSENT_NAMES, _COOKIES, _NOTICE_WORDS, _far_from_cookies, _read_notice, _text_of,
-                                 holds_content, leaves_only_notice, only_notice, says_only_login)
+                                 holds_content, only_notice, says_only_failure)
 from brewdoc._urlpage import (_DIALOGS, _EMBEDDED_TEXT_LIMIT, _LETTERS, _OLD_BROWSER, _PARTS,
                               _SPARSE_TEXT_LIMIT, _UNFILLED, _WORDS, PageCheck, _count_words, _fallback_in_body, _inherited, _lacks_text,
-                              _main_area, _page_body, _page_check, _page_nodes, _page_parts, _page_units, _says_little, _unscripted)
+                              _main_area, _page_body, _page_check, _page_nodes, _page_parts, _page_units, _printed_lines, _prints_beside,
+                              _says_little, _unscripted)
 from brewdoc.common import BrewdocError, LatePattern, new_tally
 
 _MARK = re.compile(r"<\w+>")
@@ -48,6 +49,7 @@ _ASKS_FOR_BROWSER = LatePattern(
     r"(?: (?:to|your|an?|the|another|different|other|one|of|or|and|new|newer|newest|latest|current|recent|modern|supported"
     r"|(?:web )?browsers?|versions?|updates?|(?:google )?chrome|(?:mozilla )?firefox|(?:microsoft )?edge|(?:apple )?safari|opera),?){0,16}"
     r"(?: for (?:the |a )?(?:best|better) experience)?[.!]?)?", re.I)
+_ADDRESS = re.compile(r"[^\s@]+@[^\s@]+")
 # Labels beside unfilled templates count as at least so many words, else one new word would replace them.
 _LABELS = 5
 # The whole text of a page that failed or still loads, also as a heading. Any other word may be content. Never `WAITING`: that takes more words.
@@ -304,15 +306,20 @@ class View:
 
     @cached_property
     def sound(self) -> bool:
-        """Tell whether it may take the place of a later state: beside notices, labels and bare templates it says something.
-        Ask it last, because it converts the page."""
-        if not self.holds:
-            return False
+        """Tell whether it may take the place of a later state: beside notices, labels and bare templates it says something."""
+        return self.holds and self.speaks
+
+    @cached_property
+    def speaks(self) -> bool:
+        """Tell whether it says something beside labels and bare templates, be it only a notice. Ask it last: it converts the page."""
         page, base = self.snapshot()
         # A demand for JavaScript or another browser counts as text, because no pattern told it safely from words beside it.
         words = _words(_page_units(_page_body(page), base.partition("#")[0], skip=lambda text: (
             "{{" in text and not any(map(str.isalnum, _UNFILLED.sub(" ", text)))))[0])
-        return not all(map(_MARK.fullmatch, words)) and not self.is_label
+        try:
+            return (not all(map(_MARK.fullmatch, words)) or _prints_beside(self._lines(page))) and not self.is_label
+        except BrewdocError:
+            return False  # Printing meets the same limit and names it.
 
     @cached_property
     def converts(self) -> bool:
@@ -325,23 +332,15 @@ class View:
 
     def _lines(self, snapshot: bytes) -> list[str]:
         """Return the lines that conversion prints for a snapshot of this state."""
-        return [str(line) for _kind, lines, _prefix in self.content(snapshot)[1] for line in lines or ()]
+        return _printed_lines(self.content(snapshot)[1])
 
     @cached_property
     def is_bare_notice(self) -> bool:
-        """Tell whether all that it prints, also from below a dialog, says that something failed or asks for cookies."""
+        """Tell whether all that it prints, also from below a dialog, says that something failed."""
         try:
             page = self.snapshot(uncover=True)[0]
             return (only_notice(self.shown, self.route) is not None and only_notice(page, self.route) is not None
-                    and leaves_only_notice(page, self._lines(page)))
-        except BrewdocError:
-            return False  # Printing meets the same limit and names it.
-
-    @cached_property
-    def is_bare_login(self) -> bool:
-        """Tell whether this login page prints only the labels of its form, at least one."""
-        try:
-            return says_only_login(self.html, self._lines(self.snapshot(uncover=True)[0]))
+                    and says_only_failure(self._lines(page)))
         except BrewdocError:
             return False  # Printing meets the same limit and names it.
 
@@ -494,10 +493,16 @@ def outdates(old: View, new: View) -> bool | None:
     texts = [text for node in _page_nodes(_page_body(page)) if (text := " ".join(_text_of(node).split()))]
     beside = [text for text in texts if not _ASKS_FOR_BROWSER.fullmatch(text)]
     if len(beside) == len(texts) or _unscripted(page) or len(beside) > 1 or any(
-            len(_WORDS.findall(text)) > 1 or any(map(str.isdigit, text)) for text in beside):
-        return None
+            len(_WORDS.findall(text)) > 1 or any(map(str.isdigit, text)) or len(text.rstrip("\ufe0e\ufe0f")) > 1 and not _WORDS.search(text)
+            for text in beside):
+        return None  # A single sign may warn, two may be a rating. A variation selector at the end is no sign.
     if (not new.converts or len(_page_parts(*new.snapshot())[0]) < _OUTGROWN * len(_page_parts(page)[0])
             or shows_barrier(new.shown, new.route)):
+        return None
+    try:
+        if _prints_beside(old._lines(old.snapshot(scripting=False, uncover=True)[0]), " ".join(texts)):
+            return None
+    except BrewdocError:
         return None
     # The name of a warning sign or a browser in an element of its own is part of the demand.
     return any(map(_WORDS.search, beside)) and not _ASKS_FOR_BROWSER.fullmatch(" ".join(texts))
@@ -509,7 +514,8 @@ def enriched(loaded: View, scripted: View) -> bool:
     if not scripted.converts:
         return False
     (first, start), (page, base), route_url = loaded.snapshot(), scripted.snapshot(), scripted.route
-    first, page, old = map(_without_covered_mail, (first, page, loaded.snapshot(scripting=False)[0]))
+    plain = loaded.snapshot(scripting=False)[0]
+    first, old = (_with_shown_mail(state, page) for state in (first, plain))
     if (_lost(*(_page_units(_page_body(state), at.partition("#")[0])[0] for state, at in ((first, start), (page, base))))
             or _loses_value(_page_body(old), _page_body(page))):
         return False
@@ -524,17 +530,26 @@ def enriched(loaded: View, scripted: View) -> bool:
         memo = {}
         shown &= {word.lower() for node in _far_from_cookies(rest, errors) if not _inherited(node, memo, _in_dialog)
                   for word in _PARTS.findall(_text_of(node))}
-    return any(word.isalnum() for word in shown - held)
+    return any(word.isalnum() for word in shown - (held if old == plain else {*readable_words(plain)}))
 
 
-def _without_covered_mail(page: bytes) -> bytes:
-    """Return a snapshot without the links that stand for a mail address until a script writes it."""
+def _with_shown_mail(page: bytes, later: bytes) -> bytes:
+    """Return a snapshot with the mail address in place of each link that only stands for it, if the later page shows it."""
     if b"data-cfemail" not in page:
         return page
-    parser = htmltext.LexborHTMLParser(page)
+    parser, known = htmltext.LexborHTMLParser(page), False
     for link in parser.css('a[data-cfemail][href*="/cdn-cgi/l/email-protection"]'):
-        link.decompose()
-    return parser.html.encode("utf-8")
+        try:  # The first byte is the key of the others.
+            key, *signs = bytes.fromhex(link.attributes["data-cfemail"] or "")
+            address = bytes(sign ^ key for sign in signs).decode("utf-8")
+        except ValueError:
+            continue
+        # Anything else in the link, such as an extension or a picture, is content.
+        if (_ADDRESS.fullmatch(address) and address.encode("utf-8") in later and [child.tag for child in htmltext._children(link)] == ["-text"]
+                and link.text().split() == ["[email", "protected]"]):
+            link.replace_with(address)
+            known = True
+    return parser.html.encode("utf-8") if known else page
 
 
 def _loses_value(old, new) -> bool:

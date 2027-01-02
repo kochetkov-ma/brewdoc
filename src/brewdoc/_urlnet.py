@@ -44,8 +44,7 @@ _ACCEPT = {"html": "text/html,application/xhtml+xml,*/*;q=0.8", "css": "text/css
 _CONNECT_ATTEMPTS = 3
 _CONNECT_SLICE = 3.0
 _CONNECT_LIMIT = 10.0  # Seconds for all TCP attempts of one request.
-# Seconds without a byte, for a script file: for its lookup, its connection with TLS, and each wait for its answer.
-# TLS gives out only whole records of up to 16 KiB, so each must arrive in this time: about 2.3 KB/s per connection.
+# Seconds without a byte of a script file in each phase. TLS gives out only whole records of up to 16 KiB: about 2.3 KB/s.
 _SILENCE_LIMIT = 7.0
 _IDLE_LIMIT = 6  # Free connections kept per scheme and host.
 _WAIT_SLICE = 0.25  # Windows ends no longer wait for a lock on Ctrl-C.
@@ -177,7 +176,7 @@ def _in_slices(stream: socket.socket, deadline: float, load: _Load, step: Callab
     It fails after so many seconds of `silence`."""
     end = time.monotonic() + silence
     while True:
-        stream.settimeout(min(_WAIT_SLICE, _remaining(deadline)))
+        stream.settimeout(max(0.001, min(_WAIT_SLICE, _remaining(deadline), end - time.monotonic())))  # Zero would not wait at all.
         try:
             return step(*args)
         except TimeoutError:
@@ -186,10 +185,10 @@ def _in_slices(stream: socket.socket, deadline: float, load: _Load, step: Callab
                 raise
 
 
-def _send(stream: socket.socket, deadline: float, data: bytes) -> None:
-    """Send for a load within its time. `sendall` allows TLS the whole time again for each record of 16 KiB."""
+def _send(stream: socket.socket, deadline: float, data: bytes, *, silence: float = math.inf) -> None:
+    """Send for a load within its time, each piece within `silence`. `sendall` allows TLS the whole time again for each record of 16 KiB."""
     for start in range(0, len(data), 16384):
-        stream.settimeout(_remaining(deadline))
+        stream.settimeout(min(_remaining(deadline), silence))
         stream.sendall(data[start:start + 16384])
 
 
@@ -551,7 +550,8 @@ def _read_response(response, deadline: float, limit: int | None = None, *, text:
         if text and coding == "gzip" and body.startswith(b"\x1f\x8b\x08"):
             entity = max(entity, body, key=len)  # The larger size counts, because a body can also unpack to less.
             size = len(entity)
-            body = _decoded(body, coding, deadline, limit, load)
+            inner = _decoded(body, coding, deadline, limit, load)
+            body = body if _holds_binary(inner) else inner  # Packed data is the file that the page asked for.
         return entity, body
     except BrewdocError as exc:
         exc.received_bytes = size
@@ -625,7 +625,7 @@ def _request_once(url: str, deadline: float, accept: str, origin: str | None = N
             stream.settimeout(min(_remaining(deadline), silence))
         connection.response_class = functools.partial(_Response, load=load, silence=silence)
         if load:
-            connection.send = functools.partial(_send, stream, deadline)
+            connection.send = functools.partial(_send, stream, deadline, silence=silence)
         else:
             watchdog = _limited(stream, deadline)
         target = _request_target(parts)
@@ -650,8 +650,9 @@ def _request_once(url: str, deadline: float, accept: str, origin: str | None = N
                       if key.lower() == "content-type"})
         document = accept == _ACCEPT["html"] and len(types) == 1 and _MEDIA.get(types[0], ".html") != ".html"
         flaws = {} if accept == _ACCEPT["html"] else None
+        gzip_file = accept == _ACCEPT["api"] and not {"application/gzip", "application/x-gzip"}.isdisjoint(types)
         entity, content = _read_response(response, deadline, _AGGREGATE_LIMIT if document else limit,
-                                         text=accept != _ACCEPT["html"], load=load, **({} if flaws is None else {"flaws": flaws, "stream": stream}))
+                                         text=accept != _ACCEPT["html"] and not gzip_file, load=load, **({} if flaws is None else {"flaws": flaws, "stream": stream}))
         if not flaws:
             _remaining(deadline)
         if kept and not flaws and response.status >= 200 and not response.will_close:  # After 1xx the real answer still follows.
