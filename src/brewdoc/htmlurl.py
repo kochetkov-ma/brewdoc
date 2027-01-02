@@ -313,6 +313,9 @@ def rescue(call: Call, acquisition: dict, stage: str, reason: str) -> Outcome | 
             lacks.append(("page_cut", address))
         styled, known = None if lack == "plain_text_only" else _styled(state.sheets), copy.copy(owner.known)
         known.scripted = acquisition["mode"] == "javascript"
+        # That the engine is missing is a fact of the call, so a page behind may tell it too.
+        if owner is not last and (absent := [item for item in last.known.lacks if item[0] == "javascript_unavailable"]):
+            known.lacks, known.idle = (*known.lacks, *absent), last.known.idle
         try:
             result = _convert(call, acquisition, known, Printable(snapshot, kind, suffix, state.notes),
                               Rescued(tuple(lacks), owner.challenge or last.challenge, styled))

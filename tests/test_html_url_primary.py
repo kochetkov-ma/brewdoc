@@ -474,6 +474,13 @@ def test_a_bare_notice_label_or_login_takes_no_place_of_a_loaded_text(monkeypatc
               for text in browsers}
     table["phone line beside a demand for another browser, long page in Auto"] = (
         "<p>%s</p>" % phone + boot, kettles, "auto", {}, page_result("static", "static_html", [], phone + "\n"))
+    # AND one word beside that demand, which is lost, and as its neighbour the name of a warning sign, which belongs to the demand
+    table["one word beside a demand for another browser, long page in Auto"] = (
+        "<p>Your browser is outdated.</p><p>Cancelled</p>" + boot, kettles, "auto", {}, page_result(
+            "partial", "javascript_dom", ["content_not_confirmed"], "\n\n".join(["Kettle 25 EUR"] * 200) + "\n"))
+    table["warning sign beside a demand for another browser, long page in Auto"] = (
+        "<p><svg><title>Warning</title></svg> %s</p>" % browsers[2] + boot, kettles, "auto", {},
+        new_text("\n\n".join(["Kettle 25 EUR"] * 200) + "\n"))
     # AND a shell that asks for JavaScript, whose scripts leave a bare login: the receipt still names that
     table |= {"shell with a demand, login, %s" % mode: ("<p>Please enable JavaScript</p>" + boot, login, mode, {}, page_result(
         "partial", FALLBACK, [FALLBACK], "Please enable JavaScript\n", "login")) for mode in ("auto", "always")}

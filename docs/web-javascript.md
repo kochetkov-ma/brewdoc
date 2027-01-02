@@ -32,7 +32,7 @@ On the last two kinds scripts can only add text. On a short page it replaces `<n
 
 - A short page is kept as loaded if words, links, table cells or numbers disappear, unless it had under ten words, no number, and gets 20 times as many: `partial`. Unfilled `{{…}}` does not count as words, but then at least 100 must come. If nothing changes or still loads, it is `static`.
 - A page with little text changes only if all words stay, each number in its paragraph or row, and new text comes, not just a button, login, error or cookie notice. Else it is `static`, also if a script leads away and BrewDoc [stays](web.md#redirects), but `partial` if it still loads or after a captcha or login. A covered mail address (`[email protected]`) may become the real one.
-- A page with little text that only asks for another browser gives way to one 20 times as long.
+- Such a page that only asks for another browser gives way to one 20 times as long, `partial` if another word is lost.
 
 A captcha page is read: `partial`, named in `challenge`. The captcha stays, but never replaces earlier text.
 

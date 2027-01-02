@@ -19,7 +19,8 @@ from brewdoc.common import BrewdocError
 from inspection_contract import readable_markdown
 from table_contract import outcomes, refusal
 from test_html_js_content import native_supported
-from test_html_url import JS_ENVELOPE, RAN_ENGINE, SETTLED, captcha_cause, moved, ok, page_hop, pdf_bytes, played, scripted, sha256, static_page
+from test_html_url import (JS_ENVELOPE, RAN_ENGINE, SETTLED, UNSTARTED, captcha_cause, failing, moved, ok, page_hop, pdf_bytes, played, scripted,
+                           sha256, static_page)
 from test_html_url_connections import Server, answer
 
 SITE = "https://site.test"
@@ -230,6 +231,7 @@ def test_receipt_describes_the_page_that_is_printed_and_not_the_one_that_failed(
     opens, members, silent = forward % soon, login % "<p>Members</p>", login % ""
     box = '<div class="h-captcha"></div><script src="https://js.hcaptcha.com/1/api.js"></script>'
     opening = told(START, opens, opens, ("content_not_confirmed", START))
+    absent, lacking = failing(lambda: htmljs.JSUnavailableError("synthetic")), "javascript_unavailable"
     folder, unprinted, story = tmp_path, (1, "output target is not a regular file"), whole % STORY
     table = {
         "scripts end, after a page whose scripts failed": (shell, shell, failed | leads, ended | button, None, (0, "Menu\n", labels(NEXT, run=ended))),
@@ -249,6 +251,10 @@ def test_receipt_describes_the_page_that_is_printed_and_not_the_one_that_failed(
             0, TEXT_SOON, told(START, opens, opens, ("login_page", NEXT), challenge="login"))),
         "markup, before a captcha": (opens, box, None, None, None, (
             0, TEXT_SOON, told(START, opens, opens, ("captcha", NEXT), cause=captcha_cause("hcaptcha"), challenge="hcaptcha"))),
+        "markup, before a shell without the engine": (opens, shell, None, None, None, "implicit", absent, (0, TEXT_SOON, told(
+            START, opens, opens, (lacking, NEXT), (lacking, START), cause=UNSTARTED))),
+        "markup, before a login without the engine": (opens, silent, None, None, None, "implicit", absent, (
+            0, TEXT_SOON, told(START, opens, opens, ("login_page", NEXT), challenge="login"))),
         "output failed, after a page whose scripts failed": (
             shell, shell, failed | leads, ended | button, folder, (*unprinted, labels(NEXT, run=ended) | unwritten)),
         "output failed, scripts failed too": (
@@ -258,12 +264,12 @@ def test_receipt_describes_the_page_that_is_printed_and_not_the_one_that_failed(
         "output failed, complete page behind a script, with always": (shell, story, ended | leads, ended, folder, "always", (*unprinted, told(
             NEXT, story, story, run=ended, kind="javascript_dom", render_js="always") | unwritten))}
 
-    def follow(first, second, ran, then, out, mode="implicit"):
+    def follow(first, second, ran, then, out, mode="implicit", start=lambda **options: None):
         """Return the code, the text or reason and the whole acquisition of two pages with the runs of their scripts."""
         sources, engine = {START: first, NEXT: second}, {START: ran, NEXT: then}
         with monkeypatch.context() as patch:
             seen = wire(patch, {url: page_hop(html) for url, html in sources.items()})
-            patch.setattr(htmljs, "_check_runtime", lambda **options: None)
+            patch.setattr(htmljs, "_check_runtime", start)
             patch.setattr(htmljs, "render", lambda source, url, *args, **options: {"html": source} | copy.deepcopy(engine[url]))
             code, receipt, markdown = htmlurl._run_url(START, out, render_js=mode, body_only=True)
         assert seen == [START, NEXT], "both pages must arrive once"
@@ -271,7 +277,7 @@ def test_receipt_describes_the_page_that_is_printed_and_not_the_one_that_failed(
 
     # WHEN the call converts the pages
     found, expected = outcomes(table, follow)
-    # THEN mode, engine, counters, causes and errors are those of the printed page, and only a check or login behind it is named too
+    # THEN mode, engine, counters, causes and errors are those of the printed page, and only a check, a login or a missing engine behind it is named too
     assert found == expected, "a receipt must not tell of a page that the reader does not see"
 
 
