@@ -496,6 +496,7 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
         """Return what starts a new watchdog and what ends it, so that an interrupt of the start cannot lose the end."""
         stop = threading.Event()
         watchdog = threading.Timer(max(0, recovery_deadline - time.monotonic()), lambda: expire(stop))
+        watchdog.daemon = True  # An interrupt inside `end` can leave it running, and the program must not wait for it.
         def end():
             stop.set()  # First, else the join can hang.
             watchdog.cancel()

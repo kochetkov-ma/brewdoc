@@ -230,14 +230,15 @@ def _interrupt():
     raise KeyboardInterrupt
 
 
-@pytest.mark.parametrize("after,running", [
-    pytest.param([_interrupt], [False], id="first-watchdog"),
-    pytest.param([lambda: None, _interrupt], [False, False], id="watchdog-after-the-timing-message"),
+@pytest.mark.parametrize("after,ending,expected", [
+    pytest.param([_interrupt], lambda: None, ([(False, False)], ["job"], ["job"], True), id="first-watchdog"),
+    pytest.param([lambda: None, _interrupt], lambda: None, ([(False, False)] * 2, ["job"], ["job"], True), id="watchdog-after-the-timing-message"),
+    pytest.param([_interrupt], _interrupt, ([(True, False)], [], [], False), id="end-of-the-watchdog"),
 ])
-def test_interrupt_right_after_a_watchdog_starts_ends_it_and_the_worker(monkeypatch, after, running):
+def test_interrupt_around_a_watchdog_never_lets_it_hold_the_program_open(monkeypatch, after, ending, expected):
     from brewdoc import _urljs, htmljs
 
-    # GIVEN a worker that ends when killed and has sent its timing message, and Ctrl+C right after a watchdog has started
+    # GIVEN a worker that ends when killed and has sent its timing message, and Ctrl+C right after a watchdog has started or as it ends
     pipe, theirs = Pipe()
     deadline = time.monotonic() + 60
     timers, killed, closed, steps = [], [], [], iter(after)
@@ -250,6 +251,13 @@ def test_interrupt_right_after_a_watchdog_starts_ends_it_and_the_worker(monkeypa
             timers.append(self)
             next(steps)()
 
+    class Event(threading.Event):
+        """Run a step before the watchdog hears that it is over."""
+
+        def set(self):
+            ending()
+            super().set()
+
     def still_running(timeout):
         """Report the running worker without spending the wait."""
         raise subprocess.TimeoutExpired("worker", timeout)
@@ -261,7 +269,7 @@ def test_interrupt_right_after_a_watchdog_starts_ends_it_and_the_worker(monkeypa
 
     worker = SimpleNamespace(pid=987654, returncode=None, poll=lambda: worker.returncode, wait=still_running)
     monkeypatch.setattr(htmljs, "sys", SimpleNamespace(platform="win32"))
-    monkeypatch.setattr(htmljs, "threading", SimpleNamespace(Event=threading.Event, Lock=threading.Lock, Timer=Timer))
+    monkeypatch.setattr(htmljs, "threading", SimpleNamespace(Event=Event, Lock=threading.Lock, Timer=Timer))
     monkeypatch.setattr(htmljs, "_check_runtime", lambda **options: None)
     monkeypatch.setattr(htmljs, "_start_worker", lambda: (worker, pipe, "job"))
     monkeypatch.setattr(_urljs, "windows", SimpleNamespace(CANCELLED=1, terminate=kill), raising=False)
@@ -274,7 +282,6 @@ def test_interrupt_right_after_a_watchdog_starts_ends_it_and_the_worker(monkeypa
         # WHEN the page is read
         with pytest.raises(BaseException) as stopped:
             htmljs.render("<p>Seats</p>", "https://fixture.test/", lambda request: None, deadline, soft_window=0.1)
-        ended = stopped.type.__name__, [timer.is_alive() for timer in timers], killed, closed, pipe.closed
-    # THEN no watchdog keeps the program open, and the worker, its job and its channel are gone
-    assert ended == ("KeyboardInterrupt", running, ["job"], ["job"], True), \
-        "an interrupt must not leave a watchdog or a worker behind"
+        ended = stopped.type.__name__, ([(timer.is_alive(), timer.is_alive() and not timer.daemon) for timer in timers], killed, closed, pipe.closed)
+    # THEN a watchdog that still runs is a daemon, which no program waits for, and else the worker, its job and its channel are gone
+    assert ended == ("KeyboardInterrupt", expected), "an interrupt must not leave a watchdog that holds the program open"
