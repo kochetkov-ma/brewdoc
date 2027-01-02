@@ -1602,16 +1602,15 @@ def _pdf_source_evidence(source, context, document, inventory):
 
 def inspect_pdf(data: bytes, name: str, context, document: str, *, scan_embedded=None) -> None:
     """Inspect one PDF; what it attaches behind a limit is read when the outermost PDF is finished."""
-    outermost = not context.unfinished_outside() and context.later is None
+    outermost = len(context.active_hashes) < 2
     if outermost:
         context.later = []
     _inspect_file(data, name, context, document, scan_embedded)
     if outermost:
-        context.outer_finished, own = True, context.active_hashes[:]
-        while context.later:
-            context.active_hashes[:], read, *attached = context.later.pop(0)
+        context.outer_finished = True
+        for context.active_hashes[:], read, *attached in context.later:    # grows while it is read
             read(*attached)
-        context.active_hashes[:] = own
+        del context.active_hashes[1:]
 
 
 def _inspect_file(data, name, context, document, scan_embedded):
@@ -1622,7 +1621,7 @@ def _inspect_file(data, name, context, document, scan_embedded):
                       disposition="opaque", reason="Original admitted PDF container")
     source = read_pdf_source(data, context, document, _decode_stream)
     # Behind a limit this file would take what the file around it still needs.
-    if source.accounting_stopped or context.exhausted and context.unfinished_outside():
+    if source.accounting_stopped or context.exhausted and len(context.active_hashes) > 1 and not context.outer_finished:
         return
     inventory, image_cache, embedded_seen = {}, {}, set()
     named_glyphs, replays, unopened = 0, {}, []
