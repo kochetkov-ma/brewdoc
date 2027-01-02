@@ -78,6 +78,11 @@ def test_page_scripts_see_a_browser_without_old_fallbacks():
         "attribute-observer": (app + "<script>" + out + 'const seen=new MutationObserver(records=>{seen.disconnect();'
                                'out.textContent=records[0].attributeName});seen.observe(out,{attributes:true});out.setAttribute("data-loaded","yes")'
                                "</script>", "data-loaded", 0),
+        # RSVP of Ember runs its queue when a text outside the page changes.
+        "promises-by-text-changes": (app + "<script>" + out + 'const queue=[],node=document.createTextNode("");let turn=0,n=0;'
+                                     'new MutationObserver(()=>{for(const step of queue.splice(0))step()}).observe(node,{characterData:true});'
+                                     'const later=step=>{queue.push(step);node.data=turn=++turn%2};(function next(){if(n++<10)later(next);'
+                                     'else out.textContent="Hemp rope "+n})()</script>', "Hemp rope 11", 0),
         "running-script": (app + "<script>" + out + 'const now=document.currentScript.localName;Promise.resolve().then(()=>{'
                            'out.append(now+" "+document.currentScript)})</script><script type=module>let kept;try{document.write("<p>Leak</p>")}'
                            'catch(e){kept="blocked"}document.querySelector("#app").append(" "+document.currentScript+" "+kept)</script>',

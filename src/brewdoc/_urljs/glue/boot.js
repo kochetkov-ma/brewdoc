@@ -171,9 +171,10 @@
     pageEvent = view.Event;
     openSentRoots(pageDocument);
     dispatchWindow = event => applyFunction(sendEvent, hostGlobal, [event]);
-    for (const key of ['HTMLElement', 'customElements', 'Event', 'CustomEvent', 'EventTarget', 'Node', 'MutationObserver',
+    for (const key of ['HTMLElement', 'customElements', 'Event', 'CustomEvent', 'EventTarget', 'Node',
                        'Document', 'Element'])
       globalThis[key] = view[key];
+    globalThis.MutationObserver = observerOfTexts(view.MutationObserver);
     globalThis.HTMLElement = PageElement;
     setMethod(HTMLElement.prototype, 'constructor', PageElement);
     for (const key of ['addEventListener', 'removeEventListener', 'dispatchEvent'])

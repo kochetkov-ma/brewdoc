@@ -820,9 +820,45 @@
       return sliceText(shell, 0, end) + escaped(textOf(this)) + sliceText(shell, end);
     });
   }
+  // Observers that asked for changes of texts, by the node that they watch. LinkeDOM reports only elements and attributes.
+  const textWatchers = hostMap();
+  let textWatched = false;  // Most pages have none, so a write costs them this one check.
+  const dropTextWatcher = (observer, target) => {
+    const watchers = textWatchers.get(target);
+    if (!watchers) return;
+    watchers.delete(observer);
+    if (!watchers.size) textWatchers.delete(target);
+    textWatched = textWatchers.size > 0;
+  };
+  const watchText = (observer, target, asked) => {
+    if (!textWatchers.has(target)) textWatchers.set(target, hostMap());
+    textWatchers.get(target).set(observer, asked);
+    textWatched = true;
+  };
+  const reportText = (node, old) => {
+    const made = new Map();  // One record for each observer, even if it watches the text and a parent.
+    for (let above = node; above; above = above.parentNode) textWatchers.get(above)?.each((asked, observer) => {
+      if (above !== node && !asked.subtree) return;
+      if (!mapHas(made, observer)) {
+        const { records } = observer, record = createRecord('characterData', node, null, [], [], null, null);
+        mapSet(made, observer, record);
+        records[records.length] = record;
+        if (!observer.scheduled) {
+          observer.scheduled = true;
+          promiseThen(promiseResolve(), () => { observer.scheduled = false; observer.callback(observer.records.splice(0)); });
+        }
+      }
+      if (asked.old) mapGet(made, observer).oldValue = old;
+    });
+  };
   const { data } = Object.getOwnPropertyDescriptors(CharacterData$1.prototype);
   for (const name of ['data', 'nodeValue', 'textContent'])
-    defineProperty(CharacterData$1.prototype, name, { ...data, set(value) { valueChanges++; applyFunction(data.set, this, [value === null ? '' : value]); } });
+    defineProperty(CharacterData$1.prototype, name, { ...data, set(value) {
+      const old = this[VALUE];
+      valueChanges++;
+      this[VALUE] = value === null ? '' : asString(value);  // The setter of LinkeDOM would report the text as removed.
+      if (textWatched) reportText(this, old);
+    } });
   const attributeText = Attr$1.prototype.toString;
   setMethod(Attr$1.prototype, 'toString', function () {
     if (!this[VALUE] || !ignoreCase(this)) return applyFunction(attributeText, this, []);

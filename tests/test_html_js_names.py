@@ -327,7 +327,25 @@ COMPONENT = ("const seen=[],define=name=>customElements.define(name,class extend
 ITEMS = ("const d=document.createElement('ul');d.innerHTML='<li>1</li><li>2</li><li>3</li>';document.body.append(d);const [a,b,c]=d.children,"
          "seen=[],see=()=>seen.push(d.textContent);")
 PICTURE = "'data:image/gif;base64,R0lGODlhAQABAAAAACw='"
+TEXTS = "const p=document.createElement('p'),t=document.createTextNode('abcd'),seen=[];p.append(t);"
 DOM_REPAIRS = {
+    # Promise libraries wait for a changed text. Each write gives one record, all of one task come in one call, and no other kind is reported.
+    "text-changes-of-every-write": (TEXTS + "const note=document.createComment('note');let calls=0,whole;t.data='abcd';const o=new MutationObserver((records,self)=>{calls++;"
+        "whole=self===o&&records.every((r,i)=>r.type==='characterData'&&r.target===(i<9?t:note)&&r.addedNodes.length+r.removedNodes.length===0&&r.attributeName===null);"
+        "seen.push(...records.map(r=>r.oldValue))});o.observe(t,{characterData:true,characterDataOldValue:true});o.observe(note,{characterDataOldValue:true});"
+        "t.data='abcd';t.nodeValue='bcde';t.textContent='cdef';t.appendData('g');t.insertData(0,'x');t.deleteData(0,1);t.replaceData(0,1,'z');t.splitText(2);p.normalize();note.data=null;"
+        "setTimeout(()=>out([calls,whole,seen,t.data,note.data]),9)",
+        [1, True, ["abcd", "abcd", "bcde", "cdef", "cdefg", "xcdefg", "cdefg", "zdefg", "zd", "note"], "zdefg", ""]),
+    "text-changes-by-place-and-options": (TEXTS + "const {body}=document,all={characterData:true,subtree:true},old={characterDataOldValue:true,subtree:true};for(const near of [false,true]){"
+        "if(near)body.append(p);t.data='abcd';for(const places of [[[p,all]],[[p,Object.freeze({characterData:true})]],[[p,Object.freeze(old)]],[[p,all],[t,old]],[[p,all],[p,{childList:true}]],"
+        "[[document,{childList:true,attributes:true,subtree:true}]],[[document,all]]]){const got=[],o=new MutationObserver(records=>got.push(...records));seen.push(got);"
+        "for(const [node,options] of places)o.observe(node,options)}t.data='y'}setTimeout(()=>out(seen.map(got=>got.map(r=>r.oldValue??r.type))),9)",
+        [["characterData"] * 3, [], ["abcd", "y", "abcd"], ["abcd", "y", "abcd"], [], ["childList"], ["characterData"] * 2,
+         ["characterData"], [], ["abcd"], ["abcd"], [], [], ["characterData"]]),
+    "text-changes-in-order-with-others": (TEXTS + "const all={childList:true,attributes:true,characterData:true,subtree:true},watch=()=>{const o=new MutationObserver(records=>seen.push(records.map(r=>r.type)));"
+        "o.observe(p,all);return o};document.body.append(p);watch();const taken=watch(),ended=watch(),again=watch();t.data='1';p.append(document.createElement('i'));p.setAttribute('title','x');t.data='2';"
+        "const held=taken.takeRecords().length;ended.disconnect();again.disconnect();again.observe(t,{characterData:true});t.data='3';setTimeout(()=>out([held,seen]),9)",
+        [4, [["characterData", "childList", "attributes", "characterData", "characterData"], ["characterData"], ["characterData"]]]),
     # tiny-slider inserts a size that it does not know. Browsers skip the empty declaration and refuse only a broken rule.
     "style-rule-with-an-empty-value": ("const {sheet}=document.head.appendChild(document.createElement('style')),seen=[],add=(owner,rule,index)=>{try{owner.insertRule(rule,index);"
         "seen.push(owner.cssRules[0].cssText)}catch(e){seen.push(e.name)}};for(const rule of ['#a > .b{font-size:;}','a{;;color:;}','a{color:;margin:0}','a{content:\"; b:;\";color:;}','a{src:url(data:a;;b);color:;}',"

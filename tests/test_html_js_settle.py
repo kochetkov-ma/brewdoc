@@ -985,6 +985,9 @@ def test_receipt_names_the_first_cause_without_words_of_the_page(monkeypatch, sc
     pytest.param('for(;;)setTimeout(()=>{},10000)', ('javascript_dom', cause('limit', 'timers')), id='endless-timers'),
     pytest.param('(function again(){Promise.resolve().then(again)})()',
                  ('initial_html_job_fallback', cause('limit', 'jobs')), id='jobs'),
+    pytest.param('for(let n=0;n<49000;n++)Promise.resolve().then(()=>{});const text=document.createTextNode("");'
+                 'new MutationObserver(()=>{text.data+="."}).observe(text,{characterData:true});text.data="."',
+                 ('initial_html_job_fallback', cause('limit', 'jobs')), id='jobs-of-a-text-that-its-observer-writes'),
     pytest.param('try{localStorage.setItem("k","x".repeat(1100000))}catch(e){}',
                  ('initial_html_storage_fallback', cause('limit', 'storage')), id='storage'),
     pytest.param('try{new Uint8Array(%d)}catch(e){}' % HEAP_LIMIT, ('initial_html_heap_fallback', cause('limit', 'heap')), id='heap'),

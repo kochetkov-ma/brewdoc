@@ -335,6 +335,28 @@
     takeRecords() { return []; }
   }
 
+  // LinkeDOM knows no changes of texts, writes into the given options and calls back without a record after `disconnect`.
+  const observerOfTexts = Base => class MutationObserver extends Base {
+    #targets = hostList();
+    constructor(callback) {
+      super(records => { if (records.length) applyFunction(callback, this, [records, this]); });
+    }
+    observe(target, options) {
+      const asked = options && { ...options };
+      if (asked && asked.characterData === undefined) asked.characterData = asked.characterDataOldValue !== undefined;
+      super.observe(target, asked);
+      dropTextWatcher(this, target);
+      if (!asked?.characterData) return;
+      watchText(this, target, { __proto__: null, subtree: !!asked.subtree, old: !!asked.characterDataOldValue });
+      this.#targets.push(target);
+    }
+    disconnect() {
+      super.disconnect();
+      for (let index = 0; index < this.#targets.length; index++) dropTextWatcher(this, this.#targets[index]);
+      this.#targets = hostList();
+    }
+  };
+
   // A repeatable sequence, so that the same page gives the same output. Never use it for a secret.
   let randomState = 0x2545f491;
   const nextRandom = () => {

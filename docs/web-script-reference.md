@@ -24,10 +24,10 @@
 
 ## Functions without effect
 
-- Layout sizes are 0, scrolling does nothing, a canvas stays empty. `ResizeObserver` and `PerformanceObserver` never report. `MutationObserver` names the observed element as `target`.
-- Added style sheets count as loaded, but are not requested. `insertRule` skips broken declarations and refuses broken rules. `CSS.supports` always says yes.
+- Layout sizes are 0, scrolling does nothing, a canvas stays empty. `ResizeObserver` and `PerformanceObserver` never report. For children `MutationObserver` names the observed element as `target`.
+- New style sheets count as loaded but are not requested. `insertRule` skips broken declarations and refuses broken rules. `CSS.supports` always says yes.
 - Pictures are never loaded. One outside the page whose `src` a script sets to a `data:` address reports `error`, so scripts that handle this go on.
-- Standard console methods exist and show nothing.
+- Standard console methods show nothing.
 - An animation only takes its time.
 - `navigator.sendBeacon` and `no-cors` requests to other sites send nothing.
 - `document.referrer` and `navigator.platform` are empty.
