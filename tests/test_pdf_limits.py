@@ -5,6 +5,8 @@
 import base64
 import tracemalloc
 import zlib
+from collections import Counter
+from email.message import EmailMessage
 
 import pytest
 from brewdoc._vendor.pdfminer.pdftypes import PDFStream
@@ -15,6 +17,7 @@ from brewdoc.common import BrewdocError
 from brewdoc.inspection import _inspect_document
 from brewdoc.pdf import render_pdf
 from inspection_contract import readable_markdown
+from table_contract import outcomes
 from test_inspect_pdf import _pdf, _stream
 
 TEXT = b"BT /F1 12 Tf 72 700 Td (Harvest plan) Tj ET\n"
@@ -304,16 +307,84 @@ def test_report_keeps_text_and_links_beside_images_it_cannot_unpack(tmp_path):
                      for name, (_source, _limits, reason, places) in GAPS.items()}, "one image must not cost the rest of the report"
 
 
-def test_report_reads_page_text_before_images_that_use_up_the_records(tmp_path):
-    # GIVEN a page whose drawing needs more records than the inspection has left
-    path = tmp_path / "drawing.pdf"
-    path.write_bytes(_pdf(document(o4=_stream(TEXT + b"10 20 m " * 2_000))))
-    # WHEN the file is inspected
-    report, _payloads = _inspect_document(path, _limits={"records": 2_000})
-    # THEN the text is there and the limit is named
-    assert ([item["text"] for item in report["findings"] if item["kind"] == "pdf-page-text"],
-            [item["limit"] for item in report["limits"]["exhausted"]]) == (["Harvest plan\n"], ["records"]), (
-        "work on images must not cost the page its text")
+LARGE_PICTURE = b" BI /W 2 /H 1 /CS /G /BPC 8 /F [/AHx /Fl] ID " + zlib.compress(bytes(60_000)).hex().encode() + b"> EI"
+# One oversized picture on each of 33 pages, which the page of `document` follows
+CROWD = {"o2": b"<< /Type /Pages /Kids [%s 3 0 R] /Count 34 >>" % b" ".join(b"%d 0 R" % number for number in range(40, 73))} | {
+    "o%d" % number: document(contents=b"%d 0 R" % (number + 100))[3] for number in range(40, 73)} | {
+    "o%d" % number: _stream(TEXT + LARGE_PICTURE) for number in range(140, 173)}
+
+
+def mail(*files):
+    """A mail with these PDFs attached; the last one is the one that the test looks at."""
+    message = EmailMessage()
+    message.set_content("Two files")
+    for number, source in enumerate(files, 1):
+        name = "drawing.pdf" if number == len(files) else "other.pdf"
+        message.add_attachment(source, maintype="application", subtype="pdf", filename=name)
+    return message.as_bytes()
+
+
+def attaching(*files, **objects):
+    """The page of `document` with these files attached."""
+    names = b" ".join(b"(%d) << /Type /Filespec /F (%d.pdf) /EF << /F %d 0 R >> >>" % (number, number, number)
+                      for number in range(200, 200 + len(files)))
+    return _pdf(document(o1=b"<< /Type /Catalog /Pages 2 0 R /Names << /EmbeddedFiles << /Names [%s] >> >> >>" % names,
+                         **objects, **{"o%d" % number: _stream(data) for number, data in enumerate(files, 200)}))
+
+
+DRAWING = packed(40_000, head=TEXT + b"10 20 m " * 4_000)
+SMALL, PICTURES = _pdf(document()), _pdf(document(**CROWD))
+PICTURE, FORMS = _pdf(document(o4=_stream(TEXT + LARGE_PICTURE))), _pdf(nested(20))
+# Object 9 or 200 announces more bytes than one part may have: the table at the end of the file, or a stream that no table lists
+TABLE = (b"%PDF-1.5\n9 0 obj\n<< /Type /XRef /Size 10 /W [1 4 2] /Root 1 0 R /Length 70000 >>\nstream\n\nendstream\nendobj\n"
+         b"startxref\n9\n%%EOF\n")
+UNLISTED = b"\n200 0 obj\n<< /Length 70000 >>\nstream\nabc\nendstream\nendobj\n"
+ROOMY, TWO = {"payload_bytes": 50_000}, {"payload_bytes": 50_000, "documents": 2}
+OVER, READ = "inspection %s limit exceeded: %d", "All admitted PDF objects and occurrences inspected"
+# file, limits, (texts of drawing.pdf, limits reached with their number, status, reason and objects of its links)
+PLACES = {
+    "records-on-one-page": ("drawing.pdf", _pdf(document(o4=DRAWING)), {"records": 2_000},
+                            (1, {"records": 1}, "partial", OVER % ("records", 2_000), [4])),
+    "records-behind-33-oversized-pictures": ("drawing.pdf", _pdf(document(o4=DRAWING, **CROWD)), ROOMY | {"records": 15_000},
+        (34, {"payload_bytes": 32, "records": 1}, "partial", OVER % ("records", 15_000), [4])),
+    "oversized-table": ("files.eml", mail(TABLE), ROOMY, (0, {"payload_bytes": 1}, "unavailable", OVER % ("payload_bytes", 50_000), [9])),
+    "oversized-table-behind-a-file-with-33-oversized-pictures": ("files.eml", mail(PICTURES, TABLE), ROOMY,
+        (0, {"payload_bytes": 32}, "unavailable", OVER % ("payload_bytes", 50_000), [9])),
+    "oversized-unlisted-object": ("drawing.pdf", SMALL + UNLISTED, ROOMY,
+                                  (1, {"payload_bytes": 1}, "partial", OVER % ("payload_bytes", 50_000), [200])),
+    "oversized-unlisted-object-behind-33-oversized-pictures": ("drawing.pdf", PICTURES + UNLISTED, ROOMY,
+        (34, {"payload_bytes": 32}, "partial", OVER % ("payload_bytes", 50_000), [200])),
+    "oversized-object-stream-behind-a-file-with-33-oversized-pictures": ("files.eml", mail(PICTURES, object_stream(60_000)), ROOMY,
+        (0, {"payload_bytes": 32}, "unavailable", OVER % ("payload_bytes", 50_000), [7])),
+    "small-file-behind-a-small-file": ("files.eml", mail(SMALL, SMALL), ROOMY, (1, {}, "complete", READ, [])),
+    "small-file-behind-a-file-with-an-oversized-picture": ("files.eml", mail(PICTURE, SMALL), ROOMY,
+        (1, {"payload_bytes": 1}, "complete", READ, [])),
+    "small-file-behind-a-file-with-20-nested-forms": ("files.eml", mail(FORMS, SMALL), {}, (1, {"nesting": 1}, "complete", READ, [])),
+    "two-attachments-too-many": ("drawing.pdf", attaching(attaching(SMALL), SMALL), TWO,
+                                 (1, {"documents": 2}, "partial", OVER % ("documents", 2), [1])),
+    "two-attachments-too-many-around-33-oversized-pictures": ("drawing.pdf", attaching(attaching(SMALL, **CROWD), SMALL), TWO,
+        (1, {"documents": 1, "payload_bytes": 31}, "partial", OVER % ("documents", 2), [1])),
+}
+
+
+def test_report_keeps_the_text_that_fits_and_names_the_place_of_each_limit(tmp_path):
+    # GIVEN a PDF that reaches a limit or none, alone or behind other work that reached limits before
+    def read(name, source, limits):
+        """Return what the report says of drawing.pdf, and every limit that the inspection reached."""
+        path = tmp_path / name
+        path.write_bytes(source)
+        report, _payloads = _inspect_document(path, _limits=limits)
+        document_id = next(item["id"] for item in report["documents"] if item["name"] == "drawing.pdf")
+        links = next(item for item in report["coverage"] if (item["document"], item["capability"]) == (document_id, "links"))
+        return (sum((item["document"], item["kind"], item["text"]) == (document_id, "pdf-page-text", "Harvest plan\n")
+                    for item in report["findings"]),
+                Counter(item["limit"] for item in report["limits"]["exhausted"]),
+                links["status"], links["reason"], [place["object_id"] for place in links["locations"]])
+
+    # WHEN each file is inspected
+    actual, expected = outcomes(PLACES, read)
+    # THEN no earlier limit costs a text that fits, and a gap names the object of its own limit
+    assert actual == expected, "a limit reached before must cost neither text nor the right place of a gap"
 
 
 def test_report_keeps_the_pages_that_fit(tmp_path):

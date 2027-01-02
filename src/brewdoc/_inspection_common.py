@@ -81,7 +81,11 @@ def serialize_report(report: dict, keep: bool) -> tuple[ArtifactRef, bytes]:
 
 
 class InspectionLimit(BrewdocError):
-    """A bounded inspection stopped before admitting more data."""
+    """A bounded inspection stopped before admitting more data; `reached` holds the limit and its place."""
+
+    def __init__(self, reason: str, reached: dict | None = None):
+        super().__init__(reason)
+        self.reached = reached or {}
 
 
 class _InspectionZipBudget(_ZipBudget):
@@ -137,14 +141,16 @@ class InspectionContext:
         if limit == "report_bytes":
             maximum -= self._reserve
         if value > maximum:
-            self._exhaust(limit, maximum, location)
-            raise InspectionLimit("inspection %s limit exceeded: %d" % (limit, maximum))
+            reached = self._exhaust(limit, maximum, location)
+            raise InspectionLimit("inspection %s limit exceeded: %d" % (limit, maximum), reached)
 
-    def _exhaust(self, limit: str, maximum: int, location: dict) -> None:
+    def _exhaust(self, limit: str, maximum: int, location: dict) -> dict:
         failure = {"limit": limit, "maximum": maximum,
                    "location": json.loads(json_bytes(location))}
-        if failure not in self.exhausted and len(self.exhausted) < 32:
+        # Past 32 rows only a limit without a row gets one, so its name and place are known and the list stays short.
+        if failure not in self.exhausted and (len(self.exhausted) < 32 or all(row["limit"] != limit for row in self.exhausted)):
             self.exhausted.append(failure)
+        return failure
 
     def charge(self, counter: str, amount: int, location: dict) -> None:
         """Charge admitted work once, checking the operation-wide allowance first."""

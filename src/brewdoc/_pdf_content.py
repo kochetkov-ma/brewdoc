@@ -620,8 +620,10 @@ def _inline(cursor, start, resolve_color, version, decode):
                 _jpeg(inner)
             else:
                 parameters = attrs.get("DecodeParms", {})
-                parameter = parameters[-1] if isinstance(parameters, list) else parameters
-                _fax(inner, parameter or {})
+                parameter = (parameters[-1] if isinstance(parameters, list) else parameters) or {}
+                if not isinstance(parameter, dict):
+                    raise BrewdocError("invalid inline DecodeParms")
+                _fax(inner, parameter)
             if inner.pos != inner.length:
                 cursor.fail("bytes follow terminal image codec", start)
         elif len(decoded) != size:
