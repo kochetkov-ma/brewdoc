@@ -129,6 +129,7 @@ NAMES = {
         "new InputEvent('x',{data:'a',inputType:'insertText'}).data])",
         [[0, "", False], True, 7, 3, True, True, 4, True, "y", 5,
          [["TypeError", name, True, True, "[object %s]" % name] for name in ("CustomEvent", "InputEvent")], "a"]),
+    "custom-events-with-an-own-detail": ("class Own extends CustomEvent{#kept=12;set detail(value){}get detail(){return this.#kept}}out([new Own('x').detail,new Own('x',{detail:3}).detail])", [12, 12]),
     # Sentry wraps the listeners of a class only if it has own ones.
     "parent-class-of-requests": ("const K=XMLHttpRequestEventTarget;window.XMLHttpRequestEventTarget=class{};const x=new XMLHttpRequest();window.XMLHttpRequestEventTarget=K;"
         "out([[x,x.upload].map(o=>o instanceof K&&o instanceof EventTarget),K.name,K.prototype.hasOwnProperty('addEventListener'),Object.keys(K.prototype)])",

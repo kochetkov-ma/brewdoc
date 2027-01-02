@@ -173,7 +173,7 @@
     const pageKind = { [name]: function (type, options) {
       if (!new.target) throw new NativeTypeError('Event requires new');
       const made = construct(kind, [type, options ?? {}], new.target);
-      if (kind === CustomEvent && made.detail === undefined) made.detail = null;
+      if (kind === CustomEvent && hasOwn(made, 'detail') && made.detail === undefined) made.detail = null;
       return made;
     } }[name];
     for (const own of [kind, pageKind]) setPrototype(own, PageEvent);
