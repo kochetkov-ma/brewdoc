@@ -488,11 +488,16 @@ def test_form_without_own_resources_uses_page_fallback_without_false_cycles():
     ], "an inherited declaration is inventoried once while actual invocations remain distinct"
 
 
-# codec, encoded samples; a wrong type of EarlyChange that still reads as 1 costs no picture
-ENCODED = {"flate-and-predictor": (b"/H 2 /F /Fl /DP << /Predictor 12 /Columns 2 >> ", zlib.compress(b"\x02ab\x02\x02\x02")),
-           "fax-without-parameters": (b"/H 1 /F [/AHx /CCF] /DP [null null] ", b"001001001001001001>")} | {
-    "lzw-early-change-" + value.decode(): (b"/H 1 /F [/AHx /LZW] /DP [null << /EarlyChange %s >>] " % value, LZW)
-    for value in (b"1", b"1.0", b"1.5", b"(1)", b"true")}
+def _wide_lzw(width):
+    """254 samples, after which only one of the two EarlyChange rules reads an end code of this width."""
+    return b"%x>" % int(("100000000" + "001000001" * 254 + format(257, "0%db" % width)).ljust(2_312, "0"), 2)
+
+
+# codec, encoded samples; a wrong type of EarlyChange that still reads as 0 or 1 costs no picture
+ENCODED = {"flate-and-predictor": (b"/W 2 /H 2 /F /Fl /DP << /Predictor 12 /Columns 2 >> ", zlib.compress(b"\x02ab\x02\x02\x02")),
+           "fax-without-parameters": (b"/W 2 /H 1 /F [/AHx /CCF] /DP [null null] ", b"001001001001001001>")} | {
+    "lzw-early-change-" + value.decode(): (b"/W 254 /H 1 /F [/AHx /LZW] /DP [null << /EarlyChange %s >>] " % value, _wide_lzw(width))
+    for width, values in ((10, (b"1", b"1.0", b"1.5", b"(1)", b"true")), (9, (b"0", b"0.0", b"0.5", b"(0)", b"false"))) for value in values}
 
 
 def test_real_bounded_inline_filter_and_parameters_keep_original_encoded_payload():
@@ -500,7 +505,7 @@ def test_real_bounded_inline_filter_and_parameters_keep_original_encoded_payload
     actual = {}
     for name, (codec, encoded) in ENCODED.items():
         # WHEN the injected existing decoder validates every transformation on the same context
-        context, document, _sources, cache = _run(_base(b"BI /W 2 /CS /G /BPC 8 " + codec + b"ID " + encoded + b" EI Q"))
+        context, document, _sources, cache = _run(_base(b"BI /CS /G /BPC 8 " + codec + b"ID " + encoded + b" EI Q"))
         actual[name] = ([context.payloads[item["artifact"]] for item in found(context, "pdf-inline-image-occurrence")],
                         context.coverage[(document, "images")]["reason"], [sorted(identity) for identity in cache.values()])
     # THEN the encoded image survives instead of its samples, without a gap, and the cache stores no parsed graph
