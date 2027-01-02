@@ -4,6 +4,8 @@
 
 from functools import reduce
 from pathlib import Path
+import time
+from xml.etree import ElementTree as ET
 import zipfile
 
 import pytest
@@ -678,6 +680,17 @@ def test_docx_resolves_only_the_charts_that_a_drawing_shows(tmp_path, monkeypatc
     docx._render_doc(path)
     # THEN no path is built for an unused chart
     assert resolved == [("", "word/document.xml"), ("word/document.xml", "charts/rChart.xml")], "unused charts must cost no paths"
+
+
+def test_chart_values_that_are_almost_numbers_are_read_once():
+    # GIVEN 1 MB of values in 252 charts, each a number of 4,000 digits up to its last character
+    parts = [ET.fromstring(chart({0: "Q1"}, ("Sales", {0: text % ("1" * 4000)})))
+             for text in ("%sx", "1.%sx", "%s.e") for _ in range(84)]
+    # WHEN the rows of each chart are read
+    started = time.thread_time()
+    actual = [refusal(_ooxml_charts.chart_rows, part, common._AddedCells(), 10, 10_000) for part in parts]
+    # THEN none is a number, which takes 0.03 seconds and not 20
+    assert (actual, time.thread_time() - started < 0.5) == (["no stored number"] * 252, True), "each digit must be read once"
 
 
 @pytest.mark.parametrize("limit", ["consumed_bytes", "total_elements", "total_characters"])

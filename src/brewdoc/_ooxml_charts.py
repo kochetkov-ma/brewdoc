@@ -22,7 +22,7 @@ CATEGORY_PLOTS = {name + "Chart" for name in """
     bar bar3D line line3D area area3D pie pie3D ofPie doughnut radar stock surface surface3D""".split()}
 # Anything else beside them, such as a date axis or a scatter plot, needs more than one column of names.
 BESIDE_PLOTS = {"layout", "catAx", "valAx", "serAx", "dTable", "spPr", "extLst"}
-_NUMBER = re.compile(r"[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]{1,3})?")
+_NUMBER = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]{1,3})?")
 _ERROR = re.compile(r"#(?:N/A|(?:NULL|DIV/0|VALUE|REF|NUM|SPILL|CALC|FIELD|BLOCKED|CONNECT|BUSY|UNKNOWN)!|NAME\?|GETTING_DATA)")
 _BRANCHES = _COMPATIBILITY + "AlternateContent"
 # Places in a plot where a series or what is read of it depends on the program. Labels and lines may depend on it.
