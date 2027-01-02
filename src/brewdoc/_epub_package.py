@@ -263,10 +263,14 @@ def _single_child(root: ET.Element, tag: str, noun: str) -> ET.Element:
     return children[0]
 
 
+def _identifiers(node: ET.Element) -> list[str]:
+    return [node.attrib[key] for key in ("id", XML + "id") if key in node.attrib]
+
+
 def _refuse_repeated_ids(root: ET.Element, name: str) -> None:
     """The package refers to its parts by ID, so each may occur once there."""
     seen = set()
-    for value in (node.attrib[key] for node in root.iter() for key in ("id", XML + "id") if key in node.attrib):
+    for value in (value for node in root.iter() for value in _identifiers(node)):
         if value in seen:
             raise BrewdocError("EPUB duplicate XML id: %s in %s" % (value, name))
         seen.add(value)
@@ -416,8 +420,7 @@ def _package(package, members: dict, budget: _Budget) -> _Publication:
                         for number, node in enumerate(metadata_node.findall(DC + local), 1))
     unique = root.get("unique-identifier")
     if unique is not None:
-        declared = [node for node in metadata_node.findall(DC + "identifier")
-                    if node.get("id") == unique or node.get(XML + "id") == unique]
+        declared = [node for node in metadata_node.findall(DC + "identifier") if unique in _identifiers(node)]
         if len(declared) != 1:
             raise BrewdocError("EPUB unique identifier does not resolve: %s" % unique)
         metadata.append(("Unique identifier", _plain_text(declared[0])))
