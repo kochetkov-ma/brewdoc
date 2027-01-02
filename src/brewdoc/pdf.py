@@ -9,6 +9,8 @@ from pathlib import Path
 
 from brewdoc.common import BrewdocError, Rendered, Route, _assemble, new_tally, reading
 
+PAGE_SHAPE = {"MediaBox": 4, "CropBox": 4, "TrimBox": 4, "BleedBox": 4, "ArtBox": 4, "Rotate": 1}     # numbers of each
+
 
 def _from_header(path: Path):
     """The file, or its bytes from `%PDF-` on when others stand before it and offsets count from the header."""
@@ -48,6 +50,43 @@ def _outline(document) -> list[tuple[int, str]]:
     return found
 
 
+def _sound_tree(document) -> bool:
+    """Take out of the page list what ends the copied reader: entries without a reference, boxes without numbers.
+    False if it held one."""
+    from brewdoc._vendor.pdfminer.pdftypes import PDFObjRef
+    from brewdoc._vendor.pdfminer.psparser import LIT
+    from brewdoc._pdf_forms import _resolved
+
+    catalog, whole, nodes = document.catalog, True, {}
+    top = {"Kids": [catalog.pop("Pages", None)]}
+    waiting = [top]
+    while waiting:
+        node = _resolved(waiting.pop())
+        if not isinstance(node, dict) or id(node) in nodes:
+            continue
+        nodes[id(node)] = node
+        kids = _resolved(node.get("Kids"))
+        if isinstance(kids, list):
+            sound = [kid for kid in kids if isinstance(kid, PDFObjRef)]
+            whole, kids[:] = whole and len(sound) == len(kids), sound
+            waiting += sound
+    catalog.update(zip(["Pages"], top["Kids"]))
+    pages = [catalog]
+    if not any(node.get("Type") is LIT("Page") for node in nodes.values()):     # then the reader takes every page object
+        objects = (_resolved(PDFObjRef(document, number)) for table in document.xrefs for number in table.get_objids())
+        pages += [node for node in objects if isinstance(node, dict) and node.get("Type") is LIT("Page")]
+    for node in [*nodes.values(), *pages]:
+        for key, size in PAGE_SHAPE.items():
+            value = _resolved(node.get(key))
+            numbers = [_resolved(number) for number in (value if isinstance(value, list) else [value])]
+            if key in node and (len(numbers) < size or not all(isinstance(number, (int, float)) for number in numbers)):
+                whole = whole and value is None         # an entry without a value is as good as none
+                del node[key]
+    for node in pages:
+        node.setdefault("MediaBox", [0, 0, 612, 792])
+    return whole
+
+
 def _render_pdf(path: Path, _sheets=None, *, preserve_unicode: bool = True) -> Rendered:
     """Release page caches and PDF resources; assemble global furniture and refuse nonempty textless PDFs."""
     # Imported per call so other routes and JavaScript workers never load pdfplumber.
@@ -67,6 +106,7 @@ def _render_pdf(path: Path, _sheets=None, *, preserve_unicode: bool = True) -> R
     with reading(path, "pdf"), page_limit() as unpacked, pdfplumber.open(_from_header(path)) as pdf:
         _late_trailers(pdf.doc)
         _named_codes(pdf.rsrcmgr)
+        whole = _sound_tree(pdf.doc)
         for page in pdf.pages:
             unpacked.turn(page.page_obj.contents)
             _inline_layout(page, found)
@@ -85,7 +125,7 @@ def _render_pdf(path: Path, _sheets=None, *, preserve_unicode: bool = True) -> R
             page.flush_cache()          # a long book otherwise holds every char object
         outline = [(level, _clean(title, new_tally(), preserve_unicode=preserve_unicode)) for level, title in _outline(pdf.doc)]
         tree = resolve1(pdf.doc.catalog.get("Pages"))
-        if not isinstance(tree, dict) or isinstance(tree.get("Count"), int) and tree["Count"] > len(pages):
+        if not whole or not isinstance(tree, dict) or isinstance(tree.get("Count"), int) and tree["Count"] > len(pages):
             found.append("The page tree is damaged: pages may be missing.")
     if not pages:
         raise BrewdocError("no pages: %s" % path)
