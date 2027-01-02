@@ -72,6 +72,9 @@ TABLES = {
     "whole-numbers-keep-all-digits": (
         chart(QUARTERS, ("Sales", {0: "1234567890123456", 1: "4.4000000000000004"})),
         "|  | Sales |\n| --- | --- |\n| Q1 | 1234567890123456 |\n| Q2 | 4.4 |"),
+    "numbers-in-other-spellings-and-errors": (
+        chart(dict(enumerate("ABCDEFG")), ("Sales", dict(enumerate(("1.5E+3", " -.5 ", "0e0", "5.", "#N/A", "#DIV/0!", " "))))),
+        "|  | Sales |\n| --- | --- |\n| A | 1500 |\n| B | -0.5 |\n| C | 0 |\n| D | 5 |\n| E | #N/A |\n| F | #DIV/0! |\n| G |  |"),
     "percent-and-units": (
         chart(QUARTERS, ("Share", {0: "0.25", 1: "0.5"}, "0%"), ("Weight", {0: "1234", 1: "2"}, '#,##0 "kg"')),
         "|  | Share | Weight |\n| --- | --- | --- |\n| Q1 | 25% | 1234 kg |\n| Q2 | 50% | 2 kg |"),
@@ -115,6 +118,10 @@ WITHOUT_TABLE = {
     "negative-index": SIMPLE.replace('idx="1"', 'idx="-1"'),
     "index-with-an-underscore": SIMPLE.replace('idx="1"', 'idx="1_0"'),
     "only-empty-values": chart(QUARTERS, ("Sales", {0: "", 1: ""})),
+    "only-white-space-as-values": chart(QUARTERS, ("Sales", {0: " ", 1: "\t"})),
+    **{"%s-as-a-value" % name: chart(QUARTERS, ("Sales", {0: "7", 1: text}, "0%")) for name, text in (
+        ("number-with-an-underscore", "1_2"), ("number-below-every-double", "1e-400"), ("number-above-every-double", "1e400"),
+        ("word", "nan"), ("digit-of-another-script", "\u0661"), ("unknown-error", "#N/A!"))},
     "two-values-of-a-point": SIMPLE.replace("<c:v>7</c:v>", "<c:v>903</c:v><c:v>7</c:v>"),
     "value-of-another-namespace-beside-a-point": SIMPLE.replace("<c:v>7</c:v>", '<x:v xmlns:x="urn:x">99</x:v><c:v>7</c:v>'),
     "point-without-a-value": SIMPLE.replace("<c:v>7</c:v>", ""),

@@ -4,8 +4,11 @@
 
 from __future__ import annotations
 
+import re
 import zipfile
 from collections.abc import Callable, Iterable
+from decimal import Decimal
+from math import inf
 from xml.etree.ElementTree import Element
 
 from brewdoc._number_format import format_number, parse_format
@@ -19,6 +22,8 @@ CATEGORY_PLOTS = {name + "Chart" for name in """
     bar bar3D line line3D area area3D pie pie3D ofPie doughnut radar stock surface surface3D""".split()}
 # Anything else beside them, such as a date axis or a scatter plot, needs more than one column of names.
 BESIDE_PLOTS = {"layout", "catAx", "valAx", "serAx", "dTable", "spPr", "extLst"}
+_NUMBER = re.compile(r"[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]{1,3})?")
+_ERROR = re.compile(r"#(?:N/A|(?:NULL|DIV/0|VALUE|REF|NUM|SPILL|CALC|FIELD|BLOCKED|CONNECT|BUSY|UNKNOWN)!|NAME\?|GETTING_DATA)")
 _BRANCHES = _COMPATIBILITY + "AlternateContent"
 # Places in a plot where a series or what is read of it depends on the program. Labels and lines may depend on it.
 _BRANCHED = (_BRANCHES + "//{*}ser",
@@ -41,6 +46,13 @@ def _whole(text: str) -> int:
     return int(text)
 
 
+def _check_number(text: str) -> None:
+    """Raise ValueError unless a stored number is empty, an error of a spreadsheet, or decimal and no double loses it."""
+    if text and not _ERROR.fullmatch(text) and not (
+            _NUMBER.fullmatch(text) and (0 < abs(float(text)) < inf or not Decimal(text))):
+        raise ValueError("no stored number")
+
+
 def _points(source: Element | None, room: int, date1904: bool = False, axes: set[str] | None = None) -> dict[int, str]:
     """Return the stored texts or formatted numbers of a `c:cat`, `c:val` or `c:tx` by index.
     More than `room` characters raise ValueError, and with `axes`, the kinds of their formats, a date or another kind."""
@@ -56,10 +68,11 @@ def _points(source: Element | None, room: int, date1904: bool = False, axes: set
     shared = "" if code is None else code.text or ""
     size = None if declared is None else _whole(declared.get("val", ""))
     for point in data.iterfind("{*}pt"):
-        index, text = _whole(point.get("idx", "")), _one(point, "v").text or ""
+        index, text = _whole(point.get("idx", "")), (_one(point, "v").text or "").strip()
         if size is not None and index >= size or index in found:
             raise ValueError("a second point of an index, or one behind the last")
         if kind.startswith("num"):
+            _check_number(text)
             code = parse_format(point.get("formatCode") or shared)
             if axes is not None and (code.kind in ("date", "datetime") or axes - {"number", code.kind}):
                 raise ValueError("dates as categories")
