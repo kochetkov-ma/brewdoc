@@ -1272,9 +1272,13 @@ ONE_CLASS = {
     "other-selectors-and-errors": ("d.append(make('e','a:b'),make('f','a b'),make('g','\u00fc'));const said=work=>{try{return work()?.id??null}catch(e){return e.name+e.message}};"
         "for(const s of ['abc>>.x','div > > .missing','.','..a','','.1a','.--a','.a\\n','.a\\\\:b','.a,.b',' .a ','.a.b','b:not(.a)','.\u00fc',['.a'],undefined])seen.push(said(()=>d.querySelector(s))===said(()=>d.querySelectorAll(s)[0]));"
         "out([seen.indexOf(false),said(()=>d.querySelector('.a\\\\:b')),said(()=>d.querySelector('.\u00fc')),said(()=>d.querySelector('abc>>.x')).length>9])", [-1, "e", "g", True]),
-    # The test page has no document type. Letters count all the same, and every space of a pattern parts two classes.
+    # The test page has no document type. Letters count all the same, and only the spaces of HTML part two classes.
     "letters-and-spaces": ("for(const held of ['a','b\\ta','b\\na c','b\\u00a0a','ba','a-b']){const e=make('e',held);e.setAttribute('class',held);d.append(e);seen.push(at(d,'a'),at(d,'A'));e.remove()}out(seen)",
-        ["e", None] * 4 + [None, None] * 2),
+        ["e", None] * 3 + [None, None] * 3),
+    "nonbreaking-space-in-a-name": ("const host=document.createElement('div'),name='b\u00a0a',told=e=>[e.className.baseVal??e.className,e.getAttribute('class'),[...e.classList],e.cloneNode().classList.length,e.matches('.a'),"
+        "e.matches('[class~=\"'+name+'\"]')];host.innerHTML='<i class=\"b&nbsp;a c\"></i><svg class=\"b&nbsp;a c\"></svg><i class=\"c&#12;a\"></i>';const [i,s,f]=host.children;i.classList.add('d');"
+        "f.id='f';out([told(i),[...s.classList],s.matches('.a'),at(host,'a'),[name,'a','c a'].map(n=>host.getElementsByClassName(n).length)])",
+        [["b\u00a0a c d", "b\u00a0a c d", ["b\u00a0a", "c", "d"], 3, False, True], ["b\u00a0a", "c"], False, "f", [2, 1, 1]]),
     "every-kind-of-root": ("const parse=(text,type)=>new DOMParser().parseFromString(text,type),html=parse('<p></p>','text/html'),xml=parse('<r/>','text/xml'),host=make('h','');"
         "for(const [root,into] of [[d,d],[document.createElementNS('http://www.w3.org/2000/svg','g')],[document,document.body.appendChild(make('m','','div'))],[html,html.body],[xml,xml.documentElement],"
         "[document.createDocumentFragment()],[host.attachShadow({mode:'open'})]]){const to=fill(into??root),e=to.ownerDocument.createElement('i');seen.push(at(root));e.setAttribute('id','e');e.setAttribute('class','x');to.append(e);"

@@ -463,7 +463,21 @@
       return result;
     });
   }
+  // Five characters part classes in HTML. LinkeDOM takes every space of a pattern, but a nonbreaking one belongs to a name.
+  const CLASS_SPACE = /[\t\n\f\r ]+/, CLASS_START = '(?:^|[\\t\\n\\f\\r ])', CLASS_END = '(?:$|[\\t\\n\\f\\r ])';
+  const clearSet = saved(Set.prototype.clear);
+  defineProperty(Element$1.prototype, 'classList', { ...ownDescriptor(Element$1.prototype, 'classList'), get() {
+    if (this[CLASS_LIST]) return this[CLASS_LIST];
+    const list = this[CLASS_LIST] = new DOMTokenList(this), held = rawAttribute(this, 'class');
+    if (held && matches(/[^\S\t\n\f\r ]/, held)) { clearSet(list); addTokens(list, held.split(CLASS_SPACE)); }
+    return list;
+  } });
   for (const { prototype } of [Element$1, SVGElement$1]) {
+    defineProperty(prototype, 'className', { ...ownDescriptor(prototype, 'className'), set(value) {
+      const list = this[CLASS_LIST] ??= new DOMTokenList(this);
+      list.clear();
+      list.add(...asString(value).split(CLASS_SPACE));
+    } });
     watchAttribute(prototype, ['setAttribute', 'removeAttribute'], (element, name, given) => given[0] = attributeName(element, name));
     watchAttribute(prototype, ['setAttributeNode', 'removeAttributeNode'], (element, attribute) => attribute?.name);
     watchAttribute(prototype, ['className'], () => 'class');
@@ -518,20 +532,26 @@
     return findBelow(this, 'tag ' + exact, node => exact === '*' || node.localName === exact || node.localName === lower);
   });
   setMethod(ParentNode.prototype, 'getElementsByClassName', function (names) {
-    const all = asString(names).split(/\s+/).filter(Boolean), parts = hostList();
+    const all = asString(names).split(CLASS_SPACE).filter(Boolean), parts = hostList();
     for (let index = 0; index < all.length; index++) parts.push(' ' + all[index] + ' ');
     return findBelow(this, 'class ' + all.join(' '), node => {
       const held = parts.length && rawAttribute(node, 'class');
       if (!held) return false;
-      const text = ' ' + held.replace(/\s/g, ' ') + ' ';
+      const text = ' ' + held.replace(/[\t\n\f\r]/g, ' ') + ' ';
       for (let index = 0; index < parts.length; index++) if (indexOfText(text, parts[index]) < 0) return false;
       return true;
     }, false, 'class');
   });
+  attributeRules.element = (next, data, options) => {
+    const { name, value } = data;
+    if (matches(CLASS_SPACE, value)) return falseFunc;
+    const word = new RegExp(CLASS_START + escapeRegex(value) + CLASS_END, shouldIgnoreCase(data, options) ? 'i' : '');
+    return node => { const held = adapter.getAttributeValue(node, name); return held != null && matches(word, held) && next(node); };
+  };
   // One plain class needs no selector library: after a short walk, a live list keeps the place of a long search.
   const ONE_CLASS = /^\.(-?[A-Za-z_][\w-]*)$/;
   const firstOfClass = (root, name) => {
-    const pattern = new RegExp('(?:^|\\s)' + name + '(?:$|\\s)');  // The same test as in the library.
+    const pattern = new RegExp(CLASS_START + name + CLASS_END);  // The same test as in the library.
     const fits = node => { const held = rawAttribute(node, 'class'); return held !== null && matches(pattern, held); };
     for (let node = root[NEXT], steps = 0; steps < STEPS; steps++, node = (isTemplate(node) ? node[END] : node)[NEXT])
       if (node === root[END]) return null; else if (node.nodeType === 1 && fits(node)) return node;
