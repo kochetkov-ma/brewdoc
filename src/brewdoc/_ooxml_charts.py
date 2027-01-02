@@ -46,13 +46,6 @@ def _whole(text: str) -> int:
     return int(text)
 
 
-def _check_number(text: str) -> None:
-    """Raise ValueError unless a stored number is empty, an error of a spreadsheet, or decimal and no double loses it."""
-    if text and not _ERROR.fullmatch(text) and not (
-            _NUMBER.fullmatch(text) and (0 < abs(float(text)) < inf or not Decimal(text))):
-        raise ValueError("no stored number")
-
-
 def _points(source: Element | None, room: int, date1904: bool = False, axes: set[str] | None = None) -> dict[int, str]:
     """Return the stored texts or formatted numbers of a `c:cat`, `c:val` or `c:tx` by index.
     More than `room` characters raise ValueError, and with `axes`, the kinds of their formats, a date or another kind."""
@@ -64,15 +57,17 @@ def _points(source: Element | None, room: int, date1904: bool = False, axes: set
         data = _one(data, kind[:3] + "Cache")
     elif kind not in ("strLit", "numLit"):
         raise ValueError("no stored points of one level")
-    code, declared, found = _one(data, "formatCode", needed=False), _one(data, "ptCount", needed=False), {}
-    shared = "" if code is None else code.text or ""
+    shared, declared, found = _one(data, "formatCode", needed=False), _one(data, "ptCount", needed=False), {}
+    shared = "" if shared is None else shared.text or ""
     size = FILE_CHART_CELLS if declared is None else min(FILE_CHART_CELLS, _whole(declared.get("val", "")))
     for point in data.iterfind("{*}pt"):
         index, text = _whole(point.get("idx", "")), (_one(point, "v").text or "").strip()
         if index >= size or index in found:           # the size comes first: huge indexes can share a hash
             raise ValueError("a second point of an index, or one behind the last")
         if kind.startswith("num"):
-            _check_number(text)
+            if text and not _ERROR.fullmatch(text) and not (      # a double must hold the number, as in Office
+                    _NUMBER.fullmatch(text) and (0 < abs(float(text)) < inf or not Decimal(text))):
+                raise ValueError("no stored number")
             code = parse_format(point.get("formatCode") or shared)
             if axes is not None and (code.kind in ("date", "datetime") or axes - {"number", code.kind}):
                 raise ValueError("dates as categories")
@@ -93,8 +88,7 @@ def _series_name(series: Element, room: int) -> str:
     """Return the stored name of a series, or "" without one."""
     source = _one(series, "tx", needed=False)
     if source is None or source.find("{*}strRef/{*}strCache") is None:
-        name = _one(source, "v", needed=False)
-        return "" if name is None else name.text or ""
+        return "" if source is None else source.findtext("{*}v") or ""
     return " ".join(text for _index, text in sorted(_points(source, room).items()))
 
 
