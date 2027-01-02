@@ -70,6 +70,9 @@ TABLES = {
     "years-as-categories": (
         chart({0: "2026", 1: "2027"}, ("Sales", {0: "7", 1: "8"}), kind="num"),
         "|  | Sales |\n| --- | --- |\n| 2026 | 7 |\n| 2027 | 8 |"),
+    "general-format-of-another-language": (
+        chart(QUARTERS, ("Sales", {0: "7", 1: "8"}, "Standard"), ("Costs", {0: "3", 1: "4"}, "Général")),
+        "|  | Sales | Costs |\n| --- | --- | --- |\n| Q1 | 7 | 3 |\n| Q2 | 8 | 4 |"),
     "format-of-one-point": (
         SIMPLE.replace('<c:pt idx="1"><c:v>8<', '<c:pt idx="1" formatCode="0%"><c:v>8<'),
         "|  | Sales |\n| --- | --- |\n| Q1 | 7 |\n| Q2 | 800% |"),
