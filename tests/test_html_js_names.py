@@ -359,6 +359,7 @@ DOM_REPAIRS = {
         "c.observe(p,all);b.observe(p,{characterData:true,subtree:true});q.title='x';Promise.resolve().then(()=>seen.push('job'));p.title='x';t.data='1';p.append('y');"
         "a.observe(q,all);setTimeout(()=>out(seen),9)",
         ["aa,c,c", "bc", "ca,c,c,c", "da", "job", "ac", "bc"]),
+    "class-name-after-a-page-took-clear-away": ("const p=document.createElement('p');p.className='old one';DOMTokenList.prototype.clear=()=>{};p.className='new';out([p.className,p.classList.length])", ["new", 1]),
     # The conversion runs code of the page, which can write the same text.
     "text-changes-by-a-conversion-that-writes": (TEXTS + "const o=new MutationObserver(()=>{});o.observe(t,{characterDataOldValue:true});for(const name of ['data','nodeValue','textContent'])"
         "t[name]={toString(){t.data=name;return 'end'}};out([o.takeRecords().map(r=>r.oldValue),t.data])", [["abcd", "data", "end", "nodeValue", "end", "textContent"], "end"]),

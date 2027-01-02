@@ -475,7 +475,7 @@
   for (const { prototype } of [Element$1, SVGElement$1]) {
     defineProperty(prototype, 'className', { ...ownDescriptor(prototype, 'className'), set(value) {
       const list = this[CLASS_LIST] ??= new DOMTokenList(this);
-      list.clear();
+      clearSet(list);
       list.add(...asString(value).split(CLASS_SPACE));
     } });
     watchAttribute(prototype, ['setAttribute', 'removeAttribute'], (element, name, given) => given[0] = attributeName(element, name));

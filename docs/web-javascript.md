@@ -130,7 +130,7 @@ Any other is the failed step, like `dns`.
 | `request_header` | A [refused header](web-script-reference.md#requests-of-scripts) | The header |
 | `request_method` | A method or option not sent | The method |
 | `limit` | A [limit](limits.md#scripts) stopped the scripts or a request, or a POST was repeated | `cpu_step`, `time`, `heap`, `timers`, `jobs`, `storage`, `script_size`, `requests`, `bytes`, `dom` or `repeated_post` |
-| `scripts_not_started` | Its scripts did not start: it looked complete, had an error status, or no engine ran. `null` with scripts off | `other` |
+| `scripts_not_started` | The scripts of the page did not start: it looked complete, had an error status, or no engine ran. `null` with scripts off | `other` |
 | `loading_text` | Loading text remains | `other` |
 | `captcha` | The page shows or asked a captcha or bot check | As `challenge`, unless that is `login` |
 
