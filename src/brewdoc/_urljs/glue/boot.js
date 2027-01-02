@@ -285,13 +285,14 @@
       });
     };
     globalThis.cancelIdleCallback = globalThis.clearTimeout;
-    globalThis.XMLHttpRequest = class extends EventTarget {
+    const RequestTarget = globalThis.XMLHttpRequestEventTarget = class XMLHttpRequestEventTarget extends EventTarget {};
+    globalThis.XMLHttpRequest = class extends RequestTarget {
       #url;
       #base;
       constructor() {
         super(); this.readyState = 0; this.status = 0; this.statusText = ''; this.responseType = ''; this.headers = {};
         this.responseText = ''; this.response = ''; this.responseURL = ''; this.timeout = 0;
-        this.responseXML = null; this.upload = new DOMEventTarget(); this.withCredentials = false;
+        this.responseXML = null; this.upload = new RequestTarget(); this.withCredentials = false;
       }
       overrideMimeType() {}
       emit(type) {

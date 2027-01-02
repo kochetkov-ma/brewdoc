@@ -118,6 +118,23 @@ NAMES = {
     "clone-errors-under-replaced-names": ("const own=[Promise,WeakMap,WeakSet],given=[(async()=>1)(),new WeakMap,new WeakSet];window.Promise=window.WeakMap=window.WeakSet=class{kept=1};"
         "const seen=[...given,new Promise].map(x=>{try{return structuredClone(x)}catch(e){return e.name}});[window.Promise,window.WeakMap,window.WeakSet]=own;out(seen)",
         [*["DataCloneError"] * 3, {"kept": 1}]),
+    "events-with-null-options": ("const own=window.Event;window.Event=class{};const seen=[CustomEvent,InputEvent].map(k=>{try{const e=new k('x',null);"
+        "return [e.type,e.detail===null,e.bubbles,e.composed,e instanceof own]}catch(e){return e.name}});window.Event=own;out(seen)", [["x", True, False, False, True], ["x", False, False, False, True]]),
+    "custom-events-without-a-detail": ("out([new CustomEvent('x'),new CustomEvent('x',{bubbles:true}),new CustomEvent('x',{detail:undefined})].map(e=>[e.detail===null,e.bubbles]))",
+        [[True, False], [True, True], [True, False]]),
+    "custom-events-as-before": ("class Own extends CustomEvent{kept=7;constructor(type){super(type,{detail:3,composed:true})}}function Old(type){return Reflect.construct(CustomEvent,[type,{detail:4}],Old)}"
+        "Old.prototype=Object.create(CustomEvent.prototype);const own=new Own('x'),old=new Old('x'),sent=document.createEvent('CustomEvent');sent.initCustomEvent('y',true,false,5);"
+        "const bare=f=>{try{f('x');return 'made'}catch(e){return e.name}};out([[0,'',false].map(detail=>new CustomEvent('x',{detail}).detail),own instanceof Own,own.kept,own.detail,own.composed,"
+        "old instanceof Old,old.detail,sent instanceof CustomEvent,sent.type,sent.detail,[CustomEvent,InputEvent].map(k=>[bare(k),k.name,new k('x').constructor===k,Object.getPrototypeOf(k)===Event,String(new k('x'))]),"
+        "new InputEvent('x',{data:'a',inputType:'insertText'}).data])",
+        [[0, "", False], True, 7, 3, True, True, 4, True, "y", 5,
+         [["TypeError", name, True, True, "[object %s]" % name] for name in ("CustomEvent", "InputEvent")], "a"]),
+    # Sentry wraps the listeners of a class only if it has own ones.
+    "parent-class-of-requests": ("const K=XMLHttpRequestEventTarget;window.XMLHttpRequestEventTarget=class{};const x=new XMLHttpRequest();window.XMLHttpRequestEventTarget=K;"
+        "out([[x,x.upload].map(o=>o instanceof K&&o instanceof EventTarget),K.name,K.prototype.hasOwnProperty('addEventListener'),Object.keys(K.prototype)])",
+        [[True, True], "XMLHttpRequestEventTarget", False, []]),
+    "events-a-script-sends-to-requests": ("const x=new XMLHttpRequest(),seen=[];for(const o of [x,x.upload])for(const type of ['load','progress']){"
+        "o.addEventListener(type,e=>seen.push([e.type,e.target===o]));o.dispatchEvent(new Event(type))}out(seen)", [["load", True], ["progress", True]] * 2),
     "abort-signal": ("const c=new AbortController(),seen=[];c.signal.onabort=()=>seen.push('on');"
         "c.signal.addEventListener('abort',()=>seen.push('event'));const any=AbortSignal.any([c.signal]);c.abort('why');c.abort('no');"
         "try{any.throwIfAborted()}catch(e){seen.push(e)}"

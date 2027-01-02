@@ -168,5 +168,18 @@
   defineProperty(PageEvent, 'prototype', { value: GlobalEvent.prototype });
   setMethod(GlobalEvent.prototype, 'constructor', PageEvent);
   setMethod(GlobalEvent.prototype, 'preventDefault', function () { if (this.cancelable) this.defaultPrevented = true; });
-  for (const kind of [CustomEvent, InputEvent]) setPrototype(kind, PageEvent);
+  // As in browsers, `null` counts as no options, and a `CustomEvent` without a detail has `null`.
+  for (const [name, kind] of entries({ CustomEvent, InputEvent })) {
+    const pageKind = { [name]: function (type, options) {
+      if (!new.target) throw new NativeTypeError('Event requires new');
+      const made = construct(kind, [type, options ?? {}], new.target);
+      if (kind === CustomEvent && made.detail === undefined) made.detail = null;
+      return made;
+    } }[name];
+    for (const own of [kind, pageKind]) setPrototype(own, PageEvent);
+    // `document.createEvent` still makes the inner kind, so both share one prototype.
+    defineProperty(pageKind, 'prototype', { value: kind.prototype, writable: false });
+    setMethod(kind.prototype, 'constructor', pageKind);
+    globalExports[name] = pageKind;
+  }
   globalExports.Event = PageEvent;
