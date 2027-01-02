@@ -551,7 +551,8 @@ def _read_response(response, deadline: float, limit: int | None = None, *, text:
         if text and coding == "gzip" and body.startswith(b"\x1f\x8b\x08"):
             entity = max(entity, body, key=len)  # The larger size counts, because a body can also unpack to less.
             size = len(entity)
-            body = _decoded(body, coding, deadline, limit, load)
+            inner = _decoded(body, coding, deadline, limit, load)
+            body = body if _holds_binary(inner) else inner  # Packed data is the file that the page asked for.
         return entity, body
     except BrewdocError as exc:
         exc.received_bytes = size
@@ -650,8 +651,9 @@ def _request_once(url: str, deadline: float, accept: str, origin: str | None = N
                       if key.lower() == "content-type"})
         document = accept == _ACCEPT["html"] and len(types) == 1 and _MEDIA.get(types[0], ".html") != ".html"
         flaws = {} if accept == _ACCEPT["html"] else None
+        gzip_file = accept == _ACCEPT["api"] and not {"application/gzip", "application/x-gzip"}.isdisjoint(types)
         entity, content = _read_response(response, deadline, _AGGREGATE_LIMIT if document else limit,
-                                         text=accept != _ACCEPT["html"], load=load, **({} if flaws is None else {"flaws": flaws, "stream": stream}))
+                                         text=accept != _ACCEPT["html"] and not gzip_file, load=load, **({} if flaws is None else {"flaws": flaws, "stream": stream}))
         if not flaws:
             _remaining(deadline)
         if kept and not flaws and response.status >= 200 and not response.will_close:  # After 1xx the real answer still follows.

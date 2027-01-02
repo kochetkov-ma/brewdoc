@@ -879,6 +879,12 @@ def test_bytes_of_an_oversized_data_answer_count_against_the_total(monkeypatch, 
     assert (found, usage.accepted_requests, usage.decoded_bytes) == expected, "failed answers must not be free of charge"
 
 
+def named(file, media):
+    """Return the answer that packs a gzip file once more for the way, under this type."""
+    return answer(gzip.compress(file), "Content-Encoding: gzip").replace(b"text/plain", media.encode(), 1)
+
+
+GZIP_OF_TEXT, GZIP_OF_DATA = gzip.compress(b"twice", mtime=0), gzip.compress(b"\0\0\0\0\2\xff\xe9", mtime=0)
 EMPTY_BLOCKS = gzip.compress(b"")[:10] + b"\0\0\0\xff\xff" * 100 + b"\3\0" + bytes(8)
 COUNTED = {  # name: (raw answer, result, bytes that count)
     "bad-last-chunk": (CHUNKED + b"384\r\n%s\r\nzz\r\n" % (b"x" * 900), FAILED, 900),
@@ -890,6 +896,9 @@ COUNTED = {  # name: (raw answer, result, bytes that count)
                                  len(gzip.compress(gzip.compress(b"twice")[:-4]))),
     "packed-twice-to-nothing": (answer(gzip.compress(EMPTY_BLOCKS), "Content-Encoding: gzip"), "", len(EMPTY_BLOCKS)),
     "packed-in-two-members": (answer(gzip.compress(b"x" * 65537) + gzip.compress(b"two"), "Content-Encoding: gzip"), "x" * 65537 + "two", 65540),
+    "gzip-file-by-its-type": (named(GZIP_OF_TEXT, "application/gzip"), GZIP_OF_TEXT.decode("latin-1"), len(gzip.compress(GZIP_OF_TEXT))),
+    "gzip-file-by-its-data": (named(GZIP_OF_DATA, "application/octet-stream"), GZIP_OF_DATA.decode("latin-1"), len(gzip.compress(GZIP_OF_DATA))),
+    "packed-twice-under-a-type-of-data": (named(GZIP_OF_TEXT, "application/octet-stream"), "twice", len(gzip.compress(GZIP_OF_TEXT))),
     "packed-nothing": (answer(EMPTY_BLOCKS, "Content-Encoding: gzip"), "", len(EMPTY_BLOCKS)),
 }
 
@@ -903,7 +912,7 @@ def test_every_received_byte_counts_whatever_ends_the_answer(monkeypatch, raw, r
     # WHEN it is requested twice
     for index in range(2):
         try:
-            found.append(_urlfetch._fetch("%s/%d" % (A, index), kind="api", **request_state(usage=usage, connections=connections))["body"].decode())
+            found.append(_urlfetch._fetch("%s/%d" % (A, index), kind="api", **request_state(usage=usage, connections=connections))["body"].decode("latin-1"))
         except BrewdocError as exc:
             found.append(str(exc))
     # THEN the second one exceeds the total
