@@ -288,12 +288,17 @@ def test_silent_file_hides_neither_the_time_limit_nor_the_files_behind_it():
     answers = {SITE + 'mute.js': (None, 'script_file_silent'),
                SITE + 'good.js': ('text/javascript', 'document.querySelector("p").textContent="good"')}
     both, module = '<script src=mute.js></script><script src=good.js></script>', '<script type=module>import "./mute.js"</script>'
+    inline = 'document.querySelector("p").textContent="inline"</script>'
     late, unloaded = ('limit', 'time'), ['script_resource_failed']
     cases = {
         'late': (both, 2, ('article', late, unloaded, {**IDLE, 'requests': 2})),
         'late-inserted': ('<script>for(const name of ["mute","good"]){const s=document.createElement("script");s.src="/"+name+".js";'
                           'document.body.appendChild(s)}</script>', 2, ('article', late, unloaded, {**IDLE, 'requests': 2})),
         'late-import': (module, 2, ('article', late, [], {**IDLE, 'requests': 1, 'modules': None})),
+        'late-before-inline-code': ('<script src=mute.js></script><script>' + inline + '<script src=good.js></script>', 2,
+                                    ('article', late, unloaded, {**IDLE, 'requests': 2})),
+        'late-import-before-inline-code': (module + '<script type=module>' + inline, 2, ('article', late, [], {**IDLE, 'requests': 1, 'modules': None})),
+        'in-time-before-inline-code': ('<script src=mute.js></script><script>' + inline, 0, ('inline', ('script_error', 'other'), unloaded, IDLE)),
         'in-time': (both, 0, ('good', ('script_error', 'other'), unloaded, IDLE)),
     }
     # WHEN the silence ends after the soft window or before

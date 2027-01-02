@@ -824,7 +824,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
     soft_end = started + soft_window
     errors = []
     unknown_modules = False
-    unfetched = 0
+    unfetched, muted = 0, False  # `muted`: the silence of a file lasted beyond the soft window.
     last_match = False  # A script names `RegExp.$1` or another group, so the next task must find them.
     counts = {'promise_jobs': 0, 'timer_callbacks': 0}
     requested = 0
@@ -884,7 +884,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
             imports.pop()
     def request(record):
         """Ask the authoritative parent for one bounded resource, and tell it what comes next."""
-        nonlocal requested, soft_end, told, unfetched
+        nonlocal requested, soft_end, told, unfetched, muted
         requested += 1
         hints = ahead(record)
         _send(channel, {'kind': 'request', 'request': record, 'cookies': written, **({'ahead': hints} if hints else {})})
@@ -897,7 +897,8 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
         if 'quota' in response:
             raise NativeError('page limit exceeded', resource=True, fallback=response['quota'])
         # Silence beyond the soft window: the time limit is the cause, and the file counts like those behind it.
-        unfetched += response.get('error') == _SILENT and time.monotonic() >= soft_end
+        if response.get('error') == _SILENT and time.monotonic() >= soft_end:
+            unfetched, muted = unfetched + 1, True
         return response
     def module_source(name):
         """Retain redirected module identity and unknown graph completion; no fetch after the soft window."""
@@ -1180,11 +1181,11 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
                 name = script_base.partition('#')[0] + '#inline-' + str(script['index'])
                 success = False
                 module, unfetched_before = script['kind'] == 'module', unfetched
+                if muted or script['src'] and time.monotonic() >= soft_end:
+                    # Unfetched sources stay pending requests; later scripts never run out of order.
+                    unfetched += sum(bool(item['src']) for item in accepted[position:])
+                    break
                 if script['src']:
-                    if time.monotonic() >= soft_end:
-                        # Unfetched sources stay pending requests; later scripts never run out of order.
-                        unfetched += sum(bool(item['src']) for item in accepted[position:])
-                        break
                     cookies()
                     response = request(files[script['index']])
                     if response.get('error') or not 200 <= response['status'] < 300:
