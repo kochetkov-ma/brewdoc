@@ -410,14 +410,14 @@ def _decode_anyway(raw: bytes, label: str | None, *, meta: bool = True) -> tuple
             continue
         lost = text.count("\ufffd") > raw.count("\ufffd".encode()) or _shifted(text, label)
         return text, name, source, lost or source == "fallback" and name != "UTF-8" or declared != (label or None)
-    text = raw.decode("utf-8", "replace").removeprefix("\ufeff")
+    text = raw.decode("utf-8", "replace")
     # Such codes look like data. The escape that opens Korean ones, or a meta anywhere that names a refused charset, proves text.
     if refused or _mostly_data(text) and (b"\x1b$)C" in raw or meta and not _REFUSED_LABELS.isdisjoint(
             _meta_labels(raw[:16384], "own", "template", "open script"))):
         text = _SHIFTED.sub("\ufffd", text)
     if _mostly_data(text):
         raise BrewdocError("HTML charset declaration refused")
-    return text, "UTF-8", "fallback", True
+    return text.removeprefix("\ufeff"), "UTF-8", "fallback", True  # Only here: the mark counts as text above.
 
 
 def _decode_html(raw: bytes, header_charset: str | None = None, *, meta: bool = True,
