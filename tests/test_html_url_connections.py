@@ -1856,12 +1856,12 @@ def test_script_file_that_falls_silent_fails_alone(monkeypatch, body, mode, answ
 
 
 @native_supported
-@pytest.mark.parametrize("html,code,text,problem", [
-    ("<html><body>%s</body></html>" % ROOT, 1, "", {"category": "no_readable_text", "resource_url": A + "/"}),
+@pytest.mark.parametrize("html,code,text,problems", [
+    ("<html><body>%s</body></html>" % ROOT, 1, "", [("javascript_required", A + "/")]),
     ("<html><head><title>Shop</title></head><body hidden><p>Pear 8 EUR</p></body></html>", 0, "Shop\n",
-     {"category": "script_resource_failed", "resource_url": None}),
+     [("script_resource_failed", None), ("content_not_confirmed", A + "/"), ("labels_only", A + "/")]),
 ], ids=["empty", "title-of-a-hidden-page"])
-def test_page_whose_only_text_was_in_a_silent_file_says_so(monkeypatch, html, code, text, problem):
+def test_page_whose_only_text_was_in_a_silent_file_says_so(monkeypatch, html, code, text, problems):
     # GIVEN a page that only its silent file could fill or show
     monkeypatch.setattr(_urlnet, "_SILENCE_LIMIT", 0.3, raising=False)
     page = answer(html.replace("</body>", SCRIPT % "" + "</body>").encode()).replace(b"text/plain", b"text/html", 1)
@@ -1870,11 +1870,12 @@ def test_page_whose_only_text_was_in_a_silent_file_says_so(monkeypatch, html, co
     # WHEN it is converted
     found, receipt, markdown = htmlurl._run_url(A + "/", render_js="implicit", body_only=True, timeout=10)
     acquisition = receipt["acquisition"]
+    errors = [(error["category"], error["resource_url"]) for error in acquisition["errors"]]
     # THEN what is left is printed, and the receipt names the file first
-    assert (found, readable_markdown(markdown), acquisition["capture_status"], acquisition["first_cause"], acquisition["errors"],
+    assert (found, readable_markdown(markdown), acquisition["capture_status"], acquisition["first_cause"], errors,
             acquisition["error_count"], server.finished()) == (
         code, text, "refused" if code else "partial", {"kind": "script_error", "name": "other", "script_host": "a.test", "script_line": None},
-        [{"category": "script_file_silent", "resource_url": A + "/mute.js"}, problem], 2, True), "the reader must see why the text is missing"
+        [("script_file_silent", A + "/mute.js"), *problems], 1 + len(problems), True), "the reader must see why the text is missing"
 
 
 @native_supported
