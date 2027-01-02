@@ -100,24 +100,27 @@
     "macos": "Ad hoc build signature; no Developer ID signing or notarization",
     "linux": "Archive SHA-256 checksums; no detached publisher signature"
   },
-  "release_notes_version": "0.19.0",
-  "release_pr": 144,
+  "release_notes_version": "0.20.0",
   "release_features": [
-    "**Changed:** The Python package no longer installs pdfminer.six, charset-normalizer, cryptography, cffi and pycparser, so BrewDoc can now be installed beside any version of them. If your own code got one of them only through BrewDoc, install it yourself. An update with pip leaves these five packages installed: remove them if nothing else needs them, or use a new environment. Log messages of the PDF reader now come from `brewdoc._vendor.pdfminer` instead of `pdfminer`, far fewer of them at the level `DEBUG`.",
-    "**Changed:** With `--url` a page with a `Content-Security-Policy` gives the same text as without one. On a nearly empty page that can be less than before.",
-    "**Changed:** The receipt of a web page can judge the same text in another way, for example `partial` instead of `static` if the scripts of a page with little text show only a captcha or login. [Details](https://github.com/kochetkov-ma/brewdoc/blob/v0.19.0/CHANGELOG.md#receipts-of-web-pages-in-0190)",
-    "**Limit:** Encrypted PDFs can take longer, one of 10 MB 0.7 to 0.8 seconds of processor time, before 0.14. Their inspection report names a gap if older versions in the file need more than four keys or four times the file size to decrypt.",
-    "**Limit:** A Python without the module `lzma` refuses some Chinese, Japanese and Korean PDFs that 0.18.0 read.",
-    "Smaller: a new installation with Python packages on a Mac with Apple Silicon takes 16.5 MB without bytecode, before 37.0. A complete program for download has about 13 MB, before 17 to 18.",
-    "Less work, counted in processor instructions (medians): PDF files -16.7% (39 files), web pages whose scripts run -11.6% (108 recorded pages), other web pages -4.3% (45). [Details](https://github.com/kochetkov-ma/brewdoc/blob/v0.19.0/docs/speed.md#0180-to-0190), also on files that got slower."
+    "**Changed:** Charts in `.docx` and `.pptx` files print the values stored in the file as a table, with percent signs and units such as `25%` or `1234 kg`. Scatter charts, date axes and charts whose values are damaged or can be read in more than one way keep only their line. More on [Word](https://github.com/kochetkov-ma/brewdoc/blob/v0.20.0/docs/formats/word.md) and [slides](https://github.com/kochetkov-ma/brewdoc/blob/v0.20.0/docs/formats/slides.md).",
+    "**Changed:** Plain `--url` runs the scripts of more pages: of those that print at most their title or only ask for JavaScript. Such pages take longer.",
+    "**Changed:** The receipt of a web page has the new field `causes` and names more problems. [Details](https://github.com/kochetkov-ma/brewdoc/blob/v0.20.0/CHANGELOG.md#receipts-of-web-pages-in-0200)",
+    "**Limit:** With `--url` a script file whose server sends nothing for 7 seconds is given up. One silent tracker no longer holds up the page, but a very slow server can lose its file.",
+    "**Limit:** A PDF whose compressed text wrongly declares `EarlyChange 0` can lose text that 0.19.0 printed.",
+    "**Limit:** Because charts print as tables, two slide files of our document benchmark have a lower score for words: its reference leaves chart values out. The mean of the 13 documents that are no PDF falls from TODO:office-words-0190 to TODO:office-words-0200.",
+    "**Limit:** Against 0.19.0 the processor work of web pages changes by TODO:web-cost-medians (medians per kind of page), but TODO:web-cost-slower-pages of TODO:web-cost-pages recorded pages need over 3% more.",
+    "On TODO:drawn-set-pages script pages drawn by lot, 0.20.0 finds TODO:drawn-set-facts-0200 facts, 0.19.0 finds TODO:drawn-set-facts-0190. TODO:drawn-set-verdict-and-link",
+    "Web pages: scripts get the original bytes of binary data and of gzip files, and can watch changes of text, which some pages wait for before they show anything."
   ],
   "release_fixes": [
-    "Web pages: with `--render-js always` a page whose scripts leave only a label such as `Loading…` or `Something went wrong` printed that label. Now it prints the text that it had, such as `Pear 8 EUR`, as `partial`.",
-    "Web pages: a page that holds its text only in data for search engines printed just its title if another part of that data was nested too deep. Now the rest is read.",
-    "Web pages, HTML files and mail: a charset named only in a `<template>` no longer overrides the page's own. `CrΓ¨me` is now `Crème`.",
-    "PDF: an encrypted file whose password entries are longer than the standard asks for (AES-256, revision 5) was refused with `no text layer`. Now it is read.",
-    "PDF: a file of 2 KB whose inline picture unpacks to 1 MB of the letter `E` took 17 seconds of processor time, now 0.5.",
-    "Markdown and HTML files: 48 KB of unclosed tags in Markdown took 8 seconds of processor time, now 0.1. A word of 50,000 letters in an HTML file with a link took 4, now 0.1."
+    "Web pages: a page that hides its whole body until its scripts run ended with an error or printed only its title. Now its scripts run, except on a login, behind a bot check or with an error status other than 404.",
+    "Web pages: if scripts leave only an error or a label such as `Loading…`, the text that the page had before is kept in more cases, now also with plain `--url` and for labels in five more languages.",
+    "Web pages: on a page with little text a mail address covered as `[email protected]` kept out what the scripts bring. Now that is printed, with the real address.",
+    "Workbooks: a number format of one plain word, such as `Standard` or `Général`, was taken for a time: `7` printed `168:00:00`, now `7`.",
+    "PDF: a font, form or color space that refers only to itself hung the program. Now the page prints.",
+    "PDF: compressed text (LZW) with `EarlyChange 0` was cut without a notice: `Total USD 100` printed `Total USD 1`.",
+    "PDF: an entry in the list of pages that is no page, or a page size without four numbers, could refuse the whole file. Now the pages that can be read are printed, with a notice.",
+    "Inspection of a PDF: a picture above the size limit inside the page content no longer ends the search for pictures on later pages, if the file has one version and is not attached to another."
   ],
   "release_examples": []
 }
