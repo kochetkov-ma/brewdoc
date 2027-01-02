@@ -240,6 +240,10 @@ ODD = {
     "lzw-early-change-is-a-word": (document(o4=_stream(lzw([256, *USD, 257]), EARLY % b"/bad")), (*PLAN[:2], "Total USD 100\n")),
     "lzw-codes-behind-the-end": (document(o4=_stream(lzw([256, *TEXT, 257, 256, *LATE, 257]), b"/Filter /LZWDecode")), PLAN),
     "lzw-starts-with-an-unknown-code": (document(o4=_stream(b"\xff\xff", b"/Filter /LZWDecode")), (1, "PDF LZW stream has an invalid code", "")),
+    "font-is-a-number": (document(o3=document()[3].replace(b"/F1 5 0 R", b"/F1 5 0 R /F2 18")), PLAN),
+    "font-is-missing": (document(o3=document()[3].replace(b"/F1 5 0 R", b"/F1 5 0 R /F2 99 0 R")), PLAN),
+    "font-descriptor-is-a-number": (document(o5=HELVETICA % b"/FontDescriptor 18"), PLAN),
+    "encoding-starts-below-zero": (document(o5=HELVETICA % b"/Encoding << /Differences [-1 /A] >>"), PLAN),
 }
 
 
