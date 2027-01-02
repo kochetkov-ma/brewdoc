@@ -209,22 +209,34 @@ def test_table_above_a_grid_with_its_own_header_stays_apart(tmp_path):
         name: joined({"words": WORDS}.get(name, YEARS), *AREAS) for name in APART}, "another table may not enter the grid"
 
 
+HARBOURS = [("Port", "2020", "2021", "2022"), ("Alder", "11", "12", "13"), ("Cedar", "21", "22", "23")]
+LETTERS = ["The council opened on 7 June and heard two letters about it", "from the old harbour, and the first lists the price of timber.",
+           "The other one thanks nine sailors for their help in the storm."]
+ABOVE = {
+    "closed by pieces": (segments(XS, (700, 680, 620)) + body([("Goods", "Old", "New"), *PRICES]),
+                         (0, [" ".join(row) for row in (("Goods", "Old", "New"), *PRICES)])),
+    "below one rule in pieces": (
+        segments((60, 110, 210, 310, 410, 510), (600,)) + body(HARBOURS, top=586, xs=(56, 206, 306, 406), step=13)
+        + "".join(line(495 - 12 * at, (60, text)) for at, text in enumerate(LETTERS)), (1, [*joined(*HARBOURS), " ".join(LETTERS)])),
+}
+
+
 @pytest.mark.parametrize(("limit", "notice"), [
-    ("MAX_RULES", "Page 1: more than 5 rules; ruled tables stay text."),
-    ("MAX_SEGMENTS", "Page 1: more than 5 touching pieces of rules; their tables stay text."),
+    ("MAX_RULES", "- Page 1: more than 4 rules; they were not read as cells, a table there can stay text."),
+    ("MAX_SEGMENTS", "- Page 1: more than 4 touching pieces of rules; they were not read as cells, a table there can stay text."),
 ])
 def test_page_above_a_work_limit_names_it_and_keeps_its_text(tmp_path, monkeypatch, limit, notice):
-    # GIVEN a page of touching rule pieces and a limit that it exceeds
-    rows = [("Goods", "Old", "New"), *PRICES]
-    path, (_, tables, _) = page_rows(tmp_path, segments(XS, (700, 680, 620)) + body(rows))
-    assert tables == 1, "below the limit the pieces are a table"
-    # WHEN its tables are searched above the limit
-    monkeypatch.setattr(_pdf_tables, limit, 5)
-    found = []
-    with pdfplumber.open(path) as document:
-        tables = _pdf_tables.components(document.pages[0], found)
-    # THEN no table is guessed and the notice names the page and the limit
-    assert (tables, found) == ([], [notice]), "a skipped search must be named"
+    # GIVEN pages of touching rule pieces and a limit that they exceed
+    below = [page_rows(tmp_path, drawing)[1][1] for drawing, _ in ABOVE.values()]
+    assert below == [1, 1], "below the limit each page holds a table"
+    monkeypatch.setattr(_pdf_tables, limit, 4)
+    actual = {}
+    for name, (drawing, _) in ABOVE.items():
+        # WHEN each page is rendered above the limit
+        path, (code, tables, lines) = page_rows(tmp_path, drawing)
+        actual[name] = code, (tables, lines), [row for row in service.run(path)[2].splitlines() if "more than" in row]
+    # THEN no text is lost, and the notice does not rule out the table that other steps still read
+    assert actual == {name: (0, expected, [notice]) for name, (_, expected) in ABOVE.items()}, "a skipped step must be named as it is"
 
 
 class Rule(dict):
