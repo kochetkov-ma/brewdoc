@@ -458,6 +458,8 @@ def test_a_bare_notice_label_or_login_takes_no_place_of_a_loaded_text(monkeypatc
                                                "auto", {}, new_text("Pear 9 EUR\n")),
         "label on a page that hides its text without scripts": (HIDDEN % "body" + boot, label, "auto", {}, BACK),
         "nothing on a page that hides its text without scripts": (HIDDEN % "body" + boot, "", "always", {}, DOUBT),
+        "error on a page that hides its text without scripts": (HIDDEN % "body" + boot, error, "always", {}, page_result(
+            "partial", "javascript_dom", ["content_not_confirmed"], "Something went wrong\n\nPlease try again later.\n")),
         "captcha on a page that hides its text without scripts": (HIDDEN % "body" + boot, CAPTCHA, "auto", {}, page_result(
             "partial", "static_html", ["captcha"], PEAR, "hcaptcha", asked)),
         "check on a page that hides its text without scripts": (HIDDEN % "body" + "<h1>Checking your browser</h1>" + boot, label, False, {}, (

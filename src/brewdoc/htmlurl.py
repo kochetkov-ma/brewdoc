@@ -790,8 +790,8 @@ def _read_page(call: Call, arrival: Arrival) -> Outcome:
             picked = _choose_state(call, loaded, ran, followed, run, record)
             if isinstance(picked, Refusal):
                 raise _refused(picked, loaded, ran, followed, acquisition["engine"])
-            known.picked = picked._replace(view=None)
             printable = _page_printable(call, arrival.left, loaded, ran, followed, picked, acquisition, known)
+            known.picked = picked._replace(view=None)  # Only now: a state without text is not the printed one.
             del picked  # With all snapshots of the page.
         known.unsure = unsure
         call.stage = "conversion"
