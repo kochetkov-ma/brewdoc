@@ -67,9 +67,10 @@ def _sound_tree(document) -> bool:
         nodes[id(node)] = node
         kids = _resolved(node.get("Kids"))
         if isinstance(kids, list):
-            sound = [kid for kid in kids if isinstance(kid, PDFObjRef)]
-            whole, kids[:] = whole and len(sound) == len(kids), sound
-            waiting += sound
+            whole = whole and all(isinstance(kid, PDFObjRef) for kid in kids)
+            # The copied reader takes a bare number for the object of that number.
+            kids[:] = [PDFObjRef(document, kid) if isinstance(kid, int) else kid for kid in kids if isinstance(kid, (int, PDFObjRef))]
+            waiting += kids
     catalog.update(zip(["Pages"], top["Kids"]))
     pages = [catalog]
     if not any(node.get("Type") is LIT("Page") for node in nodes.values()):     # then the reader takes every page object
