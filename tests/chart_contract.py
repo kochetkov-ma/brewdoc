@@ -43,6 +43,11 @@ ALTERNATIVE = ('<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org
                '<mc:Choice Requires="c14">%s</mc:Choice></mc:AlternateContent>')
 
 
+def axis_format(part: str, code: str) -> str:
+    """Give the category axis a number format of its own."""
+    return part.replace('<c:catAx><c:axId val="1"/>', '<c:catAx><c:axId val="1"/><c:numFmt formatCode="%s" sourceLinked="0"/>' % code)
+
+
 def wrapped(tag: str, part: str, alternative=ALTERNATIVE) -> str:
     """Put each element of a name into alternative content."""
     return re.sub("<c:%s>.*?</c:%s>" % (tag, tag), lambda found: alternative % found[0], part)
@@ -54,6 +59,7 @@ POINT = '<c:pt idx="1"><c:v>8</c:v></c:pt>'
 NAME_POINT, CATEGORY_POINT = '<c:pt idx="0"><c:v>Sales</c:v></c:pt>', '<c:pt idx="1"><c:v>Q2</c:v></c:pt>'
 LABELS = "<c:dLbls><c:dLbl><c:tx><c:strRef>%s</c:strRef></c:tx></c:dLbl></c:dLbls>" % cache("str", {0: "Best"})
 DATES = chart(QUARTERS, ("Start", {0: "1", 1: "366"}, "yyyy-mm-dd")).replace("<c:chart>", '<c:date1904 val="1"/><c:chart>')
+DAYS = chart({0: "45366", 1: "45397"}, ("Sales", {0: "7", 1: "8"}), kind="num")
 # name: (chart part, its table).
 TABLES = {
     "series-keep-their-columns": (
@@ -71,6 +77,10 @@ TABLES = {
     "years-as-categories": (
         chart({0: "2026", 1: "2027"}, ("Sales", {0: "7", 1: "8"}), kind="num"),
         "|  | Sales |\n| --- | --- |\n| 2026 | 7 |\n| 2027 | 8 |"),
+    "names-below-an-axis-with-a-date-format": (axis_format(SIMPLE, "m/d/yyyy"), SIMPLE_TABLE),
+    "times-as-categories": (
+        axis_format(chart({0: "0.25", 1: "0.5"}, ("Sales", {0: "7", 1: "8"}), kind="num", names="h:mm"), "h:mm"),
+        "|  | Sales |\n| --- | --- |\n| 06:00:00 | 7 |\n| 12:00:00 | 8 |"),
     "general-format-of-another-language": (
         chart(QUARTERS, ("Sales", {0: "7", 1: "8"}, "Standard"), ("Costs", {0: "3", 1: "4"}, "Général")),
         "|  | Sales | Costs |\n| --- | --- | --- |\n| Q1 | 7 | 3 |\n| Q2 | 8 | 4 |"),
@@ -104,6 +114,8 @@ WITHOUT_TABLE = {
     "negative-index": SIMPLE.replace('idx="1"', 'idx="-1"'),
     "index-with-an-underscore": SIMPLE.replace('idx="1"', 'idx="1_0"'),
     "only-empty-values": chart(QUARTERS, ("Sales", {0: "", 1: ""})),
+    "date-format-on-the-category-axis": axis_format(DAYS, "m/d/yyyy"),
+    "time-format-on-the-category-axis": axis_format(DAYS, "h:mm"),
     "date-system-in-alternative-content": DATES.replace('<c:date1904 val="1"/>', ALTERNATIVE % '<c:date1904 val="1"/>'),
 }
 ASCII_CHART = chart({0: "10⁶ m²"}, ("Café", {0: "5"}, '0 "€"'))

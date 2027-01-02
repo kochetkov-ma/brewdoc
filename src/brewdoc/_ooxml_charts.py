@@ -26,9 +26,9 @@ _BRANCHED = (_BRANCHES + "//{*}ser",
              *("{*}ser/{*}%s//%s" % (name, _BRANCHES) for name in ("tx", "cat", "val")))
 
 
-def _points(source: Element | None, room: int, date1904: bool = False, *, dates: bool = True) -> dict[int, str]:
+def _points(source: Element | None, room: int, date1904: bool = False, axes: set[str] | None = None) -> dict[int, str]:
     """Return the stored texts or formatted numbers of a `c:cat`, `c:val` or `c:tx` by index.
-    More than `room` characters, or without `dates` a number with a date format, raise ValueError."""
+    More than `room` characters raise ValueError, and with `axes`, the kinds of their formats, a date or another kind."""
     data = next(iter(() if source is None else source), None)
     if data is None:
         return {}
@@ -44,7 +44,7 @@ def _points(source: Element | None, room: int, date1904: bool = False, *, dates:
             raise ValueError("damaged index of a point")
         if kind.startswith("num"):
             code = parse_format(point.get("formatCode") or shared)
-            if not dates and code.kind in ("date", "datetime"):
+            if axes is not None and (code.kind in ("date", "datetime") or axes - {"number", code.kind}):
                 raise ValueError("dates as categories")
             text = format_number(text, code, date1904)
         room -= len(text)
@@ -69,10 +69,10 @@ def _series_name(series: Element, room: int) -> str:
 def chart_rows(root: Element | None, added: _AddedCells, room: int, letters: int) -> list[list[str]]:
     """Return a header with the series and a row for each category, of at most `room` values and `letters` characters.
     Raise ValueError for a missing chart and for one whose stored values do not fit one such table."""
-    if root is None:
+    area = None if root is None else root.find("{*}chart/{*}plotArea")
+    if area is None:
         raise ValueError("no readable chart part")
-    area = root.find("{*}chart/{*}plotArea")
-    plots = [] if area is None else [part for part in area if _local_name(part.tag) not in BESIDE_PLOTS]
+    plots = [part for part in area if _local_name(part.tag) not in BESIDE_PLOTS]
     if any(_local_name(plot.tag) not in CATEGORY_PLOTS for plot in plots):
         raise ValueError("a chart without plain categories")
     system = root.find("{*}date1904")
@@ -81,13 +81,14 @@ def chart_rows(root: Element | None, added: _AddedCells, room: int, letters: int
             plot.find(path) is not None for plot in plots for path in _BRANCHED):
         raise ValueError("values that only some programs read")
     series = [item for plot in plots for item in plot.iterfind("{*}ser")]
+    axes = {parse_format(shown.get("formatCode", "")).kind for shown in area.iterfind("{*}catAx//{*}numFmt")}
     names, labels, values, width = [], {}, [], 0      # width: characters of the labels, measured once
     for item in series:                           # each text is counted before the next one is kept
         names.append(_series_name(item, letters))
         letters -= len(names[-1])
         values.append(_points(item.find("{*}val"), letters, date1904))
         letters -= _size(values[-1].values())
-        points = _points(item.find("{*}cat"), width if labels else letters, date1904, dates=False)
+        points = _points(item.find("{*}cat"), width if labels else letters, date1904, axes)
         if points and labels and points != labels:
             raise ValueError("series with different categories")
         if points and not labels:
