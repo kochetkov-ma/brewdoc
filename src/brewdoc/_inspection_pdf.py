@@ -1587,13 +1587,28 @@ def _pdf_source_evidence(source, context, document, inventory):
 
 
 def inspect_pdf(data: bytes, name: str, context, document: str, *, scan_embedded=None) -> None:
+    """Inspect one PDF; what it attaches behind a limit is read when the outermost PDF is finished."""
+    outermost = not context.unfinished_outside() and context.later is None
+    if outermost:
+        context.later = []
+    _inspect_file(data, name, context, document, scan_embedded)
+    if outermost:
+        context.outer_finished, own = True, context.active_hashes[:]
+        while context.later:
+            context.active_hashes[:], read, *attached = context.later.pop(0)
+            read(*attached)
+        context.active_hashes[:] = own
+
+
+def _inspect_file(data, name, context, document, scan_embedded):
     """Inspect guarded source occurrences through disposable generation-aware revision views."""
     location = {"kind": "pdf", "byte_basis": "file", "byte_start": 0, "byte_end": len(data)}
     artifact = context.payload(document, "pdf-source", location, data, "application/pdf")
     context.component(document, "pdf-source", location, data=data, artifact=artifact,
                       disposition="opaque", reason="Original admitted PDF container")
     source = read_pdf_source(data, context, document, _decode_stream)
-    if source.accounting_stopped:
+    # Behind a limit this file would take what the file around it still needs.
+    if source.accounting_stopped or context.exhausted and context.unfinished_outside():
         return
     inventory, image_cache, embedded_seen = {}, {}, set()
     named_glyphs, replays, unopened = 0, {}, []
@@ -1605,11 +1620,18 @@ def inspect_pdf(data: bytes, name: str, context, document: str, *, scan_embedded
         if identity in embedded_seen:
             return
         embedded_seen.add(identity)
+        if context.later is not None and context.exhausted and filename.lower().endswith(".pdf"):
+            context.later.append((context.active_hashes[:], attached, payload, filename, metadata))
+        else:
+            attached(payload, filename, metadata)
+
+    def attached(payload, filename, metadata):
+        """Inspect one attachment now or behind the outermost PDF."""
         try:
             if not unopened:
                 scan_embedded(payload, filename, context, **metadata)
         except InspectionLimit as exc:
-            if exc.reached["limit"] != "documents":
+            if exc.reached["limit"] != "documents" and not context.outer_finished:
                 raise
             unopened.append(str(exc))
         # Attachments past the documents limit are gaps; findings and text of this file go on.

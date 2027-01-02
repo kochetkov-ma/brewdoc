@@ -130,6 +130,8 @@ class InspectionContext:
         self.coverage: dict[tuple[str, str], dict] = {}
         self.exhausted: list[dict] = []
         self.active_hashes: list[str] = []
+        self.later: list[tuple] | None = None      # PDFs behind a limit that wait until the outer PDF is finished
+        self.outer_finished = False
         self._failed: set[tuple[str, str]] = set()
         self._recovered: set[tuple[str, str]] = set()
         self._reserve = min(65_536, self.limits["report_bytes"] // 8)
@@ -171,6 +173,10 @@ class InspectionContext:
             return False
         used["decoded_bytes"], used["retained_bytes"], used["records"] = decoded, retained, records
         return True
+
+    def unfinished_outside(self) -> bool:
+        """Tell whether a file around this one still needs the shared limits."""
+        return len(self.active_hashes) > 1 and not self.outer_finished
 
     def remaining(self, counter: str) -> int:
         """Return remaining cumulative capacity for bounded decoder reads."""

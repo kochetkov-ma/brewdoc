@@ -377,16 +377,17 @@ def mail(*files):
     return message.as_bytes()
 
 
-def attaching(*files, **objects):
-    """The page of `document` with these files attached."""
-    names = b" ".join(b"(%d) << /Type /Filespec /F (%d.pdf) /EF << /F %d 0 R >> >>" % (number, number, number)
-                      for number in range(200, 200 + len(files)))
+def attaching(*files, last=None, **objects):
+    """The page of `document` with these files attached; `last` names the last one."""
+    names = b" ".join(b"(%d) << /Type /Filespec /F (%s) /EF << /F %d 0 R >> >>" % (
+        number, last if last and number == 199 + len(files) else b"%d.pdf" % number, number) for number in range(200, 200 + len(files)))
     return _pdf(document(o1=b"<< /Type /Catalog /Pages 2 0 R /Names << /EmbeddedFiles << /Names [%s] >> >> >>" % names,
                          **objects, **{"o%d" % number: _stream(data) for number, data in enumerate(files, 200)}))
 
 
 DRAWING = packed(40_000, head=TEXT + b"10 20 m " * 4_000)
 SMALL, PICTURES = _pdf(document()), _pdf(document(**CROWD))
+LONG = _pdf(document(o4=DRAWING))
 PICTURE, FORMS = _pdf(document(o4=_stream(TEXT + LARGE_PICTURE))), _pdf(nested(20))
 # Object 9 or 200 announces more bytes than one part may have: the table at the end of the file, or a stream that no table lists
 TABLE = (b"%PDF-1.5\n9 0 obj\n<< /Type /XRef /Size 10 /W [1 4 2] /Root 1 0 R /Length 70000 >>\nstream\n\nendstream\nendobj\n"
@@ -396,29 +397,36 @@ ROOMY, TWO = {"payload_bytes": 50_000}, {"payload_bytes": 50_000, "documents": 2
 OVER, READ = "inspection %s limit exceeded: %d", "All admitted PDF objects and occurrences inspected"
 PAGE = [(1, None, "Harvest plan\n")]
 CROWD_PAGES = [(page, None, "Harvest plan\n") for page in range(1, 35)]
-# file, limits, (page texts of drawing.pdf, limits reached with their number, status, reason and objects of its links)
+# file, limits, (page texts of drawing.pdf, limits reached with their number, status, reason and objects of its links, names of its attachments)
 PLACES = {
     "records-on-one-page": ("drawing.pdf", _pdf(document(o4=DRAWING)), {"records": 2_000},
-                            (PAGE, {"records": 1}, "partial", OVER % ("records", 2_000), [4])),
+                            (PAGE, {"records": 1}, "partial", OVER % ("records", 2_000), [4], [])),
     "records-behind-33-oversized-pictures": ("drawing.pdf", _pdf(document(o4=DRAWING, **CROWD)), ROOMY | {"records": 15_000},
-        (CROWD_PAGES, {"payload_bytes": 32, "records": 1}, "partial", OVER % ("records", 15_000), [4])),
-    "oversized-table": ("files.eml", mail(TABLE), ROOMY, ([], {"payload_bytes": 1}, "unavailable", OVER % ("payload_bytes", 50_000), [9])),
+        (CROWD_PAGES, {"payload_bytes": 32, "records": 1}, "partial", OVER % ("records", 15_000), [4], [])),
+    "oversized-table": ("files.eml", mail(TABLE), ROOMY, ([], {"payload_bytes": 1}, "unavailable", OVER % ("payload_bytes", 50_000), [9], [])),
     "oversized-table-behind-a-file-with-33-oversized-pictures": ("files.eml", mail(PICTURES, TABLE), ROOMY,
-        ([], {"payload_bytes": 32}, "unavailable", OVER % ("payload_bytes", 50_000), [9])),
+        ([], {"payload_bytes": 32}, "unavailable", OVER % ("payload_bytes", 50_000), [9], [])),
     "oversized-unlisted-object": ("drawing.pdf", SMALL + UNLISTED, ROOMY,
-                                  (PAGE, {"payload_bytes": 1}, "partial", OVER % ("payload_bytes", 50_000), [200])),
+                                  (PAGE, {"payload_bytes": 1}, "partial", OVER % ("payload_bytes", 50_000), [200], [])),
     "oversized-unlisted-object-behind-33-oversized-pictures": ("drawing.pdf", PICTURES + UNLISTED, ROOMY,
-        (CROWD_PAGES, {"payload_bytes": 32}, "partial", OVER % ("payload_bytes", 50_000), [200])),
-    "oversized-object-stream-behind-a-file-with-33-oversized-pictures": ("files.eml", mail(PICTURES, object_stream(60_000)), ROOMY,
-        ([], {"payload_bytes": 32}, "unavailable", OVER % ("payload_bytes", 50_000), [7])),
-    "small-file-behind-a-small-file": ("files.eml", mail(SMALL, SMALL), ROOMY, (PAGE, {}, "complete", READ, [])),
-    "small-file-behind-a-file-with-an-oversized-picture": ("files.eml", mail(PICTURE, SMALL), ROOMY,
-        (PAGE, {"payload_bytes": 1}, "complete", READ, [])),
-    "small-file-behind-a-file-with-20-nested-forms": ("files.eml", mail(FORMS, SMALL), {}, (PAGE, {"nesting": 1}, "complete", READ, [])),
+        (CROWD_PAGES, {"payload_bytes": 32}, "partial", OVER % ("payload_bytes", 50_000), [200], [])),
+    "oversized-object-stream-behind-a-file-with-33-oversized-pictures": ("files.pdf", attaching(PICTURES, object_stream(60_000), last=b"drawing.pdf"), ROOMY,
+        ([], {"payload_bytes": 32}, "unavailable", OVER % ("payload_bytes", 50_000), [7], [])),
+    "small-file-behind-a-small-file": ("files.eml", mail(SMALL, SMALL), ROOMY, (PAGE, {}, "complete", READ, [], [])),
+    "small-file-attached-behind-a-file-with-an-oversized-picture": ("files.pdf", attaching(PICTURE, SMALL, last=b"drawing.pdf"), ROOMY,
+        (PAGE, {"payload_bytes": 1}, "complete", READ, [], [])),
+    "small-file-attached-behind-a-file-with-20-nested-forms": ("files.pdf", attaching(FORMS, SMALL, last=b"drawing.pdf"), {},
+        (PAGE, {"nesting": 1}, "complete", READ, [], [])),
+    "long-drawing-attached-behind-a-limit": ("drawing.pdf", attaching(FORMS, LONG, SMALL), {"records": 20_000},
+        (PAGE, {"nesting": 1, "records": 2}, "partial", OVER % ("records", 20_000), [1], ["200.pdf", "201.pdf", "202.pdf"])),
+    "long-drawing-deeper-behind-a-limit": ("drawing.pdf", attaching(attaching(FORMS, LONG), SMALL), {"records": 20_000},
+        (PAGE, {"nesting": 1, "records": 2}, "partial", OVER % ("records", 20_000), [1], ["200.pdf", "201.pdf"])),
+    "small-file-in-a-mail-behind-a-long-drawing-and-a-limit": ("files.eml", mail(FORMS, LONG, SMALL), {"records": 20_000},
+        ([], {"nesting": 1}, "unavailable", ".pdf reader did not finalize links inspection", [], [])),
     "two-attachments-too-many": ("drawing.pdf", attaching(attaching(SMALL), SMALL), TWO,
-                                 (PAGE, {"documents": 2}, "partial", OVER % ("documents", 2), [1])),
+                                 (PAGE, {"documents": 2}, "partial", OVER % ("documents", 2), [1], ["200.pdf", "201.pdf"])),
     "two-attachments-too-many-around-33-oversized-pictures": ("drawing.pdf", attaching(attaching(SMALL, **CROWD), SMALL), TWO,
-        (PAGE, {"documents": 1, "payload_bytes": 31}, "partial", OVER % ("documents", 2), [1])),
+        (PAGE, {"documents": 1, "payload_bytes": 31}, "partial", OVER % ("documents", 2), [1], ["200.pdf", "201.pdf"])),
 }
 
 
@@ -434,7 +442,8 @@ def test_report_keeps_the_text_that_fits_and_names_the_place_of_each_limit(tmp_p
         return ([(item["location"].get("page"), item["location"].get("revision_page"), item["text"])
                  for item in report["findings"] if (item["document"], item["kind"]) == (document_id, "pdf-page-text")],
                 Counter(item["limit"] for item in report["limits"]["exhausted"]),
-                links["status"], links["reason"], [place["object_id"] for place in links["locations"]])
+                links["status"], links["reason"], [place["object_id"] for place in links["locations"]],
+                [item["text"] for item in report["findings"] if (item["document"], item["kind"]) == (document_id, "pdf-embedded-file")])
 
     # WHEN each file is inspected
     actual, expected = outcomes(PLACES, read)
