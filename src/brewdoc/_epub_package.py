@@ -270,10 +270,11 @@ def _identifiers(node: ET.Element) -> list[str]:
 def _refuse_repeated_ids(root: ET.Element, name: str) -> None:
     """The package refers to its parts by ID, so each may occur once there."""
     seen = set()
-    for value in (value for node in root.iter() for value in _identifiers(node)):
-        if value in seen:
-            raise BrewdocError("EPUB duplicate XML id: %s in %s" % (value, name))
-        seen.add(value)
+    for node in root.iter():
+        for value in _identifiers(node):
+            if value in seen:
+                raise BrewdocError("EPUB duplicate XML id: %s in %s" % (value, name))
+            seen.add(value)
 
 
 def _collapse(text: str) -> str:

@@ -95,8 +95,10 @@ def _size(texts: Iterable[str]) -> int:
 def _series_name(series: Element, room: int) -> str:
     """Return the stored name of a series, or "" without one."""
     source = _one(series, "tx", needed=False)
-    if source is None or source.find("strRef/strCache") is None:
-        return "" if source is None else source.findtext("v") or ""
+    if source is None:
+        return ""
+    if source.find("strRef/strCache") is None:
+        return source.findtext("v") or ""
     return " ".join(text for _index, text in sorted(_points(source, room).items()))
 
 

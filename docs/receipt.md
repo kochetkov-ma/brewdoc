@@ -92,7 +92,7 @@ The receipt of [calamine-inventory-table.xlsx](../tests/fixtures/xlsx/calamine-i
 |---|---|
 | `capture_status` | `static`, `settled`, `partial`, `refused`. Document with `--render-js always`: `not_applied`, `mode` `javascript`, nothing ran |
 | `snapshot.kind` | [What was converted](web-javascript.md#what-happens-when-something-fails) |
-| `first_cause`, `causes` | [Main cause](web-javascript.md#the-first-cause) or `null`, all or `[]`, of scripts one |
+| `first_cause`, `causes` | [Main cause](web-javascript.md#the-first-cause) or `null`, known or `[]`, one of scripts |
 | `errors`, `error_count` | Up to 16 problems with [kind](web-javascript.md#why-a-capture-is-partial) and address |
 | `pending` | Open requests, timers, promises |
 | `final_url`, `redirect_count`, `http_status` | Where it led, also an error |
