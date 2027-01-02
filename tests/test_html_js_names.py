@@ -112,8 +112,12 @@ NAMES = {
         "out([c!==a,c.self===c,c.d.getTime(),c.m.get(1).x,c.m.get(1)!==a.m.get(1),c.s.has(3),[...c.b],c.b.buffer!==a.b.buffer,"
         "'u' in c,String(c.r),c.e.name+c.e.message])",
         [True, True, 5, 2, True, True, [4, 5], True, True, "/x/gi", "RangeErrorno"]),
-    "clone-errors": ("out([()=>1,document.body,Symbol('x')].map(x=>{try{structuredClone({x});return 'copied'}catch(e){return e.name}}))",
-        ["DataCloneError"] * 3),
+    "clone-errors": ("out([()=>1,document.body,Symbol('x'),Promise.resolve(1),new WeakMap,new WeakSet].map(x=>{try{structuredClone({x});return 'copied'}catch(e){return e.name}}))",
+        ["DataCloneError"] * 6),
+    # zone.js puts its own class there. An object of that class is a plain one.
+    "clone-errors-under-replaced-names": ("const own=[Promise,WeakMap,WeakSet],given=[(async()=>1)(),new WeakMap,new WeakSet];window.Promise=window.WeakMap=window.WeakSet=class{kept=1};"
+        "const seen=[...given,new Promise].map(x=>{try{return structuredClone(x)}catch(e){return e.name}});[window.Promise,window.WeakMap,window.WeakSet]=own;out(seen)",
+        [*["DataCloneError"] * 3, {"kept": 1}]),
     "abort-signal": ("const c=new AbortController(),seen=[];c.signal.onabort=()=>seen.push('on');"
         "c.signal.addEventListener('abort',()=>seen.push('event'));const any=AbortSignal.any([c.signal]);c.abort('why');c.abort('no');"
         "try{any.throwIfAborted()}catch(e){seen.push(e)}"
@@ -839,10 +843,10 @@ DOM_REPAIRS = {
     # Routers leave the page after any other error than this kind of DOMException.
     "history-state-refused": ("const most=rest=>[new Uint8Array(1048570),rest],seen=[];for(const rest of [[1,2,3,4],new Set([1,2,3,4]),new Map([[1,2],[3,4],[5,6],[7,8]]),new Uint8Array(4),{abc:1},'\u00e9\u00e9']){"
         "history.replaceState(most(rest),'','/full');seen.push(history.state[0].length)}history.pushState({kept:1},'','/kept');let deep=0;for(let i=0;i<100000;i++)deep=[deep];"
-        "for(const state of [...[[1,2,3,4,5],new Set([1,2,3,4,5]),new Map([[1,2],[3,4],[5,6],[7,8],[9,0]]),new Uint8Array(5),new Blob(['abcde']),{abcd:1},'\u00e9\u00e9a'].map(most),()=>1,{get x(){throw new RangeError('own')}},deep])"
+        "for(const state of [...[[1,2,3,4,5],new Set([1,2,3,4,5]),new Map([[1,2],[3,4],[5,6],[7,8],[9,0]]),new Uint8Array(5),new Blob(['abcde']),{abcd:1},'\u00e9\u00e9a'].map(most),()=>1,{p:Promise.resolve()},new WeakMap,{get x(){throw new RangeError('own')}},deep])"
         "for(const change of ['pushState','replaceState'])try{history[change](state,'','/other');seen.push('accepted')}"
         "catch(e){seen.push([e.name,e instanceof DOMException,history.length,history.state.kept,location.pathname].join(' '))}out([...seen,structuredClone('b'.repeat(1048577)).length])",
-        [*[1048570] * 6, *["DataCloneError true 2 1 /kept"] * 16, *["RangeError false 2 1 /kept"] * 4, 1048577]),
+        [*[1048570] * 6, *["DataCloneError true 2 1 /kept"] * 20, *["RangeError false 2 1 /kept"] * 4, 1048577]),
     "clone-while-a-getter-deletes": ("const o={get a(){delete o.b;return 1},b:2,c:3},list=[0,1];Object.defineProperty(list,0,{enumerable:true,get(){delete list[1];return 5}});"
         "const copy=structuredClone(list);out([Object.entries(structuredClone(o)),copy[0],1 in copy,copy.length])", [[["a", 1], ["c", 3]], 5, False, 2]),
     "clear-timer-by-text": ("const seen=[],late=()=>seen.push('late');clearTimeout(String(setTimeout(late)));clearInterval(setInterval(late,1)+.5);cancelAnimationFrame(String(requestAnimationFrame(late)));"

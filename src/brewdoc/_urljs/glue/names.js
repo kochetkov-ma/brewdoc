@@ -113,6 +113,7 @@
       if (typeof item === 'string') takeText(item);
       if (typeof item === 'function' || typeof item === 'symbol' || item instanceof DOMEventTarget) refuse();
       if (item === null || typeof item !== 'object') return item;
+      if (item instanceof NativePromise || item instanceof WeakMap || item instanceof WeakSet) refuse();
       const known = seen.get(item);
       if (known) return known;
       const keep = result => { seen.set(item, result); return result; };
