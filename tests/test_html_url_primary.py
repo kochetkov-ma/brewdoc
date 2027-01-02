@@ -460,6 +460,9 @@ def test_a_bare_notice_label_or_login_takes_no_place_of_a_loaded_text(monkeypatc
         "nothing on a page that hides its text without scripts": (HIDDEN % "body" + boot, "", "always", {}, DOUBT),
         "captcha on a page that hides its text without scripts": (HIDDEN % "body" + boot, CAPTCHA, "auto", {}, page_result(
             "partial", "static_html", ["captcha"], PEAR, "hcaptcha", asked)),
+        "check on a page that hides its text without scripts": (HIDDEN % "body" + "<h1>Checking your browser</h1>" + boot, label, False, {}, (
+            0, "static", "partial", "static_html", cause("captcha", "generic"), "generic", ["content_not_confirmed"],
+            "Pear 8 EUR\n\n# Checking your browser\n")),
         "scripts must not run on a page that hides its text without them": (HIDDEN % "body" + boot, label, False, {}, (
             0, "static", "partial", "static_html", None, None, ["content_not_confirmed"], PEAR)),
         "scripts must not run": (shell, label, False, {}, (0, "static", "partial", "static_html", None, None, ["content_not_confirmed"], PEAR))}
@@ -546,6 +549,7 @@ def test_a_bare_notice_label_or_login_takes_no_place_of_a_loaded_text(monkeypatc
 
 def test_scripts_of_a_page_that_hides_itself_run_only_if_nothing_else_can_be_printed(monkeypatch):
     # GIVEN pages that hide their text, with a check, a label, data, an error status or a title, and scripts that would leave a price
+    hides, robot = "<noscript>%s</noscript>" % HIDE % "body", "<p>Pear 8 EUR per kilo</p><label>I am not a robot</label>"
     boot, check = '<script src="/boot.js"></script>', "<h1>Checking your browser</h1>"
     data = '<script type="application/ld+json">{"@type":"Article","articleBody":"Pear 8 EUR"}</script>'
     guide = "<main><p>Our guide to Checking your browser</p>%s</main>"
@@ -559,14 +563,25 @@ def test_scripts_of_a_page_that_hides_itself_run_only_if_nothing_else_can_be_pri
             0, PEAR, "scripts_not_started", False)),
         "title and description": ('<title>Shop</title><meta name="description" content="Fruit">' + HIDDEN % "body" + boot, "auto", 200, (
             0, "Shop\n\nFruit\n", "scripts_not_started", False)),
-        "error status": (HIDDEN % "body" + boot, "auto", 403, (1, "URL HTTP status refused: 403", "scripts_not_started", False)),
+        "error status": (HIDDEN % "body" + boot, "auto", 403, (0, PEAR, "scripts_not_started", False)),
         "captcha": (HIDE % "body" + CAPTCHA + boot, "auto", 200, (
             1, "URL page has no readable text, only a captcha or bot check: hcaptcha", "captcha", False)),
         "scripts must not run": (HIDE % "body" + "<p>Pear 8 EUR</p>" + boot, False, 200, (1, empty, None, False)),
         "guide that scripts show": (HIDE % "body" + guide % "" + boot, "always", 200, (0, "Pear 9 EUR\n", None, True)),
         **{"%s behind %s" % (words, name): (top + "<p>%s</p>" % words + boot, "auto", 200, nothing)
            for words in ("Checking your browser", "Are you a robot", "Verify you are human")
-           for name, top in (("noscript", "<noscript>%s</noscript>" % HIDE % "body"), ("a style", HIDE % "html"), ("an attribute", "<body hidden>"))}}
+           for name, top in (("a style", HIDE % "html"), ("an attribute", "<body hidden>"))},
+        **{words + " behind noscript": (hides + "<p>%s</p>" % words + boot, "auto", 200, (0, words + "\n", first, False)) for words, first in (
+            ("Checking your browser", "captcha"), ("Are you a robot", "captcha"), ("Verify you are human", "scripts_not_started"))},
+        "label of a check behind noscript": (hides + robot + boot, "auto", 200, (
+            0, "Pear 8 EUR per kilo\n\nI am not a robot\n", "scripts_not_started", False))}
+    # AND such pages beside their twins in sight, where no scripts may run
+    table |= {"%s %s, no scripts" % (name, place): (top + body + boot, mode, status, (0, text, first, False))
+              for place, top in (("in sight", ""), ("in noscript", hides)) for name, body, mode, status, text, first in (
+                  ("check", check, False, 200, "# Checking your browser\n", "captcha"),
+                  ("check with status 403", check, "auto", 403, "# Checking your browser\n", "captcha"),
+                  ("label", robot, False, 200, "Pear 8 EUR per kilo\n\nI am not a robot\n", None),
+                  ("captcha", CATALOG + CAPTCHA, False, 200, PEAR, "captcha"))}
 
     def convert(body, mode, status):
         """Return exit code, text or reason, first cause and whether the scripts ran."""
@@ -578,7 +593,7 @@ def test_scripts_of_a_page_that_hides_itself_run_only_if_nothing_else_can_be_pri
 
     # WHEN each is converted
     found, expected = outcomes(table, convert)
-    # THEN what can be printed stands as before, and no check is answered
+    # THEN what can be printed is printed, with the check that its twin in sight names, and no check is answered
     assert found == expected, "only a page without anything to print may run its scripts for that, and never those of a check"
 
 

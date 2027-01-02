@@ -1128,15 +1128,15 @@ def _page_check(html: str, url: str, headers: tuple[tuple[str, str], ...], *, pa
     check = _decide_page(page, url, headers, **options)
     if before is not None or check.sparse:
         return check
-    blank = check.kind == "shell" or options["render_js"] == "always" and not _has_page_text(_page_body(page))
-    if check.kind is None and not blank and check.captcha is None:
+    textless = check.kind == "shell" or options["render_js"] == "always" and not _has_page_text(_page_body(page))
+    if check.kind is None and not textless and check.captcha is None:
         return check
     printed = _decide_page(html, url, headers, **options)
     if printed.kind is not None or printed.captcha:
         return check
     if check.captcha:
         return printed  # With that text the page is long enough to be no mere check.
-    return replace(check, unseen=True) if blank else printed
+    return replace(check, unseen=True) if textless else printed
 
 
 def _without_fallback_style(html: str) -> str:

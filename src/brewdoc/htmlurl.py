@@ -353,12 +353,13 @@ def _refuse(call: Call, acquisition: dict, known: Evidence, exc: Exception, fina
     return EXIT_FAIL, _line(route, False, str(refusal), "url" + suffix, hint=refusal.hint), ""
 
 
-def _uncover(record: PageRecord) -> bool:
-    """Take the styles in `<noscript>` off a loaded page that holds no check. Tell whether it had any."""
+def _uncover(record: PageRecord, blocked: int) -> bool:
+    """Take the styles in `<noscript>` off a loaded page and name the check that they hid. Tell whether it had any."""
     state = record.states[0]
-    if state.too_deep or (html := _without_fallback_style(state.html)) == state.html or _covers_check(state.html, state.url):
+    if state.too_deep or (html := _without_fallback_style(state.html)) == state.html:
         return False
     record.states[0] = replace(state, html=html)
+    record.challenge = record.challenge or _urlpage._page_check(html, state.url, (), blocked=blocked).captcha
     return True
 
 
@@ -375,7 +376,7 @@ def _failed(call: Call, arrival: Arrival, acquisition: dict, known: Evidence, ex
         if not arrival.redirects and (kept := rescue(call, acquisition, stage, str(exc))):
             return kept
         # Only now a text counts that a style in `<noscript>` hides.
-        if not arrival.redirects and record and not page.challenge and not _blocked(acquisition["http_status"]) and _uncover(record) and (
+        if not arrival.redirects and record and _uncover(record, _blocked(acquisition["http_status"])) and (
                 kept := rescue(call, acquisition, stage, str(exc))):
             return kept
     return _refuse(call, acquisition, known, exc, final_url, suffix, bool(arrival.redirects))
