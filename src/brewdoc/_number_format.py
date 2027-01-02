@@ -39,8 +39,11 @@ TOKEN = re.compile(r"""
     | (?P<ampm>am/pm|a/p) | (?P<general>general|g/[^\x00-\x7f]+) | (?P<date>y+|m+|d+|h+|s+|e+|g+|b+|a{3,})
     | (?P<percent>%) | (?P<end>;) | (?P<broken>["[\\_*a]) | (?P<bare>.)
     """, re.ASCII | re.DOTALL | re.IGNORECASE | re.VERBOSE)
-# `General` in the language of a program, such as Standard: one word, neither date letters alone nor two in a row.
-GENERAL_NAME = re.compile(r"(?!.*(?:dd|hh|mm|ss|yy))(?=.*[cfi-lnopqrt-xz])[a-zà-ɏ]+", re.IGNORECASE)
+# `General` in the language of a program, such as Standard: the only unquoted word of the first section,
+# neither date letters alone nor two in a row. Quoted text, colors and signs may stand beside it.
+BESIDE = r'(?:"[^"]*"?|[\\_*].?|\[(?!(?:h+|m+|s+)\])[^][]*\]?|[^\w"\\*[;#?])*+'
+GENERAL_NAME = re.compile(BESIDE + r"(?!general(?![a-zà-ɏ])|[a-zà-ɏ]*(?:dd|hh|mm|ss|yy))(?=[a-zà-ɏ]*[cfi-lnopqrt-xz])[a-zà-ɏ]++"
+                          + BESIDE + r"(?:;|\Z)", re.DOTALL | re.IGNORECASE)
 DURATION = re.compile(r"(-?)P(?:([0-9]{1,9})D)?"
                       r"(?:T(?:([0-9]{1,9})H)?(?:([0-9]{1,9})M)?(?:([0-9]{1,9}(?:\.[0-9]+)?)S)?)?")
 
@@ -65,7 +68,7 @@ PERCENT = NumberFormat(suffix="%", percent=True)
 @lru_cache(maxsize=4096)
 def parse_format(code: str) -> NumberFormat:
     """Classify the first section of a format code. An unsupported or broken one is a plain number."""
-    if len(code) > MAX_CODE or GENERAL_NAME.fullmatch(code):
+    if len(code) > MAX_CODE or GENERAL_NAME.match(code):
         return PLAIN
     sections = [[]]
     for match in TOKEN.finditer(code):
