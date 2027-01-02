@@ -89,7 +89,7 @@ Nothing left or failed: `settled`, else `partial`.
 - `unhandled_promise_rejection`: A promise failed
 - `promise_completion_unobservable`: A page with its own `Promise` still waits, or a request failed or added no text, and nothing else is known
 - `script_resource_failed`: A script file did not load
-- `script_file_silent`: It sent nothing for 8 seconds
+- `script_file_silent`: It sent nothing for 7 seconds
 - `ancillary_transport_failed`: A request failed or its answer was refused
 - `cors_denied`: Another site forbids it
 - `request_options_unsupported`: A method, body or option is [not allowed](web-script-reference.md#requests-of-scripts), like POST with `--no-allow-post`

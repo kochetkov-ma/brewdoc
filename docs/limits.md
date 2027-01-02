@@ -125,7 +125,7 @@ Tables in `.odt` and `.odp`:
 | Bytes of one cookie, name and value. Else ignored | 4,096 |
 | Style sheets with `--fetch-css`, together | 64 KiB |
 | Time to connect | 10 s |
-| Silence of a script file. By `https` 16 KiB must come whole, about 2 KB/s | 8 s |
+| Silence of a script file. By `https` 16 KiB must come whole: 2.3 KB/s | 7 s |
 | Total wait (`--timeout`) | 30 s |
 
 [Files loaded ahead](web-javascript.md#files-loaded-ahead) that no script uses do not count. A POST above a limit fails alone, also request 301 of a script. A GET above 32 MiB in total stops the scripts. When the time is over, [the page stays as it is](web-javascript.md#what-happens-when-something-fails).

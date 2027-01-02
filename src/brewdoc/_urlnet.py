@@ -45,8 +45,8 @@ _CONNECT_ATTEMPTS = 3
 _CONNECT_SLICE = 3.0
 _CONNECT_LIMIT = 10.0  # Seconds for all TCP attempts of one request.
 # Seconds without a byte, for a script file: for its lookup, its connection with TLS, and each wait for its answer.
-# TLS gives out only whole records of up to 16 KiB, so each must arrive in this time: about 2 KB/s per connection.
-_SILENCE_LIMIT = 8.0
+# TLS gives out only whole records of up to 16 KiB, so each must arrive in this time: about 2.3 KB/s per connection.
+_SILENCE_LIMIT = 7.0
 _IDLE_LIMIT = 6  # Free connections kept per scheme and host.
 _WAIT_SLICE = 0.25  # Windows ends no longer wait for a lock on Ctrl-C.
 _ROOM_SLICE = 0.05  # Between two tries to get a thread or process.
