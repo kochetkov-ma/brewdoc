@@ -21,7 +21,7 @@ from brewdoc._pptx_layouts import (BULLET, FURNITURE, LEVELS, TITLES, Layouts, L
 from brewdoc._symbols import symbol_text
 from brewdoc.common import (LAYOUT_OMISSION, OBJECT_KINDS, OBJECT_OMISSION, PLACEHOLDER_OMISSION, STYLE_OMISSION,
                             UNNAMED, UNPRINTED, BrewdocError, Rendered, Route, TextRun, _AddedCells,
-                            _alternate_branches, _ascii_integer, _assemble, _chart_parts,
+                            _alternate_branches, _ascii_integer, _assemble, _chart_targets,
                             _check_zip_members, _escape_markdown_text, _flat_list, _link_target, _list_marker,
                             _local_name, _member_count, _object_line, _plain_line, _relationship_part,
                             _resolve_ooxml_part, _run_label, _run_text, _source_lines, _xml_part,
@@ -377,7 +377,7 @@ def _notes_text(package: zipfile.ZipFile, slide_part: str, relationships: tuple[
 
 
 def _slide_blocks(shapes: Iterable[tuple[ET.Element, bool]], read: Reader, picture: Callable[..., str],
-                  charts: dict[str | None, str], tally: dict, found: Counter[str],
+                  charts: dict[str | None, tuple[str, str]], tally: dict, found: Counter[str],
                   clean: Callable[[str], str], write: Writer, added: _AddedCells) -> Iterator[Pending]:
     """Yield text, tables, pictures and other drawings in XML order. What needs optional parts waits."""
     for shape, offered in shapes:
@@ -504,7 +504,7 @@ def _render_presentation(path: Path, _sheets=None, *, preserve_unicode: bool = T
             # Two already refuse as ambiguous, and without any target the picture is missing.
             by_id = {key: items[:2] for key, items in by_id.items() if any(item.get("Target") for item in items)}
             picture = partial(_picture_line, package, slide_part, by_id, budget, clean)
-            charts = _chart_parts(slide_relationships, slide_part)
+            charts = _chart_targets(slide_relationships, slide_part)
             blocks = [*_slide_blocks(shapes, read, picture, charts, tally, found, clean, partial(write, targets), added),
                       *_notes_text(package, slide_part, slide_relationships, budget, ascii_tally)]
             slides.append((ordinal, label + hidden, heading, blocks, targets,

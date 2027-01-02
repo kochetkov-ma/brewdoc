@@ -9,7 +9,7 @@ import zipfile
 import pytest
 
 import brewdoc
-from brewdoc import common, docx
+from brewdoc import _ooxml_charts, common, docx
 from chart_contract import (ASCII_CHART, ASCII_TABLE, CHART, LINE, NEWER, OMITTED, OMITTED_BESIDE_TABLES, OTHER, OTHER_TABLE, SIMPLE,
                             SIMPLE_TABLE, TABLES, WITHOUT_TABLE, chart, omissions)
 from inspection_contract import rendering_result
@@ -644,6 +644,18 @@ def test_docx_chart_values_become_a_table_only_in_body_paragraphs(tmp_path, name
     actual, results = outcomes(wanted, converted)
     # THEN stored values follow the line of their chart, and any other chart keeps that line alone
     assert actual == results, "chart values must stand under their own series or not at all"
+
+
+def test_docx_resolves_only_the_charts_that_a_drawing_shows(tmp_path, monkeypatch):
+    # GIVEN a document with one shown and two unused charts
+    resolved, resolve = [], common._resolve_ooxml_part
+    path = word(tmp_path / "sample.docx", par(charted()), charts=[(key, SIMPLE, "Internal") for key in ("rA", "rChart", "rB")])
+    for module in (common, _ooxml_charts):
+        monkeypatch.setattr(module, "_resolve_ooxml_part", lambda *names: resolved.append(names) or resolve(*names), raising=False)
+    # WHEN it is rendered
+    docx._render_doc(path)
+    # THEN no path is built for an unused chart
+    assert resolved == [("", "word/document.xml"), ("word/document.xml", "charts/rChart.xml")], "unused charts must cost no paths"
 
 
 @pytest.mark.parametrize("limit", ["consumed_bytes", "total_elements", "total_characters"])

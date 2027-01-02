@@ -9,7 +9,8 @@ from collections.abc import Callable, Iterable
 from xml.etree.ElementTree import Element
 
 from brewdoc._number_format import format_number, parse_format
-from brewdoc.common import _COMPATIBILITY, BrewdocError, _AddedCells, _local_name, _optional_xml_part, _ZipBudget
+from brewdoc.common import (_COMPATIBILITY, BrewdocError, _AddedCells, _local_name, _optional_xml_part,
+                            _resolve_ooxml_part, _ZipBudget)
 
 FILE_CHART_CELLS = 200_000    # all printed charts of a file: the last index of each times its series
 FILE_CHART_TEXT = 5_000_000   # characters in their names, categories and formatted values, before escaping
@@ -103,17 +104,18 @@ def chart_rows(root: Element | None, added: _AddedCells, room: int, letters: int
 
 def fill_charts(units: list[tuple[int, str, list[tuple]]], package: zipfile.ZipFile, budget: _ZipBudget,
                 added: _AddedCells, tally: dict, write: Callable[[str], str]) -> None:
-    """Replace each `("chart", part)` block by a table, or remove it if the chart gives none.
+    """Replace each `("chart", (source part, target))` block by a table, or remove it if the chart gives none.
     Call it after every other part is read and every other table is charged; `write` cleans and escapes a cell."""
     room, letters, refused = FILE_CHART_CELLS, FILE_CHART_TEXT, set()
     for _ordinal, _label, blocks in units:
         pending, blocks[:] = blocks[:], []
         for block in pending:
             if block[0] == "chart":
-                part = block[1]
-                if part in refused:               # the room only shrinks, so do not read it again
-                    continue
+                part = ""
                 try:
+                    part = _resolve_ooxml_part(*block[1])
+                    if part in refused:           # the room only shrinks, so do not read it again
+                        continue
                     rows = chart_rows(_optional_xml_part(package, part, budget), added, room, letters)
                 except (BrewdocError, ValueError):    # the line of the chart stands before this block
                     refused.add(part)

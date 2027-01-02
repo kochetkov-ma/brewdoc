@@ -364,16 +364,12 @@ def _relationship_part(part: str) -> str:
     return posixpath.join(directory, "_rels", name + ".rels")
 
 
-def _chart_parts(relationships: Iterable[ET.Element], source: str) -> dict[str | None, str]:
-    """Map relationship ids of a part to charts; an ambiguous, external or escaping one is left out."""
-    parts, uses = {}, Counter(item.get("Id") for item in relationships)
-    for item in relationships:
-        key = item.get("Id")
-        if (item.get("Type", "").rpartition("/")[2] == "chart" and item.get("TargetMode") != "External"
-                and uses[key] == 1):
-            with contextlib.suppress(BrewdocError):
-                parts[key] = _resolve_ooxml_part(source, item.get("Target", ""))
-    return parts
+def _chart_targets(relationships: Iterable[ET.Element], source: str) -> dict[str | None, tuple[str, str]]:
+    """Map relationship ids of a part to it and the unresolved target of a chart; leave ambiguous and external ones out."""
+    uses = Counter(item.get("Id") for item in relationships)
+    return {key: (source, item.get("Target", "")) for item in relationships
+            if uses[key := item.get("Id")] == 1 and item.get("Type", "").rpartition("/")[2] == "chart"
+            and item.get("TargetMode") != "External"}
 
 
 def _opc_main_part(package: zipfile.ZipFile, budget: _ZipBudget | None = None) -> str:
