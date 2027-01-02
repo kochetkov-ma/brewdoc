@@ -119,6 +119,7 @@ class _ZipBudget:
     total_elements: int = 0
     total_characters: int = 0
     format_name: str = "OOXML"
+    members: Counter[str] | None = None           # of the one package it reads, filled by `_member_count`
 
     def check(self, key: str, value: int, part: str) -> None:
         """Refuse an overrun without exposing counters in successful output."""
@@ -174,6 +175,14 @@ def _check_zip_members(package: zipfile.ZipFile, budget: _ZipBudget) -> None:
     if len(package.infolist()) > budget.limits["members"]:
         raise BrewdocError("%s members limit exceeded: %d"
                            % (budget.format_name, budget.limits["members"]))
+
+
+def _member_count(package: zipfile.ZipFile, part: str, budget: _ZipBudget) -> int:
+    """Count the members of one name; the names are indexed once per operation."""
+    if budget.members is None:
+        _check_zip_members(package, budget)
+        budget.members = Counter(package.namelist())
+    return budget.members[part]
 
 
 def _zip_member_chunks(package: zipfile.ZipFile, part: str | zipfile.ZipInfo,
@@ -355,16 +364,30 @@ def _relationship_part(part: str) -> str:
     return posixpath.join(directory, "_rels", name + ".rels")
 
 
-def _chart_parts(relationships: Iterable[ET.Element], source: str) -> dict[str | None, str]:
-    """Map relationship ids of a part to charts; an ambiguous, external or escaping one is left out."""
-    parts, uses = {}, Counter(item.get("Id") for item in relationships)
-    for item in relationships:
-        key = item.get("Id")
-        if (item.get("Type", "").rpartition("/")[2] == "chart" and item.get("TargetMode") != "External"
-                and uses[key] == 1):
-            with contextlib.suppress(BrewdocError):
-                parts[key] = _resolve_ooxml_part(source, item.get("Target", ""))
-    return parts
+# Transitional and strict namespaces, and the elements from the frame of a drawing down to its chart.
+_OFFICE, _STRICT = "{http://schemas.openxmlformats.org/", "{http://purl.oclc.org/ooxml/"
+_RELATIONS = _OFFICE[1:] + "officeDocument/2006/relationships", _STRICT[1:] + "officeDocument/relationships"
+_CHART_TYPES, _CHART_IDS = {name + "/chart" for name in _RELATIONS}, {"{%s}id" % name for name in _RELATIONS}
+_CHART_PATH = tuple({_OFFICE + "drawingml/2006/" + name, _STRICT + "drawingml/" + name}
+                    for name in ("main}graphic", "main}graphicData", "chart}chart"))
+
+
+def _chart_targets(relationships: Iterable[ET.Element], source: str) -> dict[str, tuple[str, str]]:
+    """Map relationship ids of a part to it and the unresolved target of a chart; leave ambiguous and external ones out."""
+    uses = Counter(item.get("Id") for item in relationships)
+    return {key: (source, item.get("Target", "")) for item in relationships
+            if (key := item.get("Id")) and uses[key] == 1 and item.get("Type") in _CHART_TYPES
+            and item.tag == _OFFICE + "package/2006/relationships}Relationship"
+            and item.get("TargetMode", "Internal") == "Internal"}
+
+
+def _chart_id(frame: Iterable[ET.Element]) -> str:
+    """Return the relationship id of the only chart in the frame of a drawing, or "" without exactly one."""
+    found = [frame]
+    for names in _CHART_PATH:
+        found = [inner for item in found for inner in item if inner.tag in names]
+    keys = [value for name, value in found[0].items() if name in _CHART_IDS] if len(found) == 1 else ()
+    return keys[0] if len(keys) == 1 else ""
 
 
 def _opc_main_part(package: zipfile.ZipFile, budget: _ZipBudget | None = None) -> str:

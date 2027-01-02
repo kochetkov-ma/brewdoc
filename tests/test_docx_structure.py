@@ -4,12 +4,14 @@
 
 from functools import reduce
 from pathlib import Path
+import time
+from xml.etree import ElementTree as ET
 import zipfile
 
 import pytest
 
 import brewdoc
-from brewdoc import common, docx
+from brewdoc import _ooxml_charts, common, docx
 from chart_contract import (ASCII_CHART, ASCII_TABLE, CHART, LINE, NEWER, OMITTED, OMITTED_BESIDE_TABLES, OTHER, OTHER_TABLE, SIMPLE,
                             SIMPLE_TABLE, TABLES, WITHOUT_TABLE, chart, omissions)
 from inspection_contract import rendering_result
@@ -595,6 +597,7 @@ GROUPED = drawing("wordprocessingGroup", 'name="Group"', (
     '<a:graphic><a:graphicData uri="%s"/></a:graphic></wpg:graphicFrame></wpg:wgp>') % NEWER)
 
 
+BOTH = {"charts": [("rChart", SIMPLE, "Internal"), ("rOther", OTHER, "Internal")]}
 # name: (source, parts, blocks, tables, text regions).
 CHARTS = {
     **{name: (*beside(part), ["Before", LINE, table, "After"], 1, 3) for name, (part, table) in TABLES.items()},
@@ -606,6 +609,13 @@ CHARTS = {
     "newer-chart-in-a-group-with-a-notice": (par(either(GROUPED, box(par("Notice")))), {}, ["Notice"], 0, 1),
     "relationship-id-used-twice": (
         par(charted()), {"charts": [("rChart", SIMPLE, "Internal"), ("rChart", None, "Internal")]}, [LINE], 0, 1),
+    "id-of-another-namespace-before-its-own": (
+        par(charted().replace("r:id=", 'xmlns:x="urn:x" x:id="rOther" r:id=')), BOTH, [LINE, SIMPLE_TABLE], 1, 1),
+    "chart-of-another-namespace-before-its-own": (
+        par(charted().replace("<c:chart", '<x:chart xmlns:x="urn:x" r:id="rOther"/><c:chart')), BOTH, [LINE, SIMPLE_TABLE], 1, 1),
+    "two-charts-in-one-drawing": (
+        par(charted().replace("<c:chart", '<c:chart xmlns:c="%s" r:id="rOther"/><c:chart' % CHART)), BOTH, [LINE], 0, 1),
+    "empty-relationship-id": (par(charted("")), {"charts": [("", SIMPLE, "Internal")]}, [LINE], 0, 1),
     "missing-relationship": (par("Before") + par(charted("rNone")), beside(SIMPLE)[1], ["Before", LINE], 0, 2),
     "between-words-of-a-paragraph": (
         par(run("Before ") + charted() + run("after")), beside(SIMPLE)[1], ["Before after", LINE, SIMPLE_TABLE], 1, 2),
@@ -619,7 +629,8 @@ CHARTS = {
         par(run("Text") + cite("footnote", 1)), {**beside(SIMPLE)[1], "footnotes": note("footnote", 1, par("Aside"), par(charted()))},
         ["Text[^1]", "[^1]: Aside", "    " + LINE], 0, 3),
 }
-PRINTED = {*TABLES, "between-words-of-a-paragraph", "two-charts-keep-their-parts"}
+PRINTED = {*TABLES, "between-words-of-a-paragraph", "two-charts-keep-their-parts", "id-of-another-namespace-before-its-own",
+           "chart-of-another-namespace-before-its-own"}
 
 
 @pytest.mark.parametrize("namespaces", [{}, STRICT], ids=["transitional", "strict"])
@@ -644,6 +655,42 @@ def test_docx_chart_values_become_a_table_only_in_body_paragraphs(tmp_path, name
     actual, results = outcomes(wanted, converted)
     # THEN stored values follow the line of their chart, and any other chart keeps that line alone
     assert actual == results, "chart values must stand under their own series or not at all"
+
+
+@pytest.mark.parametrize("member", ["word/charts/rChart.xml", "word/_rels/document.xml.rels"])
+def test_docx_chart_with_two_members_of_one_name_keeps_its_line(tmp_path, member):
+    # GIVEN a document that holds the part or the relationships of its chart a second time
+    path = word(tmp_path / "sample.docx", par(charted()), charts=[("rChart", SIMPLE, "Internal")])
+    with zipfile.ZipFile(path, "a") as package, pytest.warns(UserWarning, match="Duplicate name"):
+        package.writestr(member, package.read(member))
+    # WHEN it is rendered
+    markdown, tally = docx._render_doc(path)[:2]
+    # THEN neither copy counts as the chart
+    assert (markdown[markdown.index('<a id="brewdoc-chapter-000001"></a>'):], tally["tables"]) == (
+        expected([LINE])[0], 0), "a chart with two candidates must not show the values of one"
+
+
+def test_docx_resolves_only_the_charts_that_a_drawing_shows(tmp_path, monkeypatch):
+    # GIVEN a document with one shown and two unused charts
+    resolved, resolve = [], common._resolve_ooxml_part
+    path = word(tmp_path / "sample.docx", par(charted()), charts=[(key, SIMPLE, "Internal") for key in ("rA", "rChart", "rB")])
+    for module in (common, _ooxml_charts):
+        monkeypatch.setattr(module, "_resolve_ooxml_part", lambda *names: resolved.append(names) or resolve(*names), raising=False)
+    # WHEN it is rendered
+    docx._render_doc(path)
+    # THEN no path is built for an unused chart
+    assert resolved == [("", "word/document.xml"), ("word/document.xml", "charts/rChart.xml")], "unused charts must cost no paths"
+
+
+def test_chart_values_that_are_almost_numbers_are_read_once():
+    # GIVEN 1 MB of values in 252 charts, each a number of 4,000 digits up to its last character
+    parts = [ET.fromstring(chart({0: "Q1"}, ("Sales", {0: text % ("1" * 4000)})))
+             for text in ("%sx", "1.%sx", "%s.e") for _ in range(84)]
+    # WHEN the rows of each chart are read
+    started = time.thread_time()
+    actual = [refusal(_ooxml_charts.chart_rows, part, common._AddedCells(), 10, 10_000) for part in parts]
+    # THEN none is a number, which takes 0.03 seconds and not 20
+    assert (actual, time.thread_time() - started < 0.5) == (["no stored number"] * 252, True), "each digit must be read once"
 
 
 @pytest.mark.parametrize("limit", ["consumed_bytes", "total_elements", "total_characters"])

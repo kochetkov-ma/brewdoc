@@ -20,14 +20,14 @@ from brewdoc._pptx_layouts import (BULLET, FURNITURE, LEVELS, TITLES, Layouts, L
                                    child, declared_bullet, declared_levels, labelled, placeholder, related_part)
 from brewdoc._symbols import symbol_text
 from brewdoc.common import (LAYOUT_OMISSION, OBJECT_KINDS, OBJECT_OMISSION, PLACEHOLDER_OMISSION, STYLE_OMISSION,
-                            UNNAMED, UNPRINTED, BrewdocError, Rendered, Route, TextRun, _AddedCells,
-                            _alternate_branches, _ascii_integer, _assemble, _chart_parts, _check_zip_members,
-                            _escape_markdown_text, _flat_list, _link_target, _list_marker, _local_name, _object_line,
-                            _plain_line, _relationship_part, _resolve_ooxml_part, _run_label, _run_text, _source_lines,
-                            _xml_part, _zip_member_size, _ZipBudget, new_tally, reading)
+                            UNNAMED, UNPRINTED, BrewdocError, Rendered, Route, TextRun, _AddedCells, _RELATIONS,
+                            _alternate_branches, _ascii_integer, _assemble, _chart_id, _chart_targets,
+                            _check_zip_members, _escape_markdown_text, _flat_list, _link_target, _list_marker,
+                            _local_name, _member_count, _object_line, _plain_line, _relationship_part,
+                            _resolve_ooxml_part, _run_label, _run_text, _source_lines, _xml_part,
+                            _zip_member_size, _ZipBudget, new_tally, reading)
 
-TRANSITIONAL_REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
-STRICT_REL = "http://purl.oclc.org/ooxml/officeDocument/relationships"
+TRANSITIONAL_REL, STRICT_REL = _RELATIONS
 OFFICE_DOCUMENT_TYPES = {TRANSITIONAL_REL + "/officeDocument",
                          STRICT_REL + "/officeDocument"}
 SLIDE_TYPES = {TRANSITIONAL_REL + "/slide", STRICT_REL + "/slide"}
@@ -61,8 +61,7 @@ class _Text(NamedTuple):
 
 def _required_member(package: zipfile.ZipFile, part: str, budget: _ZipBudget) -> str:
     """Return the name of one required member after rejecting ambiguous duplicates."""
-    _check_zip_members(package, budget)
-    count = package.namelist().count(part)
+    count = _member_count(package, part, budget)
     if count != 1:
         raise BrewdocError("OOXML part %s: %s" % ("occurs more than once" if count else "is missing", part))
     return part
@@ -85,8 +84,7 @@ def _required_relationships(package: zipfile.ZipFile, part: str,
 def _optional_relationships(package: zipfile.ZipFile, part: str,
                             budget: _ZipBudget) -> tuple[ET.Element, ...]:
     """Read a relationship part when present; malformed or duplicate parts still refuse."""
-    _check_zip_members(package, budget)
-    if not any(item.filename == part for item in package.infolist()):
+    if not _member_count(package, part, budget):
         return ()
     return _required_relationships(package, part, budget)
 
@@ -326,12 +324,12 @@ def _picture_source(picture: ET.Element, package: zipfile.ZipFile, slide_part: s
         relation_id = (_relationship_attribute(blip, "embed")
                        or _relationship_attribute(blip, "link"))
     same_id = relationships.get(relation_id, ()) if relation_id else ()
-    if any(item.get("Target") for item in same_id):
+    if same_id:
         target, relationship = _required_target(same_id, relation_id, IMAGE_TYPES, slide_part,
                                                 "picture relationship", external=True)
         if relationship.get("TargetMode") == "External":
             return "external", "unknown"
-        if target in package.namelist():
+        if _member_count(package, target, budget):
             return "embedded", str(_zip_member_size(package, _required_member(package, target, budget), budget))
     return "missing", "unknown"
 
@@ -378,7 +376,7 @@ def _notes_text(package: zipfile.ZipFile, slide_part: str, relationships: tuple[
 
 
 def _slide_blocks(shapes: Iterable[tuple[ET.Element, bool]], read: Reader, picture: Callable[..., str],
-                  charts: dict[str | None, str], tally: dict, found: Counter[str],
+                  charts: dict[str, tuple[str, str]], tally: dict, found: Counter[str],
                   clean: Callable[[str], str], write: Writer, added: _AddedCells) -> Iterator[Pending]:
     """Yield text, tables, pictures and other drawings in XML order. What needs optional parts waits."""
     for shape, offered in shapes:
@@ -407,8 +405,9 @@ def _slide_blocks(shapes: Iterable[tuple[ET.Element, bool]], read: Reader, pictu
                 yield "table", _table_rows(content["tbl"], read, found, write, added), ""
                 continue
             uri = content.get("graphicData", {}).get("uri", "")
-            line = _object_line(OBJECT_KINDS.get(uri.rpartition("/")[2], "Object"), **_attributes(shape, clean))
-            part = charts.get(_relationship_attribute(content["chart"], "id")) if "chart" in content else None
+            kind = OBJECT_KINDS.get(uri.rpartition("/")[2], "Object")
+            line = _object_line(kind, **_attributes(shape, clean))
+            part = charts.get(_chart_id(shape)) if kind == "Chart" else None
         elif _described(shape):
             line = _object_line("Shape", **_attributes(shape, clean))
         else:                                     # a group shows only its shapes, an empty placeholder nothing
@@ -502,8 +501,10 @@ def _render_presentation(path: Path, _sheets=None, *, preserve_unicode: bool = T
             by_id: dict[str | None, list[ET.Element]] = {}
             for item in slide_relationships:
                 by_id.setdefault(item.get("Id"), []).append(item)
+            # Two already refuse as ambiguous, and without any target the picture is missing.
+            by_id = {key: items[:2] for key, items in by_id.items() if any(item.get("Target") for item in items)}
             picture = partial(_picture_line, package, slide_part, by_id, budget, clean)
-            charts = _chart_parts(slide_relationships, slide_part)
+            charts = _chart_targets(slide_relationships, slide_part)
             blocks = [*_slide_blocks(shapes, read, picture, charts, tally, found, clean, partial(write, targets), added),
                       *_notes_text(package, slide_part, slide_relationships, budget, ascii_tally)]
             slides.append((ordinal, label + hidden, heading, blocks, targets,

@@ -11,8 +11,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
-from brewdoc._epub_package import (EPUB, LIMITS, NCX, SPACES, XHTML, XML, _Budget, _collapse, _limit, _plain_text,
-                                   _Publication, _resolve_target, _single_child, _xml_member)
+from brewdoc._epub_package import (EPUB, LIMITS, NCX, SPACES, XHTML, _Budget, _collapse, _identifiers, _limit,
+                                   _plain_text, _Publication, _resolve_target, _single_child, _xml_member)
 from brewdoc._formula import formula_tex, linear_formula
 from brewdoc._htmltree import _LEVELS, _Neighbours, _code_language, _code_script, _page_break, _roomless
 from brewdoc.common import (BrewdocError, _ascii_integer, _close_list_item, _emphasis, _escape_markdown_text,
@@ -346,10 +346,6 @@ class _ChapterIndex:
         """Return the accessible name of a link that shows no text."""
         labels = filter(None, map(self.names.get, _label_ids(link)))
         return " ".join(labels) or _collapse(link.get("aria-label", ""))
-
-
-def _identifiers(node: ET.Element) -> list[str]:
-    return [node.attrib[key] for key in ("id", XML + "id") if key in node.attrib]
 
 
 def _label_ids(link: ET.Element) -> list[str]:

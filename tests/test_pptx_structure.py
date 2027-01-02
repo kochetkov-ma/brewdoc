@@ -218,18 +218,27 @@ def test_slide_content_becomes_markdown(tmp_path):
     assert actual == expected, "slide text must keep its meaning, order and structure"
 
 
-def test_work_grows_with_pictures_and_not_with_their_square(tmp_path):
-    # GIVEN slides with 150 and 300 pictures, each with a relationship of its own to the same part
+# name: (shape, relationship and media part of each picture by its number).
+MANY_PICTURES = {
+    "own-relationships-to-one-part": (picture("r%d"), relationship("r%d", "image", "../media/photo.png"), PHOTO),
+    "own-relationships-to-own-parts": (picture("r%d"), relationship("r%d", "image", "../media/%d.png"), "deck/media/%d.png"),
+    "one-id-without-a-target": (picture("rPic"), relationship("rPic", "image", ""), PHOTO),
+    "one-id-used-by-all-in-an-alternative": (alternative(picture("rPic")), TO_PHOTO, PHOTO),
+}
+
+
+@pytest.mark.parametrize("name", MANY_PICTURES)
+def test_work_grows_with_pictures_and_not_with_their_square(tmp_path, name):
+    # GIVEN slides with 150 and 300 pictures, each with a relationship
     def read(count):
-        names = ["r%d" % number for number in range(count)]
-        path = deck(tmp_path, *map(picture, names), relations=[relationship(name, "image", "../media/photo.png") for name in names],
-                    parts={PHOTO: "x"})
+        shapes, relations, parts = ([text.replace("%d", str(number)) for number in range(count)] for text in MANY_PICTURES[name])
+        path = deck(tmp_path, *shapes, relations=relations, parts=dict.fromkeys(parts, "x"))
         return loop_steps(lambda: _render_presentation(path))
 
     # WHEN both are rendered with counted loop steps
     growth = read(300) / read(150)
     # THEN twice the pictures take twice the steps
-    assert growth == pytest.approx(2, abs=0.2), "a picture must not search all relationships of its slide"
+    assert growth == pytest.approx(2, abs=0.2), "a picture must not search all relationships or members"
 
 
 def test_work_grows_with_chart_series_and_not_with_their_square(tmp_path, monkeypatch):
@@ -591,6 +600,48 @@ def test_pptx_chart_values_become_a_table(tmp_path):
     assert actual == results, "chart values must stand under their own series or not at all"
 
 
+TO_OTHER = relationship("rOther", "chart", "../charts/two.xml")
+# name: (frame, relationships, the table below the line of the chart).
+CHART_LINKS = {
+    "id-of-another-namespace-before-its-own": (
+        charted().replace("r:id=", 'xmlns:x="urn:x" x:id="rOther" r:id='), [TO_CHART, TO_OTHER], [SIMPLE_TABLE]),
+    "chart-of-another-namespace-before-its-own": (
+        charted().replace("<c:chart", '<x:chart xmlns:x="urn:x" r:id="rOther"/><c:chart'), [TO_CHART, TO_OTHER], [SIMPLE_TABLE]),
+    "two-charts-in-one-frame": (
+        charted().replace("<c:chart", '<c:chart xmlns:c="%s" r:id="rOther"/><c:chart' % CHART), [TO_CHART, TO_OTHER], []),
+    "empty-id": (charted(""), [TO_CHART.replace("rChart", "")], []),
+    "no-id": (charted().replace(' r:id="rChart"', ""), [TO_CHART.replace('Id="rChart" ', "")], []),
+    "type-of-another-namespace": (charted(), [TO_CHART.replace("http://schemas.openxmlformats.org", "urn:x")], []),
+    "relationship-of-another-namespace": (charted(), [TO_CHART.replace("<Relationship ", '<Relationship xmlns="urn:x" ')], []),
+}
+
+
+def test_pptx_chart_is_found_by_its_own_relationship_or_not_at_all(tmp_path):
+    # GIVEN frames that name two charts, a chart without an id or a relationship that Office does not know
+    def converted(shown, relations):
+        rendered = _render_presentation(deck(tmp_path, shown, relations=relations,
+                                             parts={CHART_PART: SIMPLE, "deck/charts/two.xml": OTHER}))
+        return text_of(rendered), rendered[1]["tables"]
+
+    wanted = {name: (shown, relations, ("\n\n".join([LINE, *tables]) + "\n", len(tables)))
+              for name, (shown, relations, tables) in CHART_LINKS.items()}
+    # WHEN each slide is rendered
+    actual, results = outcomes(wanted, converted)
+    # THEN only values of the chart that the frame names follow its line
+    assert actual == results, "a chart must never show the values of another one"
+
+
+def test_pptx_chart_with_two_members_of_one_name_keeps_its_line(tmp_path):
+    # GIVEN a presentation that holds the part of its chart twice, with different values
+    path = deck(tmp_path, charted(), relations=[TO_CHART], parts={CHART_PART: SIMPLE})
+    with zipfile.ZipFile(path, "a") as package, pytest.warns(UserWarning, match="Duplicate name"):
+        package.writestr(CHART_PART, OTHER)
+    # WHEN it is rendered
+    rendered = _render_presentation(path)
+    # THEN neither copy counts as the chart
+    assert (text_of(rendered), rendered[1]["tables"]) == (LINE + "\n", 0), "two candidates must not show the values of one"
+
+
 @pytest.mark.parametrize("limit", ["consumed_bytes", "total_elements", "total_characters"])
 def test_pptx_charts_never_use_up_the_limits_of_later_slides(tmp_path, monkeypatch, limit):
     # GIVEN two slides with a chart each under the same relationship id, and a layout that numbers their text
@@ -627,12 +678,12 @@ def test_pptx_charts_take_only_the_empty_cells_that_tables_leave(tmp_path, monke
     gap = chart({0: "Q1", 1: "Q2", 2: "Q3"}, ("Sales", {0: "7", 2: "9"}))
     path = deck(tmp_path, charted(), SHORT, relations=[TO_CHART], parts={CHART_PART: gap})
     filled, actual = "| a | b |\n| --- | --- |\n| c |  |", []
-    # WHEN the file may add many empty cells, and then one
-    for amount in (common.ADDED_CELLS, 1):
+    # WHEN the file may add many empty cells, then one for the table and two for the chart with its corner, and then one
+    for amount in (common.ADDED_CELLS, 3, 1):
         monkeypatch.setattr(common, "ADDED_CELLS", amount)
         actual.append(text_of(_render_presentation(path)))
     # THEN the table of the slide comes first and the chart falls back to its line
-    assert actual == ["%s\n\n|  | Sales |\n| --- | --- |\n| Q1 | 7 |\n| Q2 |  |\n| Q3 | 9 |\n\n%s\n" % (LINE, filled),
+    assert actual == [*["%s\n\n|  | Sales |\n| --- | --- |\n| Q1 | 7 |\n| Q2 |  |\n| Q3 | 9 |\n\n%s\n" % (LINE, filled)] * 2,
                       "%s\n\n%s\n" % (LINE, filled)], "a chart must not make a presentation refuse"
 
 
