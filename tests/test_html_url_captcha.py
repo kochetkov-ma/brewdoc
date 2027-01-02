@@ -33,7 +33,8 @@ def page(body):
 def convert(monkeypatch, body, after=None, *, headers=(), status=200, capture=None, **options):
     """Return code, status, challenge, first cause, text or reason, and whether scripts ran."""
     ran = []
-    serve(htmlurl, monkeypatch, {PAGE: dict(page_hop(page(body)), status=status, headers=(HTML_TYPE, *headers))})
+    serve(htmlurl, monkeypatch, {PAGE: dict(page_hop(page(body)), status=status, headers=(HTML_TYPE, *headers)),
+                                 "https://example.com/next": page_hop(page("<p>New page</p>"))})
     played(monkeypatch, page(after or body), **capture or {})
     render = htmljs.render
     monkeypatch.setattr(htmljs, "render", lambda *args, **known: (ran.append(1), render(*args, **known))[1])
@@ -89,6 +90,9 @@ def test_page_with_a_check_is_printed_as_far_as_a_reader_sees_it(monkeypatch):
         "empty bot check": ((CLOUDFLARE,), {}, shown("cloudflare", "Enable JavaScript and cookies to continue", False)),
         "scripts off": ((CONTACT % BOX["cloudflare"],), never, shown("cloudflare", TEXT, False)),
         "scripts off, only a box": ((BOX["cloudflare"],), never, nothing("cloudflare", False)),
+        **{"demand for scripts beside a box, scripts off" + name: (
+            ("<p>Please turn on JavaScript</p><script>1</script>" + BOX["hcaptcha"] + leads,), never, shown("hcaptcha", "Please turn on JavaScript", False))
+           for name, leads in {"": "", ", leads on": '<meta http-equiv="refresh" content="0;url=/next">'}.items()},
         "article": ((CONTACT % BOX["recaptcha"],), {"article": True}, shown("recaptcha", TEXT, False))}
     # WHEN each is converted
     found, expected = outcomes(table, lambda bodies, options: convert(monkeypatch, *bodies, **options))

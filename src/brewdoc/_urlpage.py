@@ -1042,8 +1042,6 @@ def _decide_page(html: str, url: str, headers: tuple[tuple[str, str], ...], *, b
                        and not (message == "enable javascript" and shown and _javascript_guide(body, notices))), None)
         if notice and shown and _footer_notice(body, (title + "\n" + fallback).lower()):
             notice = None
-        if notice is None and "javascript" in notices and shown:
-            notice = _only_demand(body, fallback, pictured)
         # Beside real content only a heading can say that the page is not for this browser.
         old_browser = _OLD_BROWSER.search(text if visible < _SHELL_TEXT_LIMIT else "\n".join(
             node.text(separator=" ") for node in body.css("h1, h2")[:_NODE_LIMIT])) is not None
@@ -1067,6 +1065,9 @@ def _decide_page(html: str, url: str, headers: tuple[tuple[str, str], ...], *, b
             captcha, asks = captcha or named or generic, asks or solving or question
         elif service and early and alone and not shell:
             return decided("shell")
+        # Only now, because such a demand must not hide a check.
+        if notice is None and captcha is None and "javascript" in notices and shown:
+            notice = _only_demand(body, fallback, pictured)
     if require_content and (not primary_text or _loading_only(primary_text)
                             or _loading_section(primary or body, primary_text) or not _has_page_text(body)):
         return decided("shell")
