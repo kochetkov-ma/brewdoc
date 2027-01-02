@@ -546,7 +546,7 @@
     const { name, value } = data;
     if (matches(CLASS_SPACE, value)) return falseFunc;
     const word = new RegExp(CLASS_START + escapeRegex(value) + CLASS_END, shouldIgnoreCase(data, options) ? 'i' : '');
-    return node => { const held = adapter.getAttributeValue(node, name); return held != null && matches(word, held) && next(node); };
+    return node => { const held = adapter.getAttributeValue(node, name); return held != null && held.length >= value.length && word.test(held) && next(node); };
   };
   // One plain class needs no selector library: after a short walk, a live list keeps the place of a long search.
   const ONE_CLASS = /^\.(-?[A-Za-z_][\w-]*)$/;
