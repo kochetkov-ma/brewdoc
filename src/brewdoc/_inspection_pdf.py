@@ -676,11 +676,14 @@ class _ImageOccurrences:
                 origin = exc.segments[0]["source"] if exc.segments else location
                 self.problem(str(exc), self.location(origin, decoded_span=exc.span, source_segments=exc.segments))
                 program = None
-            except InspectionLimit:
-                raise
             except BrewdocError as exc:
+                oversized = isinstance(exc, InspectionLimit)
+                if oversized and exc.reached["limit"] != "payload_bytes":
+                    raise                          # a full counter leaves nothing for other streams
                 # Only the words: a kept exception would hold its frames and the content.
                 self.failed[key] = str(exc)
+                if oversized:
+                    raise BrewdocError(str(exc)) from None
                 raise
             self.context.charge("records", 1, location)
             self.parsed[key] = records, None

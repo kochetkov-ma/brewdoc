@@ -155,6 +155,8 @@ PARTLY_READ = {
     for name, (codec, samples, reason, end) in FRAMING.items()} | {
     "picture-above-the-limit": (_two_pages(GOOD + TOO_LARGE, LATER), {"payload_bytes": 1_200}, (
         [(2, 6, 1, b"\x03\x04")], "inspection payload_bytes limit exceeded: 1200", BOTH[:1], ["payload_bytes"])),
+    "declared-size-above-the-limit": (_two_pages(GOOD + b"BI /W 1201 /H 1 /CS /G /BPC 8 ID X EI", LATER), {"payload_bytes": 1_200}, (
+        [(2, 6, 1, b"\x03\x04")], "inspection payload_bytes limit exceeded: 1200", BOTH[:1], ["payload_bytes"])),
 }
 
 
