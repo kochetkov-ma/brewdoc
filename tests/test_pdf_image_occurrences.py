@@ -225,6 +225,7 @@ def _versions(*changes):
 
 
 WRONG, DRAWING = _picture(LZW, REFUSED["lzw-parameter-is-a-name"][0]), b"q Q " * 3_000
+TWO_FAULTS = _picture(b"0g02>", REFUSED["lzw-parameter-is-a-name"][0])
 LARGE = _picture(zlib.compress(bytes(60_000)).hex().encode() + b">", b"/F [/AHx /Fl] ")
 NEWEST = [(1, None, "Plum\n"), (2, None, "9 EUR\n")]
 OLDEST = [(None, 1, "Pear\n"), (None, 2, "8 EUR\n")]
@@ -251,13 +252,15 @@ CROWDED = {
             (4, 0, _stream(WORDS % b"New" + b"q Q " * 1_000 + _picture(b"0g02>", b"/F /AHx ")))])[0],
         {"records": 25_000}, ([(page, None, "New\n") for page in range(1, 5)] + [(None, page, "Old\n") for page in range(1, 5)], {4})),
     "wrong-parameter-and-a-long-drawing-before-an-older-version": (
-        _versions((WORDS % b"Plum" + WRONG, WORDS % b"9 EUR" + DRAWING)), {"records": 25_000}, (NEWEST + OLDEST, {4, 5, 8})),
+        _versions((WORDS % b"Plum" + WRONG, WORDS % b"9 EUR" + DRAWING)), {"records": 25_000}, (OLDEST, {None})),
+    "wrong-parameter-behind-a-broken-digit-before-an-older-version": (
+        _versions((WORDS % b"Plum" + TWO_FAULTS, WORDS % b"9 EUR")), None, (NEWEST + OLDEST, {4})),
     "picture-above-the-part-limit-and-a-long-drawing-before-an-older-version": (
         _versions((WORDS % b"Plum" + LARGE, WORDS % b"9 EUR" + DRAWING)), {"records": 25_000, "payload_bytes": 50_000},
-        (NEWEST + OLDEST, {4, 5, 8})),
+        ([], {4, 5, 8})),
     "wrong-parameters-and-long-drawings-in-two-versions": (
         _versions((WORDS % b"Fig" + WRONG, WORDS % b"7 EUR" + DRAWING), (WORDS % b"Plum" + WRONG, WORDS % b"9 EUR" + DRAWING)),
-        {"records": 25_000}, (NEWEST + [(None, 1, "Fig\n"), (None, 2, "7 EUR\n")] + OLDEST, {4, 5, 7, 8})),
+        {"records": 25_000}, (OLDEST, {None})),
     "wrong-parameter-and-a-long-drawing-before-five-older-versions": (
         _versions(*[(WORDS % b"Fig", WORDS % b"7 EUR")] * 4, (WORDS % b"Plum" + WRONG, WORDS % b"9 EUR" + DRAWING)),
         {"records": 25_000}, ([(None, 1, "Fig\n"), (None, 2, "7 EUR\n")] * 4 + OLDEST, {None})),
@@ -279,7 +282,7 @@ def test_a_crowded_part_hides_neither_page_text_nor_another_broken_stream(tmp_pa
 
     # WHEN each file is inspected
     actual, expected = outcomes(CROWDED, read)
-    # THEN every page keeps its text, and each broken stream is named
+    # THEN every page that fits keeps its text, and each broken stream is named; a wrong parameter ends one of several versions
     assert actual == expected, "what fills a limit must cost neither page text nor the place of another gap"
 
 

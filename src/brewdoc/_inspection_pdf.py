@@ -5,7 +5,6 @@
 from __future__ import annotations
 
 import hashlib
-from functools import partial
 from itertools import chain
 import logging
 import re
@@ -451,11 +450,13 @@ def _inspect_graph(document, objects, components, streams, sources, context, doc
 class _ImageOccurrences:
     """Replay admitted source content while keeping payload inventory physically distinct."""
 
-    def __init__(self, pdf, pages, objects, sources, context, document, version, decode_stream, cache, roots, replays, settle):
+    def __init__(self, pdf, pages, objects, sources, context, document, version, decode_stream, cache, roots, replays):
         self.pdf, self.pages, self.objects, self.sources = pdf, pages, objects, sources
         self.context, self.document, self.version = context, document, version
         self.decode_stream, self.cache, self.replays = decode_stream, cache, replays
-        self.parsed, self.failed, self.settle, self.reads_on = {}, {}, settle, False
+        self.parsed, self.failed = {}, {}
+        # Behind a refused picture only the one version of a file with no file around it reads on: others need the rest.
+        self.alone = replays is None and len(context.active_hashes) < 2
         self.interpretations, self.content_seen, self.annotations_seen = set(), set(), set()
         self.active_fonts, self.active_declarations = set(), set()
         location = {"kind": "pdf", "dictionary_path": "Images/AlternateRoots"}
@@ -639,15 +640,21 @@ class _ImageOccurrences:
         filters = attrs["Filter"] if isinstance(attrs["Filter"], list) else [attrs["Filter"]]
         parameters = attrs.get("DecodeParms", {})
         parameters = parameters if isinstance(parameters, list) else [parameters] * len(filters)
-        for name, value in zip(map(_name, filters), parameters):
-            if (name in ("LZWDecode", "LZW") and isinstance(value, dict) and not isinstance(value.get("EarlyChange", 1), (int, float, bytes))
-                    or name in ("CCITTFaxDecode", "CCF") and value and not isinstance(value, dict)):
-                if self.settle is None:            # others need the rest, so this version ends here
-                    raise TypeError("PDF inline image has a %s parameter of a wrong type" % name)
-                self.reads_on = True
+        wrong = not self.alone and any(
+            name in ("LZWDecode", "LZW") and isinstance(value, dict) and not isinstance(value.get("EarlyChange", 1), (int, float, bytes))
+            or name in ("CCITTFaxDecode", "CCF") and value and not isinstance(value, dict)
+            for name, value in zip(map(_name, filters), parameters))
         if _name(filters[-1]) in ("DCTDecode", "DCT", "CCITTFaxDecode", "CCF"):
             filters, parameters = filters[:-1], parameters[:-1]
-        return self.decode_stream(PDFStream({"Filter": filters, "DecodeParms": parameters}, encoded), context, location)
+        try:
+            decoded = self.decode_stream(PDFStream({"Filter": filters, "DecodeParms": parameters}, encoded), context, location)
+        except BrewdocError as exc:
+            if wrong and "EarlyChange" in str(exc):
+                raise TypeError(str(exc)) from None
+            raise
+        if wrong:
+            raise TypeError("invalid inline DecodeParms")
+        return decoded
 
     def parse(self, streams, bundle, location):
         """Cache one small source interpretation inside this view only."""
@@ -685,7 +692,7 @@ class _ImageOccurrences:
                 program = None
             except BrewdocError as exc:
                 oversized = isinstance(exc, InspectionLimit)
-                if oversized and (exc.reached["limit"] != "payload_bytes" or self.settle is None):
+                if oversized and (exc.reached["limit"] != "payload_bytes" or not self.alone):
                     raise                          # a full counter, or others that need the rest
                 # Only the words: a kept exception would hold its frames and the content.
                 self.failed[key] = str(exc), getattr(exc, "segment", 0)
@@ -916,9 +923,6 @@ class _ImageOccurrences:
             if getattr(exc, "segment", 0):
                 location = self.source(streams[exc.segment])["location"]
             self.problem(exc, self.location(location, **scope, dictionary_path=path))
-            # Elsewhere this order would change reports that reach no limit.
-            if self.settle is not None and (self.reads_on or self.context.exhausted):
-                self.settle()
 
     def appearances(self, annotation, scope, path, fallback):
         """Visit every appearance key and named state, regardless of selected AS."""
@@ -1034,11 +1038,9 @@ class _ImageOccurrences:
             raise
 
 
-def _image_occurrences(pdf, pages, objects, sources, context, document, *, version, decode_stream, cache, roots=(), replays=None,
-                       settle=lambda: None):
-    """Inspect one revision view, calling `settle` behind a wrong parameter or a limit; None ends it there."""
-    _ImageOccurrences(pdf, pages, objects, sources, context, document, version, decode_stream, cache, roots, replays,
-                      settle).run()
+def _image_occurrences(pdf, pages, objects, sources, context, document, *, version, decode_stream, cache, roots=(), replays=None):
+    """Inspect one admitted revision view; only inline identity and plain programs survive it."""
+    _ImageOccurrences(pdf, pages, objects, sources, context, document, version, decode_stream, cache, roots, replays).run()
 
 
 def _refused(reason, segment):
@@ -1432,7 +1434,7 @@ def _admit_pdf_object(source, pdf, row, context, document, inventory, waiting):
     return value, result
 
 
-def _pdf_view(source, pdf, context, document, inventory, image_cache, scan_embedded, replays, begun):
+def _pdf_view(source, pdf, context, document, inventory, image_cache, scan_embedded, replays):
     """Inspect effective rows through one checked resolver, pausing between graph findings and page content."""
     objects, sources, alternate, waiting = {}, {}, [], []
     pdf._inspection_id = document
@@ -1513,21 +1515,9 @@ def _pdf_view(source, pdf, context, document, inventory, image_cache, scan_embed
     first = content > context.remaining("records") * 1.3 or _half_used(
         context, "decoded_bytes", "retained_bytes", "records", "report_bytes")
     named, stopped = text() if first else None, None
-
-    def settle():
-        """Read the text of these pages and the other open revisions before this version reads on behind a refused picture."""
-        nonlocal named
-        if any(begun.values()):
-            named = text() if named is None else named
-        while (read := next(filter(None, begun.values()), None)) is not None:
-            read()
-
-    # What is not open yet, or a file around this one, cannot be read before these pictures.
-    last = len(begun) == len(source.revisions) and not context.unfinished_outside()
     try:
         _image_occurrences(pdf, page_rows, objects, sources, context, document,
-                           version=version, decode_stream=decode, cache=image_cache, roots=alternate, replays=replays,
-                           settle=settle if last else None)
+                           version=version, decode_stream=decode, cache=image_cache, roots=alternate, replays=replays)
     except InspectionLimit as exc:
         if exc.reached["limit"] in ("records", "report_bytes"):
             raise                                  # nothing is left for page text
@@ -1636,7 +1626,6 @@ def _inspect_file(data, name, context, document, scan_embedded):
         return
     inventory, image_cache, embedded_seen = {}, {}, set()
     named_glyphs, replays, unopened = 0, {}, []
-    begun = {}                                     # what reads the content of each open revision, None once it runs
 
     def embedded(payload, filename, _context, **metadata):
         """Inspect each physical attachment once while retaining every trigger finding."""
@@ -1668,31 +1657,20 @@ def _inspect_file(data, name, context, document, scan_embedded):
         with source.view(revision["id"]) as pdf:
             named = yield from _pdf_view(source, pdf, context, document, inventory, image_cache,
                                          embedded if scan_embedded is not None else None,
-                                         replays if len(source.revisions) > 1 else None, begun)
+                                         replays if len(source.revisions) > 1 else None)
         yield named
 
-    def advance(revision, steps):
-        """Take the findings or then the content of one revision; only a full counter ends the inspection."""
-        nonlocal named_glyphs
-        first, begun[revision["id"]] = revision["id"] not in begun, None
+    for revision, steps in _passes(source, view):
         try:
             named_glyphs += next(steps, 0)
-            if first:
-                begun[revision["id"]] = partial(advance, revision, steps)
         except InspectionLimit as exc:
             context.problem(document, CAPABILITIES, str(exc), exc.reached["location"])
             # One oversized payload ends one pass; a full counter leaves nothing for the next ones.
             if exc.reached["limit"] != "payload_bytes":
-                raise
+                return
         except Exception as exc:
             context.problem(document, CAPABILITIES, "PDF revision unreadable: %s: %s" % (type(exc).__name__, exc),
                             getattr(exc, "location", {"kind": "pdf", "revision_id": revision["id"]}))
-
-    for revision, steps in _passes(source, view):
-        try:
-            advance(revision, steps)
-        except InspectionLimit:
-            return
     if source.accounting_stopped:
         return
     _pdf_source_evidence(source, context, document, inventory)
