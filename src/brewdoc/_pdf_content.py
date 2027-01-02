@@ -82,7 +82,8 @@ class _Cursor:
     def spans(self, start, end):
         """Map a half-open logical extent to its original decoded source members."""
         result = []
-        for index, segment in enumerate(self.segments):
+        for index in range(max(0, bisect.bisect_right(self.starts, start) - 1), bisect.bisect_left(self.starts, end)):
+            segment = self.segments[index]
             left, right = max(start, self.starts[index]), min(end, self.starts[index] + len(segment["data"]))
             if left < right:
                 self.context.charge("records", 1, self.location)
