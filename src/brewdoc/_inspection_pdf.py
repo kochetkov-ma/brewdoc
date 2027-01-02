@@ -656,7 +656,7 @@ class _ImageOccurrences:
             identities.append((identity["encoded_artifact"], identity["decoded_artifact"]))
         key = tuple(identities), interpretation, self.version
         if key in self.failed:
-            raise BrewdocError(self.failed[key])
+            raise _refused(*self.failed[key])
         if key not in self.parsed:
             # Only inline images read colours or the exact version, so plain programs fit every supported revision.
             program = self.version > (0, 0), *(segment["data"] for segment in segments)
@@ -681,9 +681,9 @@ class _ImageOccurrences:
                 if oversized and exc.reached["limit"] != "payload_bytes":
                     raise                          # a full counter leaves nothing for other streams
                 # Only the words: a kept exception would hold its frames and the content.
-                self.failed[key] = str(exc)
+                self.failed[key] = str(exc), getattr(exc, "segment", 0)
                 if oversized:
-                    raise BrewdocError(str(exc)) from None
+                    raise _refused(*self.failed[key]) from None
                 raise
             self.context.charge("records", 1, location)
             self.parsed[key] = records, None
@@ -906,6 +906,8 @@ class _ImageOccurrences:
             self.problem(str(exc), self.location(origin, **scope, dictionary_path=path,
                                                 decoded_span=exc.span, source_segments=exc.segments))
         except (BrewdocError, ValueError) as exc:
+            if getattr(exc, "segment", 0):
+                location = self.source(streams[exc.segment])["location"]
             self.problem(exc, self.location(location, **scope, dictionary_path=path))
 
     def appearances(self, annotation, scope, path, fallback):
@@ -1025,6 +1027,13 @@ class _ImageOccurrences:
 def _image_occurrences(pdf, pages, objects, sources, context, document, *, version, decode_stream, cache, roots=(), replays=None):
     """Inspect one admitted revision view; only inline identity and plain programs survive it."""
     _ImageOccurrences(pdf, pages, objects, sources, context, document, version, decode_stream, cache, roots, replays).run()
+
+
+def _refused(reason, segment):
+    """Name the content stream of a picture beside the reason that refused it."""
+    failure = BrewdocError(reason)
+    failure.segment = segment
+    return failure
 
 
 def _spent(context, used):

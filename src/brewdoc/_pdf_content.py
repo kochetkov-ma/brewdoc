@@ -664,12 +664,17 @@ def iter_content(segments, context, location, *, resolve_color, version, decode)
         if value.name == b"BI":
             if operands:
                 cursor.fail("BI has unexpected operands", first)
-            cursor.location = location | {"operator": "BI", "operator_ordinal": ordinal, "decoded_offset": start}
+            segment = bisect.bisect_right(cursor.starts, start) - 1
+            cursor.location = location | cursor.segments[segment]["source"] | {
+                "operator": "BI", "operator_ordinal": ordinal, "decoded_offset": start}
             try:
                 record = _inline(cursor, start, resolve_color, version, decode)
             except ContentError as exc:
                 end = max(cursor.pos, exc.span[1])
                 raise ContentError(exc.reason, start, end, segments=cursor.spans(start, end)) from exc
+            except BrewdocError as exc:
+                exc.segment = segment              # the stream that holds the picture
+                raise
             cursor.location = location
         else:
             if value.name in (b"ID", b"EI", b"]", b">>", b"{", b"}") or not value.name.isascii():

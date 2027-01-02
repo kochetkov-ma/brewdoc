@@ -144,8 +144,17 @@ FRAMING = {
 } | {"parameters-are-" + value.decode(): (b"/F [/AHx /LZW] /DP %s " % value, LZW, "invalid inline DecodeParms", 50 + len(value))
      for value in (b"0", b"false", b"()", b"[0 null]")}
 OFFSETS = re.compile(r"PDF content at \d+:\d+: ")
+TOO_WIDE = b"BI /W 1201 /H 1 /CS /G /BPC 8 ID X EI"
 TOO_LARGE = _picture(zlib.compress(bytes(1_500)).hex().encode() + b">", b"/F [/AHx /Fl] ")
 BOTH = [(page, 4, "Page/Contents", None) for page in (1, 2)]
+
+
+def _behind(picture):
+    """Two pages whose content is the good stream 4 and then stream 6 with one picture."""
+    return {number: body.replace(b"/Contents 4 0 R", b"/Contents [4 0 R 6 0 R]")
+            for number, body in (_two_pages(GOOD) | {6: _stream(picture)}).items()}
+
+
 # objects, limits, (pictures, reason, places of the gap, limits)
 PARTLY_READ = {
     name: (_two_pages(GOOD + _picture(samples, codec) + LATER), None, ([], reason, BOTH, []))
@@ -155,9 +164,15 @@ PARTLY_READ = {
     for name, (codec, samples, reason, end) in FRAMING.items()} | {
     "picture-above-the-limit": (_two_pages(GOOD + TOO_LARGE, LATER), {"payload_bytes": 1_200}, (
         [(2, 6, 1, b"\x03\x04")], "inspection payload_bytes limit exceeded: 1200", BOTH[:1], ["payload_bytes"])),
-    "declared-size-above-the-limit": (_two_pages(GOOD + b"BI /W 1201 /H 1 /CS /G /BPC 8 ID X EI", LATER), {"payload_bytes": 1_200}, (
+    "declared-size-above-the-limit": (_two_pages(GOOD + TOO_WIDE, LATER), {"payload_bytes": 1_200}, (
         [(2, 6, 1, b"\x03\x04")], "inspection payload_bytes limit exceeded: 1200", BOTH[:1], ["payload_bytes"])),
-}
+} | {
+    name + "-in-the-second-stream": (_behind(picture), {"payload_bytes": 1_200}, (
+        [], reason, [(page, 6, "Page/Contents", None) for page in (1, 2)], limits))
+    for name, picture, reason, limits in (
+        ("hex-digit", _picture(b"0g02>", b"/F /AHx "), "PDF ASCIIHex stream has an invalid digit", []),
+        ("fax-parameters", _picture(b"00>", b"/F [/AHx /CCF] /DP [null 1] "), "invalid inline DecodeParms", []),
+        ("declared-size", TOO_WIDE, "inspection payload_bytes limit exceeded: 1200", ["payload_bytes"]))}
 
 
 def test_a_broken_inline_picture_costs_no_other_stream(tmp_path):
