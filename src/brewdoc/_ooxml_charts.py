@@ -129,7 +129,7 @@ def chart_rows(root: Element | None, added: _AddedCells, room: int, letters: int
     count = max(map(max, filter(None, (labels, *values)))) + 1
     if count * len(series) > room:
         raise ValueError("too many cells")
-    added.charge(count * len(series))
+    added.charge(1 + names.count("") + count - len(labels) + count * len(series) - sum(map(len, values)))
     return [["", *names],
             *([labels.get(index, ""), *(points.get(index, "") for points in values)] for index in range(count))]
 
