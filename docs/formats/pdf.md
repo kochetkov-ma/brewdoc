@@ -41,7 +41,7 @@ The same table after `brewdoc federal-register-2020-17221.pdf --body-only`:
 
 - **No OCR.** A PDF without text or filled fields is refused: `no text layer: 5 of 5 pages carry zero characters`. Run an OCR program first and convert its PDF.
 - A PDF with a password or without pages is refused.
-- A PDF with a damaged page list or page size prints the pages that can be read. The receipt then says `The page tree is damaged: pages may be missing.`
+- A PDF with a damaged page list or size prints the pages it can. The receipt then says `The page tree is damaged: pages may be missing.`
 - A PDF with a page that unpacks to more than 64 MiB is refused, see [Limits](../limits.md#pdf).
 
 ## Known problems

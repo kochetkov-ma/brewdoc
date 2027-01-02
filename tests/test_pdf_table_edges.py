@@ -224,7 +224,7 @@ ABOVE = {
 @pytest.mark.parametrize(("limit", "notice"), [
     ("MAX_RULES", "- Page 1: more than 4 rules; they were not read as cells, a table there can stay text."),
     ("MAX_SEGMENTS", "- Page 1: more than 4 touching pieces of rules; they were not read as cells, a table there can stay text."),
-])
+], ids=["rules", "pieces"])
 def test_page_above_a_work_limit_names_it_and_keeps_its_text(tmp_path, monkeypatch, limit, notice):
     # GIVEN pages of touching rule pieces and a limit that they exceed
     below = [page_rows(tmp_path, drawing)[1][1] for drawing, _ in ABOVE.values()]
