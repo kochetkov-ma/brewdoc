@@ -136,8 +136,8 @@ REFUSED = {
     "lzw-parameter-is-seven": (b"/F [/AHx /LZW] /DP [null << /EarlyChange 7 >>] ", LZW, "PDF LZW EarlyChange must be zero or one"),
     "lzw-parameter-is-a-name": (b"/F [/AHx /LZW] /DP [null << /EarlyChange /bad >>] ", LZW, "PDF LZW EarlyChange must be zero or one"),
     "lzw-parameter-is-a-list": (b"/F [/AHx /LZW] /DP [null << /EarlyChange [] >>] ", LZW, "PDF LZW EarlyChange must be zero or one"),
-    "fax-parameters-are-a-number": (b"/F [/AHx /CCF] /DP [null 1] ", b"00>", "invalid inline DecodeParms"),
-}
+} | {"fax-parameters-are-" + value.decode(): (b"/F [/AHx /CCF] /DP [null %s] " % value, b"001001001001001001>", "invalid inline DecodeParms")
+     for value in (b"1", b"0", b"false", b"()", b"[]")}
 # codec, samples, reason, end of the span; a fault of the framing keeps the pictures before it
 FRAMING = {
     "outer-flate": (b"/F /Fl ", b"\x78\x9cBROKEN", "invalid inline Flate framing", 42),
@@ -487,7 +487,8 @@ def test_form_without_own_resources_uses_page_fallback_without_false_cycles():
 
 
 # codec, encoded samples; a wrong type of EarlyChange that still reads as 1 costs no picture
-ENCODED = {"flate-and-predictor": (b"/H 2 /F /Fl /DP << /Predictor 12 /Columns 2 >> ", zlib.compress(b"\x02ab\x02\x02\x02"))} | {
+ENCODED = {"flate-and-predictor": (b"/H 2 /F /Fl /DP << /Predictor 12 /Columns 2 >> ", zlib.compress(b"\x02ab\x02\x02\x02")),
+           "fax-without-parameters": (b"/H 1 /F [/AHx /CCF] /DP [null null] ", b"001001001001001001>")} | {
     "lzw-early-change-" + value.decode(): (b"/H 1 /F [/AHx /LZW] /DP [null << /EarlyChange %s >>] " % value, LZW)
     for value in (b"1", b"1.0", b"1.5", b"(1)", b"true")}
 
