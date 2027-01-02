@@ -851,9 +851,9 @@
   const { data } = Object.getOwnPropertyDescriptors(CharacterData$1.prototype);
   for (const name of ['data', 'nodeValue', 'textContent'])
     defineProperty(CharacterData$1.prototype, name, { ...data, set(value) {
-      const old = this[VALUE];
+      const text = value === null ? '' : asString(value), old = this[VALUE];  // A conversion can write this text too.
       valueChanges++;
-      this[VALUE] = value === null ? '' : asString(value);  // The setter of LinkeDOM would report the text as removed.
+      this[VALUE] = text;  // The setter of LinkeDOM would report the text as removed.
       if (textWatched) reportText(this, old);
     } });
   const attributeText = Attr$1.prototype.toString;

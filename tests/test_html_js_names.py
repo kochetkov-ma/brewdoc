@@ -358,6 +358,9 @@ DOM_REPAIRS = {
         "c.observe(p,all);b.observe(p,{characterData:true,subtree:true});q.title='x';Promise.resolve().then(()=>seen.push('job'));p.title='x';t.data='1';p.append('y');"
         "a.observe(q,all);setTimeout(()=>out(seen),9)",
         ["aa,c,c", "bc", "ca,c,c,c", "da", "job", "ac", "bc"]),
+    # The conversion runs code of the page, which can write the same text.
+    "text-changes-by-a-conversion-that-writes": (TEXTS + "const o=new MutationObserver(()=>{});o.observe(t,{characterDataOldValue:true});for(const name of ['data','nodeValue','textContent'])"
+        "t[name]={toString(){t.data=name;return 'end'}};out([o.takeRecords().map(r=>r.oldValue),t.data])", [["abcd", "data", "end", "nodeValue", "end", "textContent"], "end"]),
     # tiny-slider inserts a size that it does not know. Browsers skip the empty declaration and refuse only a broken rule.
     "style-rule-with-an-empty-value": ("const {sheet}=document.head.appendChild(document.createElement('style')),seen=[],add=(owner,rule,index)=>{try{owner.insertRule(rule,index);"
         "seen.push(owner.cssRules[0].cssText)}catch(e){seen.push(e.name)}};for(const rule of ['#a > .b{font-size:;}','a{;;color:;}','a{color:;margin:0}','a{content:\"; b:;\";color:;}','a{src:url(data:a;;b);color:;}',"
