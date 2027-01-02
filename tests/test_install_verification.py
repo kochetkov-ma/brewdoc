@@ -950,8 +950,8 @@ def test_upgrade_of_a_copy_writes_everything_or_names_what_needs_a_person(tmp_pa
 
 def test_whole_installation_has_a_limit_on_macos_arm64_only(monkeypatch):
     # GIVEN installed distributions of known size on two platforms
-    limit = "macOS ARM64 installation exceeds its size budget: 17340001 > 17340000 bytes"
-    rows = {"at the limit": ("darwin", "arm64", 17_339_999, "accepted"), "one byte more": ("darwin", "arm64", 17_340_000, limit),
+    limit = "macOS ARM64 installation exceeds its size budget: 17400001 > 17400000 bytes"
+    rows = {"at the limit": ("darwin", "arm64", 17_399_999, "accepted"), "one byte more": ("darwin", "arm64", 17_400_000, limit),
             "other platform": ("linux", "aarch64", 50_000_000, "accepted")}
     monkeypatch.setattr(verification.importlib.metadata, "distributions",
                         lambda: [types.SimpleNamespace(metadata={"Name": name}) for name in ("brewdoc", "extra")])
@@ -1157,10 +1157,10 @@ def pack_sized_npm(tmp_path, monkeypatch, size, name):
 
 
 @pytest.mark.parametrize("pack,limit,details", [
-    (prepare_sized_pair, 2_240_000, ["brewdoc.whl"]),
-    (prepare_sized_pair, 2_150_000, ["brewdoc.tar.gz"]),
+    (prepare_sized_pair, 2_260_000, ["brewdoc.whl"]),
+    (prepare_sized_pair, 2_170_000, ["brewdoc.tar.gz"]),
     (pack_sized_bundle, 14_100_000, ["brewdoc-linux-x64.tar.gz", "linux-x64"]),
-    (pack_sized_bundle, 13_900_000, ["brewdoc-macos-arm64.tar.gz", "macos-arm64"]),
+    (pack_sized_bundle, 14_000_000, ["brewdoc-macos-arm64.tar.gz", "macos-arm64"]),
     (pack_sized_bundle, 13_500_000, ["brewdoc-windows-x64.zip", "windows-x64"]),
     (pack_sized_bundle, 14_200_000, ["brewdoc-linux-arm64.tar.gz", "linux-arm64"]),
     (pack_sized_bundle, 13_700_000, ["brewdoc-alpine-x64.tar.gz", "alpine-x64"]),

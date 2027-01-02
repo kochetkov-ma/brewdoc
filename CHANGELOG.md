@@ -17,14 +17,16 @@ Changes for users, newest first. Versions link to notes and downloads.
 
 **Limit:** Some damaged PDFs that 0.19.0 refused now print what can be read, with exit code 0. Pages can be missing: look for `The page tree is damaged` in `not_carried`. Page content that refers only to itself is left out without a notice.
 
-**Limit:** Because charts print as tables, two slide files of our document benchmark have a lower score for words: its reference leaves chart values out. The mean of the 13 documents that are no PDF falls from TODO:office-words-0190 to TODO:office-words-0200 with `--body-only`. Of the PDF files there, TODO:pdf-benchmark-result.
+**Limit:** Because charts print as tables, two slide files of our document benchmark have a lower score for words: its reference leaves chart values out. The mean of the 13 documents that are no PDF falls from 0.9568 to 0.9544 with `--body-only`. All scores of the PDF files there are the same as with 0.19.0.
 
-**Limit:** Against 0.19.0 the processor work of web pages changes by TODO:web-cost-medians (medians per kind of page), but TODO:web-cost-slower-pages of TODO:web-cost-pages recorded pages need over 3% more, one of them TODO:web-cost-slowest-page times as much. For PDF files it changes by TODO:pdf-cost-median.
+**Limit:** Against 0.19.0 the median processor work of web pages rises by 0.04% to 0.25%, depending on the kind of page and the part of the work. 14 of 156 recorded pages need over 3% more in at least one part. A shop page needs 2.7 times as much in the main process, because more of its content is printed now. For PDF files the median hardly changes: +0.2% on 83 files (-2.2% to +0.5%), most of them single pages.
 
 **Added:**
 
 - On TODO:drawn-set-pages script pages drawn by lot, 0.20.0 finds TODO:drawn-set-facts-0200 facts, 0.19.0 finds TODO:drawn-set-facts-0190. TODO:drawn-set-verdict-and-link
-- On 193 recorded pages 0.20.0 finds TODO:recorded-facts-0200 of 933 facts, 0.19.0 finds TODO:recorded-facts-0190. On 25 further script pages that BrewDoc reads only in part it is TODO:hard-facts-0200 and TODO:hard-facts-0190 of 122.
+- On 59 of the 60 script pages drawn by lot for 0.18.0, loaded live again, 0.20.0 finds 221 of 291 facts, 0.19.0 finds 203. We knew these pages while we worked on 0.20.0, so this proves less than a new draw. A fact counts if at least 3 of 5 loads show it. 5 pages are better. 1 is worse, but equal in 20 further loads.
+- On 133 recorded pages 0.20.0 and 0.19.0 find the same 503 of 633 facts. On 25 further script pages that BrewDoc reads only in part it is 79 and 77 of 122.
+- 2,008 saved pages, converted as local files, give the same Markdown as with 0.19.0.
 - Web pages: scripts get the original bytes of binary data and of gzip files. They can watch changes of text (`characterData` of `MutationObserver`), which some pages wait for before they show anything.
 
 **Fixed:**
@@ -47,6 +49,7 @@ Changes for users, newest first. Versions link to notes and downloads.
 - PDF: the notice about a page with too many table lines says that a table there can stay text. Before, it said that it does.
 - Inspection of a PDF: one picture inside the page content that is too large, or has wrong LZW or fax parameters, no longer ends the search for pictures on later pages. This does not hold for a PDF that contains older versions of itself or is attached to another file.
 - Inspection of a PDF: once a limit is reached, the PDF itself is finished before the PDFs attached to it. A gap names the place of the broken picture.
+- Inspection of a PDF: a gap lists up to 16 places. If there are more, further broken objects now take the places of those listed twice.
 
 ### Receipts of web pages in 0.20.0
 

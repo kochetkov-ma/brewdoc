@@ -89,7 +89,7 @@ In 20 whole PDF documents of [AgentDocBench](https://github.com/SylphxAI/anymd/t
 
 **On 60 script pages drawn by lot, 0.18.0 (candidate) finds 222 of 295 facts, 0.17.0 213. [A gain is not proved](../benchmarks/results/0.18.0/sealed-script-pages/README.md):** 3 better, 1 worse. 11 give nothing. [On 60 others](../benchmarks/results/0.16.0/sealed-script-pages/README.md) 0.16.0 and 0.15.1 found 187 and 155 of 297, gain proved.
 
-**On 25 pages with gaps that we developed with, a 0.18.0 build finds 66 of 122, 0.17.0 12.** 8 give nothing. [All](../benchmarks/results/0.18.0/README.md) On 158 recorded pages 0.18.0 and 0.19.0 find the same 580 of 755 facts. On the 20 below 0.16.0 finds 90 of 112, on another day and computer. [All](../benchmarks/results/0.16.0/README.md)
+**On 25 pages with gaps that we developed with, a 0.18.0 build finds 66 of 122, 0.17.0 12.** 8 give nothing. [All](../benchmarks/results/0.18.0/README.md) On 158 recorded pages 0.18.0 and 0.19.0 find 580 of 755 facts, 0.20.0 582. On the 20 below 0.16.0 finds 90 of 112, on another day and computer. [All](../benchmarks/results/0.16.0/README.md)
 
 | Facts found | Static, of 109 | Mixed, of 112 | Script, of 112 |
 |-|-:|-:|-:|

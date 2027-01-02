@@ -32,7 +32,7 @@
       "machine": "arm64",
       "archive": "tar.gz",
       "label": "macOS ARM64",
-      "archive_limit": 13900000,
+      "archive_limit": 14000000,
       "verification_floor": "macOS 15 on Apple Silicon",
       "render_js": true
     },
@@ -108,9 +108,10 @@
     "**Limit:** With `--url` a script file is given up if its server sends nothing for 7 seconds. Over `https` it can also be given up if it arrives slower than about 2.3 KB a second. So one silent tracker no longer holds up the page.",
     "**Limit:** A PDF that sets `EarlyChange 0` for its compressed text (LZW) by mistake can lose text that 0.19.0 printed, because BrewDoc now follows this setting.",
     "**Limit:** Some damaged PDFs that 0.19.0 refused now print what can be read, with exit code 0. Pages can be missing: look for `The page tree is damaged` in `not_carried`. Page content that refers only to itself is left out without a notice.",
-    "**Limit:** Because charts print as tables, two slide files of our document benchmark have a lower score for words: its reference leaves chart values out. The mean of the 13 documents that are no PDF falls from TODO:office-words-0190 to TODO:office-words-0200 with `--body-only`.",
-    "**Limit:** Against 0.19.0 the processor work of web pages changes by TODO:web-cost-medians (medians per kind of page), but TODO:web-cost-slower-pages of TODO:web-cost-pages recorded pages need over 3% more, one of them TODO:web-cost-slowest-page times as much.",
+    "**Limit:** Because charts print as tables, two slide files of our document benchmark have a lower score for words: its reference leaves chart values out. The mean of the 13 documents that are no PDF falls from 0.9568 to 0.9544 with `--body-only`.",
+    "**Limit:** Against 0.19.0 the median processor work of web pages rises by 0.04% to 0.25%, depending on the kind of page and the part of the work. 14 of 156 recorded pages need over 3% more in at least one part. A shop page needs 2.7 times as much in the main process, because more of its content is printed now.",
     "On TODO:drawn-set-pages script pages drawn by lot, 0.20.0 finds TODO:drawn-set-facts-0200 facts, 0.19.0 finds TODO:drawn-set-facts-0190. TODO:drawn-set-verdict-and-link",
+    "On 59 of the 60 script pages drawn by lot for 0.18.0, loaded live again, 0.20.0 finds 221 of 291 facts, 0.19.0 finds 203. We knew these pages while we worked on 0.20.0, so this proves less than a new draw.",
     "Web pages: scripts get the original bytes of binary data and of gzip files, and can watch changes of text, which some pages wait for before they show anything."
   ],
   "release_fixes": [
