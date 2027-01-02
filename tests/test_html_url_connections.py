@@ -1856,19 +1856,25 @@ def test_script_file_that_falls_silent_fails_alone(monkeypatch, body, mode, answ
 
 
 @native_supported
-def test_page_whose_only_text_was_in_a_silent_file_says_so(monkeypatch):
-    # GIVEN a page that only its silent file could fill
-    monkeypatch.setattr(_urlnet, "_SILENCE_LIMIT", 0.3)
-    page = answer(("<html><body>%s</body></html>" % (ROOT + SCRIPT % "")).encode()).replace(b"text/plain", b"text/html", 1)
+@pytest.mark.parametrize("html,code,text,problem", [
+    ("<html><body>%s</body></html>" % ROOT, 1, "", {"category": "no_readable_text", "resource_url": A + "/"}),
+    ("<html><head><title>Shop</title></head><body hidden><p>Pear 8 EUR</p></body></html>", 0, "Shop\n",
+     {"category": "script_resource_failed", "resource_url": None}),
+], ids=["empty", "title-of-a-hidden-page"])
+def test_page_whose_only_text_was_in_a_silent_file_says_so(monkeypatch, html, code, text, problem):
+    # GIVEN a page that only its silent file could fill or show
+    monkeypatch.setattr(_urlnet, "_SILENCE_LIMIT", 0.3, raising=False)
+    page = answer(html.replace("</body>", SCRIPT % "" + "</body>").encode()).replace(b"text/plain", b"text/html", 1)
     server = Server(monkeypatch, {A + "/": page, A + "/mute.js": MUTE})
     server.pieces = muted
     # WHEN it is converted
-    code, receipt, markdown = htmlurl._run_url(A + "/", render_js="implicit", body_only=True, timeout=10)
+    found, receipt, markdown = htmlurl._run_url(A + "/", render_js="implicit", body_only=True, timeout=10)
     acquisition = receipt["acquisition"]
-    # THEN the refusal names the file before its own step
-    assert (code, markdown, acquisition["errors"], acquisition["error_count"], server.finished()) == (
-        1, "", [{"category": "script_file_silent", "resource_url": A + "/mute.js"},
-                {"category": acquisition["refusal_stage"], "resource_url": A + "/"}], 2, True), "the reader must see why the page is empty"
+    # THEN what is left is printed, and the receipt names the file first
+    assert (found, readable_markdown(markdown), acquisition["capture_status"], acquisition["first_cause"], acquisition["errors"],
+            acquisition["error_count"], server.finished()) == (
+        code, text, "refused" if code else "partial", {"kind": "script_error", "name": "other", "script_host": "a.test", "script_line": None},
+        [{"category": "script_file_silent", "resource_url": A + "/mute.js"}, problem], 2, True), "the reader must see why the text is missing"
 
 
 @native_supported
