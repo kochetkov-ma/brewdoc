@@ -655,7 +655,7 @@ def test_pages_that_the_tree_does_not_reach_are_named(tmp_path):
 
 
 class _Kids(list):
-    """A page list that counts how often it is read."""
+    """A list that counts how often it is read."""
 
     reads = 0
 
@@ -665,18 +665,19 @@ class _Kids(list):
 
 
 def test_a_list_that_many_nodes_share_is_read_as_often_as_the_list_of_one(tmp_path):
-    # GIVEN one page list that 1, 2 or 40 nodes name, with the nodes, a page and a bare number in it
+    # GIVEN one box and one page list that 1, 2 or 40 nodes name, with the nodes and a bare number in the list
     path, actual = tmp_path / "shared.pdf", {}
     path.write_bytes(selfcheck.synthetic_pdf([text_op(72, 700, "hello")]))
     for count in (1, 2, 40):
         with pdfplumber.open(path) as document:
             source, kids = document.doc, _Kids([3, *(PDFObjRef(document.doc, 100 + number) for number in range(count))])
-            source._cached_objs |= {100 + number: ({"Kids": PDFObjRef(source, 99)}, 0) for number in range(count)} | {99: (kids, 0)}
+            box, node = _Kids([0, 0, 612, 792]), {"Kids": PDFObjRef(source, 99), "MediaBox": PDFObjRef(source, 98)}
+            source._cached_objs |= {100 + number: (dict(node), 0) for number in range(count)} | {99: (kids, 0), 98: (box, 0)}
             source.catalog["Pages"] = PDFObjRef(source, 100)
             # WHEN the tree is checked
             whole = pdf._sound_tree(source)
-            actual[count] = whole, kids.reads, [kid.objid for kid in kids]
-    # THEN the number is a reference, and the work on the list does not grow with its nodes
+            actual[count] = whole, (kids.reads, box.reads), [kid.objid for kid in kids]
+    # THEN the number is a reference, and the work on list and box does not grow with the nodes
     reads = actual[1][1]
     assert actual == {count: (False, reads, [3, *range(100, 100 + count)]) for count in (1, 2, 40)}, "nodes times entries is quadratic"
 

@@ -75,11 +75,16 @@ def _sound_tree(document) -> bool:
     if not any(node.get("Type") is LIT("Page") for node in nodes.values()):     # then the reader takes every page object
         objects = (resolve1(PDFObjRef(document, number)) for table in document.xrefs for number in table.get_objids())
         pages += [node for node in objects if isinstance(node, dict) and node.get("Type") is LIT("Page")]
+    boxes = {}              # many nodes can share one box too
     for node in [*nodes.values(), *pages]:
         for key, size in PAGE_SHAPE.items():
-            value = resolve1(node.get(key))
-            numbers = [resolve1(number) for number in (value if size > 1 and isinstance(value, list) else [value])]
-            if key in node and (len(numbers) < size or not all(isinstance(number, (int, float)) for number in numbers)):
+            if key not in node:
+                continue
+            value = resolve1(node[key])
+            entries = value if size > 1 and isinstance(value, list) else [value]
+            if id(entries) not in boxes:
+                boxes[id(entries)] = entries, len(entries) >= size and all(isinstance(resolve1(number), (int, float)) for number in entries)
+            if not boxes[id(entries)][1]:
                 whole = whole and value is None         # an entry without a value is as good as none
                 del node[key]
     for node in pages:
