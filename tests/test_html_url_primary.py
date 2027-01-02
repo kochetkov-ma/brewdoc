@@ -382,7 +382,7 @@ def login_text(text):
     return page_result("partial", "javascript_dom", ["login_page"], text, "login")
 
 
-def test_a_bare_notice_or_label_takes_no_place_of_a_loaded_text(monkeypatch):
+def test_a_bare_error_or_label_takes_no_place_of_a_loaded_text(monkeypatch):
     # GIVEN a price on a plain page, a shell, a page of few words and one with an empty place, and what the scripts leave:
     # name -> last state, result of the plain page, result of the shell
     price, no_word = new_text("Something went wrong\n\nPear 9 EUR\n"), page_result("partial", "static_html", ["login_page"], PEAR, "login")
@@ -390,13 +390,13 @@ def test_a_bare_notice_or_label_takes_no_place_of_a_loaded_text(monkeypatch):
     later, blocks = waiting_text("Wird geladen: Pear 9 EUR…\n"), waiting_text("Loading\n\nPear 9 EUR…\n")
     crash = new_text(TYPE_ERROR + "\n\nPear 9 EUR\n")
     notices = {
-        "error": (WRONG % "<p>Please try again later.</p>", BACK, BACK), "cookie notice": (COOKIE_DIALOG, BACK, BACK),
-        **{"cookie notice and " + name: (COOKIE_DIALOG.replace("Accept all<", text + "<"), new_text(said), page_result(
+        "error": (WRONG % "<p>Please try again later.</p>", BACK, BACK),
+        **{"cookie notice" + name: (COOKIE_DIALOG.replace("Accept all<", text + "<"), new_text(said), page_result(
             "partial", "javascript_dom", ["notice_only"], said)) for name, text, said in (
-                ("a closed gate", "Gate seven closed. Please accept", "We use cookies on this site. Gate seven closed. Please accept\n"),
-                ("a deadline", "Accept all</p><p>Reservations accepted until May 6.",
+                ("", "Accept all", "We use cookies on this site. Accept all\n"),
+                (" and a closed gate", "Gate seven closed. Please accept", "We use cookies on this site. Gate seven closed. Please accept\n"),
+                (" and a deadline", "Accept all</p><p>Reservations accepted until May 6.",
                  "We use cookies on this site. Accept all\n\nReservations accepted until May 6.\n"))},
-        "German cookie notice": (COOKIE_DIALOG.replace("We use cookies on this site. Accept all<", "Wir verwenden Cookies. Alle akzeptieren<"), BACK, BACK),
         "error with a button to retry": (WRONG % "<button>Try again</button>", BACK, BACK),
         "error beside a price": (WRONG % "<p>Pear 9 EUR</p>", price, price),
         "error beside a picture of a price": (WRONG % '<img alt="Pear 9 EUR">', price, price),
@@ -548,7 +548,7 @@ def test_a_bare_notice_or_label_takes_no_place_of_a_loaded_text(monkeypatch):
 
     # WHEN each is converted
     found, expected = outcomes(table, convert)
-    # THEN the text stands for a mere notice or label, and every new word or number beside one still counts
+    # THEN the text stands for a mere error or label, and every new word or number beside one still counts
     assert found == expected, "a page that says nothing must not hide the text that was there, and no new text may be lost for it"
 
 

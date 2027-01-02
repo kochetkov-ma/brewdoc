@@ -46,19 +46,6 @@ _SHARING = LatePattern(r"(?:share|follow|find) ?(?:this|us|on|via|with|page|arti
 # Only a footer without a tag of its own needs this: it holds a link to such a page.
 _LEGAL = LatePattern(r"\b(?:privacy|terms (?:of|and)|legal notice|imprint|impressum|datenschutz|mentions légales"
                      r"|confidentialité|aviso legal|privacidad\w*|конфиденциальност\w*)", re.I)
-# A printed cookie notice of other words than these may also say something else, such as `Gate 7 closed`.
-_CONSENT_VOCABULARY = frozenset("""
-    a about ad ads agree all analytics and any are at browse browser browsing by can change choice choices choose click clicking consent
-    continue continuing cookie cookies customize data decline deny device essential example experience for from functional gdpr i
-    improve information is it learn legal manage marketing may more necessary notice of ok on or our partners personalise personalize
-    please policy preferences privacy read refuse reject remember see settings site statistics terms that the them these they this to
-    understand us use uses using value visit we website with withdraw you your accept
-    alle akzeptieren auf ablehnen dieser diese datenschutz datenschutzerklärung einstellungen erfahrung ihre mehr nutzen seite setzen um und
-    unserer verbessern verwenden verwendet webseite wir zu zustimmen
-    accepter ce confidentialité de des en et expérience le les nous notre politique pour refuser sur tout utilise utilisons votre améliorer
-    aceptar esta este experiencia mejorar para política privacidad rechazar sitio su todas tu usamos utiliza utilizamos web y
-    aceitar e experiência melhorar neste nosso os privacidade rejeitar sua todos
-    все для и использует используем куки мы на наш принять сайт сайте файлы этом этот""".split())
 # A price, a weight or a time of day. No notice names one.
 _AMOUNT = LatePattern(r"[$\xa3-\xa5\u20a0-\u20cf]|\d\s*(?:eur|usd|gbp|chf|brl|rub|k?g|ml)\b|\b\d{1,2}:\d\d\b", re.I)
 # A button or a link home says this much at most, and so many of them may stand beside a notice.
@@ -363,19 +350,9 @@ def _plain(line: str) -> str:
     return re.sub(r"[\\*_#`]", "", _LINK.sub(r"\1", line)).strip()
 
 
-def leaves_only_notice(snapshot: bytes, lines: list[str]) -> bool:
-    """Tell whether each printed line of a mere notice says only that something failed or asks for cookies in the cookie notice.
-    Any other word in that notice, such as `Ferry cancelled`, is content."""
-    page = _Page(_page_body(snapshot))
-    notices = [" %s " % " ".join(re.findall(r"\w+", page.text(node).lower()))
-               for node in page.root.css("[class], [id], [role]") if _named_kind(page, node) == _CONSENT]
-    for line in filter(None, map(_plain, lines)):
-        words = " ".join(re.findall(r"\w+", line.lower()))
-        if words and not _says_failure(line) and not (
-                _CONSENT_VOCABULARY.issuperset(words.split()) and any(part.search(line) for part in (_COOKIES, _AGREE, _LEGAL))
-                and any(" %s " % words in notice for notice in notices)):
-            return False
-    return True
+def says_only_failure(lines: list[str]) -> bool:
+    """Tell whether each printed line with a word says only that something failed. A cookie notice may also say `Ferry cancelled`."""
+    return all(_says_failure(line) for line in map(_plain, lines) if re.search(r"\w", line))
 
 
 def holds_content(snapshot: bytes, url: str) -> bool:
