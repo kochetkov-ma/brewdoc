@@ -908,7 +908,7 @@ def test_upgrade_of_a_copy_writes_everything_or_names_what_needs_a_person(tmp_pa
         "other license, copyright and map": (
             {"LICENSE": "GPL", "pdfminer/part.py": "# Copyright B\n", "pdfminer/cmap/H.json.gz": "{ }"}, {},
             ["pdfminer has another license, copyright or character map: LICENSE, cmap/index.json, cmap/japanese-regional.xz, part.py"]),
-        "other modules": ({"pdfminer/core.py": "import codec, json\n" + core.replace("import part", "import fresh")}, {},
+        "other modules": ({"pdfminer/core.py": "import codec, json\n" + core.replace("import part", "import fresh")}, {"python": ">=3.9"},
                           ["pdfminer imports other modules: brewdoc._vendor.pdfminer fresh, brewdoc._vendor.pdfminer part, codec"]),
         "pdfplumber that needs another version": ({}, {"needed": "==1"}, ["pdfplumber 9 needs pdfminer.six 1, not 2"]),
         "pdfplumber that needs no exact version": ({}, {"needed": "<3,>=1"}, ["pdfplumber 9 needs pdfminer.six in no exact version, not 2"]),
