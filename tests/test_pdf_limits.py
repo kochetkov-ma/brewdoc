@@ -9,6 +9,7 @@ from collections import Counter
 from email.message import EmailMessage
 
 import pytest
+from brewdoc._vendor.pdfminer.pdfdocument import PDFDocument
 from brewdoc._vendor.pdfminer.pdftypes import PDFStream
 from brewdoc._vendor.pdfminer.psparser import LIT
 
@@ -36,11 +37,19 @@ def runs(size):
     return b"".join(b"\x00%c" % value for value in TEXT) + b"\x81 " * (size // 128) + b"\x80"
 
 
+def lzw(codes, early_change=1):
+    """Pack codes, each in the width that the table of the reader asks for."""
+    bits, width, size = "", 9, 257
+    for code in codes:
+        bits += format(code, "0%db" % width)
+        size = 257 if code == 256 else size + 1
+        width = 9 if code == 256 else width + (size == (1 << width) - early_change)
+    return bytes(int(bits[at:at + 8].ljust(8, "0"), 2) for at in range(0, len(bits), 8))
+
+
 def growing_lzw():
     """Three times a clear code and 251 codes that each repeat the last text with one blank more."""
-    codes = [256, 32, *range(258, 508)] * 3 + [257]
-    bits = "".join(format(code, "09b") for code in codes)
-    return bytes(int(bits[at:at + 8].ljust(8, "0"), 2) for at in range(0, len(bits), 8))
+    return lzw([256, 32, *range(258, 508)] * 3 + [257])
 
 
 def rows(size):
@@ -116,6 +125,7 @@ def nested(count, size=0):
 
 
 TRUETYPE = b"<< /Type /Font /Subtype /TrueType /BaseFont /X /FirstChar 32 /LastChar 33 /Widths [500 500] %s >>"
+HELVETICA = b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica %s >>"
 CID = (b"<< /Type /Font /Subtype /Type0 /BaseFont /X /Encoding /Identity-H /DescendantFonts [<< /Type /Font "
        b"/Subtype /CIDFontType2 /BaseFont /X /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> "
        b"/FontDescriptor << /Type /FontDescriptor /FontName /X /Flags 4 /FontBBox [0 0 1 1] /FontFile2 7 0 R >> >>] >>")
@@ -212,6 +222,37 @@ def test_page_data_within_the_limit_still_converts(tmp_path, monkeypatch):
         found[name] = code, line["units"], readable_markdown(markdown).splitlines().count("Harvest plan")
     # THEN every page keeps its text
     assert found == {name: (0, 1, 1) for name in HEALTHY} | {"many-pages": (0, 6, 6)}, "the limit must not refuse a healthy file"
+
+
+CIRCLE = b"7 0 R"                                  # object 7 of these files holds only this reference to itself
+PLAN = (0, "pdf rendered: 1 pages, 0 tables, 1 text regions, 0 column splits", "Harvest plan\n")
+ODD = {
+    "unused-form-is-a-circle": (document(b"/XObject << /X 7 0 R >>", o7=CIRCLE), PLAN),
+    "unused-form-is-a-circle-of-two": (document(b"/XObject << /X 7 0 R >>", o7=b"8 0 R", o8=CIRCLE), PLAN),
+    "drawn-form-is-a-circle": (document(b"/XObject << /X 7 0 R >>", o4=_stream(TEXT + b"/X Do\n"), o7=CIRCLE), PLAN),
+    "unused-color-space-is-a-circle": (document(b"/ColorSpace << /C 7 0 R >>", o7=CIRCLE), PLAN),
+    "font-encoding-is-a-circle": (document(o5=HELVETICA % b"/Encoding 7 0 R", o7=CIRCLE), PLAN),
+}
+
+
+def test_odd_objects_do_not_cost_the_text_of_their_page(tmp_path, monkeypatch):
+    # GIVEN pages with objects that break the rules, and a reader that stops instead of going round for ever
+    path, found, asked, getobj = tmp_path / "odd.pdf", {}, [], PDFDocument.getobj
+
+    def lookup(self, number):
+        asked.append(number)
+        assert len(asked) < 1_000, "references in a circle"
+        return getobj(self, number)
+
+    monkeypatch.setattr(PDFDocument, "getobj", lookup)
+    for name, (objects, _) in ODD.items():
+        path.write_bytes(_pdf(objects))
+        asked.clear()
+        # WHEN each is converted
+        code, line, markdown = service.run(path)
+        found[name] = code, line["reason"], readable_markdown(markdown).partition("\n## Page 1\n\n")[2]
+    # THEN the text is whole, and a page without text says why
+    assert found == {name: expected for name, (_, expected) in ODD.items()}, "an odd object must not cost the page"
 
 
 def unpacked(row, caplog):

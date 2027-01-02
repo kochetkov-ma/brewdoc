@@ -494,6 +494,24 @@ def _decode(stream: PDFStream) -> None:
 
 # pdfminer builds its streams itself, from the first cross-reference table on, so only the class can carry the limit.
 _decode.unlimited, PDFStream.decode = _unlimited, _decode
+_single = getattr(PDFObjRef.resolve, "single", PDFObjRef.resolve)
+
+
+def _follow(reference: PDFObjRef, default: object = None) -> object:
+    """Resolve for pdfminer; while BrewDoc reads the pages of a PDF, a circle of references is a missing object."""
+    value = _single(reference, default)
+    if isinstance(value, PDFObjRef) and _READING.get() is not None:
+        seen = {reference.objid}
+        while isinstance(value, PDFObjRef):
+            if value.objid in seen:
+                return default
+            seen.add(value.objid)
+            value = _single(value, default)
+    return value
+
+
+# pdfminer follows references without end at many places, such as unused fonts and color spaces.
+_follow.single, PDFObjRef.resolve = _single, _follow
 
 
 @contextmanager
