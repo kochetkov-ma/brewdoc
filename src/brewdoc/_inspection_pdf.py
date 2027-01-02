@@ -9,7 +9,6 @@ from itertools import chain
 import logging
 import re
 import xml.etree.ElementTree as ET
-import zlib
 
 from brewdoc._vendor.pdfminer.pdfdevice import PDFTextDevice
 from brewdoc._vendor.pdfminer.pdffont import PDFUnicodeNotDefined
@@ -378,7 +377,7 @@ def _inspect_graph(document, objects, components, streams, sources, context, doc
                                 embedded = _decode_stream(payload, context, here)
                             except InspectionLimit:
                                 raise
-                            except (BrewdocError, ValueError, zlib.error) as exc:
+                            except (BrewdocError, ValueError) as exc:
                                 context.problem(document_id, ("attachments",), str(exc), here)
                                 continue
                             artifact = streams.get(payload.objid)
@@ -596,7 +595,7 @@ class _ImageOccurrences:
                 raise BrewdocError("PDF image ColorSpace resources is not a dictionary")
         except InspectionLimit:
             raise
-        except (BrewdocError, ValueError, UnicodeError, zlib.error) as exc:
+        except (BrewdocError, ValueError) as exc:
             self.problem(exc, origin)
             values = {}
             descriptions["unavailable_resources"] = True
@@ -610,7 +609,7 @@ class _ImageOccurrences:
                 valid[name] = value
             except InspectionLimit:
                 raise
-            except (BrewdocError, ValueError, UnicodeError, zlib.error) as exc:
+            except (BrewdocError, ValueError) as exc:
                 self.problem(exc, here)
                 descriptions[name] = {"unavailable": True}
         fingerprint = json_bytes(descriptions)
@@ -790,7 +789,7 @@ class _ImageOccurrences:
                         self.visit([value], scope, path, bundle, invocation, ancestry, replay=False)
                 except InspectionLimit:
                     raise
-                except (BrewdocError, ValueError, UnicodeError, zlib.error) as exc:
+                except (BrewdocError, ValueError) as exc:
                     self.problem(exc, self.location(bundle["owner"], **scope, dictionary_path=path))
 
     def charprocs(self, font, scope, path, fallback, invocation, ancestry, *, orphan=False, owner=None):
@@ -817,7 +816,7 @@ class _ImageOccurrences:
                     self.visit([stream], scope, glyph_path, bundle, invocation, ancestry, replay=False)
                 except InspectionLimit:
                     raise
-                except (BrewdocError, ValueError, UnicodeError, zlib.error) as exc:
+                except (BrewdocError, ValueError) as exc:
                     self.problem(exc, self.location(owner, **scope, dictionary_path=glyph_path))
         finally:
             self.active_fonts.remove(identity)
@@ -838,7 +837,7 @@ class _ImageOccurrences:
                     self.visit([stream], scope, path, bundle, next_path, active, replay=True)
         except InspectionLimit:
             raise
-        except (BrewdocError, ValueError, UnicodeError, zlib.error) as exc:
+        except (BrewdocError, ValueError) as exc:
             self.problem(exc, self.location(location, **scope, dictionary_path=path))
 
     def problem(self, reason, location):
@@ -903,7 +902,7 @@ class _ImageOccurrences:
             origin = exc.segments[0]["source"] if exc.segments else location
             self.problem(str(exc), self.location(origin, **scope, dictionary_path=path,
                                                 decoded_span=exc.span, source_segments=exc.segments))
-        except (BrewdocError, ValueError, UnicodeError, zlib.error) as exc:
+        except (BrewdocError, ValueError) as exc:
             self.problem(exc, self.location(location, **scope, dictionary_path=path))
 
     def appearances(self, annotation, scope, path, fallback):
@@ -916,7 +915,7 @@ class _ImageOccurrences:
                 value = self.value(raw)
             except InspectionLimit:
                 raise
-            except (BrewdocError, ValueError, UnicodeError, zlib.error) as exc:
+            except (BrewdocError, ValueError) as exc:
                 self.problem(exc, self.location(fallback["owner"], **scope, appearance_key=key))
                 continue
             states = value.items() if isinstance(value, dict) else [(None, value)]
@@ -932,7 +931,7 @@ class _ImageOccurrences:
                     self.visit([stream], here, ap_path, fallback, [], (), replay=True)
                 except InspectionLimit:
                     raise
-                except (BrewdocError, ValueError, UnicodeError, zlib.error) as exc:
+                except (BrewdocError, ValueError) as exc:
                     self.problem(exc, self.location(fallback["owner"], **here, dictionary_path=ap_path))
 
     def page(self, object_id, page, scope):
@@ -964,7 +963,7 @@ class _ImageOccurrences:
                 self.appearances(annotation, here, path, bundle)
             except InspectionLimit:
                 raise
-            except (BrewdocError, ValueError, UnicodeError, zlib.error) as exc:
+            except (BrewdocError, ValueError) as exc:
                 self.problem(exc, self.location(location, **here, dictionary_path=path))
 
     def orphan(self, object_id, value, *, source=None):
@@ -997,7 +996,7 @@ class _ImageOccurrences:
                     self.page(object_id, page, scope)
                 except InspectionLimit:
                     raise
-                except (BrewdocError, ValueError, UnicodeError, zlib.error) as exc:
+                except (BrewdocError, ValueError) as exc:
                     self.problem(exc, self.location(location, **scope))
             for object_id, value in self.objects.items():
                 location = self.sources[object_id]["location"]
@@ -1005,7 +1004,7 @@ class _ImageOccurrences:
                     self.orphan(object_id, value)
                 except InspectionLimit:
                     raise
-                except (BrewdocError, ValueError, UnicodeError, zlib.error) as exc:
+                except (BrewdocError, ValueError) as exc:
                     self.problem(exc, location)
             for object_id, value, source in self.roots:
                 location = source["location"]
@@ -1013,7 +1012,7 @@ class _ImageOccurrences:
                     self.orphan(object_id, value, source=source)
                 except InspectionLimit:
                     raise
-                except (BrewdocError, ValueError, UnicodeError, zlib.error) as exc:
+                except (BrewdocError, ValueError) as exc:
                     self.problem(exc, location)
         except InspectionLimit as exc:
             self.problem(str(exc), location)
@@ -1332,7 +1331,7 @@ def _unpack_object(source, pdf, row, value, result, location, context, document,
             raise
         context.problem(document, ("images", "inventory") if image else CAPABILITIES,
                         "PDF %s was not unpacked: %s" % ("image" if image else "stream", exc), location)
-    except (BrewdocError, ValueError, zlib.error) as exc:
+    except (BrewdocError, ValueError) as exc:
         if not image:
             context.problem(document, CAPABILITIES, str(exc), location)
 

@@ -67,16 +67,12 @@ def _bounded_runlength(data: bytes, limit: int) -> bytes:
     raise BrewdocError("PDF RunLength stream has no end marker")
 
 
-def _early_change(parameter: dict) -> int:
-    """Read EarlyChange of LZW parameters, also from `1.5` or `(1)`; the value is checked by the decoder."""
+def _bounded_lzw(data: bytes, limit: int, early_change) -> bytes:
+    """Decode PDF LZW with a bounded table and output, requiring its end marker; EarlyChange may be `1.5` or `(1)`."""
     try:
-        return int(parameter.get("EarlyChange", 1))
+        early_change = int(early_change)
     except (TypeError, ValueError, OverflowError):
-        raise BrewdocError("PDF LZW EarlyChange must be zero or one") from None
-
-
-def _bounded_lzw(data: bytes, limit: int, early_change: int) -> bytes:
-    """Decode PDF LZW with a bounded table and output, requiring its end marker."""
+        early_change = None
     if early_change not in (0, 1):
         raise BrewdocError("PDF LZW EarlyChange must be zero or one")
     table, output, previous = [bytes((item,)) for item in range(256)] + [None, None], bytearray(), b""
@@ -167,7 +163,7 @@ def _filtered(data, filter_name, parameter, remaining):
     if filter_name in ("RunLengthDecode", "RL"):
         return _bounded_runlength(data, remaining)
     if filter_name in ("LZWDecode", "LZW"):
-        return _bounded_lzw(data, remaining, _early_change(parameter))
+        return _bounded_lzw(data, remaining, parameter.get("EarlyChange", 1))
     if filter_name in IMAGE_FILTERS:
         raise BrewdocError("PDF image codec retained without pixel decoding: %s" % filter_name)
     raise BrewdocError("PDF stream filter is unsupported: %s" % filter_name)

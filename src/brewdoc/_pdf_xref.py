@@ -5,7 +5,6 @@
 from __future__ import annotations
 
 import re
-import zlib
 from bisect import bisect_right
 from functools import partial
 from itertools import count, repeat
@@ -892,7 +891,7 @@ class PDFSource:
         stream.attrs = original | metadata
         try:
             decoded = self.decoder(stream, self.context, location)
-        except (BrewdocError, ValueError, zlib.error) as exc:
+        except (BrewdocError, ValueError) as exc:
             limited = isinstance(exc, InspectionLimit)
             self.refused[identity] = (InspectionLimit, str(exc), exc.reached) if limited else (BrewdocError, str(exc))
             raise
