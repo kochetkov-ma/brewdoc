@@ -85,17 +85,17 @@ Tables in `.odt` and `.odp`:
 | Limit | Value |
 |-|-:|
 | File size | 256 MiB |
-| Files in the book | 4,096 |
+| Files inside | 4,096 |
 | Chapters | 4,096 |
 | One chapter, unpacked | 8 MiB |
 | All text read, unpacked | 32 MiB |
-| XML elements in one chapter | 65,536 |
-| XML elements in the book | 1,048,576 |
+| XML elements per chapter | 65,536 |
+| XML elements per book | 1,048,576 |
 | Nesting levels | 64 |
 | Columns in one table | 256 |
 | Cells in one table | 65,536 |
 | Cells in all tables | 262,144 |
-| Markdown written | 8 MiB |
+| Markdown without the source summary | 8 MiB |
 
 ## Mail
 
