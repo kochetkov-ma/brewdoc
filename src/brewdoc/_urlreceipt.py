@@ -104,10 +104,9 @@ class Failed(NamedTuple):
     spent: dict | None  # The limit that the scripts of the page used up.
 
 
-def verdict(known: Evidence, ending: Rescued | Failed | None = None, after: Iterable[tuple[str, str | None]] = (), *,
-            refused: bool = False) -> dict:
+def verdict(known: Evidence, ending: Rescued | Failed | None = None, after: Iterable[tuple[str, str | None]] = ()) -> dict:
     """Return the only fields of a receipt that say how complete a page is, and why. Without `ending` the chosen state is printed,
-    `after` is what its conversion found. `refused`: it could not be written, which changes only the status."""
+    `after` is what its answer and its conversion showed."""
     run, picked, address, lacks = known.run, known.picked, known.address, [*known.lacks]
     # Whether scripts brought nothing better to a page with little text. Of a short page they leave no trace then.
     withdrawn = picked and picked.ending == "withdrawn" and not known.waits
@@ -165,7 +164,7 @@ def verdict(known: Evidence, ending: Rescued | Failed | None = None, after: Iter
     else:
         status = "settled" if run else known.status
     errors, count = _listed(errors, count, lacks)
-    return {"capture_status": "refused" if refused else status, "first_cause": causes[0] if causes else None, "causes": causes,
+    return {"capture_status": status, "first_cause": causes[0] if causes else None, "causes": causes,
             "challenge": shown or dropped or next(filter(None, asked), None), "errors": errors, "error_count": count,
             "unsupported_resources": [name for name in _UNSUPPORTED[known.scripted] if not (styled and name == "stylesheets")]}
 

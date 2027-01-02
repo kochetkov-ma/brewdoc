@@ -228,17 +228,17 @@ def _convert(call: Call, acquisition: dict, known: Evidence, printable: Printabl
         code, receipt, markdown = service._run(
             path, options.out, article=options.article and marked_up, body_only=options.body_only, links=options.links or not marked_up,
             _inspection_source={key: acquisition[key] for key in ("snapshot", "requested_url", "final_url")}, _content=printable.content)
+    found, failed = sorted(notes), not _succeeded(acquisition["http_status"])
+    if failed:
+        found.append("redirect_stopped" if acquisition["http_status"] in _REDIRECTS else "http_status_error")
+    acquisition.update(verdict(known, rescued, [(category, acquisition["final_url"]) for category in found]))
     if code != 0:
         refusal = conversion_refusal(receipt["reason"])
-        acquisition.update(verdict(known, rescued, refused=True),
-                           refusal_stage="output" if receipt["reason"].startswith("output ") else "conversion")
+        acquisition.update(capture_status="refused", refusal_stage="output" if receipt["reason"].startswith("output ") else "conversion")
         receipt.update(reason=str(refusal), hint=refusal.hint)
         return code, receipt, markdown
-    found = sorted(notes)
-    if not _succeeded(acquisition["http_status"]):
-        found.append("redirect_stopped" if acquisition["http_status"] in _REDIRECTS else "http_status_error")
+    if failed:
         receipt["reason"] += ". HTTP status %d" % acquisition["http_status"]
-    acquisition.update(verdict(known, rescued, [(category, acquisition["final_url"]) for category in found]))
     if acquisition["capture_status"] == "partial":
         receipt["reason"] += ". Partial page capture. Some content may be missing."
     return code, receipt, markdown

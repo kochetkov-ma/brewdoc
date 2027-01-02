@@ -269,13 +269,15 @@ def test_receipt_describes_the_page_that_is_printed_and_not_the_one_that_failed(
         "output failed, markup before a page whose scripts failed": (opens, shell, None, failed, folder, (*unprinted, opening | unwritten)),
         "output failed, complete page behind a script": (shell, story, ended | leads, None, folder, (*unprinted, told(NEXT, story, story) | unwritten)),
         "output failed, complete page behind a script, with always": (shell, story, ended | leads, ended, folder, "always", (*unprinted, told(
-            NEXT, story, story, run=ended, kind="javascript_dom", render_js="always") | unwritten))}
+            NEXT, story, story, run=ended, kind="javascript_dom", render_js="always") | unwritten)),
+        "output failed, error page behind a script": (shell, story, ended | leads, None, folder, "implicit", lambda **options: None, 404, (
+            *unprinted, told(NEXT, story, story, ("http_status_error", NEXT), http_status=404) | unwritten))}
 
-    def follow(first, second, ran, then, out, mode="implicit", start=lambda **options: None):
+    def follow(first, second, ran, then, out, mode="implicit", start=lambda **options: None, status=200):
         """Return the code, the text or reason and the whole acquisition of two pages with the runs of their scripts."""
-        sources, engine = {START: first, NEXT: second}, {START: ran, NEXT: then}
+        engine = {START: ran, NEXT: then}
         with monkeypatch.context() as patch:
-            seen = wire(patch, {url: page_hop(html) for url, html in sources.items()})
+            seen = wire(patch, {START: page_hop(first), NEXT: dict(page_hop(second), status=status)})
             patch.setattr(htmljs, "_check_runtime", start)
             patch.setattr(htmljs, "render", lambda source, url, *args, **options: {"html": source} | copy.deepcopy(engine[url]))
             code, receipt, markdown = htmlurl._run_url(START, out, render_js=mode, body_only=True)
