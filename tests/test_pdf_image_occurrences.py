@@ -149,13 +149,14 @@ TOO_LARGE = _picture(zlib.compress(bytes(1_500)).hex().encode() + b">", b"/F [/A
 BOTH = [(page, 4, "Page/Contents", None) for page in (1, 2)]
 
 
-def _behind(picture):
-    """Two pages whose content is the good stream 4 and then stream 6 with one picture."""
-    return {number: body.replace(b"/Contents 4 0 R", b"/Contents [4 0 R 6 0 R]")
-            for number, body in (_two_pages(GOOD) | {6: _stream(picture)}).items()}
+def _behind(*contents):
+    """Two pages whose content is the good stream 4 and then the given ones from stream 6 on."""
+    streams = {number: _stream(content) for number, content in enumerate(contents, 6)}
+    return {number: body.replace(b"/Contents 4 0 R", b"/Contents [4 0 R%s]" % b"".join(b" %d 0 R" % number for number in streams))
+            for number, body in (_two_pages(GOOD) | streams).items()}
 
 
-# objects, limits, (pictures, reason, places of the gap, limits)
+# objects, limits, (pictures, reason, places of the gap, limits with stream and offset)
 PARTLY_READ = {
     name: (_two_pages(GOOD + _picture(samples, codec) + LATER), None, ([], reason, BOTH, []))
     for name, (codec, samples, reason) in REFUSED.items()} | {
@@ -163,16 +164,19 @@ PARTLY_READ = {
         [(page, 4, 1, b"\x01\x02") for page in (1, 2)], reason, [(None, 4, "Object", [START, START + end])], []))
     for name, (codec, samples, reason, end) in FRAMING.items()} | {
     "picture-above-the-limit": (_two_pages(GOOD + TOO_LARGE, LATER), {"payload_bytes": 1_200}, (
-        [(2, 6, 1, b"\x03\x04")], "inspection payload_bytes limit exceeded: 1200", BOTH[:1], ["payload_bytes"])),
+        [(2, 6, 1, b"\x03\x04")], "inspection payload_bytes limit exceeded: 1200", BOTH[:1], [("payload_bytes", 4, START)])),
     "declared-size-above-the-limit": (_two_pages(GOOD + TOO_WIDE, LATER), {"payload_bytes": 1_200}, (
-        [(2, 6, 1, b"\x03\x04")], "inspection payload_bytes limit exceeded: 1200", BOTH[:1], ["payload_bytes"])),
+        [(2, 6, 1, b"\x03\x04")], "inspection payload_bytes limit exceeded: 1200", BOTH[:1], [("payload_bytes", 4, START)])),
 } | {
     name + "-in-the-second-stream": (_behind(picture), {"payload_bytes": 1_200}, (
         [], reason, [(page, 6, "Page/Contents", None) for page in (1, 2)], limits))
     for name, picture, reason, limits in (
         ("hex-digit", _picture(b"0g02>", b"/F /AHx "), "PDF ASCIIHex stream has an invalid digit", []),
         ("fax-parameters", _picture(b"00>", b"/F [/AHx /CCF] /DP [null 1] "), "invalid inline DecodeParms", []),
-        ("declared-size", TOO_WIDE, "inspection payload_bytes limit exceeded: 1200", ["payload_bytes"]))}
+        ("declared-size", TOO_WIDE, "inspection payload_bytes limit exceeded: 1200", [("payload_bytes", 6, 0)]))} | {
+    "declared-size-in-the-third-stream": (_behind(LATER, b"q " + TOO_WIDE), {"payload_bytes": 1_200}, (
+        [], "inspection payload_bytes limit exceeded: 1200", [(page, 7, "Page/Contents", None) for page in (1, 2)],
+        [("payload_bytes", 7, 2)]))}
 
 
 def test_a_broken_inline_picture_costs_no_other_stream(tmp_path):
@@ -188,7 +192,8 @@ def test_a_broken_inline_picture_costs_no_other_stream(tmp_path):
         gaps = {row["capability"]: (row["status"], OFFSETS.sub("", row["reason"]), [
             tuple(map(place.get, ("page", "object_id", "dictionary_path", "decoded_span")))
             for place in row["locations"]]) for row in report["coverage"] if row["status"] in ("partial", "unavailable")}
-        return pictures, gaps, [item["limit"] for item in report["limits"]["exhausted"]]
+        return pictures, gaps, [
+            (item["limit"], *map(item["location"].get, ("object_id", "decoded_offset"))) for item in report["limits"]["exhausted"]]
 
     # WHEN each file is inspected
     actual, known = outcomes(PARTLY_READ, read)

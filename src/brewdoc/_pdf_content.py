@@ -668,7 +668,7 @@ def iter_content(segments, context, location, *, resolve_color, version, decode)
                 cursor.fail("BI has unexpected operands", first)
             segment = bisect.bisect_right(cursor.starts, start) - 1
             cursor.location = location | cursor.segments[segment]["source"] | {
-                "operator": "BI", "operator_ordinal": ordinal, "decoded_offset": start}
+                "operator": "BI", "operator_ordinal": ordinal, "decoded_offset": start - cursor.starts[segment]}
             try:
                 record = _inline(cursor, start, resolve_color, version, decode)
             except ContentError as exc:
