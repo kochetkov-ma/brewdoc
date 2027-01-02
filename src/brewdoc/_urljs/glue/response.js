@@ -4,7 +4,7 @@
   // Answers to requests, and those that a page makes itself. The body stays text until someone asks for its bytes.
   const encoded = text => new TextEncoder().encode(text);
   class Response {
-    #body; #stream = null; #used = false;
+    #body; #stream = null; #used = false; #binary = false;
     constructor(body = null, options) {
       const { status = 200, statusText = '', headers } = options ?? {};
       this.#body = body === null || typeof body === 'string' || body instanceof Blob || body instanceof ReadableStream ? body
@@ -19,11 +19,12 @@
       this.redirected = false;
       this.type = 'default';
     }
-    // Only the host gives an answer its address. Its headers stay as they came.
+    // Only the host gives an answer its address, and `bytes` if it is no text. Its headers stay as they came.
     static {
-      answerOf = ({ status, url, headers, body, redirected, type = 'basic' }) => {
+      answerOf = ({ status, url, headers, body, bytes, redirected, type = 'basic' }) => {
         const made = new Response(null, { status, headers });
-        made.#body = body;
+        made.#binary = typeof bytes === 'string';  // A page can give every object a function of this name.
+        made.#body = made.#binary ? new Blob([bytesFromBase64(bytes)]) : body;
         return Object.assign(made, { url, redirected: !!redirected, type });
       };
     }
@@ -45,6 +46,10 @@
     }
     async #read(kind) {
       this.#used = true;
+      if (this.#binary && kind === 'text') {
+        errors.push({ category: 'resource_encoding_unsupported' });
+        throw error('TypeError', 'resource_encoding_unsupported');
+      }
       const body = this.#body ?? '';
       if (body instanceof ReadableStream) {
         const parts = [];
@@ -67,6 +72,8 @@
       if (this.#used || this.#stream?.locked) throw new NativeTypeError('body already consumed');
       let body = this.#body;
       if (body instanceof ReadableStream) { [this.#body, body] = body.tee(); this.#stream = null; }
-      return answerOf({ status: this.status, url: this.url, headers: this.headers, body, redirected: this.redirected, type: this.type });
+      const copy = answerOf({ status: this.status, url: this.url, headers: this.headers, body, redirected: this.redirected, type: this.type });
+      copy.#binary = this.#binary;
+      return copy;
     }
   }

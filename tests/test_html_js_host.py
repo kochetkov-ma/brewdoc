@@ -259,3 +259,89 @@ def test_request_gives_its_answer_in_the_type_that_the_page_asked_for():
     _, found, expected = answers(table, fetch=fetch)
     # THEN each answer has its type, an unreadable one is empty and unknown bytes are refused
     assert found == expected, "a page must get the answer in the type that it set"
+
+
+OTHER = "https://other.test/"
+NO_TEXT = "application/octet-stream", b"\xff\x00\xe9"
+DATA = {  # address: (content type, body, other headers)
+    SITE + "binary": NO_TEXT, OTHER + "closed": NO_TEXT,
+    OTHER + "open": (*NO_TEXT, ("Access-Control-Allow-Origin", "*"), ("X-Own", "1")),
+    SITE + "zero": ("text/plain", "a\0é".encode()), SITE + "marked": ("text/plain", b"\xef\xbb\xbfA"),
+    SITE + "latin": ("text/plain; charset=windows-1252", b"\xe9\x00"), SITE + "wide": ("text/plain", b"\xff\xfeA\x00"),
+    SITE + "gbk": ("text/plain; charset=gbk", "中文".encode("gbk")),
+}
+READERS = """const list=data=>String([...new Uint8Array(data)]),give=work=>work().then(out,()=>out('error')),
+ask=(type,read)=>{const x=new XMLHttpRequest();x.open('GET','/binary');x.responseType=type;
+x.onload=()=>out(read(x.response));x.onerror=()=>out('error');x.send()};"""
+AS_BYTES = "give(async()=>list(await(await fetch('/binary')).arrayBuffer()))"
+AS_TEXT = "give(async()=>(await fetch('/binary')).text())"
+BOTH = "give(async()=>{const a=await fetch('/%s');return[await a.clone().text(),list(await a.arrayBuffer())]})"
+BYTES = {  # name: (code, what it gets)
+    "array-buffer": (AS_BYTES, "255,0,233"),
+    "bytes": ("give(async()=>list(await(await fetch('/binary')).bytes()))", "255,0,233"),
+    "blob": ("give(async()=>{const b=await(await fetch('/binary')).blob();return[list(await b.arrayBuffer()),b.size,b.type]})",
+             ["255,0,233", 3, "application/octet-stream"]),
+    "stream": ("give(async()=>{const r=(await fetch('/binary')).body.getReader(),part=await r.read();return[list(part.value),(await r.read()).done]})",
+               ["255,0,233", True]),
+    "clone": ("give(async()=>{const a=await fetch('/binary'),b=a.clone();return[list(await a.arrayBuffer()),list(await b.arrayBuffer())]})",
+              ["255,0,233", "255,0,233"]),
+    "second-read": ("give(async()=>{const a=await fetch('/binary');return[list(await a.arrayBuffer()),await a.bytes().catch(()=>'refused'),a.bodyUsed]})",
+                    ["255,0,233", "refused", True]),
+    "xhr-arraybuffer": ("ask('arraybuffer',list)", "255,0,233"),
+    "xhr-blob": ("ask('blob',b=>[b.size,b.type])", [3, "application/octet-stream"]),
+    "other-site": ("give(async()=>{const a=await fetch('https://other.test/open');return[list(await a.arrayBuffer()),a.headers.get('x-own')]})",
+                   ["255,0,233", None]),
+}
+UNCHANGED = {
+    "text": (AS_TEXT, "error"), "json": ("give(async()=>(await fetch('/binary')).json())", "error"),
+    "text-of-a-clone": ("give(async()=>(await fetch('/binary')).clone().text())", "error"),
+    "xhr-text": ("ask('',text=>text)", "error"), "xhr-json": ("ask('json',value=>value)", "error"),
+    "other-site-without-permission": ("give(async()=>list(await(await fetch('https://other.test/closed')).arrayBuffer()))", "error"),
+    "utf-8-with-a-zero-byte": (BOTH % "zero", ["a\0é", "97,0,195,169"]),
+    "utf-8-with-a-mark": (BOTH % "marked", ["\ufeffA", "239,187,191,65"]),
+    "named-windows-1252": (BOTH % "latin", ["é\0", "195,169,0"]),
+    "utf-16-with-a-mark": (BOTH % "wide", ["A", "65"]),
+    "named-gbk-from-a-blob": ("give(async()=>{const b=await(await fetch('/gbk')).blob(),f=new FileReader();"
+                              "return new Promise(done=>{f.onload=()=>done(f.result);f.readAsText(b,'gbk')})})", "中文"),
+}
+
+
+def served(request):
+    """Answer by the whole address."""
+    media, body, *headers = DATA[request["url"]]
+    return {"status": 200, "final_url": request["url"], "headers": (("Content-Type", media), *headers), "body": body}
+
+
+@pytest.mark.parametrize("table", [BYTES, UNCHANGED], ids=["bytes", "unchanged"])
+def test_answer_that_is_no_text_gives_scripts_its_own_bytes(table):
+    # GIVEN answers with and without text, and one script for each way to read them
+    # WHEN the capture runs them
+    _, found, expected = answers(table, READERS, fetch=served)
+    # THEN readers of bytes get the original ones, readers of text fail, and text keeps its words and its bytes in UTF-8
+    assert found == expected, "a page must get the bytes of an answer that is no text, and every other answer as before"
+
+
+@pytest.mark.parametrize("code,expected", [
+    pytest.param(AS_BYTES, ({"read": "255,0,233"}, "settled", None, [], 0), id="bytes"),
+    pytest.param(AS_TEXT, ({"read": "error"}, "partial", None, [{"category": "resource_encoding_unsupported", "resource_url": None}], 1), id="text"),
+])
+def test_answer_that_is_no_text_is_an_error_only_if_a_script_reads_it_as_text(code, expected):
+    # GIVEN a page that reads such an answer once
+    # WHEN it is captured
+    captured, found, _ = answers({"read": (code, None)}, READERS, fetch=served)
+    # THEN only a reader of text leaves an entry
+    assert (found, captured["capture_status"], captured["first_cause"], captured["errors"], captured["error_count"]) == expected, \
+        "the receipt must name the encoding only where text is missing"
+
+
+def test_only_data_may_carry_bytes_that_are_no_text():
+    # GIVEN the same bytes as script, module and data, and data that is text
+    asked = [("script", "binary"), ("module", "binary"), ("api", "binary"), ("api", "latin")]
+    # WHEN the host checks each answer
+    found = [htmljs._host_response({"url": SITE + name, "kind": kind}, served, SITE, SITE) for kind, name in asked]
+    # THEN only data without text carries bytes
+    refused, rest = {"error": "resource_encoding_unsupported"}, {"status": 200, "redirected": False}
+    assert found == [refused, refused,
+                     {"body": "", "headers": {"content-type": NO_TEXT[0]}, "url": SITE + "binary", "bytes": "/wDp", **rest},
+                     {"body": "é\0", "headers": {"content-type": "text/plain; charset=windows-1252"}, "url": SITE + "latin", **rest}], \
+        "no script may run from bytes that are no text, and text must travel as before"

@@ -69,7 +69,7 @@ _FORMATS = ('format_language_unsupported', 'format_time_zone_unsupported', 'form
 # What the browser layer may report by name; anything else counts as a failed callback.
 _REPORTED = tuple({'category': name} for name in (
     'inline_style_only', 'ephemeral_storage_only', 'request_options_unsupported', 'request_headers_unsupported',
-    'page_redirect_not_followed', 'scroll_loading_limited', 'browser_function_unavailable', *_FORMATS))
+    'resource_encoding_unsupported', 'page_redirect_not_followed', 'scroll_loading_limited', 'browser_function_unavailable', *_FORMATS))
 _PAGE_CUT = {'category': 'page_cut', 'resource_url': None}  # Embedded files of a page above its size limit were left out.
 _LINK_HINTS = 16  # Files that only a link names take at most half of the places for hints: scripts may never ask for them.
 _GUESSES = 24  # Those and imports, together: a failed module never asks for the rest of its imports.
@@ -371,7 +371,7 @@ def _host_response(request, fetch, document_url, base_url, allow_post=True):
         if 'include' in (request.get('credentials'), response.get('credentials')) and (
                 allow_origin == '*' or allow_credentials != 'true'):
             return {'error': 'cors_denied'}
-    body = response.get('body', b'')
+    body, letters = response.get('body', b''), None
     if isinstance(body, bytes):
         try:
             body = body.decode('utf-8', 'strict')
@@ -381,7 +381,10 @@ def _host_response(request, fetch, document_url, base_url, allow_post=True):
             try:
                 body = _decode_bytes(body, named[1] if named else None)
             except BrewdocError:
-                return {'error': 'resource_encoding_unsupported'}
+                if kind != 'api':
+                    return {'error': 'resource_encoding_unsupported'}
+                # Data that is no text keeps its bytes. Only a script that reads it as text gets the error.
+                body, letters = '', base64.b64encode(body).decode('ascii')
     if not isinstance(body, str) or len(body.encode('utf-8')) > (_BODY_LIMIT if kind == 'api' else SCRIPT_LIMIT):
         if kind == 'api':
             return {'error': 'ancillary_transport_failed'}
@@ -392,7 +395,7 @@ def _host_response(request, fetch, document_url, base_url, allow_post=True):
     response_headers = {key: value for key, value in response_headers.items()
                         if key not in ('set-cookie', 'set-cookie2') and (not cross or key in exposed)}
     return {'body': body, 'status': response.get('status', 200), 'headers': response_headers,
-            'url': final_url, 'redirected': final_url != url}
+            'url': final_url, 'redirected': final_url != url, **({} if letters is None else {'bytes': letters})}
 
 
 def _large_script(url):
