@@ -173,7 +173,7 @@ pages with the released version.
 
 | Channel | Targets | Required public proof |
 |---|---|---|
-| PyPI | Declared Python compatibility | Wheel/sdist bytes, fresh registry installs, API/CLI/self-check |
+| PyPI | Declared Python compatibility | Wheel/sdist bytes, fresh registry installs (wheel and sdist on Linux x64, wheel on Windows x64), API/CLI/self-check, script page |
 | GitHub native | Targets of `distribution.json`: Linux x64 and ARM64/glibc, Alpine x64 and ARM64, Windows x64, macOS ARM64 | Every exact public archive/checksum and native consumer |
 | npm | Every target except Windows x64 | Platform packages before main, exact bytes/integrity and npm/npx consumers on every target |
 | Image on GHCR | `ghcr.io/kochetkov-ma/brewdoc:X.Y.Z` for glibc and `X.Y.Z-alpine` for musl, both for x64 and ARM64 | Read without a login, then the `COPY` line of `INSTALL.md` on all four Linux targets |
@@ -201,6 +201,10 @@ owner-authorized bootstrap access or separately configured per-package trusted
 publishers; configuration alone does not prove publication. Recheck
 [npm token policy](https://docs.npmjs.com/about-access-tokens/) before using that route.
 Keep credential values out of source, packages, logs and evidence.
+
+`pypi-consumer` runs right after the upload on Linux and Windows, and no other channel starts before both pass.
+`pypi_consumer.py` waits up to 10 minutes for the new version, and uv installs it only with the SHA-256 of the
+released archive. If one system fails on the network, rerun the failed job: PyPI stays as it is.
 
 ### New npm names
 
