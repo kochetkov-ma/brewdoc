@@ -21,7 +21,7 @@ from pathlib import Path
 from multiprocessing.connection import Connection
 from urllib.parse import urlsplit
 
-from ._html_encoding import _decode_bytes
+from ._html_encoding import _TAG_REST, _decode_bytes
 from .common import BrewdocError, _joined_url
 from ._standalone import child_command
 from ._urljs import (COOKIE_WRITE_BYTES, COOKIE_WRITES, GLUE_FILES, HEAP_LIMIT, HINT_LIMIT, LINKEDOM_VERSION, POST_BODY_LIMIT,
@@ -697,6 +697,17 @@ def _initial_capture(source, soft_window, errors=(), error_count=0, label='initi
             'soft_window_seconds': soft_window, 'unsupported': list(OMISSIONS)}
 
 
+def _parsable(html):
+    """Return HTML as the parser may read it: if it is too deep, without its plain containers, and if that is not enough, nothing."""
+    from ._htmldepth import _check_depth, _shallow
+    for shorten in (str, _shallow):
+        html = shorten(html)
+        with contextlib.suppress(BrewdocError):
+            _check_depth(html)
+            return html
+    return ''
+
+
 def _validate_page(page, document_url):
     """Refuse a serialized page with an invalid size, address or document base; drop the base after the check."""
     if not isinstance(page, dict) or not isinstance(page.get('html'), str):
@@ -711,8 +722,9 @@ def _validate_page(page, document_url):
     if not isinstance(bound, str) or len(bound.encode('utf-8', 'surrogatepass')) > 8192:
         raise BrewdocError('JS resource base IPC invalid')
     # A final mutation may have no following request. Check serialized HTML without invoking page code.
-    if re.search(r'<base\b', page['html'], re.I):
-        node = LexborHTMLParser(page['html']).css_first('base[href]')
+    if places := [mark.end() for mark in re.finditer(r'<base\b', page['html'], re.I)]:
+        end = _TAG_REST.match(page['html'], places[-1])  # What follows the last one changes none of them.
+        node = LexborHTMLParser(_parsable(page['html'][:end and end.end()])).css_first('base[href]')
         href = node.attributes.get('href') if node is not None else ''
         if href and href != bound and not re.match(r'/|https?://', href, re.I):
             raise BrewdocError('JS resource ambiguous relative document base')

@@ -5,8 +5,10 @@ import time
 
 import pytest
 
-from brewdoc import htmljs, htmlurl
+from brewdoc import _html_runtime, htmljs, htmlurl
+from brewdoc.common import BrewdocError
 from inspection_contract import rendering_result
+from table_contract import refusal
 from test_html_js_content import native_supported
 from test_html_js_settle import _paragraph
 from test_html_timeout import URL
@@ -48,7 +50,7 @@ def test_rejected_history_change_is_atomic():
     # GIVEN a valid entry followed by a foreign address, a damaged address and a state that cannot be copied
     source = _page('history.pushState(1,"","kept");const seen=[];for(const change of ['
                    '()=>history.pushState(2,"","https://other.test/"),()=>history.replaceState(2,"","https://["),'
-                   '()=>history.pushState(()=>2,"","other")])try{change();seen.push("accepted")}catch(e){'
+                   '()=>history.pushState(()=>2,"","other")])try{change();seen.push("no refusal")}catch(e){'
                    'seen.push([history.length,history.state,location.href,document.baseURI].join(" "))}'
                    'document.querySelector("p").textContent=seen.join("|")')
     requests = []
@@ -151,6 +153,27 @@ def test_base_that_is_no_address_costs_neither_event_nor_page(monkeypatch, chang
     capture = receipt["acquisition"]
     assert (code, capture["capture_status"], capture["errors"], text) == (
         0, "settled", [], "went back\n\n[Guide](https://fixture.test/%s)\n" % link), "a damaged base must cost nothing but itself"
+
+
+def test_base_of_a_page_that_is_too_deep_is_read_without_parsing_that_depth(monkeypatch):
+    # GIVEN pages at a changed address with a base before or behind deep containers or sections, and one base that only a script names
+    sure, unsure, ambiguous = '<base href="/">', '<base href="other/">', "JS resource ambiguous relative document base"
+    containers, sections = ("<%s>" % name * 600 + "Price 17" + "</%s>" % name * 600 for name in ("div", "section"))
+    rows = {
+        "flat": (unsure + "<p>Price 17</p>", ambiguous), "before containers": (sure + containers, "no refusal"),
+        "unsure before containers": (unsure + containers, ambiguous), "unsure before sections": (unsure + sections, ambiguous),
+        "behind containers": (containers + unsure, ambiguous), "behind sections": (sections + sure, "no refusal"),
+        "first of two": (sure + containers + unsure, "no refusal"), "script behind": (containers + "<script>'%s'</script>" % unsure, "no refusal"),
+        "unfinished": (unsure + containers + "<base href=", ambiguous),
+    }
+    parsed, parser = [], _html_runtime.LexborHTMLParser
+    monkeypatch.setattr(_html_runtime, "LexborHTMLParser", lambda text: parsed.append(max(map(text.count, ("<div>", "<section>")))) or parser(text))
+    # WHEN the parent checks each state as the worker sends it
+    found = {name: refusal(htmljs._validate_page, {"html": "<html><body>%s</body></html>" % body, "route_url": "https://fixture.test/shop/next",
+                                                   "bound_base": "/"}, PAGE, error=BrewdocError) for name, (body, _) in rows.items()}
+    # THEN an unsure base is refused as in a flat page, and no parser gets the depth
+    assert (found, len(parsed), max(parsed) <= 256) == ({name: expected for name, (_, expected) in rows.items()}, len(rows), True), \
+        "a page whose address changed must not reach the parser deeper than any other"
 
 
 def test_fetch_and_xhr_freeze_the_base_before_a_later_history_change(monkeypatch):
