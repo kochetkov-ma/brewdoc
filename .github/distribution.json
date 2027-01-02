@@ -102,25 +102,26 @@
   },
   "release_notes_version": "0.20.0",
   "release_features": [
-    "**Changed:** Charts in `.docx` and `.pptx` files print the values stored in the file as a table, with percent signs and units such as `25%` or `1234 kg`. Scatter charts, date axes and charts whose values are damaged or can be read in more than one way keep only their line. More on [Word](https://github.com/kochetkov-ma/brewdoc/blob/v0.20.0/docs/formats/word.md) and [slides](https://github.com/kochetkov-ma/brewdoc/blob/v0.20.0/docs/formats/slides.md).",
-    "**Changed:** Plain `--url` runs the scripts of more pages: of those that print at most their title or only ask for JavaScript. Such pages take longer.",
+    "**Changed:** Charts in `.docx` and `.pptx` files print the values stored in the file as a table, with percent signs and units such as `25%` or `1234 kg`. Only their line is printed for scatter and bubble charts, date axes, categories of several levels, charts in Word lists, cells, text boxes and notes, and if the stored values are missing, damaged or unclear. A chart that also holds a picture or text for older programs prints only that. More on [Word](https://github.com/kochetkov-ma/brewdoc/blob/v0.20.0/docs/formats/word.md) and [slides](https://github.com/kochetkov-ma/brewdoc/blob/v0.20.0/docs/formats/slides.md).",
+    "**Changed:** Plain `--url` runs the scripts of more pages: of those that print at most their title or only ask for JavaScript. Such pages take longer. If the scripts of a page with only a title leave just a label such as `Loading…`, an error, a cookie notice or a login, that is printed instead of the title.",
     "**Changed:** The receipt of a web page has the new field `causes` and names more problems. [Details](https://github.com/kochetkov-ma/brewdoc/blob/v0.20.0/CHANGELOG.md#receipts-of-web-pages-in-0200)",
-    "**Limit:** With `--url` a script file whose server sends nothing for 7 seconds is given up. One silent tracker no longer holds up the page, but a very slow server can lose its file.",
-    "**Limit:** A PDF whose compressed text wrongly declares `EarlyChange 0` can lose text that 0.19.0 printed.",
-    "**Limit:** Because charts print as tables, two slide files of our document benchmark have a lower score for words: its reference leaves chart values out. The mean of the 13 documents that are no PDF falls from TODO:office-words-0190 to TODO:office-words-0200.",
-    "**Limit:** Against 0.19.0 the processor work of web pages changes by TODO:web-cost-medians (medians per kind of page), but TODO:web-cost-slower-pages of TODO:web-cost-pages recorded pages need over 3% more.",
+    "**Limit:** With `--url` a script file is given up if its server sends nothing for 7 seconds. Over `https` it can also be given up if it arrives slower than about 2.3 KB a second. So one silent tracker no longer holds up the page.",
+    "**Limit:** A PDF that sets `EarlyChange 0` for its compressed text (LZW) by mistake can lose text that 0.19.0 printed, because BrewDoc now follows this setting.",
+    "**Limit:** Some damaged PDFs that 0.19.0 refused now print what can be read, with exit code 0. Pages can be missing: look for `The page tree is damaged` in `not_carried`. Page content that refers only to itself is left out without a notice.",
+    "**Limit:** Because charts print as tables, two slide files of our document benchmark have a lower score for words: its reference leaves chart values out. The mean of the 13 documents that are no PDF falls from TODO:office-words-0190 to TODO:office-words-0200 with `--body-only`.",
+    "**Limit:** Against 0.19.0 the processor work of web pages changes by TODO:web-cost-medians (medians per kind of page), but TODO:web-cost-slower-pages of TODO:web-cost-pages recorded pages need over 3% more, one of them TODO:web-cost-slowest-page times as much.",
     "On TODO:drawn-set-pages script pages drawn by lot, 0.20.0 finds TODO:drawn-set-facts-0200 facts, 0.19.0 finds TODO:drawn-set-facts-0190. TODO:drawn-set-verdict-and-link",
     "Web pages: scripts get the original bytes of binary data and of gzip files, and can watch changes of text, which some pages wait for before they show anything."
   ],
   "release_fixes": [
+    "Workbooks: a number format named `General` in another language, such as `Standard` or `Général`, was read as a time or date, also with a quoted unit, a color or a second section. With `Standard`, `7` printed `168:00:00`, now `7`. The unit is not printed. In return, a date format of one word with a single `M`, such as the German `TMJ`, now prints the stored number, such as `45366`.",
+    "PDF: compressed text (LZW) with `EarlyChange 0` was cut without a notice: `Total USD 100` printed `Total USD 1`.",
     "Web pages: a page that hides its whole body until its scripts run ended with an error or printed only its title. Now its scripts run, except on a login, behind a bot check or with an error status other than 404.",
     "Web pages: if scripts leave only an error or a label such as `Loading…`, the text that the page had before is kept in more cases, now also with plain `--url` and for labels in five more languages.",
     "Web pages: on a page with little text a mail address covered as `[email protected]` kept out what the scripts bring. Now that is printed, with the real address.",
-    "Workbooks: a number format of one plain word, such as `Standard` or `Général`, was taken for a time: `7` printed `168:00:00`, now `7`.",
     "PDF: a font, form or color space that refers only to itself hung the program. Now the page prints.",
-    "PDF: compressed text (LZW) with `EarlyChange 0` was cut without a notice: `Total USD 100` printed `Total USD 1`.",
-    "PDF: an entry in the list of pages that is no page, or a page size without four numbers, could refuse the whole file. Now the pages that can be read are printed, with a notice.",
-    "Inspection of a PDF: a picture above the size limit inside the page content no longer ends the search for pictures on later pages, if the file has one version and is not attached to another."
+    "PDF: an entry in the page list that is no page, or a page size without four numbers, could refuse the whole file. Now the pages that can be read are printed, with a notice.",
+    "Inspection of a PDF: one picture inside the page content that is too large, or has wrong LZW or fax parameters, no longer ends the search for pictures on later pages. This does not hold for a PDF that contains older versions of itself or is attached to another file."
   ],
   "release_examples": []
 }

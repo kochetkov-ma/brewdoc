@@ -5,53 +5,55 @@ Changes for users, newest first. Versions link to notes and downloads.
 
 ## [0.20.0](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.20.0) (TODO:release-date)
 
-**Changed:** Charts in `.docx` and `.pptx` files print the values stored in the file as a table below their line: one column per series, with percent signs and units such as `25%` or `1234 kg`. Only the line is printed, as before, for scatter and bubble charts, date axes, categories of several levels, charts in Word lists, cells, text boxes and notes, and if the stored values are damaged, contradict themselves or can be read in more than one way. More on [Word](docs/formats/word.md) and [slides](docs/formats/slides.md).
+**Changed:** Charts in `.docx` and `.pptx` files print the values stored in the file as a table below their line: one column per series, with percent signs and units such as `25%` or `1234 kg`. Only the line is printed, as before, for scatter and bubble charts, date axes, categories of several levels, charts in Word lists, cells, text boxes and notes, and if the stored values are missing or damaged, contradict themselves or can be read in more than one way. A chart that also holds a picture or text for older programs prints only that. More on [Word](docs/formats/word.md) and [slides](docs/formats/slides.md).
 
-**Changed:** Plain `--url` runs the scripts of more pages: of those that print at most their title, and of those that say only that they need JavaScript, now in eight languages. Such pages take longer, because their scripts load files. `--no-render-js` keeps scripts off.
+**Changed:** Plain `--url` runs the scripts of more pages: of those that print at most their title, and of those that say only that they need JavaScript, now in eight languages. Such pages take longer, because their scripts load files. If the scripts of a page with only a title leave just a label such as `Loading…`, an error, a cookie notice or a login, that is printed instead of the title. `--no-render-js` keeps scripts off.
 
 **Changed:** The receipt of a web page has the new field `causes` and names more problems, see [below](#receipts-of-web-pages-in-0200).
 
-**Limit:** With `--url` a script file whose server sends nothing for 7 seconds is given up. One silent tracker no longer holds up the page, but a very slow server can lose its file. If the time for scripts is over by then, no later script of the page starts.
+**Limit:** With `--url` a script file is given up if its server sends nothing for 7 seconds. Over `https` it can also be given up if it arrives slower than about 2.3 KB a second. So one silent tracker no longer holds up the page. If the time for scripts is over by then, no later script of the page starts.
 
-**Limit:** A PDF whose compressed text wrongly declares `EarlyChange 0` can lose text that 0.19.0 printed, because BrewDoc now follows this setting.
+**Limit:** A PDF that sets `EarlyChange 0` for its compressed text (LZW) by mistake can lose text that 0.19.0 printed, because BrewDoc now follows this setting.
+
+**Limit:** Some damaged PDFs that 0.19.0 refused now print what can be read, with exit code 0. Pages can be missing: look for `The page tree is damaged` in `not_carried`. Page content that refers only to itself is left out without a notice.
 
 **Limit:** Because charts print as tables, two slide files of our document benchmark have a lower score for words: its reference leaves chart values out. The mean of the 13 documents that are no PDF falls from TODO:office-words-0190 to TODO:office-words-0200 with `--body-only`. Of the PDF files there, TODO:pdf-benchmark-result.
 
-**Limit:** Against 0.19.0 the processor work of web pages changes by TODO:web-cost-medians (medians per kind of page), but TODO:web-cost-slower-pages of TODO:web-cost-pages recorded pages need over 3% more. For PDF files it changes by TODO:pdf-cost-median.
+**Limit:** Against 0.19.0 the processor work of web pages changes by TODO:web-cost-medians (medians per kind of page), but TODO:web-cost-slower-pages of TODO:web-cost-pages recorded pages need over 3% more, one of them TODO:web-cost-slowest-page times as much. For PDF files it changes by TODO:pdf-cost-median.
 
 **Added:**
 
 - On TODO:drawn-set-pages script pages drawn by lot, 0.20.0 finds TODO:drawn-set-facts-0200 facts, 0.19.0 finds TODO:drawn-set-facts-0190. TODO:drawn-set-verdict-and-link
-- On 193 recorded pages 0.20.0 finds TODO:recorded-facts-0200 of 933 facts, 0.19.0 finds TODO:recorded-facts-0190. On 25 further script pages with gaps it is TODO:hard-facts-0200 and TODO:hard-facts-0190 of 122.
+- On 193 recorded pages 0.20.0 finds TODO:recorded-facts-0200 of 933 facts, 0.19.0 finds TODO:recorded-facts-0190. On 25 further script pages that BrewDoc reads only in part it is TODO:hard-facts-0200 and TODO:hard-facts-0190 of 122.
 - Web pages: scripts get the original bytes of binary data and of gzip files. They can watch changes of text (`characterData` of `MutationObserver`), which some pages wait for before they show anything.
 
 **Fixed:**
 
+- Workbooks: a number format named `General` in another language, such as `Standard` or `Général`, was read as a time or date, also with a quoted unit, a color or a second section. With `Standard`, `7` printed `168:00:00`, now `7`. The unit is not printed. In return, a date format of one word with a single `M`, such as the German `TMJ`, now prints the stored number, such as `45366`.
+- PDF: compressed text (LZW) with `EarlyChange 0` was cut without a notice: `Total USD 100` printed `Total USD 1`. Data behind the end of such text is no longer printed.
 - Web pages: a page that hides its whole body until its scripts run ended with an error or printed only its title. Now its scripts run, except on a login, behind a bot check or with an error status other than 404.
 - Web pages: text that only a style in `<noscript>` hides is printed, `partial`, if the page would print nothing else.
 - Web pages: if scripts leave only an error or a label such as `Loading…`, the text that the page had before is kept in more cases, now also with plain `--url` and for labels in German, French, Spanish, Portuguese and Russian.
 - Web pages: on a page with little text a mail address covered as `[email protected]` kept out what the scripts bring. Now that is printed, with the real address.
-- Web pages: with plain `--url` a page that says only that your browser is outdated gives way to what its scripts bring, if that is at least 20 times as long. A word such as `Warning` beside it can be lost.
+- Web pages: with plain `--url` a page that says only that your browser is outdated gives way to what its scripts bring, if that is at least 20 times as long. One other word beside it is lost, and the receipt says `partial`.
 - Web pages: a page in HZ, ISO-2022-KR or ISO-2022-CN, which no browser reads any more, could print parts of its codes as letters. Now each stretch of codes is `�`, as in `� 25`.
 - Web pages: a page that names ISO-2022-KR or ISO-2022-CN only in a `<template>`, has little text beside its codes and holds a damaged byte was refused. Now its readable text is printed as `partial`.
 - Web pages: Ctrl+C right at the start of page scripts could leave the program open. If the system can start no more threads, the loaded page is printed. Before, the program ended with a Python error.
-- Web pages: scripts that search a long page for one class again and again no longer use up their time. `new CustomEvent('x', null)` works, `structuredClone` refuses promises, the body of an answer is given only once, and a nonbreaking space belongs to a class name, all as in browsers.
-- Workbooks: a number format of one plain word, such as `Standard` or `Général`, was taken for a time: `7` printed `168:00:00`, now `7`. A real date format of one such word, such as `TMJ`, now prints the plain number too.
+- Web pages: scripts that search a long page for the same class many times no longer use up their time there. Some browser functions now behave as in browsers.
 - PowerPoint: a slide with very many pictures no longer takes time that grows with the square of their number.
 - PDF: a font, form or color space that refers only to itself hung the program. Now the page prints.
-- PDF: compressed text (LZW) with `EarlyChange 0` was cut without a notice: `Total USD 100` printed `Total USD 1`. Data behind the end of such text is no longer printed.
-- PDF: an entry in the list of pages that is no page, or a page size without four numbers, could refuse the whole file. Now the pages that can be read are printed, with `The page tree is damaged: pages may be missing.`
+- PDF: an entry in the page list that is no page, or a page size without four numbers, could refuse the whole file. Now the pages that can be read are printed, with the notice `The page tree is damaged: pages may be missing.`
 - PDF: a damaged font entry, or a number of 4,301 digits or more at the page edge, no longer refuses the file.
 - PDF: the notice about a page with too many table lines says that a table there can stay text. Before, it said that it does.
-- Inspection of a PDF: a picture above the size limit inside the page content no longer ends the search for pictures on later pages, and a picture with wrong LZW or fax parameters no longer ends the check. Both hold for a file with one version that is not attached to another file.
-- Inspection of a PDF: once a limit is reached, attached PDFs wait until the PDF around them is finished. A gap names the content stream with the broken picture, and a broken stream that many pages share is read only once.
+- Inspection of a PDF: one picture inside the page content that is too large, or has wrong LZW or fax parameters, no longer ends the search for pictures on later pages. This does not hold for a PDF that contains older versions of itself or is attached to another file.
+- Inspection of a PDF: once a limit is reached, the PDF itself is finished before the PDFs attached to it. A gap names the place of the broken picture.
 
 ### Receipts of web pages in 0.20.0
 
 - `causes` lists all known causes, of scripts only the first. `first_cause` is the first of them, in the same order as before.
 - `script_file_silent` in `errors` names a script file that was given up, also if nothing could be printed.
-- The receipt describes the page that is printed, also if another page led to it or a later one failed. `mode`, `engine`, `pending` and the counts of scripts are those of this page, and a POST that a page asked for twice is still named.
-- If the time ends before the script engine can start, `mode` is `static` and `engine` is `null`. Before, it looked as if scripts had run.
+- The receipt describes the page that is printed, also if another page led to it or a later one failed. `mode`, `pending` and the counts of scripts are those of this page, and a POST that a page asked for twice is still named.
+- If the time ends before the script engine can start, `mode` is `static`. Before, it looked as if scripts had run.
 - If the output file cannot be written, the HTTP error and other problems of the page stay in `errors`.
 - If scripts leave only an error where unfilled templates such as `{{ title }}` stood, the page is `partial`, with `content_not_confirmed`.
 
