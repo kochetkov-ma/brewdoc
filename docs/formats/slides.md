@@ -27,7 +27,7 @@ Some notes on the second slide.
 - **Lists and tables.** Levels, numbers and merged cells are kept.
 - **Text.** Emphasis, links, powers and formulas print as in [Word files](word.md#what-you-get).
 - **Notes.** Speaker notes follow the slide after the line `Speaker notes:`.
-- **Pictures and charts.** One line names each: `Chart: name="Sales"; alt="Sales by region"`. In `.pptx` a table of the chart's values by category and series follows it, unless the file holds a picture or text in its place for older programs.
+- **Pictures and charts.** One line names each: `Chart: name="Sales"; alt="Sales by region"`. In `.pptx` a table of the chart's values by category and series follows it, if the file stores them and they can be read in only one way. Not if it also holds a picture or text in its place for older programs.
 
 A picture line in a PowerPoint file also gives size and source:
 
@@ -37,7 +37,7 @@ Image: name="Content Placeholder 6"; size=3632200x2724150 EMU; alt="none"; capti
 
 ## What is lost
 
-- Pictures, diagram text (SmartArt), embedded objects, all chart values in `.odp`, and in `.pptx` those of charts with other axes (scatter, dates, several levels). Only names and alternative text stay. The receipt says so.
+- Pictures, diagram text (SmartArt), embedded objects, all chart values in `.odp`, and in `.pptx` those of charts with other axes (scatter, dates, several levels) or with missing or ambiguous stored values. Only names, alternative text and captions stay. The receipt says so.
 - Audio, video and comments.
 - Date, footer and slide number fields, and text that stands only on the slide master.
 - Animations, transitions, positions, fonts and colors.
