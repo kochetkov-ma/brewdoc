@@ -154,7 +154,8 @@ def verdict(known: Evidence, ending: Rescued | Failed | None = None, after: Iter
               cause("loading_text") if known.waits else None)
     causes = [item for place, item in enumerate(causes) if item and item not in causes[:place]]
     if isinstance(ending, Failed):
-        status, errors, count, lacks = "refused", [], 0, [(ending.stage, ending.address)]
+        errors = [error for error in errors if error["category"] == "script_file_silent"]  # It may have held the text.
+        status, count, lacks = "refused", len(errors), [(ending.stage, ending.address)]
     elif lacks or known.waits or met or _captcha(shown):
         status = "partial"
     elif kept:

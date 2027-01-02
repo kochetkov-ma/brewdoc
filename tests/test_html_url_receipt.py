@@ -9,6 +9,7 @@ from brewdoc._urlreceipt import _UNSUPPORTED, Evidence, Failed, Rescued, verdict
 from table_contract import outcomes
 
 PAGE = "https://fixture.test/article"
+OTHER = "https://fixture.test/app.js"
 UNSURE, BROKEN = ("content_not_confirmed", PAGE), cause("script_error")
 NOT_STARTED, LOADING, TIMERS = cause("scripts_not_started"), cause("loading_text"), cause("limit", "timers")
 REQUESTS, REPEATED, HEAP = (cause("limit", name) for name in ("requests", "repeated_post", "heap"))
@@ -118,6 +119,8 @@ ROWS = {
     "refused, captcha": ({"run": FAILED, "picked": None}, Failed("challenge", PAGE, "hcaptcha", None), (), said("refused", HCAPTCHA, "hcaptcha", ("challenge", PAGE), then=(BROKEN,))),
     "refused, check": ({"run": FAILED, "picked": None} | CHECK, Failed("no_readable_text", PAGE, None, None), (),
                        said("refused", BROKEN, None, ("no_readable_text", PAGE))),
+    "refused, silent file": ({"run": run(BROKEN, ("script_file_silent", OTHER), SCRIPT), "picked": None}, Failed("no_readable_text", PAGE, None, None), (),
+                             said("refused", BROKEN, None, ("script_file_silent", OTHER), ("no_readable_text", PAGE))),
     "refused at a limit": ({"idle": True, "picked": None}, Failed("resource", PAGE, None, REQUESTS), (), said("refused", REQUESTS, None, ("resource", PAGE), then=(NOT_STARTED,))),
 }
 

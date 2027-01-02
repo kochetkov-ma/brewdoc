@@ -44,7 +44,7 @@ For `.docx`, `.pptx`, `.odt`, `.odp` and the parts of a workbook with names, for
 | XML elements in all parts | 4,194,304 |
 | Characters in one part | 33,554,432 |
 | Characters in all parts | 67,108,864 |
-| Levels of nested elements | 16,384 |
+| Nesting levels | 16,384 |
 | Empty cells added to tables of one `.docx` or `.pptx` | 4,194,304 |
 | Values in its chart tables, with gaps | 200,000 |
 | Characters in their cells | 5,000,000 |
@@ -113,29 +113,29 @@ Tables in `.odt` and `.odp`:
 | One web page, JSON, XML, CSV or other text (cut there: `page_cut`), or data answer | 8 MiB |
 | One script or module | 24 MiB |
 | One document, `.txt` or `.md`, else an error | 32 MiB |
-| All answers, also broken ones. As much again for answers to POST | 32 MiB |
+| All answers, also broken ones. As much again for POST | 32 MiB |
 | Headers and chunk sizes of one answer | 256 KiB |
-| Headers of one request of a script | 16 KiB |
+| Headers of a script's request | 16 KiB |
 | Requests, with CORS questions | 300 |
 | Beside these, [POSTs](web-script-reference.md#post-requests) with CORS questions | 75 |
-| Data of one such POST | 1 MiB |
+| Data of one POST | 1 MiB |
 | Wait for one POST, or a sixth of `--timeout` if less. All POSTs together get a third | 5 s |
 | Redirects | 10 |
 | Cookies held at once. One more drops the oldest | 100 |
-| Bytes of one cookie, name and value. A larger one is ignored | 4,096 |
+| Bytes of one cookie, name and value. Else ignored | 4,096 |
 | Style sheets with `--fetch-css`, together | 64 KiB |
 | Time to connect | 10 s |
-| Silence of a script file | 8 s |
-| Total wait, changed with `--timeout` | 30 s |
+| Silence of a script file. By `https` 16 KiB must come whole, about 2 KB/s | 8 s |
+| Total wait (`--timeout`) | 30 s |
 
-[Files loaded ahead](web-javascript.md#files-loaded-ahead) that no script uses do not count. A POST above a limit fails alone, so does request 301 of a script. A GET above 32 MiB in total stops the scripts. When the time is over, [the page stays as it is](web-javascript.md#what-happens-when-something-fails).
+[Files loaded ahead](web-javascript.md#files-loaded-ahead) that no script uses do not count. A POST above a limit fails alone, also request 301 of a script. A GET above 32 MiB in total stops the scripts. When the time is over, [the page stays as it is](web-javascript.md#what-happens-when-something-fails).
 
 ## Scripts
 
 | Limit | Value |
 |-|-:|
 | Time for scripts from the start of the call, the smaller value. Waiting for POSTs does not count | 12 s, or half of `--timeout` |
-| Processor time of one step of page code, or of reading its result | 2 s |
+| Processor time of one step of page code, or reading its result | 2 s |
 | Processor time of the engine process (scripts: 40 s) | 45 s |
 | Page after its scripts, [without embedded files](web-javascript.md#what-happens-when-something-fails) if larger, and any text that they hand over at once | 8 MiB |
 | Memory for scripts | 384 MiB |
@@ -143,7 +143,7 @@ Tables in `.odt` and `.odp`:
 | Stack for thousands of nested calls. A deeper one gets a `RangeError` | 8 MiB |
 | Promise jobs and messages. Each message is its own step | 50,000 |
 | Timers that ran | 800 |
-| Timers waiting at the same time | 1,000 |
+| Timers waiting at once | 1,000 |
 | Stored keys | 200 |
 | Stored text | 1 MiB |
 
@@ -160,7 +160,7 @@ Of the cookies that scripts write between two requests, the last 1,000 count, up
 | Entries | 1,000,000 |
 | Embedded documents | 128 |
 | Levels of embedded documents | 16 |
-| Size of the report | 64 MiB |
+| Report | 64 MiB |
 | PDF encryption keys | 4 |
 | Decrypted data of a PDF with older versions, times the file size | 4 |
 

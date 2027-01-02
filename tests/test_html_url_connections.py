@@ -1851,8 +1851,24 @@ def test_script_file_that_falls_silent_fails_alone(monkeypatch, body, mode, answ
     shown = (readable_markdown(markdown).strip() or receipt["reason"]).rpartition("\n\n")[2]
     # THEN the others run, and the receipt names the failed file
     assert (code, shown, receipt["acquisition"]["capture_status"], receipt["acquisition"]["errors"], early, server.finished()) == (
-        0, text, "partial", [{"category": "ancillary_transport_failed", "resource_url": A + "/mute.js"},
+        0, text, "partial", [{"category": "script_file_silent", "resource_url": A + "/mute.js"},
                              {"category": "script_resource_failed", "resource_url": None}], True, True), "one silent file must not hold the page"
+
+
+@native_supported
+def test_page_whose_only_text_was_in_a_silent_file_says_so(monkeypatch):
+    # GIVEN a page that only its silent file could fill
+    monkeypatch.setattr(_urlnet, "_SILENCE_LIMIT", 0.3)
+    page = answer(("<html><body>%s</body></html>" % (ROOT + SCRIPT % "")).encode()).replace(b"text/plain", b"text/html", 1)
+    server = Server(monkeypatch, {A + "/": page, A + "/mute.js": MUTE})
+    server.pieces = muted
+    # WHEN it is converted
+    code, receipt, markdown = htmlurl._run_url(A + "/", render_js="implicit", body_only=True, timeout=10)
+    acquisition = receipt["acquisition"]
+    # THEN the refusal names the file before its own step
+    assert (code, markdown, acquisition["errors"], acquisition["error_count"], server.finished()) == (
+        1, "", [{"category": "script_file_silent", "resource_url": A + "/mute.js"},
+                {"category": acquisition["refusal_stage"], "resource_url": A + "/"}], 2, True), "the reader must see why the page is empty"
 
 
 @native_supported
@@ -1896,15 +1912,15 @@ def test_silence_ends_a_file_in_every_phase_but_no_data(monkeypatch, phase, earl
                     ahead.fetch(A + "/1", jar, deadline=ahead.deadline, kind=kind)
                 left = ahead.deadline - time.monotonic() > 5
             server.gates[A + "/1"].set()
-            found[kind] = type(failure.value), left, connections.idle, [handle for handle in rest()[0] if handle != -1], rest()[1]
+            found[kind] = type(failure.value), failure.value.acquisition_stage == "silence", left, connections.idle, [handle for handle in rest()[0] if handle != -1], rest()[1]
             connections.close()
             for stream in pair:
                 stream.close()
             assert server.finished(), "every connection must end"
     # THEN only the file ends before the call, and nobody gets its connection
     closed = {}, [], [False] * (phase == "lookup")
-    assert found == {"script": (BrewdocError, True, *closed), "module": (BrewdocError, True, *closed),
-                     "api": (htmlurl.URLTimeoutError, False, *closed)}, "silence must end a file, and only a file"
+    assert found == {"script": (BrewdocError, True, True, *closed), "module": (BrewdocError, True, True, *closed),
+                     "api": (htmlurl.URLTimeoutError, False, False, *closed)}, "silence must end a file by its name, and only a file"
 
 
 @pytest.mark.parametrize("early", [False, True], ids=["direct", "ahead"])

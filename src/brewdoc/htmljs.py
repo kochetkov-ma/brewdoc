@@ -72,6 +72,7 @@ _TEXT_TYPE = re.compile(r'(?i)text/|json|\bxml|(?:java|ecma)script|form-|^[^/]*$
 _REPORTED = tuple({'category': name} for name in (
     'inline_style_only', 'ephemeral_storage_only', 'request_options_unsupported', 'request_headers_unsupported',
     'resource_encoding_unsupported', 'page_redirect_not_followed', 'scroll_loading_limited', 'browser_function_unavailable', *_FORMATS))
+_SILENT = 'script_file_silent'  # The server of a script file sent nothing for `_urlnet._SILENCE_LIMIT`.
 _PAGE_CUT = {'category': 'page_cut', 'resource_url': None}  # Embedded files of a page above its size limit were left out.
 _LINK_HINTS = 16  # Files that only a link names take at most half of the places for hints: scripts may never ask for them.
 _GUESSES = 24  # Those and imports, together: a failed module never asks for the rest of its imports.
@@ -577,7 +578,8 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
                         timing_stop = True
                         response = {'timing': True}
                     else:
-                        response = {'error': 'ancillary_transport_failed'}
+                        silent = getattr(exc, 'acquisition_stage', None) == 'silence'
+                        response = {'error': _SILENT if silent else 'ancillary_transport_failed'}
                 if response.get('error'):
                     parent_error_count += 1
                     if len(parent_errors) < 20:
@@ -882,7 +884,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
             imports.pop()
     def request(record):
         """Ask the authoritative parent for one bounded resource, and tell it what comes next."""
-        nonlocal requested, soft_end, told
+        nonlocal requested, soft_end, told, unfetched
         requested += 1
         hints = ahead(record)
         _send(channel, {'kind': 'request', 'request': record, 'cookies': written, **({'ahead': hints} if hints else {})})
@@ -894,6 +896,8 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
             raise URLTimeoutError('JS loading deadline exceeded')
         if 'quota' in response:
             raise NativeError('page limit exceeded', resource=True, fallback=response['quota'])
+        # Silence beyond the soft window: the time limit is the cause, and the file counts like those behind it.
+        unfetched += response.get('error') == _SILENT and time.monotonic() >= soft_end
         return response
     def module_source(name):
         """Retain redirected module identity and unknown graph completion; no fetch after the soft window."""
@@ -1175,7 +1179,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
                 text = script['text']
                 name = script_base.partition('#')[0] + '#inline-' + str(script['index'])
                 success = False
-                module = script['kind'] == 'module'
+                module, unfetched_before = script['kind'] == 'module', unfetched
                 if script['src']:
                     if time.monotonic() >= soft_end:
                         # Unfetched sources stay pending requests; later scripts never run out of order.
@@ -1187,12 +1191,12 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
                         errors.append({'category': 'script_resource_failed', 'resource_url': None})
                         failed = _refused_url(script_base, script['src']) or ''
                         ran.setdefault(failed, zlib.compress(b''))
-                        call('Note', 'script_error', '', failed)
+                        if unfetched == unfetched_before:
+                            call('Note', 'script_error', '', failed)
                         call('ScriptDone', script['index'], 0)
                         continue
                     text, name = response['body'], response['url']
                 ran[name] = zlib.compress(text.encode('utf-8'), 1)
-                unfetched_before = unfetched
                 active = not module
                 if active:
                     aliases = {}

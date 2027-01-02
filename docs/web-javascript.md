@@ -28,7 +28,7 @@ By default and with `--render-js auto` one of these is enough:
 - Short page: The main section has under 300 characters, an empty `div`, list, section or table with an `id` or `class`, and a script file that is no known tracker. Or it has under 1,000 characters and a loading text or a part marked `aria-busy="true"`. Or the page has under ten words, no number, and an inline script that opens an address: with a script file or module it has little text. Without one, a page that says only `If you are not redirected automatically, follow the link` also counts, and only a page with content replaces it. Its address is not printed.
 - Page with little text: It is not short, the main section has under 400 characters, or under 1,500 and ten such empty places, the page under 20,000 and 10,000 tags (`<` in its HTML), and such a script file.
 
-On the last two kinds scripts can only add text. On a short page it replaces `<noscript>` text, one with little text keeps it, unless it names JavaScript without a number or mail address. These pages ask known trackers only on their own site. A silent script file fails after 8 seconds. Both wait up to [12 seconds](#when-the-capture-ends), but not with `--no-render-js`.
+On the last two kinds scripts can only add text. On a short page it replaces `<noscript>` text, one with little text keeps it, unless it names JavaScript without a number or mail address. These pages ask known trackers only on their own site. Both wait up to [12 seconds](#when-the-capture-ends), but not with `--no-render-js`.
 
 - A short page is kept as loaded if words, links, table cells or numbers disappear, unless it had under ten words, no number, and gets 20 times as many: `partial`. Unfilled `{{…}}` does not count as words, but then at least 100 must come. If nothing changes or still loads, it is `static`.
 - A page with little text changes only if all words stay, each number in its paragraph or row, and new text comes, not just a button, login, error or cookie notice. Else it is `static`, also if a script leads away and BrewDoc [stays](web.md#redirects), but `partial` if it still loads or after a captcha or login. A covered mail address (`[email protected]`) may become the real one.
@@ -89,8 +89,9 @@ Nothing left or failed: `settled`, else `partial`.
 - `unhandled_promise_rejection`: A promise failed
 - `promise_completion_unobservable`: A page with its own `Promise` still waits, or a request failed or added no text, and nothing else is known
 - `script_resource_failed`: A script file did not load
+- `script_file_silent`: It sent nothing for 8 seconds
 - `ancillary_transport_failed`: A request failed or its answer was refused
-- `cors_denied`: Another site forbids the request
+- `cors_denied`: Another site forbids it
 - `request_options_unsupported`: A method, body or option is [not allowed](web-script-reference.md#requests-of-scripts), like POST with `--no-allow-post`
 - `request_headers_unsupported`: Header refused
 - `resource_encoding_unsupported`: A script, text or JSON is not UTF-8 without a header that names its encoding, or binary data was read as text

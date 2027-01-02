@@ -90,6 +90,8 @@ def capture(page):
             return {}
         asked.append(request['url'])
         media,body=page['answers'][request['url']]
+        if media is None:
+            raise TimeoutError(body)
         return {'status':200,'headers':(('Content-Type',media),),'final_url':request['url'],'body':body}
     class Host:
         def send_bytes(self,data):
@@ -101,7 +103,10 @@ def capture(page):
                 messages.append({name:value for name,value in message.items() if name in ('request','ahead')})
                 base=htmljs._request_base(message['request'],page['url'])
                 before=len(asked)
-                self.answer=htmljs._host_response(message['request'],fetch,page['url'],base)
+                try:
+                    self.answer=htmljs._host_response(message['request'],fetch,page['url'],base)
+                except TimeoutError as silence:
+                    self.answer={'error':str(silence)}
                 if message['request'].get('method')=='POST' and len(asked)>before:
                     self.answer['waited']=page['delay']
                 failed.extend([self.answer['error']] if self.answer.get('error') else [])
@@ -276,6 +281,27 @@ def test_soft_window_stops_every_kind_of_request():
     assert {name: ([address.removeprefix(SITE) for address in record['asked']], record['text'], record['result']['errors'],
                    record['result']['pending'], record['result']['capture_status']) for name, record in records.items()} == {
         name: (*expected, 'partial') for name, (_, expected) in cases.items()}, 'the soft window must stop serial loading of every kind'
+
+
+def test_silent_file_hides_neither_the_time_limit_nor_the_files_behind_it():
+    # GIVEN a file whose server says nothing, with a file behind it
+    answers = {SITE + 'mute.js': (None, 'script_file_silent'),
+               SITE + 'good.js': ('text/javascript', 'document.querySelector("p").textContent="good"')}
+    both, module = '<script src=mute.js></script><script src=good.js></script>', '<script type=module>import "./mute.js"</script>'
+    late, unloaded = ('limit', 'time'), ['script_resource_failed']
+    cases = {
+        'late': (both, 2, ('article', late, unloaded, {**IDLE, 'requests': 2})),
+        'late-inserted': ('<script>for(const name of ["mute","good"]){const s=document.createElement("script");s.src="/"+name+".js";'
+                          'document.body.appendChild(s)}</script>', 2, ('article', late, unloaded, {**IDLE, 'requests': 2})),
+        'late-import': (module, 2, ('article', late, [], {**IDLE, 'requests': 1, 'modules': None})),
+        'in-time': (both, 0, ('good', ('script_error', 'other'), unloaded, IDLE)),
+    }
+    # WHEN the silence ends after the soft window or before
+    records = capture_pages({name: {'body': '<p>article</p>' + page, 'delay': delay} for name, (page, delay, _) in cases.items()}, answers=answers, soft_window=2)
+    # THEN the time limit stays the first cause where it stopped the scripts, and no missing file is lost
+    assert {name: (record['text'], (record['result']['first_cause']['kind'], record['result']['first_cause']['name']),
+                   [error['category'] for error in record['result']['errors']], record['result']['pending']) for name, record in records.items()} == {
+        name: expected for name, (_page, _delay, expected) in cases.items()}, 'the reader must learn that the time was over'
 
 
 def test_scripts_stop_before_the_system_ends_the_worker():

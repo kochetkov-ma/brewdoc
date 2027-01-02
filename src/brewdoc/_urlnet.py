@@ -44,7 +44,9 @@ _ACCEPT = {"html": "text/html,application/xhtml+xml,*/*;q=0.8", "css": "text/css
 _CONNECT_ATTEMPTS = 3
 _CONNECT_SLICE = 3.0
 _CONNECT_LIMIT = 10.0  # Seconds for all TCP attempts of one request.
-_SILENCE_LIMIT = 8.0  # Without a byte, for a script file: for its lookup, its connection with TLS, and each wait for its answer.
+# Seconds without a byte, for a script file: for its lookup, its connection with TLS, and each wait for its answer.
+# TLS gives out only whole records of up to 16 KiB, so each must arrive in this time: about 2 KB/s per connection.
+_SILENCE_LIMIT = 8.0
 _IDLE_LIMIT = 6  # Free connections kept per scheme and host.
 _WAIT_SLICE = 0.25  # Windows ends no longer wait for a lock on Ctrl-C.
 _ROOM_SLICE = 0.05  # Between two tries to get a thread or process.
@@ -575,7 +577,7 @@ def _request(url: str, deadline: float, accept: str, origin: str | None = None, 
         except URLTimeoutError:
             if accept != _ACCEPT["script"] or load and load.over or time.monotonic() >= deadline:
                 raise
-            raise _error("URL transport failed", "timeout") from None  # Silence ended only this file.
+            raise _error("URL transport failed", "silence") from None  # It ended only this file.
         except _NoRoom:
             if connections:
                 (load.ahead.connections if load else connections).scarce = True
@@ -662,7 +664,8 @@ def _request_once(url: str, deadline: float, accept: str, origin: str | None = N
         return {"status": response.status, "headers": headers, "entity": entity, "body": content} | (
             {"flaws": flaws} if flaws else {})
     except (OSError, http.client.HTTPException, zlib.error) as exc:
-        error = _transfer_error(exc, stage, deadline)
+        silent = silence < math.inf and isinstance(exc, TimeoutError)
+        error = _transfer_error(exc, "silence" if silent else stage, deadline if connection else reach_end)
         error.received_bytes = getattr(exc, "received_bytes", 0)
         try:
             raise error from exc
