@@ -42,7 +42,8 @@ draw was needed.
 
 12 single facts were struck: 3 advertisements, 3 cookie lines and 6 lines about private people. Two pages kept fewer than
 four facts and were replaced. Reading the raw HTML found 5 pages with a check, and rule 8 left out 15 pages. All five facts
-of each of these 20 pages are struck, so `STRIKES.tsv` has 112 lines.
+of each of these 20 pages are struck, so `STRIKES.tsv` has 112 lines. The raw HTML was read with long scripts, styles and
+the middle parts of long pages shortened, so the reading can have missed a check that shows only there.
 
 `screen.py`, the program that looks for signs of a check, stopped at one damaged recording, which is not in the set. We ran
 its test on each of the other 149 pages one by one.
@@ -75,7 +76,7 @@ facts and every check page found by reading that had passed the second load.
 | Version | Build | SHA-256 of the wheel |
 |---|---|---|
 | Old | public BrewDoc 0.19.0 | `d95eccd5866229c839d61b1b8f11883d4a938ec00164b37d2429bb8d6f71b0bc` |
-| Candidate | the next release | version, commit and hash follow before the opening |
+| Candidate | BrewDoc 0.20.0, commit `c69c16d620abe9aae6384132d6225ca6db043ede`, built by `ci` run [53319377241](https://github.com/kochetkov-ma/brewdoc/actions/runs/53319377241) | `c30af51c9d18599b27ffe4b5bc4616244d3d592cabf8da828c41be3096c8f7c7` |
 
 If a check of known pages forces another candidate, its commit and hash replace these before the opening. The rules and
 the drawn pages stay. Chromium is the browser that chooses the facts and shows whether a page still has them.
@@ -90,7 +91,7 @@ The first four are used up. Only the third proves a gain.
 | Second, 2026-12-28 | candidate of 0.14.0 with 0.13.0 | 60 | 3 | 0 | 128 and 113 of 300 | [result](https://github.com/kochetkov-ma/brewdoc/blob/v0.18.0/benchmarks/results/0.14.0/sealed-script-pages/README.md) |
 | Third, 2026-12-30 | candidate of 0.16.0 with 0.15.1 | 60 | 8 | 0 | 187 and 155 of 297 | [result](../results/0.16.0/sealed-script-pages/README.md), [rules and seal](https://github.com/kochetkov-ma/brewdoc/blob/v0.17.0/benchmarks/websites/sealed-script-pages.md) |
 | Fourth, 2026-12-31 | candidate of 0.18.0 with 0.17.0 | 60 | 3 | 1 | 222 and 213 of 295 | [result](../results/0.18.0/sealed-script-pages/README.md), [rules and seal](https://github.com/kochetkov-ma/brewdoc/blob/v0.19.0/benchmarks/websites/sealed-script-pages.md) |
-| Fifth | candidate of the next release with 0.19.0 | 60 | | | | sealed, not opened yet, rules on this page |
+| Fifth | candidate of 0.20.0 with 0.19.0 | 60 | | | | sealed, not opened yet, rules on this page |
 
 The rules and seals of the first two were in the versions 0.13.0 and 0.14.0, which were withdrawn. The sets taught us
 what to change:
