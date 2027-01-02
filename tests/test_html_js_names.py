@@ -328,6 +328,8 @@ ITEMS = ("const d=document.createElement('ul');d.innerHTML='<li>1</li><li>2</li>
          "seen=[],see=()=>seen.push(d.textContent);")
 PICTURE = "'data:image/gif;base64,R0lGODlhAQABAAAAACw='"
 TEXTS = "const p=document.createElement('p'),t=document.createTextNode('abcd'),seen=[];p.append(t);"
+WATCHES = (TEXTS + "for(const options of [%s]){const got=[];seen.push(got);new MutationObserver(records=>got.push(...records.map(r=>r.type+(r.oldValue??'')))).observe(p,options)}"
+           "t.data='1';p.append(document.createElement('b'));p.title='x';setTimeout(()=>out(seen),9)")
 DOM_REPAIRS = {
     # Promise libraries wait for a changed text. Each write gives one record, all of one task come in one call, and no other kind is reported.
     "text-changes-of-every-write": (TEXTS + "const note=document.createComment('note');let calls=0,whole;t.data='abcd';const o=new MutationObserver((records,self)=>{calls++;"
@@ -337,11 +339,15 @@ DOM_REPAIRS = {
         "setTimeout(()=>out([calls,whole,seen,t.data,note.data]),9)",
         [1, True, ["abcd", "abcd", "bcde", "cdef", "cdefg", "xcdefg", "cdefg", "zdefg", "zd", "note"], "zdefg", ""]),
     "text-changes-by-place-and-options": (TEXTS + "const {body}=document,all={characterData:true,subtree:true},old={characterDataOldValue:true,subtree:true};for(const near of [false,true]){"
-        "if(near)body.append(p);t.data='abcd';for(const places of [[[p,all]],[[p,Object.freeze({characterData:true})]],[[p,Object.freeze(old)]],[[p,all],[t,old]],[[p,all],[p,{childList:true}]],"
+        "if(near)body.append(p);t.data='abcd';for(const places of [[[p,all]],[[p,{characterData:true}]],[[p,old]],[[p,all],[t,old]],[[p,all],[p,{childList:true}]],"
         "[[document,{childList:true,attributes:true,subtree:true}]],[[document,all]]]){const got=[],o=new MutationObserver(records=>got.push(...records));seen.push(got);"
         "for(const [node,options] of places)o.observe(node,options)}t.data='y'}setTimeout(()=>out(seen.map(got=>got.map(r=>r.oldValue??r.type))),9)",
         [["characterData"] * 3, [], ["abcd", "y", "abcd"], ["abcd", "y", "abcd"], [], ["childList"], ["characterData"] * 2,
          ["characterData"], [], ["abcd"], ["abcd"], [], [], ["characterData"]]),
+    # The options as browsers read them: inherited ones count, `undefined` is no wish, and the given object stays as it is.
+    "observer-options-inherited-or-undefined": (WATCHES % "Object.create({childList:true}),Object.create({characterDataOldValue:true,subtree:true}),{childList:true,attributeFilter:undefined}",
+        [["childList"], ["characterDataabcd"], ["childList"]]),
+    "observer-options-frozen": (WATCHES % "Object.freeze({childList:true}),Object.freeze({characterData:true,subtree:true})", [["childList"], ["characterData"]]),
     "text-changes-in-order-with-others": (TEXTS + "const all={childList:true,attributes:true,characterData:true,subtree:true},watch=()=>{const o=new MutationObserver(records=>seen.push(records.map(r=>r.type)));"
         "o.observe(p,all);return o};document.body.append(p);watch();const taken=watch(),ended=watch(),again=watch();t.data='1';p.append(document.createElement('i'));p.setAttribute('title','x');t.data='2';"
         "const held=taken.takeRecords().length;ended.disconnect();again.disconnect();again.observe(t,{characterData:true});t.data='3';setTimeout(()=>out([held,seen]),9)",
@@ -648,8 +654,8 @@ DOM_REPAIRS = {
         "d.getElementsByTagName('I').length,document.getElementById('i'),d.textContent,document.createTreeWalker(d,4).nextNode().data])",
         [0, None, '<i class="x" id="i">a</i>z', 1, 1, None, "b", "b"]),
     # zone.js wraps an observer by the members that `for in` finds on it.
-    "members-of-classes-are-listed": ("const o=new IntersectionObserver(()=>{}),seen=[];for(const name in o)if(/^(observe|disconnect|constructor)$/.test(name))seen.push(name);"
-        "out(seen.sort())", ["disconnect", "observe"]),
+    "members-of-classes-are-listed": ("const seen=[];for(const kind of [IntersectionObserver,MutationObserver]){const o=new kind(()=>{}),names=[];seen.push(names);"
+        "for(const name in o)if(/^(observe|disconnect|takeRecords|constructor)$/.test(name))names.push(name);names.sort()}out(seen)", [["disconnect", "observe", "takeRecords"]] * 2),
     # An old snippet for browsers without `remove`, and a component with its own `remove`.
     "page-replaces-remove": (ITEMS + "customElements.define('x-row',class extends HTMLElement{remove(){this.gone=1}});Element.prototype.remove=function(){this.parentNode"
         ".removeChild(this)};d.append(a);d.insertBefore(c,b);d.removeChild(b);see();d.innerHTML='<x-row>4</x-row>';d.textContent='new';see();out(seen)",
