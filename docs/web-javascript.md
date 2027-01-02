@@ -19,7 +19,7 @@ Without the engine the default converts what the page holds: `partial`, or `stat
 
 By default and with `--render-js auto` one of these is enough:
 
-- The page has under 1,000 visible characters and asks to enable JavaScript, or all its text is such a request in one of eight languages.
+- The page has under 1,000 visible characters and either asks to enable JavaScript or is only such a request in one of eight languages.
 - It has under 200 visible characters and an empty `#root`, `#app`, `#__next` or `#__nuxt`.
 - The main section (without one, the page) has under 200 characters, and an inline script fills an empty or `Loading…` container.
 - The main section holds only a loading message and a script file is linked, or it is empty and a module or deferred script is.
@@ -128,10 +128,10 @@ Any other is the failed step, like `dns`.
 | `browser_function` | A script used a browser function that BrewDoc lacks or limits | The function |
 | `script_error` | A script or its file failed otherwise | `other` |
 | `request_header` | A [refused header](web-script-reference.md#requests-of-scripts) | The header |
-| `request_method` | A method or option that BrewDoc does not send | The method |
+| `request_method` | A method or option not sent | The method |
 | `limit` | A [limit](limits.md#scripts) stopped the scripts or a request, or a POST was repeated | `cpu_step`, `time`, `heap`, `timers`, `jobs`, `storage`, `script_size`, `requests`, `bytes`, `dom` or `repeated_post` |
-| `scripts_not_started` | The page has scripts, but looked complete without them. `null` with scripts off | `other` |
-| `loading_text` | The page still shows loading text | `other` |
+| `scripts_not_started` | Its scripts did not start: it looked complete, had an error status, or no engine ran. `null` with scripts off | `other` |
+| `loading_text` | Loading text remains | `other` |
 | `captcha` | The page shows or asked a captcha or bot check | As `challenge`, unless that is `login` |
 
 - Names outside BrewDoc's lists are `other`.
