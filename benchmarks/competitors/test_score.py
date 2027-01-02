@@ -184,8 +184,14 @@ def signs(_folder: Path) -> dict[str, bool]:
         "other digit": ("in Windsor; O2 affinity", "in Windsor; O₃ affinity"),
         "digit missing": ("in Windsor; O2 affinity", "in Windsor; O affinity"),
         "long minus against hyphen": ("10\u22126 cm", "10-6 cm"),
+        "lowered sign before the plain one": ("A", "O2", "Z", "AO₂O2" + "x" * 199 + "Z"),
+        "raised number of a note before the plain one": ("VAR_002873", "12", "in Windsor; O2 affinity up; unstable",
+                                                         "VAR_002873¹²" + "x" * 198 + "12xxin Windsor; O₂ affinity up; unstable"),
+        "last part at the end of the reach": ("A", "O2", "Z", "AO₂O2" + "x" * 200 + "Z"),
+        "last part beyond the reach": ("A", "O2", "Z", "AO₂O2" + "x" * 201 + "Z"),
+        "parts in another order": ("A", "O2", "Z", "AZO₂"),
     }
-    return {name: facts.found([fact], facts.norm(text)) for name, (fact, text) in rows.items()}
+    return {name: facts.found(parts, facts.norm(text)) for name, (*parts, text) in rows.items()}
 
 
 def licenses(_folder: Path) -> list[str]:
@@ -353,6 +359,11 @@ CASES = {
             "other digit": False,
             "digit missing": False,
             "long minus against hyphen": False,
+            "lowered sign before the plain one": True,
+            "raised number of a note before the plain one": True,
+            "last part at the end of the reach": True,
+            "last part beyond the reach": False,
+            "parts in another order": False,
         },
     ),
     "license by version": (licenses, ["MIT", "MIT", "PolyForm Shield 1.0.0", "PolyForm Shield 1.0.0", "MIT"]),
