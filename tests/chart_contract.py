@@ -118,6 +118,7 @@ WITHOUT_TABLE = {
     "negative-index": SIMPLE.replace('idx="1"', 'idx="-1"'),
     "index-with-an-underscore": SIMPLE.replace('idx="1"', 'idx="1_0"'),
     "only-empty-values": chart(QUARTERS, ("Sales", {0: "", 1: ""})),
+    "name-at-a-huge-index": SIMPLE.replace(cache("str", {0: "Sales"}), cache("str", {200_000: "Sales"})),
     "only-white-space-as-values": chart(QUARTERS, ("Sales", {0: " ", 1: "\t"})),
     **{"%s-as-a-value" % name: chart(QUARTERS, ("Sales", {0: "7", 1: text}, "0%")) for name, text in (
         ("number-with-an-underscore", "1_2"), ("number-below-every-double", "1e-400"), ("number-above-every-double", "1e400"),

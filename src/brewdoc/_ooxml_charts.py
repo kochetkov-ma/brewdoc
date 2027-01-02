@@ -66,10 +66,10 @@ def _points(source: Element | None, room: int, date1904: bool = False, axes: set
         raise ValueError("no stored points of one level")
     code, declared, found = _one(data, "formatCode", needed=False), _one(data, "ptCount", needed=False), {}
     shared = "" if code is None else code.text or ""
-    size = None if declared is None else _whole(declared.get("val", ""))
+    size = FILE_CHART_CELLS if declared is None else min(FILE_CHART_CELLS, _whole(declared.get("val", "")))
     for point in data.iterfind("{*}pt"):
         index, text = _whole(point.get("idx", "")), (_one(point, "v").text or "").strip()
-        if size is not None and index >= size or index in found:
+        if index >= size or index in found:           # the size comes first: huge indexes can share a hash
             raise ValueError("a second point of an index, or one behind the last")
         if kind.startswith("num"):
             _check_number(text)
