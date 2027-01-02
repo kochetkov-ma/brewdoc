@@ -474,6 +474,9 @@ def test_a_bare_notice_label_or_login_takes_no_place_of_a_loaded_text(monkeypatc
               for text in browsers}
     table["phone line beside a demand for another browser, long page in Auto"] = (
         "<p>%s</p>" % phone + boot, kettles, "auto", {}, page_result("static", "static_html", [], phone + "\n"))
+    # AND a shell that asks for JavaScript, whose scripts leave a bare login: the receipt still names that
+    table |= {"shell with a demand, login, %s" % mode: ("<p>Please enable JavaScript</p>" + boot, login, mode, {}, page_result(
+        "partial", FALLBACK, [FALLBACK], "Please enable JavaScript\n", "login")) for mode in ("auto", "always")}
     for kind, after, result in (("label", label, waits), ("error", error, new_text("Something went wrong\n\nPlease try again later.\n"))):
         table |= {"%s, %s" % (name, kind): (body, after, "always", {}, page_result("partial", FALLBACK, [FALLBACK], text))
                   for name, (body, text) in words.items()}

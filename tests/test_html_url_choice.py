@@ -325,6 +325,10 @@ ROWS = {
     "10 error instead of a demand, timers ignored": (DEMAND, WRONG, None, IGNORED, {"always": True}, ("loaded", FALLBACK, "timers", False, False, None, None)),
     "10a label instead of a demand": (DEMAND, WAITING, None, ENDED, {"always": True}, ("loaded", FALLBACK, "restored", False, False, None, None)),
     "10a label instead of a demand, timers ignored": (DEMAND, WAITING, None, IGNORED, {"always": True}, ("loaded", FALLBACK, "timers", False, False, None, None)),
+    "10a label instead of a demand, timers ignored, script error": (
+        DEMAND, WAITING, None, BROKEN._replace(timers_ignored=True), {"always": True}, ("loaded", FALLBACK, "timers", False, False, None, None)),
+    "10a label and captcha instead of a demand, timers ignored": (
+        DEMAND, WAITING + HCAPTCHA, None, IGNORED, {"always": True}, ("loaded", FALLBACK, "timers", False, False, None, "hcaptcha")),
     "10a program error instead of a demand, timers ignored": (DEMAND, TYPE_ERROR, None, IGNORED, {"always": True}, ("loaded", FALLBACK, "timers", False, False, None, None)),
     "10a error label instead of a template": (TEMPLATE, FAULT, None, ENDED, {"always": True}, ("last", "javascript_dom", "scripts", False, True, None, None)),
     "10a label of an empty page, earlier text": ("<main></main>" + BOOT, WAITING, FIGS, ENDED, {"always": True}, ("fullest", "javascript_dom", "scripts", True, False, None, None)),

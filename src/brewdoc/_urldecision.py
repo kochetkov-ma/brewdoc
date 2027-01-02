@@ -64,7 +64,7 @@ def choose(page: View, last: View | None, fullest: View | None, run: Run | None,
         """Print the page as it was before its scripts."""
         kind = "static_html" if ending == "withdrawn" else "initial_html_content_fallback"
         if ending == "restored" and shell and before.shell_text and run.timers_ignored:
-            ending = "timers"  # Row 5 is not for a shell, but one that asks for JavaScript gets its text back for the same reason.
+            ending = "timers"  # Row 5 skips shells. One that asks for JavaScript names the ignored timers too.
         return Choice(page, replace(before, kind=None), kind, ending, earlier, doubt, dropped)
 
     if run is None and not before.kind:
