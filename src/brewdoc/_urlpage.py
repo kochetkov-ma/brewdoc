@@ -1159,17 +1159,12 @@ def _without_title(html: str) -> str:
     return parser.html or ""
 
 
-def _covers_check(html: str, url: str) -> bool:
-    """Tell whether a page holds a login, or the words or the box of a check, however it hides them."""
+def _covers_check(html: str) -> bool:
+    """Tell whether a page holds the words or the box of a check, however it hides them."""
     parser = htmltext.LexborHTMLParser(html)
-    parser.strip_tags(["style"])
-    for node in parser.css("[hidden], [aria-hidden], [style]"):
-        for name in {"hidden", "aria-hidden", "style"} & node.attributes.keys():
-            del node.attrs[name]
-    check = _page_check(parser.html, url, ())
-    if check.captcha or check.kind == "login" or _loaded_captcha(parser, html.lower)[1]:
+    if _loaded_captcha(parser, html.lower)[1]:
         return True
-    parser.strip_tags(["script", "template"])
+    parser.strip_tags(["script", "style", "template"])
     said = " ".join(parser.root.text(separator=" ").split()).lower()
     return any(words in said for words in (*_CHECKING, *_ASKING)) or _ROBOT_QUESTION.search(said) is not None
 

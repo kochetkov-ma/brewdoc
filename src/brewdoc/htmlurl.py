@@ -353,13 +353,13 @@ def _refuse(call: Call, acquisition: dict, known: Evidence, exc: Exception, fina
     return EXIT_FAIL, _line(route, False, str(refusal), "url" + suffix, hint=refusal.hint), ""
 
 
-def _uncover(record: PageRecord, blocked: int) -> bool:
+def _uncover(record: PageRecord) -> bool:
     """Take the styles in `<noscript>` off a loaded page and name the check that they hid. Tell whether it had any."""
     state = record.states[0]
     if state.too_deep or (html := _without_fallback_style(state.html)) == state.html:
         return False
     record.states[0] = replace(state, html=html)
-    record.challenge = record.challenge or _urlpage._page_check(html, state.url, (), blocked=blocked).captcha
+    record.challenge = record.challenge or _urlpage._page_check(html, state.url, ()).captcha
     return True
 
 
@@ -376,7 +376,7 @@ def _failed(call: Call, arrival: Arrival, acquisition: dict, known: Evidence, ex
         if not arrival.redirects and (kept := rescue(call, acquisition, stage, str(exc))):
             return kept
         # Only now a text counts that a style in `<noscript>` hides.
-        if not arrival.redirects and record and _uncover(record, _blocked(acquisition["http_status"])) and (
+        if not arrival.redirects and record and _uncover(record) and (
                 kept := rescue(call, acquisition, stage, str(exc))):
             return kept
     return _refuse(call, acquisition, known, exc, final_url, suffix, bool(arrival.redirects))
@@ -490,7 +490,7 @@ def _as_shell(call: Call, loaded: Loaded, record: PageRecord) -> Loaded:
     check, states = loaded.check, [state for page in call.chain.pages for state in page.states]
     if (not check.blank or check.captcha or loaded.led_to or any(state.too_deep for state in states)
             or any(_urlchoice.printable_states([replace(state, html=_without_title(state.html)) for state in states], call.deadline))
-            or _covers_check(loaded.source, loaded.url)):
+            or _covers_check(loaded.source)):
         return loaded
     record.states[0] = replace(record.states[0], html=_without_fallback_style(loaded.source))
     return loaded._replace(source=record.states[0].html, check=replace(check, kind="shell", empty=True))

@@ -555,6 +555,7 @@ def test_scripts_of_a_page_that_hides_itself_run_only_if_nothing_else_can_be_pri
     boot, check = '<script src="/boot.js"></script>', "<h1>Checking your browser</h1>"
     data = '<script type="application/ld+json">{"@type":"Article","articleBody":"Pear 8 EUR"}</script>'
     guide = "<main><p>Our guide to Checking your browser</p>%s</main>"
+    library = "<p>%s</p>" % ("Pear 8 EUR per kilo. " * 12) + '<script src="https://js.hcaptcha.com/1/api.js"></script><script>1</script>'
     empty = "URL page has no readable text without its scripts"
     nothing = (1, empty, "scripts_not_started", False)
     table = {
@@ -568,6 +569,16 @@ def test_scripts_of_a_page_that_hides_itself_run_only_if_nothing_else_can_be_pri
         "error status": (HIDDEN % "body" + boot, "auto", 403, (0, PEAR, "scripts_not_started", False)),
         "captcha": (HIDE % "body" + CAPTCHA + boot, "auto", 200, (
             1, "URL page has no readable text, only a captcha or bot check: hcaptcha", "captcha", False)),
+        "library of a captcha beside long text": (HIDE % "body" + library, "auto", 200, (
+            1, "URL page has no readable text, only a captcha or bot check: hcaptcha", "captcha", False)),
+        "library of a captcha beside long text, status 403": (hides + library, "auto", 403, (
+            0, ("Pear 8 EUR per kilo. " * 12).strip() + "\n", "captcha", False)),
+        "box of an unnamed captcha": (HIDE % "body" + '<div class="h-captcha"></div><p>Pear 8 EUR</p>' + boot, "auto", 200, nothing),
+        "mark of a guard beside own scripts": (HIDE % "body" + "<p>Pear 8 EUR</p><script>var gokuProps={}</script>" + boot, "auto", 200, (
+            0, "Pear 9 EUR\n", None, True)),
+        "leads to the answer of a check": (
+            '<meta http-equiv="refresh" content="0;url=/cdn-cgi/challenge-platform/h">' + HIDDEN % "body" + boot, "auto", 200, (
+                0, PEAR, "captcha", False)),
         "scripts must not run": (HIDE % "body" + "<p>Pear 8 EUR</p>" + boot, False, 200, (1, empty, None, False)),
         "guide that scripts show": (HIDE % "body" + guide % "" + boot, "always", 200, (0, "Pear 9 EUR\n", None, True)),
         **{"%s behind %s" % (words, name): (top + "<p>%s</p>" % words + boot, "auto", 200, nothing)
@@ -621,8 +632,9 @@ def test_a_page_of_which_only_the_title_prints_runs_its_scripts_like_an_empty_sh
         "scripts must not run": (page % ("Shop", HIDE % "body", "", price, show), False, (0, "Shop\n", None, False)),
         "short line in sight": (page % ("Shop", "", "", price, wait % "Fig"), "auto", (0, PEAR, "scripts_not_started", False)),
         "opened by the scripts of an empty page": (page % ("", "", "", '<div id="root"></div>', leave), "auto", (0, PEAR, None, True)),
-        "opened by the scripts of a page with text": (page % ("", "", "", "<p>Fig 5 EUR</p>", leave), "auto", (
-            0, "Fig 5 EUR\n", None, True))}
+        "opened by the scripts of a page with data": (page % (
+            "", '<script type="application/ld+json">{"@type":"Article","articleBody":"Fig 5 EUR"}</script>', "", '<div id="root"></div>', leave), "auto", (
+                0, "Fig 5 EUR\n", None, True))}
 
     def convert(body, mode):
         """Return exit code, text, first cause and whether the receipt names an engine."""

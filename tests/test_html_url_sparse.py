@@ -595,18 +595,21 @@ def test_site_of_a_tracker_service_gets_its_own_files(monkeypatch):
 def test_page_that_needs_its_scripts_gets_all_of_them(monkeypatch):
     # GIVEN pages without text in the body whose content comes with their tag manager
     tags = "https://www.googletagmanager.com/gtm.js"
-    table = {"empty": "<div id=app></div>", "text only in a noscript of the head": HEAD_LINK % ""}
+    table = {"empty": ("<div id=app></div>", [PAGE + "app.js", tags]),
+             "text only in a noscript of the head": (HEAD_LINK % "", [PAGE + "app.js", tags]),
+             # AND one that hides its text, which needs no tracker
+             "text hidden by a style": ("<style>body{display:none}</style><p>Kettle 9 EUR</p>", [PAGE + "app.js"])}
 
-    def run_page(body):
+    def run_page(body, _asked):
         """Return the result and every further request."""
         played(monkeypatch, document("<p>Kettle 25 EUR</p>"), ("script", PAGE + "app.js"), ("script", tags))
         return read(monkeypatch, "%s%s<script src=%s></script>" % (body, SCRIPT, tags),
                     {PAGE + "app.js": ok(JS, b""), tags: ok(JS, b"")})
 
     # WHEN the default mode converts each
-    found = {name: run_page(body) for name, body in table.items()}
+    found = {name: run_page(*row) for name, row in table.items()}
     # THEN no shortcut for complete pages applies
-    assert found == dict.fromkeys(table, ((0, "settled", "javascript_dom", [], "Kettle 25 EUR"), [PAGE + "app.js", tags])), \
+    assert found == {name: ((0, "settled", "javascript_dom", [], "Kettle 25 EUR"), asked) for name, (_, asked) in table.items()}, \
         "only a page that is readable already may leave out a request"
 
 
