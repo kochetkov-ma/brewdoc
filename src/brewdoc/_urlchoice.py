@@ -488,16 +488,19 @@ def outgrown(old: View, new: View) -> bool:
             and not shows_barrier(page, new.route))
 
 
-def outdates(old: View, new: View) -> bool:
-    """Tell whether scripts put a long readable page in place of a mere demand for another browser. One word may stand beside it."""
+def outdates(old: View, new: View) -> bool | None:
+    """Tell whether a word is lost beside a mere demand for another browser, None if no long readable page took the place of both."""
     page = old.snapshot(scripting=False)[0]
     texts = [text for node in _page_nodes(_page_body(page)) if (text := " ".join(_text_of(node).split()))]
     beside = [text for text in texts if not _ASKS_FOR_BROWSER.fullmatch(text)]
     if len(beside) == len(texts) or _unscripted(page) or len(beside) > 1 or any(
             len(_WORDS.findall(text)) > 1 or any(map(str.isdigit, text)) for text in beside):
-        return False
-    return (new.converts and len(_page_parts(*new.snapshot())[0]) >= _OUTGROWN * len(_page_parts(page)[0])
-            and not shows_barrier(new.shown, new.route))
+        return None
+    if (not new.converts or len(_page_parts(*new.snapshot())[0]) < _OUTGROWN * len(_page_parts(page)[0])
+            or shows_barrier(new.shown, new.route)):
+        return None
+    # The name of a warning sign or a browser in an element of its own is part of the demand.
+    return any(map(_WORDS.search, beside)) and not _ASKS_FOR_BROWSER.fullmatch(" ".join(texts))
 
 
 def enriched(loaded: View, scripted: View) -> bool:
