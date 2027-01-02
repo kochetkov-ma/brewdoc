@@ -528,6 +528,23 @@
       return true;
     }, false, 'class');
   });
+  // One plain class needs no selector library: after a short walk, a live list keeps the place of a long search.
+  const ONE_CLASS = /^\.(-?[A-Za-z_][\w-]*)$/;
+  const firstOfClass = (root, name) => {
+    const pattern = new RegExp('(?:^|\\s)' + name + '(?:$|\\s)');  // The same test as in the library.
+    const fits = node => { const held = rawAttribute(node, 'class'); return held !== null && matches(pattern, held); };
+    for (let node = root[NEXT], steps = 0; steps < STEPS; steps++, node = (isTemplate(node) ? node[END] : node)[NEXT])
+      if (node === root[END]) return null; else if (node.nodeType === 1 && fits(node)) return node;
+    return weakGet(listStates, findBelow(root, 'one class ' + name, fits, false, 'class')).fresh().read(0) ?? null;
+  };
+  // A document searches itself through a stand-in without `nodeType`, which would be a new root each time.
+  for (const owner of [ParentNode.prototype, Document$1.prototype]) {
+    const search = owner.querySelector;
+    setMethod(owner, 'querySelector', function querySelector(selectors) {
+      const name = typeof selectors === 'string' && this?.nodeType && this[END] && !isTemplate(this) && executePattern(ONE_CLASS, selectors)?.[1];
+      return name ? firstOfClass(this, name) : applyFunction(search, this, [selectors]);
+    });
+  }
   // The selector library counts all children before each candidate again. The live list of the parent knows the place.
   adapter.prevElementSibling = node => {
     do node = childBefore(node); while (node && node.nodeType !== 1);

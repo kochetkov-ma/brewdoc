@@ -1214,6 +1214,81 @@ def test_loops_over_the_children_of_a_large_page_stay_linear(name):
         str(last), "settled", []), "a list built again after each change, or a value read character by character, needs too much time"
 
 
+# Searches for one class. `at` asks also in words that go through the selector library (a space ahead) and names the element.
+FIND = ("const make=(id,name='x',kind='i')=>{const e=document.createElement(kind);e.id=id;if(name)e.className=name;return e},fill=(root,n=300)=>{for(let i=0;i<n;i++)root.append(root.ownerDocument.createElement('b'));return root},"
+        "at=(root,name='x')=>{const a=root.querySelector('.'+name),b=root.querySelector(' .'+name);return a===b?a&&a.id:'differs'},d=fill(document.createElement('div')),seen=[],see=()=>seen.push(at(d));")
+ONE_CLASS = {
+    # Each element takes two links and a text one, so the 256 links of the short walk end on and between two elements.
+    "places": ("for(const first of ['','t'])for(const k of [0,126,127,128,129,299]){const p=fill(document.createElement('div'));if(first)p.prepend(first);p.children[k].id='k'+k;"
+        "seen.push(at(p));p.children[k].className='x';seen.push(at(p))}out(seen)", [name for k in (0, 126, 127, 128, 129, 299) * 2 for name in (None, "k%d" % k)]),
+    "nodes-that-come-move-and-go": ("const e=make('e'),f=make('f'),g=make('g'),h=make('h');see();d.append(e);see();d.prepend(f);see();f.remove();see();d.children[290].before(g);see();g.remove();see();"
+        "d.children[200].after(e);see();d.append(h);see();d.append(e);see();h.replaceWith('t');see();e.remove();see();d.insertAdjacentHTML('beforeend','<p><i class=x id=i></i></p>');see();"
+        "d.lastChild.innerHTML='<i class=x id=j></i>';see();d.lastChild.textContent='';see();const p=fill(make('p',''));p.append(e);d.append(p);see();p.remove();see();d.append(e);see();d.innerHTML='';see();out(seen)",
+        [None, "e", "f", "e", "g", "e", "e", "e", "h", "e", None, "i", "j", None, "e", None, "e", None]),
+    "every-write-of-a-class": ("const t=d.children[290],u=d.children[280],s=document.createElementNS('http://www.w3.org/2000/svg','g'),a=document.createAttribute('class');t.id='t';u.id='u';s.id='s';a.value='x';see();"
+        "for(const change of [()=>t.className='x',()=>u.className='y x',()=>u.classList.remove('x'),()=>u.classList.add('x'),()=>u.classList.toggle('x'),()=>u.classList.replace('y','x'),()=>u.setAttribute('class','xx'),"
+        "()=>u.setAttribute('CLASS','x'),()=>u.removeAttribute('class'),()=>u.setAttributeNode(a),()=>a.value='z',()=>u.setAttributeNS(null,'class','x'),()=>u.attributes.removeNamedItem('class'),"
+        "()=>{u.before(s);s.setAttribute('class','x')},()=>s.classList.remove('x'),()=>t.setAttribute('class','')]){change();see()}out(seen)",
+        [None, "t", "u", "t", "u", "t", "u", "t", "u", "t", "u", "t", "u", "t", "s", "t", None]),
+    "forty-classes-in-turn": ("let n=0;for(let round=0;round<3;round++)for(let k=0;k<40;k++){const name='c'+k;d.querySelector('.'+name)?.classList.remove(name);const e=d.children[299-(k*7+round*50)%170];"
+        "e.id='e'+k+round;e.classList.add(name);n+=at(d,name)===e.id}out(n)", 120),
+    "methods-that-the-page-replaced": ("const e=make('e','late x'),{replace,split}=String.prototype,own=Element.prototype.getElementsByClassName;d.append(e);try{Element.prototype.getElementsByClassName=()=>[];"
+        "for(const [name,old] of [['replace',replace],['split',split]])String.prototype[name]=function(...given){return String(this)==='late x'?'':old.apply(this,given)};see();d.append('');see()}"
+        "finally{Object.assign(String.prototype,{replace,split});Element.prototype.getElementsByClassName=own}out(seen)", ["e", "e"]),
+    "other-selectors-and-errors": ("d.append(make('e','a:b'),make('f','a b'),make('g','\u00fc'));const said=work=>{try{return work()?.id??null}catch(e){return e.name+e.message}};"
+        "for(const s of ['abc>>.x','div > > .missing','.','..a','','.1a','.--a','.a\\n','.a\\\\:b','.a,.b',' .a ','.a.b','b:not(.a)','.\u00fc',['.a'],undefined])seen.push(said(()=>d.querySelector(s))===said(()=>d.querySelectorAll(s)[0]));"
+        "out([seen.indexOf(false),said(()=>d.querySelector('.a\\\\:b')),said(()=>d.querySelector('.\u00fc')),said(()=>d.querySelector('abc>>.x')).length>9])", [-1, "e", "g", True]),
+    # The test page has no document type. Letters count all the same, and every space of a pattern parts two classes.
+    "letters-and-spaces": ("for(const held of ['a','b\\ta','b\\na c','b\\u00a0a','ba','a-b']){const e=make('e',held);e.setAttribute('class',held);d.append(e);seen.push(at(d,'a'),at(d,'A'));e.remove()}out(seen)",
+        ["e", None] * 4 + [None, None] * 2),
+    "every-kind-of-root": ("const parse=(text,type)=>new DOMParser().parseFromString(text,type),html=parse('<p></p>','text/html'),xml=parse('<r/>','text/xml'),host=make('h','');"
+        "for(const [root,into] of [[d,d],[document.createElementNS('http://www.w3.org/2000/svg','g')],[document,document.body.appendChild(make('m','','div'))],[html,html.body],[xml,xml.documentElement],"
+        "[document.createDocumentFragment()],[host.attachShadow({mode:'open'})]]){const to=fill(into??root),e=to.ownerDocument.createElement('i');seen.push(at(root));e.setAttribute('id','e');e.setAttribute('class','x');to.append(e);"
+        "seen.push(at(root));e.remove();seen.push(at(root))}document.getElementById('m').remove();out(seen)", [None, "e", None] * 7),
+    "markup-of-a-template": ("const t=document.createElement('template');t.innerHTML='<b></b>'.repeat(300)+'<i class=x id=i></i>';d.append(t);document.body.append(d);seen.push(at(t),at(t.content),at(d),at(document));"
+        "t.content.lastChild.remove();seen.push(at(t.content));d.append(make('e'));seen.push(at(d),at(document));d.remove();out(seen)", ["i", "i", None, None, None, "e", "e"]),
+    "searches-while-markup-is-read-or-copied": ("const ask=e=>seen.push(at(document),at(d),at(e),at(e.getRootNode()));customElements.define('x-find',class extends HTMLElement{constructor(){super();ask(this)}connectedCallback(){ask(this)}});"
+        "document.body.append(d);see();const text='<b></b>'.repeat(300)+'<x-find><i class=x id=i></i></x-find>'+'<b></b>'.repeat(300);d.innerHTML=text;const copy=d.cloneNode(true),asked=seen.length;"
+        "const end=[at(d),at(copy),at(document)];d.innerHTML=text.replace('class=x','');end.push(at(d),at(document));d.remove();out([asked>9,seen.includes('differs'),...end])", [True, False, "i", "i", "i", None, None]),
+    "no-node-to-search": ("for(const self of [{},Element.prototype,null,undefined])for(const s of ['.a',' .a'])try{seen.push(Element.prototype.querySelector.call(self,s))}catch(e){seen.push(e.name)}out(seen)", ["TypeError"] * 8),
+}
+
+
+def test_search_for_one_class_answers_as_the_selector_library():
+    # GIVEN changes of every kind before and between searches that are longer than the short walk
+    # WHEN each search runs in both ways
+    captured, found, expected = answers({name: (FIND + code, value) for name, (code, value) in ONE_CLASS.items()})
+    # THEN both give the first element in document order
+    assert (found, captured["errors"]) == (expected, []), "a list that misses a change gives pages an old answer"
+
+
+# Changes and searches for one class on a page that grows: what stands ready, one turn.
+SEARCHES = {
+    "missing-below-an-element": ("", "d.append('');if(d.querySelector('.none'))throw 1"),
+    "missing-in-the-page": ("document.body.append(d)", "d.append('');if(document.querySelector('.none'))throw 1"),
+    "last-of-all": ("d.lastChild.className='late'", "d.prepend('');if(d.querySelector('.late')!==d.lastChild)throw 1"),
+}
+
+
+def test_repeated_search_for_one_class_costs_the_same_on_a_longer_page():
+    # GIVEN pages of 4,000 and 8,000 elements
+    def work(ready, turn, size):
+        """Return the engine's own count of its work, which is equal on every computer."""
+        with page_context() as native:
+            native.eval("globalThis.d=document.createElement('div');for(let i=0;i<%d;i++)d.append(document.createElement('b'));%s" % (size, ready), "ready", budget=60)
+            before = native.steps
+            native.eval("for(let i=0;i<300;i++){%s}" % turn, "turns", budget=60)
+            return native.steps - before
+
+    # WHEN each page is changed and searched 300 times
+    found = {}
+    for name, row in SEARCHES.items():
+        small, large = work(*row, 4000), work(*row, 8000)
+        found[name] = "equal" if large <= 1.5 * small + 5 else "%d -> %d steps" % (small, large)
+    # THEN the longer page costs no more, apart from its first search
+    assert found == dict.fromkeys(SEARCHES, "equal"), "thousands of searches for a missing class must not stop the scripts of a page"
+
+
 # Rules that LinkeDOM refuses first: start, repeated part, end.
 FAULTY_RULES = {
     "second-colons": ("a{", "b:c:d;", "}"),
