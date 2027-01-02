@@ -11,6 +11,7 @@ import io
 import ipaddress
 import itertools
 import json
+import math
 import os
 import re
 import selectors
@@ -43,6 +44,7 @@ _ACCEPT = {"html": "text/html,application/xhtml+xml,*/*;q=0.8", "css": "text/css
 _CONNECT_ATTEMPTS = 3
 _CONNECT_SLICE = 3.0
 _CONNECT_LIMIT = 10.0  # Seconds for all TCP attempts of one request.
+_SILENCE_LIMIT = 8.0  # Without a byte, for a script file: for its lookup, its connection with TLS, and each wait for its answer.
 _IDLE_LIMIT = 6  # Free connections kept per scheme and host.
 _WAIT_SLICE = 0.25  # Windows ends no longer wait for a lock on Ctrl-C.
 _ROOM_SLICE = 0.05  # Between two tries to get a thread or process.
@@ -168,14 +170,18 @@ def _limited(stream: socket.socket, deadline: float) -> threading.Timer:
     return watchdog
 
 
-def _in_slices(stream: socket.socket, deadline: float, load: _Load, step: Callable, *args):
-    """Do one blocking step of a load in short waits, because on Windows nothing safe wakes a thread that waits in TLS."""
+def _in_slices(stream: socket.socket, deadline: float, load: _Load, step: Callable, *args, silence: float = math.inf):
+    """Do one blocking step of a load in short waits, because on Windows nothing safe wakes a thread that waits in TLS.
+    It fails after so many seconds of `silence`."""
+    end = time.monotonic() + silence
     while True:
         stream.settimeout(min(_WAIT_SLICE, _remaining(deadline)))
         try:
             return step(*args)
         except TimeoutError:
             load.check()
+            if time.monotonic() >= end:
+                raise
 
 
 def _send(stream: socket.socket, deadline: float, data: bytes) -> None:
@@ -208,12 +214,12 @@ class _Lines(io.BufferedReader):
 class _Response(http.client.HTTPResponse):
     """Bound the bytes outside the body, and accept only hexadecimal digits as a chunk size."""
 
-    def __init__(self, stream, *args, load: _Load | None = None, **options):
+    def __init__(self, stream, *args, load: _Load | None = None, silence: float = math.inf, **options):
         """Read the socket through the counter, that of a load in slices."""
         super().__init__(stream, *args, **options)
         raw = self.fp.detach()
         if load:
-            raw.readinto = functools.partial(_in_slices, stream, load.ahead.deadline, load, stream.recv_into)
+            raw.readinto = functools.partial(_in_slices, stream, load.ahead.deadline, load, stream.recv_into, silence=silence)
         self.fp = _Lines(raw, io.DEFAULT_BUFFER_SIZE)
 
     def _read_status(self) -> tuple[str, int, str]:
@@ -566,6 +572,10 @@ def _request(url: str, deadline: float, accept: str, origin: str | None = None, 
     while True:
         try:
             return _request_once(url, deadline, accept, origin, requested_with, connections, **options)
+        except URLTimeoutError:
+            if accept != _ACCEPT["script"] or load and load.over or time.monotonic() >= deadline:
+                raise
+            raise _error("URL transport failed", "timeout") from None  # Silence ended only this file.
         except _NoRoom:
             if connections:
                 (load.ahead.connections if load else connections).scarce = True
@@ -584,11 +594,13 @@ def _request_once(url: str, deadline: float, accept: str, origin: str | None = N
     parts = urlsplit(url)
     kept = None if method == "POST" else connections  # A POST always gets a connection of its own.
     load = connections.load if connections else None
-    candidates = _candidates(_resolve(parts.hostname, _port(parts.scheme, parts.port), deadline, connections))
+    silence = _SILENCE_LIMIT if accept == _ACCEPT["script"] else math.inf  # Modules accept the same.
+    candidates = _candidates(_resolve(parts.hostname, _port(parts.scheme, parts.port), min(deadline, time.monotonic() + silence), connections))
     connection = kept and kept.take(parts[:2])
     watchdog = None
     stage = "connect"
-    connect_end = min(deadline, time.monotonic() + _CONNECT_LIMIT)
+    reach_end = min(deadline, time.monotonic() + silence)
+    connect_end = min(reach_end, time.monotonic() + _CONNECT_LIMIT)
     try:
         if connection:
             connection.sock.settimeout(_remaining(deadline))  # It still has the limit of an earlier request.
@@ -597,7 +609,7 @@ def _request_once(url: str, deadline: float, accept: str, origin: str | None = N
             now = time.monotonic()
             # Only a TCP-phase failure moves on, so request bytes are never sent twice.
             try:
-                connection = _connect(url, address, deadline, connect_end if last else
+                connection = _connect(url, address, reach_end, connect_end if last else
                                       now + min((connect_end - now) / (len(candidates) - index), _CONNECT_SLICE),
                                       *([load] if load else []),
                                       **({"insecure": True} if connections and connections.insecure else {}),
@@ -607,7 +619,9 @@ def _request_once(url: str, deadline: float, accept: str, origin: str | None = N
                 if last or type(exc) is not BrewdocError or getattr(exc, "acquisition_stage", None) != "connect":
                     raise
         stream = connection.sock
-        connection.response_class = functools.partial(_Response, load=load)
+        if silence < math.inf:
+            stream.settimeout(min(_remaining(deadline), silence))
+        connection.response_class = functools.partial(_Response, load=load, silence=silence)
         if load:
             connection.send = functools.partial(_send, stream, deadline)
         else:
