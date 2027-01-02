@@ -21,10 +21,10 @@
     }
     // Only the host gives an answer its address, and `bytes` if it is no text. Its headers stay as they came.
     static {
-      answerOf = ({ status, url, headers, body, bytes, redirected, type = 'basic' }) => {
-        const made = new Response(null, { status, headers });
-        made.#binary = typeof bytes === 'string';  // A page can give every object a function of this name.
-        made.#body = made.#binary ? new Blob([bytesFromBase64(bytes)]) : body;
+      answerOf = answer => {
+        const { status, url, headers, body, redirected, type = 'basic' } = answer, made = new Response(null, { status, headers });
+        made.#binary = hasOwn(answer, 'bytes');  // A page can give every object a field of this name.
+        made.#body = made.#binary ? new Blob([bytesFromBase64(answer.bytes)]) : body;
         return Object.assign(made, { url, redirected: !!redirected, type });
       };
     }

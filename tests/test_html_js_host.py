@@ -262,13 +262,14 @@ def test_request_gives_its_answer_in_the_type_that_the_page_asked_for():
 
 
 OTHER = "https://other.test/"
-NO_TEXT = "application/octet-stream", b"\xff\x00\xe9"
+NO_TEXT = "application/octet-stream", b"\0\0\0\0\2\xff\xe9"
+MENU = '{"name":"Café","price":"1 €"}'.encode("cp1252")
 DATA = {  # address: (content type, body, other headers)
     SITE + "binary": NO_TEXT, OTHER + "closed": NO_TEXT,
     OTHER + "open": (*NO_TEXT, ("Access-Control-Allow-Origin", "*"), ("X-Own", "1")),
     SITE + "zero": ("text/plain", "a\0é".encode()), SITE + "marked": ("text/plain", b"\xef\xbb\xbfA"),
     SITE + "latin": ("text/plain; charset=windows-1252", b"\xe9\x00"), SITE + "wide": ("text/plain", b"\xff\xfeA\x00"),
-    SITE + "gbk": ("text/plain; charset=gbk", "中文".encode("gbk")),
+    SITE + "menu": ("application/json", MENU), SITE + "gbk": ("text/plain; charset=gbk", "中文".encode("gbk")),
 }
 READERS = """const list=data=>String([...new Uint8Array(data)]),give=work=>work().then(out,()=>out('error')),
 ask=(type,read)=>{const x=new XMLHttpRequest();x.open('GET','/binary');x.responseType=type;
@@ -277,23 +278,27 @@ AS_BYTES = "give(async()=>list(await(await fetch('/binary')).arrayBuffer()))"
 AS_TEXT = "give(async()=>(await fetch('/binary')).text())"
 BOTH = "give(async()=>{const a=await fetch('/%s');return[await a.clone().text(),list(await a.arrayBuffer())]})"
 BYTES = {  # name: (code, what it gets)
-    "array-buffer": (AS_BYTES, "255,0,233"),
-    "bytes": ("give(async()=>list(await(await fetch('/binary')).bytes()))", "255,0,233"),
+    "array-buffer": (AS_BYTES, "0,0,0,0,2,255,233"),
+    "bytes": ("give(async()=>list(await(await fetch('/binary')).bytes()))", "0,0,0,0,2,255,233"),
     "blob": ("give(async()=>{const b=await(await fetch('/binary')).blob();return[list(await b.arrayBuffer()),b.size,b.type]})",
-             ["255,0,233", 3, "application/octet-stream"]),
+             ["0,0,0,0,2,255,233", 7, "application/octet-stream"]),
     "stream": ("give(async()=>{const r=(await fetch('/binary')).body.getReader(),part=await r.read();return[list(part.value),(await r.read()).done]})",
-               ["255,0,233", True]),
+               ["0,0,0,0,2,255,233", True]),
     "clone": ("give(async()=>{const a=await fetch('/binary'),b=a.clone();return[list(await a.arrayBuffer()),list(await b.arrayBuffer())]})",
-              ["255,0,233", "255,0,233"]),
+              ["0,0,0,0,2,255,233", "0,0,0,0,2,255,233"]),
     "second-read": ("give(async()=>{const a=await fetch('/binary');return[list(await a.arrayBuffer()),await a.bytes().catch(()=>'refused'),a.bodyUsed]})",
-                    ["255,0,233", "refused", True]),
-    "xhr-arraybuffer": ("ask('arraybuffer',list)", "255,0,233"),
-    "xhr-blob": ("ask('blob',b=>[b.size,b.type])", [3, "application/octet-stream"]),
+                    ["0,0,0,0,2,255,233", "refused", True]),
+    "xhr-arraybuffer": ("ask('arraybuffer',list)", "0,0,0,0,2,255,233"),
+    "xhr-blob": ("ask('blob',b=>[b.size,b.type])", [7, "application/octet-stream"]),
     "other-site": ("give(async()=>{const a=await fetch('https://other.test/open');return[list(await a.arrayBuffer()),a.headers.get('x-own')]})",
-                   ["255,0,233", None]),
+                   ["0,0,0,0,2,255,233", None]),
 }
 UNCHANGED = {
     "text": (AS_TEXT, "error"), "json": ("give(async()=>(await fetch('/binary')).json())", "error"),
+    "text-in-an-unnamed-encoding": ("give(()=>Promise.all([a=>a.arrayBuffer().then(b=>new TextDecoder().decode(b)),a=>a.blob().then(b=>b.text()),"
+                                    "a=>new Response(a.body).json(),a=>a.text()].map(read=>fetch('/menu').then(read).catch(()=>'refused'))))", ["refused"] * 4),
+    "text-of-a-clone-with-a-field-for-all-objects": ("give(async()=>{const a=await fetch('/zero');Object.prototype.bytes='AAAA';"
+                                                     "try{return await a.clone().text()}finally{delete Object.prototype.bytes}})", "a\0é"),
     "text-of-a-clone": ("give(async()=>(await fetch('/binary')).clone().text())", "error"),
     "xhr-text": ("ask('',text=>text)", "error"), "xhr-json": ("ask('json',value=>value)", "error"),
     "other-site-without-permission": ("give(async()=>list(await(await fetch('https://other.test/closed')).arrayBuffer()))", "error"),
@@ -322,7 +327,7 @@ def test_answer_that_is_no_text_gives_scripts_its_own_bytes(table):
 
 
 @pytest.mark.parametrize("code,expected", [
-    pytest.param(AS_BYTES, ({"read": "255,0,233"}, "settled", None, [], 0), id="bytes"),
+    pytest.param(AS_BYTES, ({"read": "0,0,0,0,2,255,233"}, "settled", None, [], 0), id="bytes"),
     pytest.param(AS_TEXT, ({"read": "error"}, "partial", None, [{"category": "resource_encoding_unsupported", "resource_url": None}], 1), id="text"),
 ])
 def test_answer_that_is_no_text_is_an_error_only_if_a_script_reads_it_as_text(code, expected):
@@ -342,6 +347,24 @@ def test_only_data_may_carry_bytes_that_are_no_text():
     # THEN only data without text carries bytes
     refused, rest = {"error": "resource_encoding_unsupported"}, {"status": 200, "redirected": False}
     assert found == [refused, refused,
-                     {"body": "", "headers": {"content-type": NO_TEXT[0]}, "url": SITE + "binary", "bytes": "/wDp", **rest},
+                     {"body": "", "headers": {"content-type": NO_TEXT[0]}, "url": SITE + "binary", "bytes": "AAAAAAL/6Q==", **rest},
                      {"body": "é\0", "headers": {"content-type": "text/plain; charset=windows-1252"}, "url": SITE + "latin", **rest}], \
         "no script may run from bytes that are no text, and text must travel as before"
+
+
+def test_answer_that_may_be_text_in_an_unknown_encoding_is_refused():
+    # GIVEN windows-1252 text without a charset under each type, and binary data under types of text, a type of data and none
+    text = ("text/plain", "application/json", "application/problem+json; v=1", "application/x-ndjson", "APPLICATION/XML", "image/svg+xml",
+            "application/x-javascript", "application/x-www-form-urlencoded", "multipart/form-data; boundary=a", "", "unknown")
+    asked = {**{(name, "menu"): ((("Content-Type", name),), MENU) for name in (*text, NO_TEXT[0], "application/grpc-web")},
+             **{(name, "binary"): ((("Content-Type", name),), NO_TEXT[1]) for name in (*text, "application/grpc-web")},
+             ("no type", "binary"): ((), NO_TEXT[1]), ("no type", "menu"): ((), MENU),
+             ("application/grpc-web", "one zero byte"): ((("Content-Type", "application/grpc-web"),), MENU + b"\0"),
+             ("application/grpc-web", "utf-16"): ((("Content-Type", "application/grpc-web"),), "Café 1 €".encode("utf-16-le"))}
+    # WHEN the host checks each answer
+    found = {row: htmljs._host_response({"url": SITE, "kind": "api"}, lambda request: {"headers": headers, "body": body}, SITE, SITE)
+             for row, (headers, body) in asked.items()}
+    # THEN only binary data under a type that names no text carries its bytes
+    assert found == {**dict.fromkeys(asked, {"error": "resource_encoding_unsupported"}), ("application/grpc-web", "binary"): {
+        "body": "", "status": 200, "headers": {"content-type": "application/grpc-web"}, "url": SITE, "redirected": False, "bytes": "AAAAAAL/6Q=="}}, \
+        "a page must never print wrong letters of a text whose encoding nobody names"

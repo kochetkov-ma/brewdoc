@@ -66,6 +66,8 @@ MESSAGE_BATCH = 16
 PASS_BATCHES = 4
 # Formats of numbers and dates that the browser layer has no data for.
 _FORMATS = ('format_language_unsupported', 'format_time_zone_unsupported', 'format_option_unsupported')
+# Types of answers that are text, or that name no type at all.
+_TEXT_TYPE = re.compile(r'(?i)text/|json|\bxml|(?:java|ecma)script|form-|^[^/]*$')
 # What the browser layer may report by name; anything else counts as a failed callback.
 _REPORTED = tuple({'category': name} for name in (
     'inline_style_only', 'ephemeral_storage_only', 'request_options_unsupported', 'request_headers_unsupported',
@@ -377,13 +379,15 @@ def _host_response(request, fetch, document_url, base_url, allow_post=True):
             body = body.decode('utf-8', 'strict')
         except UnicodeError:
             # As in browsers, the answer may name another encoding. Bytes without a name are never guessed.
-            named = re.search(r'(?i);\s*charset\s*=\s*["\']?([\w.:-]+)', response_headers.get('content-type', ''))
+            media = response_headers.get('content-type', '')
+            named = re.search(r'(?i);\s*charset\s*=\s*["\']?([\w.:-]+)', media)
             try:
                 body = _decode_bytes(body, named[1] if named else None)
             except BrewdocError:
-                if kind != 'api':
+                from ._urlmedia import _holds_binary  # The worker, which starts for each page, never needs it.
+                # Binary data keeps its bytes. What may be text is refused, because a script would show wrong letters.
+                if kind != 'api' or _TEXT_TYPE.search(media) or not _holds_binary(body):
                     return {'error': 'resource_encoding_unsupported'}
-                # Data that is no text keeps its bytes. Only a script that reads it as text gets the error.
                 body, letters = '', base64.b64encode(body).decode('ascii')
     if not isinstance(body, str) or len(body.encode('utf-8')) > (_BODY_LIMIT if kind == 'api' else SCRIPT_LIMIT):
         if kind == 'api':

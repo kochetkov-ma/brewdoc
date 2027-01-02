@@ -230,11 +230,11 @@ try{x.send(%s)}catch{show('failed')}</script></body></html>""" % (json.dumps(url
 
 
 BYTES_BY_POST = html("""<html><body><div id=root></div><script>const show=text=>{document.querySelector('#root').textContent=text};
-fetch('/d',{method:'POST',body:'a=1'}).then(reply=>reply.arrayBuffer()).then(data=>show(new Uint8Array(data).join()==='255,0,233'?'ok;':'other;'),()=>show('failed;'));
+fetch('/d',{method:'POST',body:'a=1'}).then(reply=>reply.arrayBuffer()).then(data=>show(new Uint8Array(data).join()==='0,0,0,0,2,255,233'?'ok;':'other;'),()=>show('failed;'));
 </script></body></html>""")
 BY_DEFAULT = {  # name: (site, page, other answers, what leaves by default, its place, line of the script that asks)
     "own-site": (A, page(post("/d", "{}", JSON)), {}, [sent(A + "/d", b"{}", JSON)], OWN_D, 5),
-    "answer-that-is-no-text": (A, BYTES_BY_POST, {A + "/d": answer(b"\xff\0\xe9")}, [sent(A + "/d", b"a=1")], OWN_D, 2),
+    "answer-that-is-no-text": (A, BYTES_BY_POST, {A + "/d": answer(b"\0\0\0\0\2\xff\xe9").replace(b"text/plain", b"application/grpc-web", 1)}, [sent(A + "/d", b"a=1")], OWN_D, 2),
     "other-site": (A, page(post(B + "/d", "{}", JSON)), {("OPTIONS", B + "/d"): allow("Content-Type"), B + "/d": OPEN},
                    [asked(B + "/d"), sent(B + "/d", b"{}", JSON)], OTHER_D, 5),
     "other-site-with-a-login": (A, asking(B + "/d", "a=1", FORM_TYPE, "true"), {B + "/d": NAMED}, [sent(B + "/d", b"a=1", FORM_TYPE)], OTHER_D, 3),

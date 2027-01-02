@@ -93,7 +93,7 @@ Nothing left or failed: `settled`, else `partial`.
 - `cors_denied`: Another site forbids the request
 - `request_options_unsupported`: A method, body or option is [not allowed](web-script-reference.md#requests-of-scripts), like POST with `--no-allow-post`
 - `request_headers_unsupported`: Header refused
-- `resource_encoding_unsupported`: A script, or data read as text, is binary, or not UTF-8 without a header that names its encoding
+- `resource_encoding_unsupported`: A script, text or JSON is not UTF-8 without a header that names its encoding, or binary data was read as text
 - `csp_policy_unsupported`: BrewDoc ignores `Content-Security-Policy`
 - `ephemeral_storage_only`: Browser storage used
 - `browser_function_unavailable`: A script used a `Worker`, `indexedDB` or `FontFace`, not just tested for it. These always fail
