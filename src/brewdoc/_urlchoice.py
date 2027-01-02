@@ -306,10 +306,12 @@ class View:
 
     @cached_property
     def sound(self) -> bool:
-        """Tell whether it may take the place of a later state: beside notices, labels and bare templates it says something.
-        Ask it last, because it converts the page."""
-        if not self.holds:
-            return False
+        """Tell whether it may take the place of a later state: beside notices, labels and bare templates it says something."""
+        return self.holds and self.speaks
+
+    @cached_property
+    def speaks(self) -> bool:
+        """Tell whether it says something beside labels and bare templates, be it only a notice. Ask it last: it converts the page."""
         page, base = self.snapshot()
         # A demand for JavaScript or another browser counts as text, because no pattern told it safely from words beside it.
         words = _words(_page_units(_page_body(page), base.partition("#")[0], skip=lambda text: (

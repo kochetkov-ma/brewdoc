@@ -62,7 +62,7 @@ def choose(page: View, last: View | None, fullest: View | None, run: Run | None,
 
     def speaks() -> bool:
         """Tell whether the loaded page says something, be it only in a `<noscript>`. Ask it last."""
-        return page.sound or bool(_unscripted(page.html))
+        return page.speaks or bool(_unscripted(page.html))
 
     def as_loaded(ending: str, dropped: str | None, earlier: bool = False, doubt: bool = False) -> Choice:
         """Print the page as it was before its scripts."""

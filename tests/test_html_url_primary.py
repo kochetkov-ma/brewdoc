@@ -435,6 +435,7 @@ def test_a_bare_error_or_label_takes_no_place_of_a_loaded_text(monkeypatch):
     fuller = page_result("partial", "javascript_dom", ["content_not_confirmed"], figs + "\n")
     error, login, label = notices["error"][0], logins["login with a label"][0], notices["label Loading…"][0]
     choice, waits = logins["login with a choice"][0], waiting_text("Loading…\n")
+    news = "We use cookies to make this site work. " * 9 + "Flight 307 cancelled."
     data = '<script type="application/ld+json">{"@type":"Article","articleBody":"%s"}</script>' % OFFICE + shell
     held = page_result("partial", "embedded_data", ["javascript_required"], OFFICE.strip() + "\n")
     asked = cause("captcha", "hcaptcha")
@@ -448,6 +449,9 @@ def test_a_bare_error_or_label_takes_no_place_of_a_loaded_text(monkeypatch):
         "label of an empty shell after a program error": (ROOT, label, "auto", broken, waits),
         "cookie notice of an empty shell after a program error": (ROOT, COOKIE_DIALOG, "auto", broken, page_result(
             "partial", "javascript_dom", ["notice_only"], "We use cookies on this site. Accept all\n")),
+        **{"%s instead of a cookie notice with news" % name: (
+            COOKIE_DIALOG.replace("We use cookies on this site. Accept all</p>", news + "</p>"), after, "always", {},
+            page_result("partial", FALLBACK, [FALLBACK], news + "\n")) for name, after in (("label", label), ("error", error), ("price", notices["new price"][0]))},
         "error beside data": (data, error, "auto", {}, held), "login beside data": (data, login, "auto", {}, password),
         "label instead of a template": ("<p>{{ title }}</p>", label, "always", {}, waits),
         "label in the section of a template": ("<main>{{ title }}</main>" + boot, "<main>Loading…</main>" + boot, "always", {}, waits),

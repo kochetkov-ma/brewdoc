@@ -201,7 +201,7 @@ EARLY = "<main><p>Early bird 4</p></main>"
 WRONG = "<main><h1>Something went wrong</h1><p>Please try again later.</p></main>"
 OLD = "<h1>Your browser is unsupported</h1>"
 COOKIES = '<div role="dialog" aria-modal="true"><p>We use cookies on this site. Accept all</p><button>Accept all</button></div>'
-LONG_COOKIES = COOKIES.replace("Accept all</p>", "%s</p>" % ("We use cookies to make this site work. " * 9)) + BOOT
+LONG_COOKIES = COOKIES.replace("Accept all</p>", "%sFlight 307 cancelled.</p>" % ("We use cookies to make this site work. " * 9)) + BOOT
 CROWDED = "<table><tr>%s</tr>%s</table>" % ("<td>7</td>" * 101, "<tr><td>8</td></tr>" * 1000)  # Read, but too large to convert.
 SHEET, OTHER = '<link rel="stylesheet" href="/s.css"></head>', '<link rel="stylesheet" href="/other.css"></head>'
 SHEETS = {("https://fixture.test", "/s.css"): ".gone{display:none}"}
@@ -270,11 +270,13 @@ ROWS = {
     "8 captcha instead of text without scripts": (PIER, CHECKING, None, ENDED, {"always": True}, ("loaded", FALLBACK, "restored", False, False, None, "hcaptcha")),
     "8 captcha beside more text": (THIN, THIN + FIG + HCAPTCHA, None, ENDED, {"always": True}, ("last", "javascript_dom", "scripts", False, False, "hcaptcha", None)),
     "8 page given back with a captcha": (ROBOT, ROBOT, None, CUT, {}, ("loaded", CUT.fallback, "scripts", False, False, "hcaptcha", None)),
-    "8 long cookie notice gone": (LONG_COOKIES, WAITING, None, ENDED, {"always": True}, ("last", "javascript_dom", "scripts", False, False, None, None)),
-    "8 error instead of a long cookie notice": (LONG_COOKIES, WRONG, None, ENDED, {"always": True}, ("last", "javascript_dom", "scripts", False, True, None, None)),
-    "8 program error instead of a long cookie notice": (LONG_COOKIES, TYPE_ERROR, None, ENDED, {"always": True}, ("last", "javascript_dom", "scripts", False, True, None, None)),
-    "8 short cookie notice instead of a long one": (LONG_COOKIES, COOKIES, None, ENDED, {"always": True}, ("last", "javascript_dom", "scripts", False, False, None, None)),
-    "8 long cookie notice gone, earlier text": (LONG_COOKIES, WAITING, FIGS, ENDED, {"always": True}, ("fullest", "javascript_dom", "scripts", True, False, None, None)),
+    "8 long cookie notice gone": (LONG_COOKIES, WAITING, None, ENDED, {"always": True}, ("loaded", FALLBACK, "restored", False, False, None, None)),
+    "8 error instead of a long cookie notice": (LONG_COOKIES, WRONG, None, ENDED, {"always": True}, ("loaded", FALLBACK, "restored", False, False, None, None)),
+    "8 program error instead of a long cookie notice": (LONG_COOKIES, TYPE_ERROR, None, ENDED, {"always": True}, ("loaded", FALLBACK, "restored", False, False, None, None)),
+    "8 short cookie notice instead of a long one": (LONG_COOKIES, COOKIES, None, ENDED, {"always": True}, ("loaded", FALLBACK, "restored", False, False, None, None)),
+    "8 price instead of a long cookie notice": (LONG_COOKIES, FIG, None, ENDED, {"always": True}, ("loaded", FALLBACK, "restored", False, False, None, None)),
+    "8 captcha instead of an error": (WRONG + BOOT, CHECKING, None, ENDED, {"always": True}, ("loaded", FALLBACK, "restored", False, False, None, "hcaptcha")),
+    "8 long cookie notice gone, earlier text": (LONG_COOKIES, WAITING, FIGS, ENDED, {"always": True}, ("loaded", FALLBACK, "restored", False, False, None, None)),
     "9 only a notice, content sent hidden": (STREAMED, WRONG, None, ENDED, WITHHELD, ("offer", FALLBACK, "offer", False, False, None, None)),
     "9 notice longer than the words": (LINKED, WRONG, None, ENDED, WITHHELD, ("loaded", "static_html", "offer", False, False, None, None)),
     "9 few words of a settled page": (STORY, STATION, EARLY, ENDED, {}, ("last", "javascript_dom", "scripts", False, False, None, None)),
@@ -321,6 +323,7 @@ ROWS = {
     "10a error label instead of a template": (TEMPLATE, FAULT, None, ENDED, {"always": True}, ("last", "javascript_dom", "scripts", False, True, None, None)),
     "10a label of an empty page, earlier text": ("<main></main>" + BOOT, WAITING, FIGS, ENDED, {"always": True}, ("fullest", "javascript_dom", "scripts", True, False, None, None)),
     "10a label instead of cookies, earlier text": (COOKIES + BOOT, WAITING, FIGS, ENDED, {"always": True}, ("fullest", "javascript_dom", "scripts", True, False, None, None)),
+    "10a label instead of cookies": (COOKIES + BOOT, WAITING, None, ENDED, {"always": True}, ("last", "javascript_dom", "scripts", False, False, None, None)),
     "10a label of a shell in Auto": (PEAR, WAITING, None, ENDED, {}, ("loaded", FALLBACK, "restored", False, False, None, None)),
     "10a German label": (THIN, GERMAN, None, ENDED, {"always": True}, ("loaded", FALLBACK, "restored", False, False, None, None)),
     "10a program error": (THIN, TYPE_ERROR, None, ENDED, {"always": True}, ("loaded", FALLBACK, "restored", False, False, None, None)),
@@ -329,6 +332,7 @@ ROWS = {
     "10b error, earlier program error": (THIN, WRONG, TYPE_ERROR, ENDED, {"always": True}, ("loaded", FALLBACK, "restored", False, False, None, None)),
     "10b cookies instead of text": (THIN, COOKIES, None, ENDED, {"always": True}, ("last", "javascript_dom", "scripts", False, False, None, None)),
     "10b error instead of a template": (TEMPLATE, WRONG, None, ENDED, {"always": True}, ("last", "javascript_dom", "scripts", False, True, None, None)),
+    "10b error instead of cookies": (COOKIES + BOOT, WRONG, None, ENDED, {"always": True}, ("last", "javascript_dom", "scripts", False, False, None, None)),
     "10b cookies instead of a template": (TEMPLATE, COOKIES, None, ENDED, {"always": True}, ("last", "javascript_dom", "scripts", False, False, None, None)),
     "10b error beside a price, earlier text": (THIN, WRONG + FIG, FIGS, ENDED, {"always": True}, ("last", "javascript_dom", "scripts", False, False, None, None)),
     "11 still a shell, content sent hidden": (STREAMED, SHELL, None, ENDED, WITHHELD, ("offer", FALLBACK, "offer", False, False, None, None)),
