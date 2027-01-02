@@ -60,7 +60,7 @@ def choose(page: View, last: View | None, fullest: View | None, run: Run | None,
         """Tell whether a state is a readable page that may take the place of a later one. Ask it last."""
         return state.check.kind is None and state.sound
 
-    def speaks() -> bool:
+    def speaks_without_scripts() -> bool:
         """Tell whether the loaded page says something, be it only in a `<noscript>`. Ask it last."""
         return page.speaks or bool(_unscripted(page.html))
 
@@ -109,14 +109,14 @@ def choose(page: View, last: View | None, fullest: View | None, run: Run | None,
         if rendered and (
                 new.route == page.url and new.styles == page.styles and (
                     (before.kind is None and check.old_browser and not before.old_browser
-                     or _primary_collapsed(before, check, page.html, new.html)) and speaks()
+                     or _primary_collapsed(before, check, page.html, new.html)) and speaks_without_scripts()
                     or check.kind is None and _failed_startup(run.partial, run.errors, before, check))):  # Row 7
             return as_loaded("restored", check.captcha or dropped, earlier, doubt)
         if rendered and plain and (not before.captcha and check.captcha and not enriched(page, new)
                                    or _scripts_lost_text(page, new)):  # Row 8
-            if speaks():
+            if speaks_without_scripts():
                 return as_loaded("restored", check.captcha)
-            # Neither state says anything, so the last one stays. The receipt names `Loading…` by itself.
+            # The loaded page says nothing, so it does not replace the last state. The receipt names `Loading…` by itself.
             doubt = not check.captcha and (new.is_bare_notice or new.is_label and not _urlpage._shows_loading(new.shown))
         if shell and check.kind is None:
             notice, offer = only_notice(new.shown, new.route), data()
