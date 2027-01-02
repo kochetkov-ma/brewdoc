@@ -214,9 +214,9 @@ If scripts show only this, the summary wins:
 
 ## Hidden text and style sheets
 
-- Text hidden by `style`, `hidden` or `aria-hidden` is left out, except `slick` and `tiny-slider` slides and what an open dialog covers, even the rest of the page if that has text beside links and buttons (with `--article` only behind a notice or a few words).
-- `display` rules in `<style>` blocks count at 1,280 pixels.
-- `--fetch-css` loads up to four sheets of its site, 64 KiB together, else `partial`.
+- Text hidden by `style`, `hidden` or `aria-hidden` is left out, except `slick` and `tiny-slider` slides and what an open dialog covers, even all the rest if it has text beside links and buttons (with `--article` only behind a notice or a few words).
+- `display` rules in `<style>` count at 1,280 pixels.
+- `--fetch-css` loads up to four sheets of its site, 64 KiB together. If not all can be used: `partial`.
 - `<noscript>` is left out after scripts ran. Text that only its style hides is printed if nothing else is: `partial`. Closed `<details>` are printed.
 
 ## Known problems

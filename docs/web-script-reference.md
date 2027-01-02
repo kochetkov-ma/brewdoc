@@ -6,7 +6,7 @@
 | Area | Supported |
 |---|---|
 | Scripts | Scripts, modules, static, dynamic and `data:` imports, import maps, without them `import.meta.resolve`. Modules need a JavaScript media type. Scripts run with any but image, audio, video, CSV, HTML or `nosniff` |
-| Page | Reading and changing elements, events (at most 64 inside each other), custom elements, open shadow roots with slots, also from the server (`shadowrootmode`), `MutationObserver`, `DOMContentLoaded`, `load`, `document.doctype`, handlers in attributes such as `onload` |
+| Page | Reading and changing elements, events (at most 64 inside each other), custom elements, open shadow roots with slots, also from the server (`shadowrootmode`), `MutationObserver`, also for changed text (`characterData`), `DOMContentLoaded`, `load`, `document.doctype`, handlers in attributes such as `onload` |
 | Forms and tables | Fields, also tied by `form="id"`, rows and their events. Form checks know `required` and messages of the page. Collections find elements by id or name with `namedItem`. A disabled `fieldset` disables its fields. Scripts find the `tbody` that browsers add to a table, and markup after `</body>` inside the body |
 | Built-ins | Scripts may change them, as polyfills do. BrewDoc's own reading, reports and requests stay as they are. `window` is the global object |
 | `RegExp.$1` to `$9` | Work if a script contains `RegExp.$` or `RegExp["$`. In an imported module only in later tasks, such as timers. Unlike in browsers, calls such as `querySelector`, `className` and formats of numbers and dates change them |
@@ -26,7 +26,7 @@
 
 - Layout sizes are 0, scrolling does nothing, a canvas stays empty. `ResizeObserver` and `PerformanceObserver` never report. For children `MutationObserver` names the observed element as `target`.
 - Added style sheets count as loaded but are not requested. `insertRule` skips broken declarations and refuses broken rules. `CSS.supports` always says yes.
-- Pictures never load. One outside the page whose `src` a script sets to a `data:` address reports `error`, so scripts handling it go on.
+- Pictures never load. One outside the page whose `src` a script sets to a `data:` address reports `error`.
 - Standard console methods exist and show nothing.
 - An animation only takes its time.
 - `navigator.sendBeacon` and `no-cors` requests to other sites send nothing.
@@ -111,7 +111,7 @@ They go only to the site of the page: its host without `www.`, and hosts below i
 
 ## A page that only sets a cookie
 
-Some servers send an empty page whose only script sets a fixed cookie and reloads. BrewDoc knows a few forms of this script and does the same without running them. One form also works on a page [with text](web.md#redirects).
+Some servers send an empty page whose only script sets a fixed cookie and reloads. BrewDoc knows a few forms of it and does the same without running them. One form also works on a page [with text](web.md#redirects).
 
 - Once per run, counted as a redirect. `--no-render-js` switches it off.
 - The cookie goes only to that host, also with requests for scripts and data.

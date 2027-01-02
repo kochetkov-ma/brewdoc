@@ -485,7 +485,8 @@ def _with_styles(call: Call, record: PageRecord, loaded: Loaded, jar: CookieJar)
 
 
 def _as_shell(call: Call, loaded: Loaded, record: PageRecord) -> Loaded:
-    """Return a page of which Auto could print only the title as the shell that it is, so that its scripts run. None that covers a check."""
+    """Return a page of which Auto could print only the title as the shell that it is, so that its scripts run.
+    A page that covers a check stays as it is."""
     check, states = loaded.check, [state for page in call.chain.pages for state in page.states]
     if (not check.blank or check.captcha or loaded.led_to or any(state.too_deep for state in states)
             or any(_urlchoice.printable_states([replace(state, html=_without_title(state.html)) for state in states], call.deadline))
